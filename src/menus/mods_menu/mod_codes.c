@@ -20,7 +20,7 @@ static const u8 codeRooms[MOD_COUNT] = {
     4, 3, 2, 3,              // Fielding
     2, 2, 5, 2, 2, 2,        // Teams
     2, 5, 2, 2,              // Stadiums
-    2, 2, 2,                 // Extras
+    2, 2, 2, 2,              // Extras
 };
 
 static const char codeCharacters[] = MOD_CODE_CHARACTERS;

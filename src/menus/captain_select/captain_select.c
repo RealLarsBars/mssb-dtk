@@ -28,6 +28,7 @@
 #include "main/frontend/cursor_lock.h"
 #include "main/frontend/game_set_up_step.h"
 #include "main/frontend/mb_subfunc.h"
+#include "main/mods/doubles.h"
 #include "main/mods/duplicates.h"
 #include "main/graphics/look_at.h"
 #include "main/sound/menu_sound.h"
@@ -629,6 +630,8 @@ void captainSelect_BPress(u8 port) {
 #endif
         Static_Stats_Tables.charOnCharacterGridSelected[Static_Stats_Tables.captainSelectedID[port]] = FALSE;
         captainGrid_setSlotTeam(port, Static_Stats_Tables.captainSelectedID[port], FALSE);
+    } else if (port != 0 && doubles_isOn() && g_d_GameSettings.p2_CPU_match_code == P2_CPU_CODE_2_PLAYER_GAME) {
+        return; // the second team can't leave, only the first one goes back
     } else if (port != 0) {
         if (g_TeamManagement.capSS_isRandomizingCursor[port] != 0) {
             g_TeamManagement.capSS_isRandomizingCursor[port] = FALSE;
@@ -834,6 +837,10 @@ void captainSelect_setModelAnim(u8 port, int state) {
     }
 }
 
+static BOOL isDoublesTeam(int port) {
+    return doubles_isOn() && port < DOUBLES_TEAMS && doubles_getPlayerCount(port) != 0;
+}
+
 // .text:0x00014790 size:0x428 mapped:0x80653824
 void checkForNewPlayer(void) {
     s8 port = -1;
@@ -847,7 +854,8 @@ void checkForNewPlayer(void) {
         return;
     }
     for (i = 1; i < PAD_MAX_CONTROLLERS; i++) {
-        if (Static_Stats_Tables.portsActiveInMatch[i] != 0 && (g_PadInput[i].trg & INPUT_BUTTON_A)) {
+        // In Doubles the second team's players already joined on the screen before.
+        if (Static_Stats_Tables.portsActiveInMatch[i] != 0 && ((g_PadInput[i].trg & INPUT_BUTTON_A) || isDoublesTeam(i))) {
             port = i;
             break;
         }

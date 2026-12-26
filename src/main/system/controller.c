@@ -5,6 +5,7 @@
 #include "Dolphin/pad.h"
 #include "main/system/controller_init.h"
 #include "main/system/controller.h"
+#include "main/mods/doubles.h"
 
 /* PadInput.rumbleState. The enum is declared here, in controller.c. */
 typedef enum _RUMBLE_STATE {
@@ -15,9 +16,10 @@ typedef enum _RUMBLE_STATE {
 
 PadSettings g_PadSettings = { 0, 12, 2, 0, 32, -50, 50 };
 PadInput g_PadInput[PAD_MAX_CONTROLLERS];
+PadInput g_RealPads[PAD_MAX_CONTROLLERS];
 
 void recalibrateControllers(void) {
-    PadInput* port = g_PadInput;
+    PadInput* port = g_RealPads;
     u32 mask = 0;
     s32 chan = 0;
 
@@ -42,7 +44,7 @@ void readControllers(void) {
     g_PadSettings.padBits = PADRead(status);
     PADClamp(status);
     in = status;
-    port = g_PadInput;
+    port = g_RealPads;
     cfg = &g_PadSettings;
     for (chan = 0; chan < PAD_MAX_CONTROLLERS; chan++, port++, in++) {
         port->err = in->err;
@@ -97,6 +99,7 @@ void readControllers(void) {
             port->repeatDelay = cfg->repeatDelay;
         }
     }
+    doubles_updatePads();
 }
 
 void setStickDeadZone(s32 shift, s32 threshold) {
@@ -105,8 +108,8 @@ void setStickDeadZone(s32 shift, s32 threshold) {
     g_PadSettings.stickMax = threshold;
 }
 
-void startRumble(s32 chan, u32 frames, u32 stop) {
-    PadInput* port = &g_PadInput[chan];
+static void startRealRumble(s32 chan, u32 frames, u32 stop) {
+    PadInput* port = &g_RealPads[chan];
 
     if (g_PadSettings.rumbleDisable & (1 << chan)) {
         return;
@@ -117,4 +120,14 @@ void startRumble(s32 chan, u32 frames, u32 stop) {
         port->rumbleStop = stop;
     }
     port->rumbleState = RUMBLE_STATE_START_REQUESTED;
+}
+
+void startRumble(s32 chan, u32 frames, u32 stop) {
+    u32 ports = doubles_getRumblePorts(chan);
+
+    for (chan = 0; chan < PAD_MAX_CONTROLLERS; chan++) {
+        if (ports & (1 << chan)) {
+            startRealRumble(chan, frames, stop);
+        }
+    }
 }

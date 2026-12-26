@@ -39,6 +39,9 @@
 #include "main/system/memory_stack.h"
 #include "main/file/assets.h"
 #include "main/system/system_state.h"
+#include "main/mods/doubles.h"
+#include "main/mods/mod_settings.h"
+#include "menus/mods_menu/side_select.h"
 #include "main/mcard/mcard_message_box.h"
 #define REP_HEADER_DATA_FN getRepHeaderData_menus_main_menu
 #include "header_rep_data.h"
@@ -78,6 +81,7 @@ enum {
     MAIN_MENU_OPEN_DICTIONARY,
     MAIN_MENU_OPEN_RECORDS,
     MAIN_MENU_OPEN_MODS,
+    MAIN_MENU_OPEN_SIDES,
 };
 
 // The process codes the main menu gives updateCharacterSelectProcessCode.
@@ -312,6 +316,7 @@ void mainMenuScreen(void) {
         case MENU_SCREEN_MODS:
             Static_Stats_Tables.gameSettingsInitialized = 0; // the setup screen starts with the mods' rules
             /* fallthrough */
+        case MENU_SCREEN_SIDES:
         case MENU_SCREEN_OPTIONS:
         case MENU_SCREEN_CAPTAIN_SELECT:
         case MENU_SCREEN_STADIUM_SELECT:
@@ -578,6 +583,17 @@ static inline void clearGameSetupState(void) {
 void mainMenu_update(void) {
     switch (menuControlVariables->currentState) {
     case MAIN_MENU_RESET:
+        if (sideSelect_takeResult()) {
+            assignPlayerPorts();
+            fn_80021AC8();
+            startTeamPanelTasks();
+            menuControlVariables->currentState = MAIN_MENU_CHANGE_SCREEN;
+            break;
+        }
+        if (doubles_isOn()) {
+            doubles_stop();
+            assignPlayerPorts();
+        }
 #if VERSION < VERSION_JP // the demos fade the menu in here
         changeScene(SCENE_TRANSITION_FADE_IN, MENU_SCENE_DURATION);
 #endif
@@ -621,9 +637,13 @@ void mainMenu_update(void) {
 
         switch (Static_Stats_Tables.mainMenuOptionSelectedIndex) {
         case MAIN_MENU_OPTION_EXHIBITION:
+            changeScene(SCENE_TRANSITION_FADE_OUT, MENU_SCENE_DURATION);
+            if (MOD_ON(MOD_DOUBLES)) {
+                menuControlVariables->currentState = MAIN_MENU_OPEN_SIDES;
+                break;
+            }
             fn_80021AC8();
             startTeamPanelTasks();
-            changeScene(SCENE_TRANSITION_FADE_OUT, MENU_SCENE_DURATION);
             menuControlVariables->currentState = MAIN_MENU_CHANGE_SCREEN;
             break;
         case MAIN_MENU_OPTION_TOY_FIELD:
@@ -797,6 +817,11 @@ void mainMenu_update(void) {
 
     case MAIN_MENU_OPEN_MODS:
         changeScreenVariables(MENU_SCREEN_MODS);
+        mainMenuStep[0] = MAIN_MENU_STEP_INIT;
+        break;
+
+    case MAIN_MENU_OPEN_SIDES:
+        changeScreenVariables(MENU_SCREEN_SIDES);
         mainMenuStep[0] = MAIN_MENU_STEP_INIT;
         break;
 

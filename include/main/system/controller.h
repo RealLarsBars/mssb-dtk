@@ -34,6 +34,9 @@ typedef struct PadInput {
 
 extern PadInput g_PadInput[PAD_MAX_CONTROLLERS];
 
+// The controllers themselves. g_PadInput is a copy, except in Doubles (main/mods/doubles.h).
+extern PadInput g_RealPads[PAD_MAX_CONTROLLERS];
+
 /* Whole-buffer view of g_PadInput that some units cast a port's address to;
  * only the fields read directly are declared. */
 typedef struct {

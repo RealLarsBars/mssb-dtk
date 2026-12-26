@@ -7,6 +7,7 @@
 #include "game/match_setup/gameplay_tables.h"
 #include "game/match_setup/star_power_costs.h"
 #include "game/math/game_math.h"
+#include "game/mods/doubles_turns.h"
 #include "game/pitching/pitcher_types.h"
 #include "game/replay/replay_inputs.h"
 #include "main/frontend/game_settings_types.h"
@@ -223,6 +224,7 @@ BOOL mods_isPlacedRunner(int rosterID) {
 }
 
 void mods_startAtBat(void) {
+    doubles_countBatter();
     if (mods_isPlacedRunner(g_Runners[RUNNER_SLOT_BATTER].rosterID)) {
         placedRunner = NO_PLACED_RUNNER;
     }

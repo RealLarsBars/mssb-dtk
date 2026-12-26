@@ -61,6 +61,7 @@
 #include "HugeAnimStruct.h"
 #include "main/system/system_state.h"
 #include "main/mods/mod_settings.h"
+#include "game/mods/doubles_turns.h"
 #include "game/mods/match_mods.h"
 
 CutsceneState cutsceneStateStorage;
@@ -201,6 +202,7 @@ void simulate1FrameOfTheGame(void) {
         g_GameLogic.framesInGameStatusStep = 0xFFFF;
     }
     UpdateRandomInts();
+    doubles_takeTurns();
     UpdateControllerInputs();
     if (g_d_GameSettings.GameModeSelected != GAME_TYPE_TOY_FIELD &&
         g_d_GameSettings.GameModeSelected != GAME_TYPE_MINIGAMES) {

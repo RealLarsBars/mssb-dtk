@@ -7,6 +7,7 @@
 #include "game/challenge/challenge_state.h"
 #include "game/match_setup/game_logic_types.h"
 #include "game/minigame/minigame_types.h"
+#include "game/mods/doubles_turns.h"
 #include "game/mods/mod_hud.h"
 #include "game/pitching/pitcher_types.h"
 #include "game/practice/batting_practice.h"
@@ -395,13 +396,13 @@ void draw_initStarGaugeHud(void) {
         UI_RECORD(scene, REC_STAR_GAUGE_FIELDING_PORT)->frame =
             UI_FRAME(g_GameLogic.teamPort[g_GameLogic.teamFielding] + TEAM_PORT_ICON_CPU_FRAME_OFFSET);
     } else {
-        UI_RECORD(scene, REC_STAR_GAUGE_FIELDING_PORT)->frame = UI_FRAME(g_GameLogic.teamPort[g_GameLogic.teamFielding]);
+        UI_RECORD(scene, REC_STAR_GAUGE_FIELDING_PORT)->frame = UI_FRAME(doubles_getTurnPort(g_GameLogic.teamFielding));
     }
     if (g_GameLogic.teamIsCPU[g_GameLogic.teamBatting] != 0) {
         UI_RECORD(scene, REC_STAR_GAUGE_BATTING_PORT)->frame =
             UI_FRAME(g_GameLogic.teamPort[g_GameLogic.teamBatting] + TEAM_PORT_ICON_CPU_FRAME_OFFSET);
     } else {
-        UI_RECORD(scene, REC_STAR_GAUGE_BATTING_PORT)->frame = UI_FRAME(g_GameLogic.teamPort[g_GameLogic.teamBatting]);
+        UI_RECORD(scene, REC_STAR_GAUGE_BATTING_PORT)->frame = UI_FRAME(doubles_getTurnPort(g_GameLogic.teamBatting));
     }
 
     for (i = 0; i < MAX_TEAM_STARS; i++) {

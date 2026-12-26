@@ -8,6 +8,7 @@
 #include "main/ui/scene_transition.h"
 #include "main/ui/spani_default.h"
 #include "main/ui/ui_records.h"
+#include "menus/mods_menu/menu_frame.h"
 #include "menus/mods_menu/menu_keyboard.h"
 #include "menus/mods_menu/mod_codes.h"
 #include "menus/system/menu_screen.h"
@@ -20,18 +21,13 @@
 
 // Pictures in GLYPHS
 enum {
-    ICON_A = 147,
-    ICON_B = 148,
     ICON_R = 149,
     ICON_L = 150,
     ICON_DISC = 232,
-    ICON_ARROW_UP = 346,
 };
 
 // Layout elements of GLYPHS, and pictures and layout elements of PICTURES
 enum {
-    ELEMENT_HEADER_BAR = 0xE8,
-    ELEMENT_FOOTER = 0xEA,
     ELEMENT_RULES_PANEL = 0x10D,
 
     PICTURE_SIDE_TITLE = 45,
@@ -62,8 +58,6 @@ enum {
 #define PANEL_X 60.0f
 #define PANEL_Y 50.0f
 #define HELP_LENGTH 128
-#define HELP_LINE_PITCH 17.0f
-#define HELP_WIDTH 560.0f
 #define PANEL_ELEMENT_HEIGHT 130.0f
 #define ROW_PITCH 30.0f
 #define OPTIONS_X 197.0f
@@ -75,15 +69,10 @@ enum {
 #define SLIDER_VALUE_WIDTH 60.0f
 
 static const MenuTextStyle buttonText = { 0xDCC9B7FF, 0xC2B1A6FF, TRUE, TRUE };
-const MenuTextStyle menuValueText = { 0xFFFFFFFF, 0xE1E1E8FF, FALSE, TRUE };
 static const MenuTextStyle emptyValueText = { 0x9DB6CCFF, 0x86A0B8FF, FALSE, TRUE };
 static const MenuTextStyle tabText = { 0xFAE1AAFF, 0xEBCD96FF, TRUE, FALSE };
 static const MenuTextStyle aboutText = { 0xE4DED2FF, 0xC8C3B9FF, FALSE, TRUE };
-static const MenuTextStyle pageTitleText = { 0xFFFAEBFF, 0xFFF0CDFF, TRUE, TRUE };
 static const MenuTextStyle labelText = { 0xECF0F8FF, 0x96A5BEFF, FALSE, TRUE };
-static const MenuTextStyle selectedLabelText = { 0xFFB03CFF, 0xEC7808FF, FALSE, TRUE };
-static const MenuTextStyle helpTitleText = { 0xEBCDEBFF, 0xCDA5CDFF, FALSE, TRUE };
-static const MenuTextStyle helpText = { 0xEBEBEBFF, 0xCDCDCDFF, FALSE, TRUE };
 
 // The rows of the Presets page: one per MOD_PRESET, then the code.
 enum {
@@ -130,13 +119,6 @@ static ModsMenu menu;
 
 static UIRecordDescriptor homeBackground[] = {
     UI_DESC(52, UI_DESC_PLAYING, 20, UI_NO_PARENT, MENU_UI_TAG_COMMON_TEXTURES, 0),
-    { UI_DESC_END },
-};
-
-static UIRecordDescriptor pageBackground[] = {
-    UI_DESC(301, UI_DESC_PLAYING, 22, UI_NO_PARENT, UI_TAG_GLYPH_SHEETS, 0),
-    UI_DESC(291, UI_DESC_PLAYING, 22, 0, UI_TAG_GLYPH_SHEETS, 0),
-    UI_DESC(302, UI_DESC_PLAYING, 21, UI_NO_PARENT, UI_TAG_GLYPH_SHEETS, 0),
     { UI_DESC_END },
 };
 
@@ -494,68 +476,6 @@ static void drawHome(void) {
                          menu.previewFrame < PREVIEW_FADE_FRAMES ? menu.previewFrame * 255 / PREVIEW_FADE_FRAMES : 255);
 }
 
-static void drawHeader(const char* title, int icon) {
-    f32 width = menuDraw_textWidth(title, 13.0f, &pageTitleText);
-
-    screenDraw_element(GLYPHS, ELEMENT_HEADER_BAR, 0, 0.0f, 11.0f, 1.0f, 1.0f, COLOR_WHITE);
-    screenDraw_icon(GLYPHS, icon, 312.0f - 0.5f * width, 13.0f, 17.0f, 0, COLOR_WHITE);
-    menuDraw_text(title, 330.0f, 13.0f, 13.0f, &pageTitleText, MENU_TEXT_CENTER, 0.0f);
-}
-
-typedef struct FooterItem {
-    int icon; // 0: the arrows, -1: START
-    const char* text;
-} FooterItem;
-
-static void drawFooter(const FooterItem* items) {
-    f32 x = 196.0f;
-    int i;
-
-    screenDraw_element(GLYPHS, ELEMENT_FOOTER, LAST_FRAME, 0.0f, 0.0f, 1.0f, 1.0f, COLOR_WHITE);
-    for (i = 0; i < 3; i++) {
-        if (items[i].icon == 0) {
-            screenDraw_icon(GLYPHS, ICON_ARROW_UP, x - 24.0f, 425.0f, 16.0f, 3, COLOR_WHITE);
-            screenDraw_icon(GLYPHS, ICON_ARROW_UP, x - 9.0f, 425.0f, 16.0f, 1, COLOR_WHITE);
-            x += 5.0f;
-        } else if (items[i].icon < 0) {
-            x += menuDraw_text("START", x - 8.0f, 425.0f, 9.0f, &selectedLabelText, MENU_TEXT_LEFT, 0.0f);
-        } else {
-            screenDraw_icon(GLYPHS, items[i].icon, x, 425.0f, 17.0f, 0, COLOR_WHITE);
-            x += 13.0f;
-        }
-        x += menuDraw_text(items[i].text, x, 425.0f, 9.0f, &menuValueText, MENU_TEXT_LEFT, 0.0f) + 22.0f;
-    }
-}
-
-// The help has one or two lines. An orange note below it moves them up.
-static void drawHelp(const char* title, const char* help) {
-    char line[HELP_LENGTH];
-    int lines = 1;
-    int i;
-    f32 y;
-
-    for (i = 0; help[i] != '\0'; i++) {
-        if (help[i] == '\n') {
-            lines++;
-        }
-    }
-    y = (menu.note[0] != '\0' ? 366.0f : 374.0f) - 0.5f * HELP_LINE_PITCH * (lines - 1);
-    screenDraw_rect(193.0f, 316.0f, 250.0f, 30.0f, 0x969BB980);
-    menuDraw_text(title, 320.0f, 331.0f, 12.0f, &helpTitleText, MENU_TEXT_CENTER, 230.0f);
-    for (; lines > 0; lines--) {
-        for (i = 0; *help != '\0' && *help != '\n'; i++) {
-            line[i] = *help++;
-        }
-        line[i] = '\0';
-        help++;
-        menuDraw_text(line, 320.0f, y, 11.0f, &helpText, MENU_TEXT_CENTER, HELP_WIDTH);
-        y += HELP_LINE_PITCH;
-    }
-    if (menu.note[0] != '\0') {
-        menuDraw_text(menu.note, 320.0f, 391.0f, 10.0f, &selectedLabelText, MENU_TEXT_CENTER, HELP_WIDTH);
-    }
-}
-
 static void drawChoices(f32 y, const char* const* names, int count, int chosen, BOOL isEmpty) {
     static const f32 pillWidths[MOD_MOST_CHOICES + 1] = { 0.0f, 200.0f, 124.0f, 106.0f, 78.0f, 62.0f, 44.0f, 44.0f };
     f32 slotWidth = OPTIONS_WIDTH / count;
@@ -627,7 +547,7 @@ static void drawRow(int row) {
     } else {
         name = getPresetName(row);
     }
-    menuDraw_text(name, 72.0f, y, 11.5f, isSelected ? &selectedLabelText : &labelText, MENU_TEXT_LEFT, 118.0f);
+    menuDraw_text(name, 72.0f, y, 11.5f, isSelected ? &menuSelectedText : &labelText, MENU_TEXT_LEFT, 118.0f);
 
     if (menu.page == MOD_PAGE_PRESETS) {
         drawPresetsRow(row, y);
@@ -649,14 +569,14 @@ static void drawPresetsHelp(void) {
         title = getPresetName(menu.row);
         if (!mods_isPresetSaved((MOD_PRESET)menu.row)) {
             menu.note[0] = '\0';
-            drawHelp(title, "Empty. Pick SAVE to keep your setup here.");
+            menuFrame_drawHelp(title, "Empty. Pick SAVE to keep your setup here.", menu.note);
             return;
         }
         settings = mods_getPreset((MOD_PRESET)menu.row);
         describeSettings(help, settings);
     }
     modCodes_make(settings, append(menu.note, "Code  "));
-    drawHelp(title, menu.message != NULL ? menu.message : help);
+    menuFrame_drawHelp(title, menu.message != NULL ? menu.message : help, menu.note);
 }
 
 static void drawModHelp(void) {
@@ -675,22 +595,22 @@ static void drawModHelp(void) {
     } else {
         append(help, modTexts[mod].help[modSettings[mod]]);
     }
-    drawHelp(modTexts[mod].name, help);
+    menuFrame_drawHelp(modTexts[mod].name, help, menu.note);
 }
 
 static void drawPage(void) {
-    static const FooterItem footer[] = { { 0, "Change" }, { ICON_A, "Select" }, { ICON_B, "Back" } };
+    static const FooterItem footer[] = { { FOOTER_ARROWS, "Change" }, { FOOTER_A, "Select" }, { FOOTER_B, "Back" } };
     int rows = getRowCount();
     int i;
 
-    drawHeader(modPages[menu.page].name, modPages[menu.page].icon);
+    menuFrame_drawHeader(modPages[menu.page].name, modPages[menu.page].icon);
     screenDraw_icon(GLYPHS, ICON_L, 40.0f, 15.0f, 24.0f, 0, COLOR_WHITE);
     screenDraw_icon(GLYPHS, ICON_R, 600.0f, 15.0f, 24.0f, 0, COLOR_WHITE);
     screenDraw_element(GLYPHS, ELEMENT_RULES_PANEL, LAST_FRAME, PANEL_X, PANEL_Y, 1.0f, (rows * ROW_PITCH + 10.0f) / PANEL_ELEMENT_HEIGHT, COLOR_WHITE);
     for (i = 0; i < rows; i++) {
         drawRow(i);
     }
-    drawFooter(footer);
+    menuFrame_drawFooter(footer, ARRAY_COUNT(footer));
     if (menu.page == MOD_PAGE_PRESETS) {
         drawPresetsHelp();
     } else {
@@ -699,15 +619,15 @@ static void drawPage(void) {
 }
 
 static void drawKeyboardView(void) {
-    static const FooterItem footer[] = { { ICON_A, "Type" }, { ICON_B, "Delete" }, { -1, "Done" } };
+    static const FooterItem footer[] = { { FOOTER_A, "Type" }, { FOOTER_B, "Delete" }, { FOOTER_START, "Done" } };
 
-    drawHeader(menu.keyboard == MENU_KEYBOARD_NAME ? "Name Your Preset" : "Enter a Code", modPages[MOD_PAGE_PRESETS].icon);
+    menuFrame_drawHeader(menu.keyboard == MENU_KEYBOARD_NAME ? "Name Your Preset" : "Enter a Code", modPages[MOD_PAGE_PRESETS].icon);
     menuKeyboard_draw();
-    drawFooter(footer);
+    menuFrame_drawFooter(footer, ARRAY_COUNT(footer));
     if (menu.keyboard == MENU_KEYBOARD_NAME) {
-        drawHelp("Name", "Your setup is saved under this name.");
+        menuFrame_drawHelp("Name", "Your setup is saved under this name.", menu.note);
     } else {
-        drawHelp("Code", "Type a code to load the setup behind it.");
+        menuFrame_drawHelp("Code", "Type a code to load the setup behind it.", menu.note);
     }
 }
 
@@ -757,7 +677,7 @@ static void updateBackgroundTask(void) {
     if (currentDrawingItem->state != (menu.view == MODS_VIEW_HOME)) {
         removeGraphicsElementFromScene(currentDrawingItem);
         currentDrawingItem->state = menu.view == MODS_VIEW_HOME;
-        addGraphicsElementToScene(currentDrawingItem, currentDrawingItem->state ? homeBackground : pageBackground);
+        addGraphicsElementToScene(currentDrawingItem, currentDrawingItem->state ? homeBackground : menuFrame_background);
     }
 }
 
