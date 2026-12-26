@@ -12,6 +12,7 @@
 #include "string.h"
 #include "main/system/system_state.h"
 #include "main/mcard/mcard.h"
+#include "main/mods/always_on.h"
 #include "main/team_management/team_state.h"
 
 #define ROSTER_SLOT_EMPTY DEMO_VALUE(-1, 0x36)
@@ -106,6 +107,7 @@ void applyLoadedSaveData(u8 mode, u8 slotIdx) {
         g_d_GameSettings.loadingTipsShown = save->options.loadingTipsShown;
         memcpy(g_SaveMirror.wasMvp, table0, sizeof(g_SaveMirror.wasMvp));
         memcpy(g_SaveMirror.practiceLevelCompleted, table1, sizeof(g_SaveMirror.practiceLevelCompleted));
+        mods_unlockEverything();
     }
     if (mode & SAVE_BLOCK_CHALLENGE) {
         if (slotIdx != SAVE_SLOT_ALL) {

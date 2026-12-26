@@ -14,6 +14,7 @@
 #include "main/system/system_state.h"
 #include "main/file/character_files.h"
 #include "main/mcard/save.h"
+#include "main/mods/always_on.h"
 #include "main/sound/sound_setup.h"
 #include "main/system/controller_init.h"
 #include "main/team_management/character_tables.h"
@@ -74,7 +75,9 @@ void menuRel_startScreenDispatch(void) {
     case MENU_ENTRY_UNUSED_8:
         break;
     case MENU_ENTRY_BOOT:
-        changeScreenVariables(MENU_SCREEN_TITLE);
+        mods_skipCardCheck();
+        mods_unlockEverything();
+        changeScreenVariables(MENU_SCREEN_MAIN_MENU);
         break;
     default:
         break;

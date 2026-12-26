@@ -1,5 +1,6 @@
 #include "menus/main_menu/progressive_scan.h"
 #include "main/mcard/mcard_message_box.h"
+#include "main/mods/always_on.h"
 #include "main/system/video_rate.h"
 #include "menus/system/menu_screen.h"
 #define REP_HEADER_DATA_FN getRepHeaderData_menus_progressive_scan
@@ -96,7 +97,9 @@ void progressiveScanScreen(void) {
     case PROGRESSIVE_STATE_WAIT_CLOSE:
         switch (cardCheck.result) {
         case MCARD_ANSWER_YES:
-            changeScreenVariables(MENU_SCREEN_TITLE);
+            mods_skipCardCheck();
+            mods_unlockEverything();
+            changeScreenVariables(MENU_SCREEN_MAIN_MENU);
 #if VERSION >= VERSION_US
             messageBox_setAutoConfirm(-1);
 #endif
