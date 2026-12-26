@@ -1,6 +1,7 @@
 #include "game/mods/match_mods.h"
 #include "game/baserunning/runner.h"
 #include "game/batting/batter_types.h"
+#include "game/match_setup/character_constants.h"
 #include "game/match_setup/game_logic_types.h"
 #include "game/match_setup/gameplay_tables.h"
 #include "game/match_setup/star_power_costs.h"
@@ -14,6 +15,7 @@
 #include "main/team_management/roster_data.h"
 
 #define MOST_TEAM_STARS 5
+#define MONTY_EXTRA_SPEED 10 // his usual speed is 60
 #define PITCH_CLOCK_FRAMES (10 * 60)
 
 // BattingAngleRanges: which way the stick is held, and the swing frames that hit the ball the other way.
@@ -37,6 +39,16 @@ static void setBattingAngle(int side, int charge, int frame, int angle) {
 }
 
 // Slice hits come from swings at the edge of the timing window. Their angles become foul.
+// Red Toad has the longest bat reach of the Toads, but the smallest hitbox in the field.
+static void giveToadsTheSameReach(void) {
+    int i;
+
+    for (i = CHAR_ID_TOAD_BLUE; i <= CHAR_ID_TOAD_PURPLE; i++) {
+        BatterHitbox[i] = BatterHitbox[CHAR_ID_TOAD_RED];
+    }
+    FielderHitboxConsts[CHAR_ID_TOAD_RED] = FielderHitboxConsts[CHAR_ID_TOAD_BLUE];
+}
+
 static void removeSliceHits(BOOL onlyLate) {
     setBattingAngle(0, 1, EARLIEST_SLICE_FRAME, -600);
     setBattingAngle(1, 1, EARLIEST_SLICE_FRAME, -600);
@@ -78,15 +90,28 @@ void mods_changeMatchTables(void) {
     if (MOD_IS(MOD_CHEMISTRY, MOD_CHEMISTRY_EASIER)) {
         chemThresholds[0] = chemThresholds[2] = chemThresholds[3] = 80;
     }
+    if (MOD_ON(MOD_TOADS)) {
+        giveToadsTheSameReach();
+    }
 }
 
-void mods_changeRosterStats(void) {
+static void speedUpMonty(void) {
     int team;
     int i;
 
-    if (!MOD_ON(MOD_RANDOM_STATS) || !isMatch() || g_d_GameSettings.GameModeSelected == GAME_TYPE_CHALLENGE) {
-        return;
+    for (team = 0; team < TEAMS_PER_GAME; team++) {
+        for (i = 0; i < PLAYERS_PER_TEAM; i++) {
+            if (inMemRoster[team][i].stats.CharID == CHAR_ID_MONTY) {
+                inMemRoster[team][i].stats.Speed += MONTY_EXTRA_SPEED;
+            }
+        }
     }
+}
+
+static void randomizeStats(void) {
+    int team;
+    int i;
+
     // The ranges are the ones that the game's own characters cover.
     for (team = 0; team < TEAMS_PER_GAME; team++) {
         for (i = 0; i < PLAYERS_PER_TEAM; i++) {
@@ -104,6 +129,18 @@ void mods_changeRosterStats(void) {
             stats->Curve = RandomInt_Game_Range(30, 80);
             stats->cursedBall = RandomInt_Game_Range(30, 80);
         }
+    }
+}
+
+void mods_changeRosterStats(void) {
+    if (!isMatch()) {
+        return;
+    }
+    if (MOD_ON(MOD_MONTY_SPEED)) {
+        speedUpMonty();
+    }
+    if (MOD_ON(MOD_RANDOM_STATS) && g_d_GameSettings.GameModeSelected != GAME_TYPE_CHALLENGE) {
+        randomizeStats();
     }
 }
 

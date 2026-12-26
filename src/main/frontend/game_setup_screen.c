@@ -1,3 +1,4 @@
+#include "main/mods/innings_picture.h"
 #include "main/frontend/game_setup_screen.h"
 #include "main/system/scene_task_list.h"
 #include "main/ui/ui_records.h"
@@ -677,6 +678,7 @@ void gameSetup_init(void) {
     for (i = 0; i < PAD_MAX_CONTROLLERS; i++) {
         gameSetupScreenState.selected[i] = gameSettings.cursor[i];
     }
+    inningsPicture_update();
     addGraphicsElementToScene((DrawingSceneStruct*)scene, gameSetupUIRecords);
     for (i = 1; i < 5; i++) {
         overrideUIPartTexture(scene, i + 1, 1, EU_VALUE(0x111, US_JP_DEMO(0x110, 0x10C, 0x10B)), i - 1);

@@ -77,6 +77,7 @@ enum {
     MAIN_MENU_OPEN_OPTIONS,
     MAIN_MENU_OPEN_DICTIONARY,
     MAIN_MENU_OPEN_RECORDS,
+    MAIN_MENU_OPEN_MODS,
 };
 
 // The process codes the main menu gives updateCharacterSelectProcessCode.
@@ -98,6 +99,7 @@ enum {
 #endif
     MAIN_MENU_OPTION_RECORDS,
     MAIN_MENU_OPTION_OPTIONS,
+    MAIN_MENU_OPTION_MODS,
     MAIN_MENU_OPTION_COUNT
 };
 
@@ -307,6 +309,9 @@ void mainMenuScreen(void) {
         case MENU_SCREEN_RECORDS:
             mainMenuStep[0] = MAIN_MENU_STEP_SAVE_MEMORY_MARKS;
             return;
+        case MENU_SCREEN_MODS:
+            Static_Stats_Tables.gameSettingsInitialized = 0; // the setup screen starts with the mods' rules
+            /* fallthrough */
         case MENU_SCREEN_OPTIONS:
         case MENU_SCREEN_CAPTAIN_SELECT:
         case MENU_SCREEN_STADIUM_SELECT:
@@ -472,6 +477,9 @@ static inline void selectMode(void) {
     case MAIN_MENU_OPTION_OPTIONS:
         Static_Stats_Tables.mainMenuOptionSelectedIndex = MAIN_MENU_OPTION_OPTIONS;
         break;
+    case MAIN_MENU_OPTION_MODS:
+        Static_Stats_Tables.mainMenuOptionSelectedIndex = MAIN_MENU_OPTION_MODS;
+        break;
     case MAIN_MENU_OPTION_RECORDS:
         Static_Stats_Tables.mainMenuOptionSelectedIndex = MAIN_MENU_OPTION_RECORDS;
         break;
@@ -629,6 +637,12 @@ void mainMenu_update(void) {
             changeScene(SCENE_TRANSITION_FADE_OUT, MENU_SCENE_DURATION);
             menuControlVariables->currentState = MAIN_MENU_OPEN_OPTIONS;
             break;
+        case MAIN_MENU_OPTION_MODS:
+            Static_Stats_Tables.removeMenuBackground = 1;
+            Static_Stats_Tables.removeTeamPanels = 1;
+            changeScene(SCENE_TRANSITION_FADE_OUT, MENU_SCENE_DURATION);
+            menuControlVariables->currentState = MAIN_MENU_OPEN_MODS;
+            break;
         case MAIN_MENU_OPTION_RECORDS:
             Static_Stats_Tables.removeMenuBackground = 1;
             Static_Stats_Tables.removeTeamPanels = 1;
@@ -779,6 +793,11 @@ void mainMenu_update(void) {
         Static_Stats_Tables.removeMenuBackground = 1;
         Static_Stats_Tables.removeTeamPanels = 1;
         menuControlVariables->currentState = MAIN_MENU_CHANGE_SCREEN;
+        break;
+
+    case MAIN_MENU_OPEN_MODS:
+        changeScreenVariables(MENU_SCREEN_MODS);
+        mainMenuStep[0] = MAIN_MENU_STEP_INIT;
         break;
 
     case MAIN_MENU_OPEN_OPTIONS:

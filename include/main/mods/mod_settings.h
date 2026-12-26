@@ -34,6 +34,8 @@ typedef enum _MOD {
     MOD_RANDOM_STATS,  // on or off
     MOD_CHEMISTRY,     // MOD_CHEMISTRY_*
     MOD_CAPTAIN_STARS, // 0: captain star skills, 1: regular ones
+    MOD_MONTY_SPEED,   // Monty Mole's speed. 0: 60, 1: 70
+    MOD_TOADS,         // 0: each its own reach, 1: all the same
     // Stadiums
     MOD_MARIO_STADIUM, // 0: day, 1: night
     MOD_GARDEN_BLOCKS, // MOD_GARDEN_BLOCKS_*
@@ -74,22 +76,32 @@ extern u8 modSettings[MOD_COUNT];
 #define MODS_INNINGS (modSettings[MOD_INNINGS] + 1)
 #define MODS_MOST_INNINGS 9
 #define MODS_MOST_MERCY_RUNS 20
+#define MODS_PRESET_NAME_LENGTH 12
 
 // Changes a mod and puts every mod that can't work with the new choice back to normal.
 void mods_set(MOD mod, u8 choice);
 
+// How many choices the mod has.
+u8 mods_getChoiceCount(MOD mod);
+
 // The first mod that mods_set would put back to normal, or MOD_NONE.
 MOD mods_getConflict(MOD mod, u8 choice);
 
-// Whether a mod is set to something other than the original game's rule.
-BOOL mods_isChanged(MOD mod);
+// The original game's rule.
+u8 mods_getNormalChoice(MOD mod);
+
+// Replaces every setting.
+void mods_loadSettings(const u8* settings);
 
 void mods_loadPreset(MOD_PRESET preset);
 
 // Only the MOD_PRESET_SLOT_* presets can be saved to. They last until the console is turned off.
-void mods_savePreset(MOD_PRESET preset);
+void mods_savePreset(MOD_PRESET preset, const char* name);
 BOOL mods_isPresetSaved(MOD_PRESET preset);
 const u8* mods_getPreset(MOD_PRESET preset);
+
+// The name that a saved slot was given.
+const char* mods_getPresetName(MOD_PRESET preset);
 
 // The game setup screen only has room for 5 choices, normally 1, 3, 5, 7 and 9 innings. The mod's number takes the place
 // of the nearest one: this is that choice (0 to 4), and the number of innings that each choice means.

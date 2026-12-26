@@ -33,9 +33,21 @@ static const ModConflict conflicts[] = {
     { MOD_STAR_PITCH, ANY_CHANGE, MOD_CAPTAIN_STARS, ANY_CHANGE },
     // Nobody throws badly when everyone gets along.
     { MOD_CHEMISTRY, MOD_CHEMISTRY_ALL_GOOD, MOD_BAD_THROWS, ANY_CHANGE },
+    // Random stats replace every speed.
+    { MOD_RANDOM_STATS, ANY_CHANGE, MOD_MONTY_SPEED, ANY_CHANGE },
 };
 
 #define NORMAL_INNINGS (5 - 1)
+
+static const u8 choiceCounts[MOD_COUNT] = {
+    MODS_MOST_INNINGS, MODS_MOST_MERCY_RUNS + 1, 2, 3, 7, 2, 2, 3, // Rules
+    3, 3, 2, 2,                                                    // Batting
+    2, 3, 2, 2,                                                    // Pitching
+    4, 3, 2, 3,                                                    // Fielding
+    2, 4, 2, 2, 2,                                                 // Teams
+    2, 5, 2,                                                       // Stadiums
+    2, 2,                                                          // Extras
+};
 
 // The choices that aren't here are 0.
 static const u8 normalSettings[MOD_COUNT] = {
@@ -56,8 +68,13 @@ static void initCompetitiveSettings(void) {
     competitiveSettings[MOD_DROP_SPOT] = MOD_DROP_SPOT_OFF;
 }
 
-static u8 savedPresets[SAVED_PRESETS][MOD_COUNT];
-static u8 presetSaved[SAVED_PRESETS];
+typedef struct SavedPreset {
+    u8 isSaved;
+    char name[MODS_PRESET_NAME_LENGTH + 1];
+    u8 settings[MOD_COUNT];
+} SavedPreset;
+
+static SavedPreset savedPresets[SAVED_PRESETS];
 
 static BOOL matches(int mod, int choice, int wanted) {
     if (wanted == ANY_CHANGE) {
@@ -107,8 +124,16 @@ void mods_set(MOD mod, u8 choice) {
     modSettings[mod] = choice;
 }
 
-BOOL mods_isChanged(MOD mod) {
-    return modSettings[mod] != normalSettings[mod];
+u8 mods_getChoiceCount(MOD mod) {
+    return choiceCounts[mod];
+}
+
+u8 mods_getNormalChoice(MOD mod) {
+    return normalSettings[mod];
+}
+
+void mods_loadSettings(const u8* settings) {
+    memcpy(modSettings, settings, sizeof(modSettings));
 }
 
 const u8* mods_getPreset(MOD_PRESET preset) {
@@ -119,25 +144,38 @@ const u8* mods_getPreset(MOD_PRESET preset) {
         initCompetitiveSettings();
         return competitiveSettings;
     default:
-        return savedPresets[preset - MOD_PRESET_SLOT_1];
+        return savedPresets[preset - MOD_PRESET_SLOT_1].settings;
     }
 }
 
 BOOL mods_isPresetSaved(MOD_PRESET preset) {
-    return preset < MOD_PRESET_SLOT_1 || presetSaved[preset - MOD_PRESET_SLOT_1];
+    return preset < MOD_PRESET_SLOT_1 || savedPresets[preset - MOD_PRESET_SLOT_1].isSaved;
+}
+
+const char* mods_getPresetName(MOD_PRESET preset) {
+    return savedPresets[preset - MOD_PRESET_SLOT_1].name;
 }
 
 void mods_loadPreset(MOD_PRESET preset) {
     if (mods_isPresetSaved(preset)) {
-        memcpy(modSettings, mods_getPreset(preset), sizeof(modSettings));
+        mods_loadSettings(mods_getPreset(preset));
     }
 }
 
-void mods_savePreset(MOD_PRESET preset) {
-    if (preset >= MOD_PRESET_SLOT_1) {
-        memcpy(savedPresets[preset - MOD_PRESET_SLOT_1], modSettings, sizeof(modSettings));
-        presetSaved[preset - MOD_PRESET_SLOT_1] = TRUE;
+void mods_savePreset(MOD_PRESET preset, const char* name) {
+    SavedPreset* saved;
+    int i;
+
+    if (preset < MOD_PRESET_SLOT_1) {
+        return;
     }
+    saved = &savedPresets[preset - MOD_PRESET_SLOT_1];
+    memcpy(saved->settings, modSettings, sizeof(saved->settings));
+    for (i = 0; i < MODS_PRESET_NAME_LENGTH && name[i] != '\0'; i++) {
+        saved->name[i] = name[i];
+    }
+    saved->name[i] = '\0';
+    saved->isSaved = TRUE;
 }
 
 u8 mods_getMercyRuns(void) {

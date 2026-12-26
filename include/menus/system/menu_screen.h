@@ -8,8 +8,8 @@
 typedef enum _MENU_SCREEN {
     /*  0 */ MENU_SCREEN_NONE,                  // emptyStep
     /*  1 */ MENU_SCREEN_TITLE,                 // titleScreen
-    /*  2 */ MENU_SCREEN_REMOVED_2,             // removedStep: panics "Removed step was called."
-    /*  3 */ MENU_SCREEN_REMOVED_3,             // removedStep
+    /*  2 */ MENU_SCREEN_MODS,                  // modsMenuScreen: a slot that the game doesn't use
+    /*  3 */ MENU_SCREEN_REMOVED_3,             // removedStep: panics "Removed step was called."
     /*  4 */ MENU_SCREEN_EXIT,                  // endStep: ends the menu task
     /*  5 */ MENU_SCREEN_MAIN_MENU,             // mainMenuScreen
     /*  6 */ MENU_SCREEN_OPTIONS,               // optionsScreen

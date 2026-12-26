@@ -1,4 +1,5 @@
 #include "menus/system/yd_step.h"
+#include "menus/mods_menu/mods_menu.h"
 #include "header_rep_data.h"
 #include "main/system/scene_task_list.h"
 #include "Dolphin/os.h"
@@ -23,7 +24,7 @@
 void (*pCurrentScreenControlFunction[])(void) = {
     emptyStep,
     titleScreen,
-    removedStep,
+    modsMenuScreen,
     removedStep,
     endStep,
     mainMenuScreen,
