@@ -14,7 +14,7 @@
 #include "main/system/system_state.h"
 #include "main/file/character_files.h"
 #include "main/mcard/save.h"
-#include "main/mods/always_on.h"
+#include "main/mods/mod_save.h"
 #include "main/sound/sound_setup.h"
 #include "main/system/controller_init.h"
 #include "main/team_management/character_tables.h"
@@ -55,6 +55,10 @@ void menuRel_startInputTasks(void) {
     menuControlVariables->currentScreen = MENU_SCREEN_NONE;
 }
 
+static void openMainMenu(void) {
+    changeScreenVariables(MENU_SCREEN_MAIN_MENU);
+}
+
 // .text:0x00000978 size:0x9C mapped:0x8063FA0C
 void menuRel_startScreenDispatch(void) {
     u8 screen = g_System.menuEntry;
@@ -75,9 +79,7 @@ void menuRel_startScreenDispatch(void) {
     case MENU_ENTRY_UNUSED_8:
         break;
     case MENU_ENTRY_BOOT:
-        mods_skipCardCheck();
-        mods_unlockEverything();
-        changeScreenVariables(MENU_SCREEN_MAIN_MENU);
+        modSave_startLoad(openMainMenu);
         break;
     default:
         break;

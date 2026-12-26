@@ -1,4 +1,6 @@
 #include "menus/mods_menu/mods_menu.h"
+#include "main/mcard/mcard_scene.h"
+#include "main/mods/mod_save.h"
 #include "main/mods/mod_settings.h"
 #include "main/system/input_types.h"
 #include "main/system/scene_task_list.h"
@@ -93,6 +95,8 @@ typedef enum _MODS_STEP {
     MODS_STEP_OPEN,
     MODS_STEP_INPUT,
     MODS_STEP_CHANGE_VIEW, // waits for the screen to be dark
+    MODS_STEP_SAVE,
+    MODS_STEP_WAIT_SAVE,
     MODS_STEP_LEAVE,
 } MODS_STEP;
 
@@ -107,6 +111,7 @@ typedef struct ModsMenu {
     MODS_VIEW view;
     MODS_VIEW nextView;
     MENU_KEYBOARD keyboard;
+    BOOL isLeaving;    // for the main menu, once the save is done
     BOOL isClosing;    // tells the drawing task to end
     int page;          // MOD_PAGE_*
     int row;           // of the page
@@ -331,6 +336,11 @@ static void updatePage(u16 pressed, u16 repeated) {
     }
 }
 
+static void startLeaving(void) {
+    changeScene(SCENE_TRANSITION_FADE_OUT, MENU_SCENE_DURATION);
+    menu.step = MODS_STEP_LEAVE;
+}
+
 static void updateHome(u16 pressed, u16 repeated) {
     if (pressed & INPUT_BUTTON_A) {
         menu.row = 0;
@@ -341,8 +351,12 @@ static void updateHome(u16 pressed, u16 repeated) {
         goToView(MODS_VIEW_PAGE);
     } else if (pressed & INPUT_BUTTON_B) {
         playModsMenuSound(MENU_SFX_CANCEL);
-        changeScene(SCENE_TRANSITION_FADE_OUT, MENU_SCENE_DURATION);
-        menu.step = MODS_STEP_LEAVE;
+        if (modSave_isNeeded()) {
+            menu.isLeaving = TRUE;
+            menu.step = MODS_STEP_SAVE;
+        } else {
+            startLeaving();
+        }
     } else if (repeated & (INPUT_BUTTON_UP | INPUT_BUTTON_DOWN)) {
         movePage((repeated & INPUT_BUTTON_UP) ? -1 : 1);
         menu.buttonFrame = 0;
@@ -357,8 +371,14 @@ static void finishName(void) {
         name = unnamed[menu.row - MOD_PRESET_SLOT_1];
     }
     mods_savePreset((MOD_PRESET)menu.row, name);
-    menu.message = "Saved.";
     menu.view = MODS_VIEW_PAGE;
+    if (modSave_isPossible()) {
+        menu.message = "Saved.";
+        menu.step = MODS_STEP_SAVE;
+    } else {
+        menu.message = "Kept until you turn the console off.";
+        append(menu.note, "There was no memory card to save on.");
+    }
     playModsMenuSound(MENU_SFX_CONFIRM);
 }
 
@@ -763,6 +783,30 @@ void modsMenuScreen(void) {
             clearMessage();
             changeScene(SCENE_TRANSITION_FADE_IN, MENU_SCENE_DURATION);
             menu.step = MODS_STEP_INPUT;
+        }
+        break;
+    case MODS_STEP_SAVE:
+        startMemoryCardTask(0, 0, 0, 0, 1, MCARD_OPERATION_SAVE_OPTIONS, 1, 0, MCARD_DIALOG_OPTIONS);
+        currentDrawingItem->state = 0;
+        menu.step = MODS_STEP_WAIT_SAVE;
+        break;
+    case MODS_STEP_WAIT_SAVE:
+        switch (currentDrawingItem->state) {
+        case 0:
+            break;
+        case MCARD_RESULT_DECLINED:
+            menu.message = NULL; // the player chose to go on without saving
+            /* fall through */
+        case MCARD_RESULT_OK:
+            if (menu.isLeaving) {
+                startLeaving();
+            } else {
+                menu.step = MODS_STEP_INPUT;
+            }
+            break;
+        default:
+            menu.step = MODS_STEP_SAVE;
+            break;
         }
         break;
     case MODS_STEP_LEAVE:

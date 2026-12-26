@@ -1,26 +1,13 @@
 #include "main/mods/always_on.h"
-#include "Dolphin/os.h"
 #include "main/challenge/unlocks.h"
 #include "main/frontend/game_settings_types.h"
-#include "main/mcard/mcard_message_box.h"
 #include "main/mcard/save.h"
-#include "main/sound/sound_setup.h"
-#include "main/system/system_state.h"
 #include "main/team_management/character_tables.h"
 #include "string.h"
 
 #define ALL_MINIGAMES_UNLOCKED 2     // GameInitVariables.minigameUnlockLevel: Star Dash and the Grand Prix
 #define ALL_DIFFICULTIES_UNLOCKED 3  // GameInitVariables.minigameUnlockedDifficulty
 #define CHALLENGE_DIFFICULTIES 4
-
-void mods_skipCardCheck(void) {
-    // The same state as answering "continue without saving". Nothing has been read from the card, so a save now would
-    // write empty Challenge files over the player's own.
-    cardCheck.startupCheckDone = TRUE;
-    cardCheck.cardDeclined = TRUE;
-    g_System.rumbleOn = TRUE;
-    setSoundOutputMode((u8)OSGetSoundMode());
-}
 
 void mods_unlockEverything(void) {
     g_d_GameSettings.minigameUnlockLevel = ALL_MINIGAMES_UNLOCKED;

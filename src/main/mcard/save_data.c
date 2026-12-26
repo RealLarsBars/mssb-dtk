@@ -13,6 +13,7 @@
 #include "main/system/system_state.h"
 #include "main/mcard/mcard.h"
 #include "main/mods/always_on.h"
+#include "main/mods/mod_save.h"
 #include "main/team_management/team_state.h"
 
 #define ROSTER_SLOT_EMPTY DEMO_VALUE(-1, 0x36)
@@ -35,6 +36,7 @@ u32 stampSaveDataCrc(void* buffer, s32 size, u32 arg) {
     SaveChallengeSlot* slot;
     s32 i;
 
+    modSave_store(save);
     for (i = 0; i < 1 + SAVE_CHALLENGE_SLOTS; i++) {
         if (i == 0) {
             save->header.crc = mcardCrc16((u8*)options, sizeof(SaveOptions));

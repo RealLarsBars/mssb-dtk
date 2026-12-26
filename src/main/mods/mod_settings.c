@@ -54,6 +54,15 @@ static const u8 normalSettings[MOD_COUNT] = {
     NORMAL_INNINGS, 0, MOD_EXTRA_INNINGS_NORMAL, MOD_STAR_SKILLS_NORMAL,
 };
 
+// Only ever add to the end.
+const u8 modsByAge[MOD_COUNT] = {
+    MOD_INNINGS, MOD_MERCY, MOD_EXTRA_INNINGS, MOD_STAR_SKILLS, MOD_STARTING_STARS, MOD_CAPTAIN_COST,
+    MOD_STAR_CHANCES, MOD_BATTER_PAUSING, MOD_BATS, MOD_SLICE_HITS, MOD_BUNTING, MOD_STAR_SWING, MOD_STAR_PITCH,
+    MOD_STAMINA, MOD_PITCH_CLOCK, MOD_EEPHUS, MOD_BOBBLES, MOD_BAD_THROWS, MOD_BUNT_DEFENSE, MOD_DROP_SPOT,
+    MOD_RANDOM_STATS, MOD_CHEMISTRY, MOD_CAPTAIN_STARS, MOD_MONTY_SPEED, MOD_TOADS, MOD_MARIO_STADIUM,
+    MOD_GARDEN_BLOCKS, MOD_CASTLE_SHAKE, MOD_REPLAYS, MOD_BALL_TRAIL,
+};
+
 static u8 competitiveSettings[MOD_COUNT];
 
 u8 modSettings[MOD_COUNT] = {
@@ -162,7 +171,7 @@ void mods_loadPreset(MOD_PRESET preset) {
     }
 }
 
-void mods_savePreset(MOD_PRESET preset, const char* name) {
+void mods_storePreset(MOD_PRESET preset, const char* name, const u8* settings) {
     SavedPreset* saved;
     int i;
 
@@ -170,12 +179,16 @@ void mods_savePreset(MOD_PRESET preset, const char* name) {
         return;
     }
     saved = &savedPresets[preset - MOD_PRESET_SLOT_1];
-    memcpy(saved->settings, modSettings, sizeof(saved->settings));
+    memcpy(saved->settings, settings, sizeof(saved->settings));
     for (i = 0; i < MODS_PRESET_NAME_LENGTH && name[i] != '\0'; i++) {
         saved->name[i] = name[i];
     }
     saved->name[i] = '\0';
     saved->isSaved = TRUE;
+}
+
+void mods_savePreset(MOD_PRESET preset, const char* name) {
+    mods_storePreset(preset, name, modSettings);
 }
 
 u8 mods_getMercyRuns(void) {

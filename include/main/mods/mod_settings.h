@@ -71,6 +71,9 @@ typedef enum _MOD_PRESET {
 
 extern u8 modSettings[MOD_COUNT];
 
+// The mods in the order they were made. The save file and the share codes go by it, so both stay good when MOD changes.
+extern const u8 modsByAge[MOD_COUNT];
+
 #define MOD_IS(mod, choice) (modSettings[mod] == (choice))
 #define MOD_ON(mod) (modSettings[mod] != 0)
 #define MODS_INNINGS (modSettings[MOD_INNINGS] + 1)
@@ -95,8 +98,9 @@ void mods_loadSettings(const u8* settings);
 
 void mods_loadPreset(MOD_PRESET preset);
 
-// Only the MOD_PRESET_SLOT_* presets can be saved to. They last until the console is turned off.
+// Only the MOD_PRESET_SLOT_* presets can be saved to. mod_save.h puts them on the memory card.
 void mods_savePreset(MOD_PRESET preset, const char* name);
+void mods_storePreset(MOD_PRESET preset, const char* name, const u8* settings);
 BOOL mods_isPresetSaved(MOD_PRESET preset);
 const u8* mods_getPreset(MOD_PRESET preset);
 

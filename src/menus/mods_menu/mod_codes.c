@@ -3,9 +3,9 @@
 #include "string.h"
 
 // A code is one big number, 5 bits to a character. The first two characters are a check, so that a typing mistake gives
-// an error instead of other settings. The rest holds each mod's distance from its normal choice, with the mods
-// at the end of MOD in the high digits. That keeps old codes good when mods are added at the end: the new ones are
-// normal in them. For the same reason a number in codeRooms must never change once codes are out.
+// an error instead of other settings. The rest holds each mod's distance from its normal choice, with the newest
+// mods of modsByAge in the high digits. That keeps old codes good when mods are added: the new ones are normal in them.
+// For the same reason a number in codeRooms must never change once codes are out.
 
 #define BASE 32
 #define CHECK_LENGTH 2
@@ -37,7 +37,8 @@ static int getCheck(const u8* settings) {
 
     for (i = 0; i < MOD_COUNT; i++) {
         // Mods at their normal choice don't count, for the codes from before a mod was added.
-        int distance = getDistance(i, settings[i]);
+        int mod = modsByAge[i];
+        int distance = getDistance(mod, settings[mod]);
 
         if (distance != 0) {
             check = (check * 37 + i * 53 + distance * 7 + 11) % 1021;
@@ -56,10 +57,11 @@ void modCodes_make(const u8* settings, char* code) {
 
     memset(digits, 0, sizeof(digits));
     for (i = MOD_COUNT - 1; i >= 0; i--) {
-        int carry = getDistance(i, settings[i]);
+        int mod = modsByAge[i];
+        int carry = getDistance(mod, settings[mod]);
 
         for (j = 0; j < NUMBER_LENGTH; j++) {
-            carry += digits[j] * codeRooms[i];
+            carry += digits[j] * codeRooms[mod];
             digits[j] = carry % BASE;
             carry /= BASE;
             if (digits[j] != 0 && length <= j) {
@@ -112,15 +114,16 @@ BOOL modCodes_read(const char* code, u8* settings) {
     }
 
     for (i = 0; i < MOD_COUNT; i++) {
+        int mod = modsByAge[i];
         int rest = 0;
 
         for (j = MOD_CODE_LENGTH - 1; j >= CHECK_LENGTH; j--) {
             rest = rest * BASE + digits[j];
-            digits[j] = rest / codeRooms[i];
-            rest %= codeRooms[i];
+            digits[j] = rest / codeRooms[mod];
+            rest %= codeRooms[mod];
         }
-        result[i] = (rest + mods_getNormalChoice((MOD)i)) % codeRooms[i];
-        if (result[i] >= mods_getChoiceCount((MOD)i)) {
+        result[mod] = (rest + mods_getNormalChoice((MOD)mod)) % codeRooms[mod];
+        if (result[mod] >= mods_getChoiceCount((MOD)mod)) {
             return FALSE;
         }
     }

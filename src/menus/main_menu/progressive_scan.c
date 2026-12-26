@@ -1,6 +1,6 @@
 #include "menus/main_menu/progressive_scan.h"
 #include "main/mcard/mcard_message_box.h"
-#include "main/mods/always_on.h"
+#include "main/mods/mod_save.h"
 #include "main/system/video_rate.h"
 #include "menus/system/menu_screen.h"
 #define REP_HEADER_DATA_FN getRepHeaderData_menus_progressive_scan
@@ -39,6 +39,10 @@ enum {
     PROGRESSIVE_STATE_SAY_OFF = 4,
     PROGRESSIVE_STATE_WAIT_CLOSE = 6
 };
+
+static void openMainMenu(void) {
+    changeScreenVariables(MENU_SCREEN_MAIN_MENU);
+}
 
 // .text:0x000854B0 size:0x18C mapped:0x806C4544
 void progressiveScanScreen(void) {
@@ -97,9 +101,8 @@ void progressiveScanScreen(void) {
     case PROGRESSIVE_STATE_WAIT_CLOSE:
         switch (cardCheck.result) {
         case MCARD_ANSWER_YES:
-            mods_skipCardCheck();
-            mods_unlockEverything();
-            changeScreenVariables(MENU_SCREEN_MAIN_MENU);
+            changeScreenVariables(MENU_SCREEN_NONE);
+            modSave_startLoad(openMainMenu);
 #if VERSION >= VERSION_US
             messageBox_setAutoConfirm(-1);
 #endif
