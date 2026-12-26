@@ -25,7 +25,7 @@ const ModPage modPages[MOD_PAGE_COUNT] = {
       MOD_MARIO_STADIUM - MOD_DUPLICATES },
     { "Stadiums", { "Night games, blocks,", "shaking ground and wind." }, BLUE_TITLE, 287, 34, MOD_PAGE_NO_CHARACTER, 0,
       MOD_MARIO_STADIUM, MOD_REPLAYS - MOD_MARIO_STADIUM },
-    { "Extras", { "Replays and", "ball effects." }, ORANGE_TITLE, 135, 26, 90, 0, MOD_REPLAYS, MOD_COUNT - MOD_REPLAYS },
+    { "Extras", { "Replays, ball trails", "and homer distance." }, ORANGE_TITLE, 135, 26, 90, 0, MOD_REPLAYS, MOD_COUNT - MOD_REPLAYS },
 };
 
 // In the order of MOD. A help text has one or two lines, and each line has to fit the help panel.
@@ -243,4 +243,9 @@ const ModText modTexts[MOD_COUNT] = {
       { "Pitches and hits leave a colored streak\n"
           "behind the ball.",
         "Pitches and hits leave no streak behind the ball." } },
+    { "Homer Distance",
+      { "OFF", "ON" },
+      { "Home runs don't show how far they went.",
+        "After a home run, the screen shows how many feet\n"
+          "from home plate the ball lands." } },
 };

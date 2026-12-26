@@ -15,6 +15,7 @@
 #include "game/batting/at_bat_results.h"
 #include "game/batting/batter_types.h"
 #include "game/match_setup/gameplay_tables.h"
+#include "game/mods/homer_distance.h"
 #include "game/mods/hot_streaks.h"
 #include "game/mods/wind.h"
 #include "game/fielding/fielder_types.h"
@@ -1872,6 +1873,7 @@ void calculateBallVelocityAcceleration(void) {
         }
     }
     mods_blowBall();
+    mods_measureHit();
     estimateAndSetFutureCoords(FUTURE_COORDS_MODE_PREDICTED_SWING);
 }
 

@@ -46,6 +46,7 @@ typedef enum _MOD {
     // Extras
     MOD_REPLAYS,    // 0: on, 1: off
     MOD_BALL_TRAIL, // 0: on, 1: off
+    MOD_HOMER_DISTANCE, // on or off
     MOD_COUNT,
     MOD_NONE = MOD_COUNT
 } MOD;

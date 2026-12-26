@@ -4,6 +4,7 @@
 #include "game/baserunning/runner.h"
 #include "game/baserunning/runner_types.h"
 #include "game/fielding/fielder_types.h"
+#include "game/mods/homer_distance.h"
 #include "game/match_setup/game_logic_types.h"
 #include "game/match_setup/match_flow.h"
 #include "game/minigame/minigame_types.h"
@@ -1869,6 +1870,9 @@ void inGameEventBanner_init(void) {
                     homeRunBannerElements[g_RunningLogic.nOffensivePlayersAtStartOfPlay - 1];
             }
         }
+    }
+    if (scene->eventId == HUD_BANNER_HOME_RUN) {
+        mods_showHomerDistance();
     }
     if (scene->eventId == HUD_BANNER_TOY_FIELD_NEXT_TURN) {
         hudEventBannerRecords[0].tag = 0xE;
