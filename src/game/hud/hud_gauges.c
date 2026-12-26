@@ -7,6 +7,7 @@
 #include "game/challenge/challenge_state.h"
 #include "game/match_setup/game_logic_types.h"
 #include "game/minigame/minigame_types.h"
+#include "game/mods/mod_hud.h"
 #include "game/pitching/pitcher_types.h"
 #include "game/practice/batting_practice.h"
 #include "game/practice/practice_types.h"
@@ -104,6 +105,7 @@ void matchHudDrawingControl(void) {
         if (g_Batter.chemLinksOnBase != 0) {
             insertSceneTask(draw_OnBaseChemLinks, 2);
         }
+        mods_showHud();
     }
     if (g_MatchHudState[MATCH_HUD_STAR_CHANCE] == HUD_OPEN_STATE_REQUESTED && g_GameLogic.framesInGameStatus == 10) {
         insertSceneTask(HUD_initStarChance, 2);

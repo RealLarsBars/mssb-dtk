@@ -15,6 +15,8 @@
 #include "game/batting/at_bat_results.h"
 #include "game/batting/batter_types.h"
 #include "game/match_setup/gameplay_tables.h"
+#include "game/mods/hot_streaks.h"
+#include "game/mods/wind.h"
 #include "game/fielding/fielder_types.h"
 #include "game/hud/match_hud_state.h"
 #include "game/match_setup/character_constants.h"
@@ -250,7 +252,7 @@ void setDefaultInMemBatter(void) {
     g_Batter.frameFullyCharged = FRAMES(ChargePowerConstants[g_Batter.charID][0]);
     g_Batter.frameChargeDownBegins = FRAMES(ChargePowerConstants[g_Batter.charID][1]);
     g_Batter.chargeFrames = 0;
-    g_Batter._76 = 0;
+    g_Batter.hotLevel = mods_getHotLevel();
     g_Batter.chargeStatus = CHARGE_SWING_STAGE_NONE;
     g_Batter.countUpUntilChargeEnables = 0;
     g_Batter.isFullyCharged = false;
@@ -1319,6 +1321,7 @@ void calculateBallHorizontalAngleHit(void) {
     } else if (g_d_GameSettings.GameModeSelected != GAME_TYPE_PRACTICE ||
                g_Practice.selectedPracticeType != PRACTICE_TYPE_FIELDING) {
         g_Ball.Hit_HorizontalAngle = normalizeAngle(horizAngle);
+        mods_aimHotHit();
     }
 }
 
@@ -1576,6 +1579,9 @@ void calculateHorizontalPower(void) {
 
     if (g_Batter.chemLinksOnBase != 0 && charged > 0.0f) {
         power *= chemistryMultipliers.chemBattingMult[g_Batter.chemLinksOnBase - 1];
+    }
+    if (charged > 0.0f) {
+        power *= mods_getHotPower();
     }
 
     if (g_Batter.hitType >= 0) {
@@ -1865,6 +1871,7 @@ void calculateBallVelocityAcceleration(void) {
             g_Ball.physicsSubstruct.acceleration.x = -g_Ball.physicsSubstruct.acceleration.x;
         }
     }
+    mods_blowBall();
     estimateAndSetFutureCoords(FUTURE_COORDS_MODE_PREDICTED_SWING);
 }
 

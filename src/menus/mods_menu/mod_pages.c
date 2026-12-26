@@ -15,7 +15,7 @@ const ModPage modPages[MOD_PAGE_COUNT] = {
     { "Presets", { "Save your setups, load them", "and share them as codes." }, BLUE_TITLE, 50, 25, 74, 50, 0, 0 },
     { "Rules", { "Innings, mercy, star", "skills and pausing." }, ORANGE_TITLE, 31, 38, MOD_PAGE_NO_CHARACTER, 0,
       MOD_INNINGS, MOD_BATS - MOD_INNINGS },
-    { "Batting", { "Bats, slice hits, bunts", "and star swings." }, RED_TITLE, 226, 42, 95, 0, MOD_BATS,
+    { "Batting", { "Bats, slice hits, bunts,", "star swings and streaks." }, RED_TITLE, 226, 42, 95, 0, MOD_BATS,
       MOD_STAR_PITCH - MOD_BATS },
     { "Pitching", { "Stamina, slow pitches,", "star pitches and a clock." }, PURPLE_TITLE, 397, 39, 94, 50, MOD_STAR_PITCH,
       MOD_BOBBLES - MOD_STAR_PITCH },
@@ -23,7 +23,7 @@ const ModPage modPages[MOD_PAGE_COUNT] = {
       MOD_DUPLICATES - MOD_BOBBLES },
     { "Teams", { "Copies, player stats,", "chemistry and captains." }, YELLOW_TITLE, 30, 41, 86, 60, MOD_DUPLICATES,
       MOD_MARIO_STADIUM - MOD_DUPLICATES },
-    { "Stadiums", { "Night games, blocks", "and shaking ground." }, BLUE_TITLE, 287, 34, MOD_PAGE_NO_CHARACTER, 0,
+    { "Stadiums", { "Night games, blocks,", "shaking ground and wind." }, BLUE_TITLE, 287, 34, MOD_PAGE_NO_CHARACTER, 0,
       MOD_MARIO_STADIUM, MOD_REPLAYS - MOD_MARIO_STADIUM },
     { "Extras", { "Replays and", "ball effects." }, ORANGE_TITLE, 135, 26, 90, 0, MOD_REPLAYS, MOD_COUNT - MOD_REPLAYS },
 };
@@ -104,6 +104,11 @@ const ModText modTexts[MOD_COUNT] = {
       { "Every character uses their own star swing.",
         "Every batter gets a random captain's star swing,\n"
           "with a new one each time they come up to bat." } },
+    { "Hot Streaks",
+      { "OFF", "ON" },
+      { "Getting hits doesn't change how a player bats.",
+        "2 hits in a row add 10 percent power to charged swings\n"
+          "and aim others at gaps. 3 hits double it. Outs end it." } },
     // Pitching
     { "Star Pitch",
       { "NORMAL", "RANDOM" },
@@ -221,6 +226,11 @@ const ModText modTexts[MOD_COUNT] = {
           "when a Thwomp hits the ground.",
         "In Bowser's Castle, the screen stays still\n"
           "when a Thwomp hits the ground." } },
+    { "Wind",
+      { "OFF", "ON" },
+      { "There is no wind in any stadium.",
+        "Wind of 5 to 20 mph pushes hit balls. It changes every\n"
+          "inning, and the arrow at the top right shows it." } },
     // Extras
     { "Replays",
       { "ON", "OFF" },

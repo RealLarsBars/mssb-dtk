@@ -28,7 +28,7 @@ static s16 framesOnPitchClock;
 #define NO_PLACED_RUNNER -1
 static s8 placedRunner = NO_PLACED_RUNNER; // roster ID
 
-static BOOL isMatch(void) {
+BOOL mods_isMatch(void) {
     return !g_d_GameSettings.minigamesEnabled && g_d_GameSettings.GameModeSelected != GAME_TYPE_PRACTICE &&
            g_d_GameSettings.GameModeSelected != GAME_TYPE_TOY_FIELD;
 }
@@ -69,7 +69,7 @@ void mods_changeMatchTables(void) {
     int i;
     int j;
 
-    if (!isMatch()) {
+    if (!mods_isMatch()) {
         return;
     }
     if (!MOD_IS(MOD_SLICE_HITS, MOD_SLICE_HITS_NORMAL)) {
@@ -134,7 +134,7 @@ static void randomizeStats(void) {
 }
 
 void mods_changeRosterStats(void) {
-    if (!isMatch()) {
+    if (!mods_isMatch()) {
         return;
     }
     if (MOD_ON(MOD_MONTY_SPEED)) {
@@ -146,7 +146,7 @@ void mods_changeRosterStats(void) {
 }
 
 void mods_setStartingStars(void) {
-    if (!isMatch()) {
+    if (!mods_isMatch()) {
         return;
     }
     if (MOD_IS(MOD_STAR_SKILLS, MOD_STAR_SKILLS_UNLIMITED)) {
@@ -158,13 +158,13 @@ void mods_setStartingStars(void) {
 
 void mods_startPitch(void) {
     framesOnPitchClock = 0;
-    if (isMatch() && MOD_IS(MOD_STAR_SKILLS, MOD_STAR_SKILLS_UNLIMITED) && inningSetting.starSkillsSetting != 0) {
+    if (mods_isMatch() && MOD_IS(MOD_STAR_SKILLS, MOD_STAR_SKILLS_UNLIMITED) && inningSetting.starSkillsSetting != 0) {
         g_GameLogic.TeamStars[0] = g_GameLogic.TeamStars[1] = MOST_TEAM_STARS;
     }
 }
 
 BOOL mods_isPitchClockUp(void) {
-    if (!MOD_ON(MOD_PITCH_CLOCK) || !isMatch()) {
+    if (!MOD_ON(MOD_PITCH_CLOCK) || !mods_isMatch()) {
         return FALSE;
     }
     if (framesOnPitchClock < PITCH_CLOCK_FRAMES) {
@@ -176,7 +176,7 @@ BOOL mods_isPitchClockUp(void) {
 }
 
 BOOL mods_isEephus(void) {
-    return MOD_ON(MOD_EEPHUS) && isMatch() && g_Pitcher.AIInd == 0 && g_Pitcher.starPitchType == CAPTAIN_STAR_TYPE_NONE &&
+    return MOD_ON(MOD_EEPHUS) && mods_isMatch() && g_Pitcher.AIInd == 0 && g_Pitcher.starPitchType == CAPTAIN_STAR_TYPE_NONE &&
            g_Pitcher.nonCaptainStarPitchTriggeredType == 0 &&
            (g_Controls[g_GameLogic.teamPort[g_GameLogic.teamFielding]].buttonInput & INPUT_BUTTON_UP);
 }
@@ -203,7 +203,7 @@ void mods_placeExtraInningRunner(void) {
     int slot;
 
     placedRunner = NO_PLACED_RUNNER;
-    if (!MOD_IS(MOD_EXTRA_INNINGS, MOD_EXTRA_INNINGS_RUNNER) || !isMatch() || g_Scores.Inning <= g_Scores.inningLimit) {
+    if (!MOD_IS(MOD_EXTRA_INNINGS, MOD_EXTRA_INNINGS_RUNNER) || !mods_isMatch() || g_Scores.Inning <= g_Scores.inningLimit) {
         return;
     }
     // The player who bats before the first batter of the inning, so that they aren't needed at bat soon.

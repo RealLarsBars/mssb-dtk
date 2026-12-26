@@ -40,7 +40,7 @@ typedef struct _InMemBatterType {
     /*0x70*/ s16 frameFullyCharged;
     /*0x72*/ s16 frameChargeDownBegins;
     /*0x74*/ s16 chargeFrames;
-    /*0x76*/ s16 _76; // set to 0 and never read
+    /*0x76*/ s16 hotLevel; // set to 0 and never read by the original game. The Hot Streaks mod uses it
     /*0x78*/ u8 aiControlledInd;
     /*0x79*/ u8 aiLevel;
     /*0x7A*/ u8 easyBatting;

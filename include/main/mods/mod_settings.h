@@ -20,6 +20,7 @@ typedef enum _MOD {
     MOD_SLICE_HITS,   // MOD_SLICE_HITS_*
     MOD_BUNTING,      // 0: on, 1: off
     MOD_STAR_SWING,   // 0: normal, 1: random
+    MOD_HOT_STREAKS,  // on or off
     // Pitching
     MOD_STAR_PITCH,  // 0: normal, 1: random
     MOD_STAMINA,     // MOD_STAMINA_*
@@ -41,6 +42,7 @@ typedef enum _MOD {
     MOD_MARIO_STADIUM, // 0: day, 1: night
     MOD_GARDEN_BLOCKS, // MOD_GARDEN_BLOCKS_*
     MOD_CASTLE_SHAKE,  // 0: on, 1: off
+    MOD_WIND,          // on or off
     // Extras
     MOD_REPLAYS,    // 0: on, 1: off
     MOD_BALL_TRAIL, // 0: on, 1: off

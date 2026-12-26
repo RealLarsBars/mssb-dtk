@@ -67,7 +67,9 @@
 #include "game/match_setup/gameplay_tables.h"
 #include "game/match_setup/match_loading.h"
 #include "main/ui/match_transition.h"
+#include "game/mods/hot_streaks.h"
 #include "game/mods/match_mods.h"
+#include "game/mods/wind.h"
 
 
 // Lockout frames at the start of an at-bat, counted down in atBatScreen (set when a new at-bat or inning starts)
@@ -244,6 +246,8 @@ void initializeGame(void) {
     g_GameLogic.TeamStars[1] = 5;
 #endif
     mods_setStartingStars();
+    mods_resetHotStreaks();
+    mods_startWind();
     if (inningSetting.starSkillsSetting == 0) {
         g_GameLogic.TeamStars[0] = 0;
         g_GameLogic.TeamStars[1] = 0;

@@ -5,6 +5,9 @@
 
 #define EEPHUS_PITCH_SPEED 65
 
+// Whether this is a baseball game, and not a minigame, practice or Toy Field.
+BOOL mods_isMatch(void);
+
 // Changes the tables that some mods work through. This file is loaded again for each match, so they start out normal.
 void mods_changeMatchTables(void);
 

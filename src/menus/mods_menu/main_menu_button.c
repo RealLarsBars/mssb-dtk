@@ -34,7 +34,7 @@ static void drawTask(void) {
         removeCurrentDrawingItem();
         return;
     }
-    menuDraw_begin();
+    screenDraw_begin(MENU_DRAW_LAYER);
 
     fade = UI_FRAME_NUMBER(UI_RECORD(mainMenuScene, REC_MAIN_MENU_BUTTONS)->frame);
     fade = fade <= FADE_START ? 0 : fade >= FADE_END ? 255 : (fade - FADE_START) * 255 / (FADE_END - FADE_START);
@@ -54,7 +54,7 @@ void mainMenuMods_start(MenuScene* scene) {
     mods_updateVariantChemistry();
     menuDraw_init();
     UI_RECORD(scene, REC_MAIN_MENU_LABEL + MAIN_MENU_MODS_ROW)->rgba = COLOR_ALPHA(COLOR_WHITE, 0);
-    insertSceneTask(drawTask, MENU_DRAW_PRIORITY);
+    insertSceneTask(drawTask, SCREEN_DRAW_PRIORITY);
 }
 
 void mainMenuMods_stop(void) {

@@ -15,11 +15,11 @@
 // How many choices a code has room for, per mod: the ones there are now, and some to grow.
 static const u8 codeRooms[MOD_COUNT] = {
     9, 21, 3, 3, 7, 2, 2, 3, // Rules
-    3, 3, 2, 3,              // Batting
+    3, 3, 2, 3, 2,           // Batting
     3, 3, 2, 2,              // Pitching
     4, 3, 2, 3,              // Fielding
     2, 2, 5, 2, 2, 2,        // Teams
-    2, 5, 2,                 // Stadiums
+    2, 5, 2, 2,              // Stadiums
     2, 2,                    // Extras
 };
 

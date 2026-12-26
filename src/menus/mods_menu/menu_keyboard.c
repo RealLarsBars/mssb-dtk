@@ -173,7 +173,7 @@ static void drawField(void) {
     }
     width = menuDraw_text(shown, 320.0f, FIELD_Y, 14.0f, &fieldText, MENU_TEXT_CENTER, 340.0f);
     if (keyboard.frame % BLINK_FRAMES < BLINK_FRAMES / 2 && keyboard.length < getMostCharacters()) {
-        menuDraw_rect(320.0f + 0.5f * width + 3.0f, FIELD_Y - 9.0f, 2.0f, 18.0f, 0xFFB03CFF);
+        screenDraw_rect(320.0f + 0.5f * width + 3.0f, FIELD_Y - 9.0f, 2.0f, 18.0f, 0xFFB03CFF);
     }
 }
 

@@ -433,9 +433,9 @@ void modsMenu_drawButtonName(const char* name, int row, int frame, u8 alpha) {
     } else {
         y -= 3.0f * (NAME_LOOP_FRAMES - frame) / (NAME_LOOP_FRAMES - NAME_UP_FRAME);
     }
-    menuDraw_setAlpha(alpha * (153 + (int)(51.0f * growth)) / 255);
+    screenDraw_setAlpha(alpha * (153 + (int)(51.0f * growth)) / 255);
     menuDraw_text(name, BUTTON_CENTER_X, y, 12.5f * (1.0f + 0.15f * growth), &buttonText, MENU_TEXT_CENTER, 0.0f);
-    menuDraw_setAlpha(255);
+    screenDraw_setAlpha(255);
 }
 
 static void drawButton(int i, const char* name) {
@@ -443,15 +443,15 @@ static void drawButton(int i, const char* name) {
     BOOL isSelected = i == menu.page;
 
     if (isSelected) {
-        menuDraw_element(PICTURES, ELEMENT_SELECTED_BUTTON, menu.buttonFrame, 34.0f, y + 1.0f, 1.0f, COLOR_WHITE);
+        screenDraw_element(PICTURES, ELEMENT_SELECTED_BUTTON, menu.buttonFrame, 34.0f, y + 1.0f, 1.0f, 1.0f, COLOR_WHITE);
     } else {
-        menuDraw_element(PICTURES, ELEMENT_BUTTON, 0, 41.0f, y, 1.0f, COLOR_WHITE);
+        screenDraw_element(PICTURES, ELEMENT_BUTTON, 0, 41.0f, y, 1.0f, 1.0f, COLOR_WHITE);
     }
     modsMenu_drawButtonName(name, i, isSelected ? menu.nameFrame : 0, 255);
 }
 
 void modsMenu_drawPreview(const ModPage* page, u8 alpha) {
-    static const MenuPicturePart backdropPart = { 90, 0, 498, 209 };
+    static const PicturePart backdropPart = { 90, 0, 498, 209 };
     MenuTextStyle titleText;
     int i;
 
@@ -459,33 +459,33 @@ void modsMenu_drawPreview(const ModPage* page, u8 alpha) {
     titleText.bottom = page->bottomColor;
     titleText.isSlanted = titleText.hasOutline = TRUE;
 
-    menuDraw_setAlpha(alpha);
-    menuDraw_icon(GLYPHS, page->icon, PREVIEW_X + 27.0f, PREVIEW_Y + 20.0f, 18.0f, 0, page->bottomColor);
+    screenDraw_setAlpha(alpha);
+    screenDraw_icon(GLYPHS, page->icon, PREVIEW_X + 27.0f, PREVIEW_Y + 20.0f, 18.0f, 0, page->bottomColor);
     menuDraw_text(page->name, PREVIEW_X + 182.0f, PREVIEW_Y + 20.0f, 14.0f, &titleText, MENU_TEXT_CENTER, 0.0f);
-    menuDraw_picturePart(PICTURES, page->backdrop, &backdropPart, PREVIEW_X + 14.0f, PREVIEW_Y + 40.0f, 326.0f, 167.0f,
+    screenDraw_picturePart(PICTURES, page->backdrop, &backdropPart, PREVIEW_X + 14.0f, PREVIEW_Y + 40.0f, 326.0f, 167.0f,
                          COLOR_WHITE);
     if (page->character != MOD_PAGE_NO_CHARACTER) {
-        menuDraw_picture(PICTURES, page->character, PREVIEW_X + 14.0f + page->characterX, PREVIEW_Y + 40.0f, 218.0f, 167.0f,
+        screenDraw_picture(PICTURES, page->character, PREVIEW_X + 14.0f + page->characterX, PREVIEW_Y + 40.0f, 218.0f, 167.0f,
                          COLOR_WHITE);
     }
     for (i = 0; i < ARRAY_COUNT(page->about); i++) {
         menuDraw_text(page->about[i], PREVIEW_X + 178.0f, PREVIEW_Y + 246.0f + 18.0f * i, 10.5f, &aboutText,
                       MENU_TEXT_CENTER, 310.0f);
     }
-    menuDraw_setAlpha(255);
+    screenDraw_setAlpha(255);
 }
 
 static void drawHome(void) {
     int i;
 
-    menuDraw_rect(623.0f, 0.0f, 1.0f, 448.0f, 0xFFFFFF80);
-    menuDraw_rect(0.0f, 35.0f, 640.0f, 1.0f, 0xFFFFFF80);
-    menuDraw_rect(4.0f, 0.0f, 1.0f, 448.0f, 0xFFFFFF80);
-    menuDraw_element(PICTURES, ELEMENT_BUTTON_SHADE, LAST_FRAME, 5.0f, 77.0f, 1.0f, 0x000000FF);
-    menuDraw_rect(5.0f, 77.0f, 25.0f, 333.0f, 0xFFFFFF33);
-    menuDraw_picture(PICTURES, PICTURE_FRAME, 262.0f, 93.0f, 357.0f, 302.0f, 0xFFFFFFBF);
-    menuDraw_picture(PICTURES, PICTURE_SIDE_TITLE, 8.0f, 109.0f, 20.0f, 270.0f, COLOR_WHITE);
-    menuDraw_picture(PICTURES, PICTURE_TAB, 462.0f, 16.0f, 185.0f, 30.0f, COLOR_WHITE);
+    screenDraw_rect(623.0f, 0.0f, 1.0f, 448.0f, 0xFFFFFF80);
+    screenDraw_rect(0.0f, 35.0f, 640.0f, 1.0f, 0xFFFFFF80);
+    screenDraw_rect(4.0f, 0.0f, 1.0f, 448.0f, 0xFFFFFF80);
+    screenDraw_element(PICTURES, ELEMENT_BUTTON_SHADE, LAST_FRAME, 5.0f, 77.0f, 1.0f, 1.0f, 0x000000FF);
+    screenDraw_rect(5.0f, 77.0f, 25.0f, 333.0f, 0xFFFFFF33);
+    screenDraw_picture(PICTURES, PICTURE_FRAME, 262.0f, 93.0f, 357.0f, 302.0f, 0xFFFFFFBF);
+    screenDraw_picture(PICTURES, PICTURE_SIDE_TITLE, 8.0f, 109.0f, 20.0f, 270.0f, COLOR_WHITE);
+    screenDraw_picture(PICTURES, PICTURE_TAB, 462.0f, 16.0f, 185.0f, 30.0f, COLOR_WHITE);
     menuDraw_text("Mods", 482.0f, 30.0f, 12.0f, &tabText, MENU_TEXT_LEFT, 0.0f);
     for (i = 0; i < MOD_PAGE_COUNT; i++) {
         drawButton(i, modPages[i].name);
@@ -497,8 +497,8 @@ static void drawHome(void) {
 static void drawHeader(const char* title, int icon) {
     f32 width = menuDraw_textWidth(title, 13.0f, &pageTitleText);
 
-    menuDraw_element(GLYPHS, ELEMENT_HEADER_BAR, 0, 0.0f, 11.0f, 1.0f, COLOR_WHITE);
-    menuDraw_icon(GLYPHS, icon, 312.0f - 0.5f * width, 13.0f, 17.0f, 0, COLOR_WHITE);
+    screenDraw_element(GLYPHS, ELEMENT_HEADER_BAR, 0, 0.0f, 11.0f, 1.0f, 1.0f, COLOR_WHITE);
+    screenDraw_icon(GLYPHS, icon, 312.0f - 0.5f * width, 13.0f, 17.0f, 0, COLOR_WHITE);
     menuDraw_text(title, 330.0f, 13.0f, 13.0f, &pageTitleText, MENU_TEXT_CENTER, 0.0f);
 }
 
@@ -511,16 +511,16 @@ static void drawFooter(const FooterItem* items) {
     f32 x = 196.0f;
     int i;
 
-    menuDraw_element(GLYPHS, ELEMENT_FOOTER, LAST_FRAME, 0.0f, 0.0f, 1.0f, COLOR_WHITE);
+    screenDraw_element(GLYPHS, ELEMENT_FOOTER, LAST_FRAME, 0.0f, 0.0f, 1.0f, 1.0f, COLOR_WHITE);
     for (i = 0; i < 3; i++) {
         if (items[i].icon == 0) {
-            menuDraw_icon(GLYPHS, ICON_ARROW_UP, x - 24.0f, 425.0f, 16.0f, 3, COLOR_WHITE);
-            menuDraw_icon(GLYPHS, ICON_ARROW_UP, x - 9.0f, 425.0f, 16.0f, 1, COLOR_WHITE);
+            screenDraw_icon(GLYPHS, ICON_ARROW_UP, x - 24.0f, 425.0f, 16.0f, 3, COLOR_WHITE);
+            screenDraw_icon(GLYPHS, ICON_ARROW_UP, x - 9.0f, 425.0f, 16.0f, 1, COLOR_WHITE);
             x += 5.0f;
         } else if (items[i].icon < 0) {
             x += menuDraw_text("START", x - 8.0f, 425.0f, 9.0f, &selectedLabelText, MENU_TEXT_LEFT, 0.0f);
         } else {
-            menuDraw_icon(GLYPHS, items[i].icon, x, 425.0f, 17.0f, 0, COLOR_WHITE);
+            screenDraw_icon(GLYPHS, items[i].icon, x, 425.0f, 17.0f, 0, COLOR_WHITE);
             x += 13.0f;
         }
         x += menuDraw_text(items[i].text, x, 425.0f, 9.0f, &menuValueText, MENU_TEXT_LEFT, 0.0f) + 22.0f;
@@ -540,7 +540,7 @@ static void drawHelp(const char* title, const char* help) {
         }
     }
     y = (menu.note[0] != '\0' ? 366.0f : 374.0f) - 0.5f * HELP_LINE_PITCH * (lines - 1);
-    menuDraw_rect(193.0f, 316.0f, 250.0f, 30.0f, 0x969BB980);
+    screenDraw_rect(193.0f, 316.0f, 250.0f, 30.0f, 0x969BB980);
     menuDraw_text(title, 320.0f, 331.0f, 12.0f, &helpTitleText, MENU_TEXT_CENTER, 230.0f);
     for (; lines > 0; lines--) {
         for (i = 0; *help != '\0' && *help != '\n'; i++) {
@@ -580,9 +580,9 @@ static void drawSlider(f32 y, int mod) {
 
     menuDraw_pill(TRACK_X - 5.0f, y, TRACK_WIDTH + 10.0f, 10.0f, 0x0A2250FF);
     menuDraw_orangePill(TRACK_X - 4.0f, y, knobX - TRACK_X + 8.0f, 8.0f);
-    menuDraw_icon(GLYPHS, ICON_DISC, knobX, y, 20.0f, 0, 0x14161EFF);
-    menuDraw_icon(GLYPHS, ICON_DISC, knobX, y, 17.0f, 0, COLOR_WHITE);
-    menuDraw_icon(GLYPHS, ICON_DISC, knobX, y, 9.0f, 0, 0xF08C1EFF);
+    screenDraw_icon(GLYPHS, ICON_DISC, knobX, y, 20.0f, 0, 0x14161EFF);
+    screenDraw_icon(GLYPHS, ICON_DISC, knobX, y, 17.0f, 0, COLOR_WHITE);
+    screenDraw_icon(GLYPHS, ICON_DISC, knobX, y, 9.0f, 0, 0xF08C1EFF);
 
     if (mod == MOD_INNINGS) {
         appendNumber(value, modSettings[mod] + 1);
@@ -616,9 +616,9 @@ static void drawRow(int row) {
     const char* name;
 
     if (isSelected) {
-        menuDraw_rect(OPTIONS_X, y - 13.0f, OPTIONS_WIDTH, 26.0f, 0xFFFFFF6B);
+        screenDraw_rect(OPTIONS_X, y - 13.0f, OPTIONS_WIDTH, 26.0f, 0xFFFFFF6B);
     } else if (row != 0) {
-        menuDraw_rect(OPTIONS_X, y - 15.5f, OPTIONS_WIDTH, 1.0f, 0x14285A59);
+        screenDraw_rect(OPTIONS_X, y - 15.5f, OPTIONS_WIDTH, 1.0f, 0x14285A59);
     }
     if (menu.page != MOD_PAGE_PRESETS) {
         name = modTexts[mod].name;
@@ -684,9 +684,9 @@ static void drawPage(void) {
     int i;
 
     drawHeader(modPages[menu.page].name, modPages[menu.page].icon);
-    menuDraw_icon(GLYPHS, ICON_L, 40.0f, 15.0f, 24.0f, 0, COLOR_WHITE);
-    menuDraw_icon(GLYPHS, ICON_R, 600.0f, 15.0f, 24.0f, 0, COLOR_WHITE);
-    menuDraw_element(GLYPHS, ELEMENT_RULES_PANEL, LAST_FRAME, PANEL_X, PANEL_Y, (rows * ROW_PITCH + 10.0f) / PANEL_ELEMENT_HEIGHT, COLOR_WHITE);
+    screenDraw_icon(GLYPHS, ICON_L, 40.0f, 15.0f, 24.0f, 0, COLOR_WHITE);
+    screenDraw_icon(GLYPHS, ICON_R, 600.0f, 15.0f, 24.0f, 0, COLOR_WHITE);
+    screenDraw_element(GLYPHS, ELEMENT_RULES_PANEL, LAST_FRAME, PANEL_X, PANEL_Y, 1.0f, (rows * ROW_PITCH + 10.0f) / PANEL_ELEMENT_HEIGHT, COLOR_WHITE);
     for (i = 0; i < rows; i++) {
         drawRow(i);
     }
@@ -712,7 +712,7 @@ static void drawKeyboardView(void) {
 }
 
 static void drawMenu(void) {
-    menuDraw_begin();
+    screenDraw_begin(MENU_DRAW_LAYER);
     switch (menu.view) {
     case MODS_VIEW_HOME:
         drawHome();
@@ -782,7 +782,7 @@ void modsMenuScreen(void) {
         memset(&menu, 0, sizeof(menu));
         menuDraw_init();
         insertSceneTask(openBackgroundTask, 0x3000);
-        insertSceneTask(drawTask, MENU_DRAW_PRIORITY);
+        insertSceneTask(drawTask, SCREEN_DRAW_PRIORITY);
         changeScene(SCENE_TRANSITION_FADE_IN, MENU_SCENE_DURATION);
         menu.step = MODS_STEP_INPUT;
         break;

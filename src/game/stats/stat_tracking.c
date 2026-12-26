@@ -27,6 +27,7 @@
 #include "main/frontend/game_settings_types.h"
 #include "main/mods/mod_settings.h"
 #include "game/math/game_math.h"
+#include "game/mods/hot_streaks.h"
 
 // .text:0x0007BC0C size:0x14 mapped:0x806BACA0
 void stats_requestReplay(void) {
@@ -1668,6 +1669,7 @@ void postPlayTrackStats(void) {
     }
     SATURATING_INCREMENT(storedInningInfo.pitching[g_GameLogic.fieldingTeamIsHome].nABs);
     updateStatsBasedOnABResult(g_Batter.rosterID, result, fielder, rbis);
+    mods_recordAtBat(result);
     g_Stats.prevAtBatResult = result;
     if (g_RunningLogic.runnersInScoringPosition != 0) {
         storedInningInfo.lastAtBatHadRunnerInScoringPosition[g_GameLogic.battingTeamIsHome]
