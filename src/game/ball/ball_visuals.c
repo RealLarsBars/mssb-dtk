@@ -37,6 +37,7 @@
 #include "main/graphics/graphic.h"
 #include "main/team_management/character_tables.h"
 #include "main/system/main.h"
+#include "main/mods/mod_settings.h"
 
 
 // One entry of the ball trail table, indexed by trail type. `texture` holds a
@@ -561,6 +562,10 @@ void ballVisuals_updateLandingMarker(void) {
     height = LinearInterpolateToNewRange(g_Ball.framesUntilBallHitsGround, 0.0f, 120.0f, landingMarkerScaleRange[0],
                                          landingMarkerScaleRange[1]);
     baseballCTRLSetScale(height, height, height, index);
+    if (MOD_IS(MOD_DROP_SPOT, MOD_DROP_SPOT_SHADOW)) {
+        model->pos.x = g_Ball.ballPosition.x;
+        model->pos.z = g_Ball.ballPosition.z;
+    }
 }
 
 // .text:0x00069184 size:0x15C mapped:0x806A8218
@@ -1140,6 +1145,9 @@ void setupBallTrailEffect(int type, u16 duration) {
     u8* src;
     int i;
 
+    if (MOD_ON(MOD_BALL_TRAIL)) {
+        return;
+    }
     ballTrailType = type;
     if (type == 10) {
         ballTrailStyles[type].texture =

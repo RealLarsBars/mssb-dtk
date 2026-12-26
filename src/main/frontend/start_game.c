@@ -17,6 +17,7 @@
 #include "main/frontend/menu_header.h"
 #include "main/frontend/game_set_up_step.h"
 #include "main/frontend/menu_numbers.h"
+#include "main/mods/mod_settings.h"
 
 GameSetupScreenState gameSetupScreenState;
 
@@ -58,9 +59,9 @@ void exitGameSettings(void) {
 
         g_d_GameSettings.home_AwaySetting = gameSettings.value[GAME_SETTING_BATTING_ORDER];
         inningSetting.starSkillsSetting = gameSettings.value[GAME_SETTING_STAR_SKILLS];
-        inningSetting.inningCount = gameSettings.value[GAME_SETTING_INNINGS] * 2 + 1;
+        inningSetting.inningCount = mods_getInnings(gameSettings.value[GAME_SETTING_INNINGS]);
         if (gameSettings.value[GAME_SETTING_MERCY]) {
-            inningSetting.runsNeededForMercy = MERCY_RUNS_NEEDED;
+            inningSetting.runsNeededForMercy = mods_getMercyRuns();
         } else {
             inningSetting.runsNeededForMercy = 0;
         }

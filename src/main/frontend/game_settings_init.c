@@ -5,6 +5,7 @@
 #include "main/team_management/roster_data.h"
 #include "game/challenge/challenge_state.h"
 #include "main/frontend/game_settings_screen.h"
+#include "main/mods/mod_settings.h"
 
 #if VERSION >= VERSION_JP // in the demos this is in game_settings_update.c
 u8 lbl_803C5EF8[0xC];
@@ -23,22 +24,22 @@ void initGameSettingsScreenState(void) {
         gameSettings.value[GAME_SETTING_START] = 0;
         gameSettings.prevValue[GAME_SETTING_START] = 0;
         gameSettings.value[GAME_SETTING_BATTING_ORDER] = 1;
-        gameSettings.value[GAME_SETTING_STAR_SKILLS] = 1;
-        gameSettings.value[GAME_SETTING_INNINGS] = 2;
-        gameSettings.value[GAME_SETTING_MERCY] = FALSE;
+        gameSettings.value[GAME_SETTING_STAR_SKILLS] = mods_areStarSkillsOn();
+        gameSettings.value[GAME_SETTING_INNINGS] = mods_getInningsChoice();
+        gameSettings.value[GAME_SETTING_MERCY] = mods_isMercyOn();
         gameSettings.prevValue[GAME_SETTING_BATTING_ORDER] = 1;
-        gameSettings.prevValue[GAME_SETTING_STAR_SKILLS] = 1;
-        gameSettings.prevValue[GAME_SETTING_INNINGS] = 2;
-        gameSettings.prevValue[GAME_SETTING_MERCY] = 0;
+        gameSettings.prevValue[GAME_SETTING_STAR_SKILLS] = mods_areStarSkillsOn();
+        gameSettings.prevValue[GAME_SETTING_INNINGS] = mods_getInningsChoice();
+        gameSettings.prevValue[GAME_SETTING_MERCY] = mods_isMercyOn();
         for (i = 0; i < PAD_MAX_CONTROLLERS; i++) {
             gameSettings.control[i][CONTROL_OPTION_EASY_BATTING] = FALSE;
             gameSettings.control[i][CONTROL_OPTION_AUTO_FIELDING] = FALSE;
             gameSettings.control[i][CONTROL_OPTION_AUTO_RUNNING] = FALSE;
-            gameSettings.control[i][CONTROL_OPTION_DROP_SPOT] = TRUE;
+            gameSettings.control[i][CONTROL_OPTION_DROP_SPOT] = mods_isDropSpotOn();
             gameSettings.prevControl[i][CONTROL_OPTION_EASY_BATTING] = FALSE;
             gameSettings.prevControl[i][CONTROL_OPTION_AUTO_FIELDING] = FALSE;
             gameSettings.prevControl[i][CONTROL_OPTION_AUTO_RUNNING] = FALSE;
-            gameSettings.prevControl[i][CONTROL_OPTION_DROP_SPOT] = TRUE;
+            gameSettings.prevControl[i][CONTROL_OPTION_DROP_SPOT] = mods_isDropSpotOn();
         }
         Static_Stats_Tables.gameSettingsInitialized = TRUE;
     } else {
@@ -59,7 +60,7 @@ void initGameSettingsScreenState(void) {
         gameSettings.value[GAME_SETTING_BATTING_ORDER] = g_d_GameSettings.home_AwaySetting;
         gameSettings.value[GAME_SETTING_STAR_SKILLS] = inningSetting.starSkillsSetting;
         gameSettings.value[GAME_SETTING_INNINGS] = inningSetting.inningCount / 2;
-        if (inningSetting.runsNeededForMercy == MERCY_RUNS_NEEDED) {
+        if (inningSetting.runsNeededForMercy != 0) {
             gameSettings.value[GAME_SETTING_MERCY] = TRUE;
         } else {
             gameSettings.value[GAME_SETTING_MERCY] = FALSE;

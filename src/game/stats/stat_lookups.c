@@ -3,6 +3,7 @@
 #include "game/fielding/fielder_types.h"
 #include "main/team_management/character_tables.h"
 #include "main/team_management/roster_data.h"
+#include "main/mods/mod_settings.h"
 
 
 // .text:0x0006D658 size:0x7C mapped:0x806AC6EC
@@ -16,6 +17,11 @@ int calculateChemistry(int team, E(int, CHAR_ID) charIdA, E(int, CHAR_ID) charId
     }
     if (chem > 100) {
         chem = 100;
+    }
+    if (MOD_IS(MOD_CHEMISTRY, MOD_CHEMISTRY_ALL_GOOD)) {
+        chem = 100;
+    } else if (MOD_IS(MOD_CHEMISTRY, MOD_CHEMISTRY_ALL_BAD)) {
+        chem = 0;
     }
     return chem;
 }
@@ -33,6 +39,9 @@ BOOL checkFieldingStat(int team, int rosterID, E(int, FIELDING_ABILITY) ability)
 
 // .text:0x0006D564 size:0xA0 mapped:0x806AC5F8
 int getAdjustedPitcherStamina(int team, int rosterID, int amount) {
+    if (MOD_IS(MOD_STAMINA, MOD_STAMINA_ENDLESS)) {
+        return pitcherStaminaChangesAndPenalties[0];
+    }
 #if VERSION < VERSION_JP // in the demos stamina never goes down
     if (amount < 0) {
         amount = 0;

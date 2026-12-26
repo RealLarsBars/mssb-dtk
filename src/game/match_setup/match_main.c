@@ -60,6 +60,8 @@
 #include "game/camera/cutscene_state.h"
 #include "HugeAnimStruct.h"
 #include "main/system/system_state.h"
+#include "main/mods/mod_settings.h"
+#include "game/mods/match_mods.h"
 
 CutsceneState cutsceneStateStorage;
 CutsceneState* g_pCutsceneState;
@@ -113,6 +115,7 @@ graphics:
 
 // .text:0x0005AE9C size:0x228 mapped:0x80699F30
 void initMatchSettingsAndStartLoad(void) {
+    mods_changeMatchTables();
     changeScene(SCENE_TRANSITION_RANDOM_OUT, 0);
     g_GameLogic.framesOfExitingToMenu = 0;
     g_SimulationControl.loadStep = 0;
@@ -267,6 +270,9 @@ void initGameState(void) {
     mode = g_d_GameSettings.GameModeSelected;
     g_Scores.inningLimit = inningSetting.inningCount;
     g_Scores.maxNumberOfExtraInnings = DEMO_VALUE(inningSetting.inningCount, inningSetting.inningCount + 3); // the demos have no extra innings
+    if (MOD_IS(MOD_EXTRA_INNINGS, MOD_EXTRA_INNINGS_NO_LIMIT)) {
+        g_Scores.maxNumberOfExtraInnings = U8_MAX;
+    }
     if (mode == GAME_TYPE_DEMO) {
         g_Scores.maxNumberOfExtraInnings = 5;
         g_Scores.inningLimit = 5;

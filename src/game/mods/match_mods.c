@@ -1,0 +1,161 @@
+#include "game/mods/match_mods.h"
+#include "game/baserunning/runner.h"
+#include "game/batting/batter_types.h"
+#include "game/match_setup/game_logic_types.h"
+#include "game/match_setup/gameplay_tables.h"
+#include "game/match_setup/star_power_costs.h"
+#include "game/math/game_math.h"
+#include "game/pitching/pitcher_types.h"
+#include "game/replay/replay_inputs.h"
+#include "main/frontend/game_settings_types.h"
+#include "main/mods/mod_settings.h"
+#include "main/system/input_types.h"
+#include "main/team_management/character_tables.h"
+#include "main/team_management/roster_data.h"
+
+#define MOST_TEAM_STARS 5
+#define PITCH_CLOCK_FRAMES (10 * 60)
+
+// BattingAngleRanges: which way the stick is held, and the swing frames that hit the ball the other way.
+#define EARLIEST_SLICE_FRAME 2
+#define LATEST_SLICE_FRAME 10
+
+static s16 framesOnPitchClock;
+
+static BOOL isMatch(void) {
+    return !g_d_GameSettings.minigamesEnabled && g_d_GameSettings.GameModeSelected != GAME_TYPE_PRACTICE &&
+           g_d_GameSettings.GameModeSelected != GAME_TYPE_TOY_FIELD;
+}
+
+static void setBattingAngle(int side, int charge, int frame, int angle) {
+    int rate;
+
+    for (rate = 0; rate < VIDEO_RATES; rate++) {
+        BattingAngleRanges[rate][side][charge][frame][0] = angle;
+        BattingAngleRanges[rate][side][charge][frame][1] = angle;
+    }
+}
+
+// Slice hits come from swings at the edge of the timing window. Their angles become foul.
+static void removeSliceHits(BOOL onlyLate) {
+    setBattingAngle(0, 1, EARLIEST_SLICE_FRAME, -600);
+    setBattingAngle(1, 1, EARLIEST_SLICE_FRAME, -600);
+    setBattingAngle(2, 1, EARLIEST_SLICE_FRAME, -550);
+    setBattingAngle(2, 0, LATEST_SLICE_FRAME, 700);
+    if (!onlyLate) {
+        setBattingAngle(0, 1, LATEST_SLICE_FRAME, 600);
+        setBattingAngle(1, 1, LATEST_SLICE_FRAME, 700);
+        setBattingAngle(2, 1, LATEST_SLICE_FRAME, 650);
+    }
+}
+
+void mods_changeMatchTables(void) {
+    int i;
+    int j;
+
+    if (!isMatch()) {
+        return;
+    }
+    if (!MOD_IS(MOD_SLICE_HITS, MOD_SLICE_HITS_NORMAL)) {
+        removeSliceHits(MOD_IS(MOD_SLICE_HITS, MOD_SLICE_HITS_NO_LATE));
+    }
+    if (MOD_ON(MOD_CAPTAIN_COST)) {
+        starPowerCosts.nonCaptain_CaptainStarCost = 1;
+    }
+    if (MOD_ON(MOD_STAR_CHANCES)) {
+        starChanceProb[0] = 75;
+    }
+    if (MOD_IS(MOD_BOBBLES, MOD_BOBBLES_LESS)) {
+        for (i = 0; i < 4; i++) {
+            for (j = 0; j < 3; j++) { // the ordinary catches, not the ones off a hard hit
+                bobbleChances_ByClass[0][i][j] = 0;
+            }
+        }
+    }
+    if (!MOD_IS(MOD_BAD_THROWS, MOD_BAD_THROWS_NORMAL)) {
+        badChemistryThrowProb[0] = badChemistryThrowProb[1] = MOD_IS(MOD_BAD_THROWS, MOD_BAD_THROWS_HALF) ? 50 : 100;
+    }
+    if (MOD_IS(MOD_CHEMISTRY, MOD_CHEMISTRY_EASIER)) {
+        chemThresholds[0] = chemThresholds[2] = chemThresholds[3] = 80;
+    }
+}
+
+void mods_changeRosterStats(void) {
+    int team;
+    int i;
+
+    if (!MOD_ON(MOD_RANDOM_STATS) || !isMatch() || g_d_GameSettings.GameModeSelected == GAME_TYPE_CHALLENGE) {
+        return;
+    }
+    // The ranges are the ones that the game's own characters cover.
+    for (team = 0; team < TEAMS_PER_GAME; team++) {
+        for (i = 0; i < PLAYERS_PER_TEAM; i++) {
+            StatTable* stats = &inMemRoster[team][i].stats;
+
+            stats->SlapContactSize = RandomInt_Game_Range(30, 90);
+            stats->ChargeContactSize = RandomInt_Game_Range(10, 45);
+            stats->SlapHitPower = RandomInt_Game_Range(40, 60);
+            stats->ChargeHitPower = RandomInt_Game_Range(20, 95);
+            stats->BuntingContactSize = RandomInt_Game_Range(20, 80);
+            stats->Speed = RandomInt_Game_Range(10, 90);
+            stats->ThrowingArm = RandomInt_Game_Range(30, 90);
+            stats->CurveBallSpeed = RandomInt_Game_Range(110, 140);
+            stats->FastBallSpeed = RandomInt_Game_Range(150, 180);
+            stats->Curve = RandomInt_Game_Range(30, 80);
+            stats->cursedBall = RandomInt_Game_Range(30, 80);
+        }
+    }
+}
+
+void mods_setStartingStars(void) {
+    if (!isMatch()) {
+        return;
+    }
+    if (MOD_IS(MOD_STAR_SKILLS, MOD_STAR_SKILLS_UNLIMITED)) {
+        g_GameLogic.TeamStars[0] = g_GameLogic.TeamStars[1] = MOST_TEAM_STARS;
+    } else if (MOD_ON(MOD_STARTING_STARS)) {
+        g_GameLogic.TeamStars[0] = g_GameLogic.TeamStars[1] = modSettings[MOD_STARTING_STARS] - 1;
+    }
+}
+
+void mods_startPitch(void) {
+    framesOnPitchClock = 0;
+    if (isMatch() && MOD_IS(MOD_STAR_SKILLS, MOD_STAR_SKILLS_UNLIMITED) && inningSetting.starSkillsSetting != 0) {
+        g_GameLogic.TeamStars[0] = g_GameLogic.TeamStars[1] = MOST_TEAM_STARS;
+    }
+}
+
+BOOL mods_isPitchClockUp(void) {
+    if (!MOD_ON(MOD_PITCH_CLOCK) || !isMatch()) {
+        return FALSE;
+    }
+    if (framesOnPitchClock < PITCH_CLOCK_FRAMES) {
+        framesOnPitchClock++;
+        return FALSE;
+    }
+    framesOnPitchClock = 0;
+    return TRUE;
+}
+
+BOOL mods_isEephus(void) {
+    return MOD_ON(MOD_EEPHUS) && isMatch() && g_Pitcher.AIInd == 0 && g_Pitcher.starPitchType == CAPTAIN_STAR_TYPE_NONE &&
+           g_Pitcher.nonCaptainStarPitchTriggeredType == 0 &&
+           (g_Controls[g_GameLogic.teamPort[g_GameLogic.teamFielding]].buttonInput & INPUT_BUTTON_UP);
+}
+
+BOOL mods_canBatterPause(void) {
+    if (MOD_IS(MOD_BATTER_PAUSING, MOD_BATTER_PAUSING_OFF)) {
+        return FALSE;
+    }
+    if (MOD_IS(MOD_BATTER_PAUSING, MOD_BATTER_PAUSING_LIMITED)) {
+        return g_Batter.swingInd == 0 && !(g_Batter.chargeUp > 0.0f) && g_Batter.buntStatus == 0;
+    }
+    return TRUE;
+}
+
+BOOL mods_isBuntDefenseCalled(void) {
+    if (!MOD_ON(MOD_BUNT_DEFENSE) || g_GameLogic.teamIsCPU[g_GameLogic.teamFielding]) {
+        return TRUE;
+    }
+    return (g_Controls[g_GameLogic.teamPort[g_GameLogic.teamFielding]].buttonInput & INPUT_TRIGGER_Z) != 0;
+}

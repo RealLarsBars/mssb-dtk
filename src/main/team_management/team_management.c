@@ -1,4 +1,5 @@
 #define SQRT2_LINKAGE extern // this file's data starts with dolsqrtf2's constants
+#include "main/mods/smart_batting_order.h"
 #include "main/team_management/team_management.h"
 #include "main/challenge/unlocks.h"
 #include "game/math/vec_math.h"
@@ -597,6 +598,8 @@ void initTeamManagementScreen(void) {
         if (g_d_GameSettings.GameModeSelected != GAME_TYPE_CHALLENGE && menuControlVariables->previousScreen == MENU_SCREEN_CHARACTER_SELECT) {
             assignBattingOrder(0);
             assignBattingOrder(1);
+            mods_arrangeBattingOrder(0);
+            mods_arrangeBattingOrder(1);
         } else if (g_d_GameSettings.GameModeSelected == GAME_TYPE_CHALLENGE && g_Challenge.resumeSavedTeams == 0) {
             fillChallengeOpponentRoster();
             assignFieldingPositions(1);

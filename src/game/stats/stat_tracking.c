@@ -25,6 +25,7 @@
 #include "game/challenge/scout_state.h"
 #include "game/challenge/star_mission_data.h"
 #include "main/frontend/game_settings_types.h"
+#include "main/mods/mod_settings.h"
 #include "game/math/game_math.h"
 
 // .text:0x0007BC0C size:0x14 mapped:0x806BACA0
@@ -105,7 +106,8 @@ void initializeStats(void) {
             PitcherStats_P1_P2[team][i].hitsAllowed = 0;
             PitcherStats_P1_P2[team][i].homeRunsAllowed = 0;
             PitcherStats_P1_P2[team][i].pitchesThrown = 0;
-            PitcherStats_P1_P2[team][i].stamina = pitcherStaminaChangesAndPenalties[0];
+            PitcherStats_P1_P2[team][i].stamina =
+                MOD_IS(MOD_STAMINA, MOD_STAMINA_LOW) ? pitcherStaminaChangesAndPenalties[3] : pitcherStaminaChangesAndPenalties[0];
             PitcherStats_P1_P2[team][i].wasPitcher = 0;
             PitcherStats_P1_P2[team][i].wins = 0;
             PitcherStats_P1_P2[team][i].losses = 0;

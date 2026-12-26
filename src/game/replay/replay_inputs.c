@@ -32,6 +32,7 @@
 #include "Dolphin/stl.h"
 #include "musyx/musyx.h"
 #include "main/model/model.h"
+#include "main/mods/mod_settings.h"
 
 
 // Common .bss owned by this TU (0x13748-0x31ACC). MWCC emits common symbols in
@@ -408,7 +409,7 @@ void determineIfReplayShouldPlay(void) {
         }
     }
 
-    if (reason == REPLAY_REASON_NONE) {
+    if (reason == REPLAY_REASON_NONE || MOD_ON(MOD_REPLAYS)) {
         return;
     }
     switch (reason) {

@@ -1,3 +1,4 @@
+#include "main/mods/mod_settings.h"
 #include "main/frontend/game_settings_values.h"
 #include "main/frontend/game_settings_screen.h"
 #include "main/frontend/process_code_update.h"
@@ -156,22 +157,22 @@ void resetGameSettingsToDefaults(void) {
     gameSettings.value[GAME_SETTING_START] = 0;
     gameSettings.prevValue[GAME_SETTING_START] = 0;
     gameSettings.value[GAME_SETTING_BATTING_ORDER] = 1;
-    gameSettings.value[GAME_SETTING_STAR_SKILLS] = 1;
-    gameSettings.value[GAME_SETTING_INNINGS] = 2;
-    gameSettings.value[GAME_SETTING_MERCY] = 0;
+    gameSettings.value[GAME_SETTING_STAR_SKILLS] = mods_areStarSkillsOn();
+    gameSettings.value[GAME_SETTING_INNINGS] = mods_getInningsChoice();
+    gameSettings.value[GAME_SETTING_MERCY] = mods_isMercyOn();
     gameSettings.prevValue[GAME_SETTING_BATTING_ORDER] = 1;
-    gameSettings.prevValue[GAME_SETTING_STAR_SKILLS] = 1;
-    gameSettings.prevValue[GAME_SETTING_INNINGS] = 2;
-    gameSettings.prevValue[GAME_SETTING_MERCY] = 0;
+    gameSettings.prevValue[GAME_SETTING_STAR_SKILLS] = mods_areStarSkillsOn();
+    gameSettings.prevValue[GAME_SETTING_INNINGS] = mods_getInningsChoice();
+    gameSettings.prevValue[GAME_SETTING_MERCY] = mods_isMercyOn();
     for (i = 0; i < PAD_MAX_CONTROLLERS; i++) {
         gameSettings.control[i][CONTROL_OPTION_EASY_BATTING] = 0;
         gameSettings.control[i][CONTROL_OPTION_AUTO_FIELDING] = 0;
         gameSettings.control[i][CONTROL_OPTION_AUTO_RUNNING] = 0;
-        gameSettings.control[i][CONTROL_OPTION_DROP_SPOT] = 1;
+        gameSettings.control[i][CONTROL_OPTION_DROP_SPOT] = mods_isDropSpotOn();
         gameSettings.prevControl[i][CONTROL_OPTION_EASY_BATTING] = 0;
         gameSettings.prevControl[i][CONTROL_OPTION_AUTO_FIELDING] = 0;
         gameSettings.prevControl[i][CONTROL_OPTION_AUTO_RUNNING] = 0;
-        gameSettings.prevControl[i][CONTROL_OPTION_DROP_SPOT] = 1;
+        gameSettings.prevControl[i][CONTROL_OPTION_DROP_SPOT] = mods_isDropSpotOn();
     }
 #if VERSION < VERSION_JP // the demos set the Challenge mode values here, so only until the settings are initialized
     if (g_d_GameSettings.GameModeSelected == GAME_TYPE_CHALLENGE) {

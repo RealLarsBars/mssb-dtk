@@ -48,6 +48,7 @@
 #include "main/system/video_rate.h"
 #include "main/system/sub.h"
 #include "main/model/model.h"
+#include "main/mods/mod_settings.h"
 
 
 /* MWCC emits .bss statics in reverse declaration order: 0x30, 0x34, 0x38. */
@@ -465,7 +466,7 @@ void batterHumanControlled(void) {
             if (!g_Batter.swingInd && g_Batter.chargeStatus == CHARGE_SWING_STAGE_NONE &&
                 g_Batter.buntStatus != BUNT_STATUS_STRIKE && g_Batter.buntStatus != BUNT_STATUS_UNUSED_6) {
                 BOOL buntHeld = FALSE;
-                if (inputs->buttonInput & INPUT_BUTTON_B) {
+                if ((inputs->buttonInput & INPUT_BUTTON_B) && !MOD_ON(MOD_BUNTING)) {
                     buntHeld = TRUE;
                 }
                 if (buntHeld) {
@@ -1122,7 +1123,8 @@ void calculateContactAndHitType(void) {
 
     diff = g_Batter.hitContactPos.x - g_Batter.boxPosition.x;
     
-    if (g_Batter.batterHand != BATTING_HAND_RIGHT) {
+    // The lefty bat isn't an exact mirror of the righty one, so the Bats mod gives everyone the same.
+    if (MOD_IS(MOD_BATS, MOD_BATS_LEFTY) || (g_Batter.batterHand != BATTING_HAND_RIGHT && !MOD_IS(MOD_BATS, MOD_BATS_RIGHTY))) {
         diff = -diff;
     }
     if (diff < 0.0f) {

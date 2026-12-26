@@ -47,6 +47,7 @@
 #include "main/model/stadium_lights.h"
 #include "main/system/main.h"
 #include "main/graphics/shadow_blob.h"
+#include "main/mods/mod_settings.h"
 
 typedef enum _CASTLE_OBJ_TYPE {
     CASTLE_OBJ_LAVA = 0, // also the type of unused objects
@@ -1667,7 +1668,7 @@ void thwomp_screenShake(camera_803c639c_s* cam) {
         return;
     }
     if (startScreenShake) {
-        thwompScreenShakeTimeRemaining = 60;
+        thwompScreenShakeTimeRemaining = MOD_ON(MOD_CASTLE_SHAKE) ? 0 : 60;
         startScreenShake = FALSE;
     }
     if (thwompScreenShakeTimeRemaining == 0) {

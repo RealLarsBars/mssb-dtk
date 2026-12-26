@@ -35,6 +35,7 @@
 #include "game/match_setup/roster_init.h"
 #include "main/sound/sound_setup.h"
 #include "main/team_management/team_management.h"
+#include "game/mods/match_mods.h"
 
 // Common .bss owned by this TU (0x34C90-0x34EF4): the pause menu is the main
 // user of the block, between m_sound.c's commons and g_Practice's.
@@ -167,7 +168,8 @@ void match_checkForPause(void) {
     {
         pauseControl.side = 0;
     } else if (g_GameLogic.teamIsCPU[g_GameLogic.teamBatting] == 0 &&
-               (g_Controls[g_GameLogic.teamPort[g_GameLogic.teamBatting]].newButtonInput & INPUT_BUTTON_START))
+               (g_Controls[g_GameLogic.teamPort[g_GameLogic.teamBatting]].newButtonInput & INPUT_BUTTON_START) &&
+               mods_canBatterPause())
     {
         pauseControl.side = 1;
     } else {

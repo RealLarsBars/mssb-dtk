@@ -47,6 +47,8 @@
 #include "game/hud/match_hud_state.h"
 #include "main/model/character_model.h"
 #include "main/system/video_rate.h"
+#include "main/mods/mod_settings.h"
+#include "game/mods/match_mods.h"
 #include "game/animation/character_anims.h"
 #include "game/match_setup/gameplay_tables.h"
 #include "game/match_setup/character_constants.h"
@@ -457,7 +459,7 @@ void fielding_setStartingCoordinates(int fielderIndex, f32* outX, f32* outZ) {
 
         if (g_Pitcher.pitchTotalTimeCounter > 30) {
             if (fielderIndex == FIELDING_POSITION_FIRST_BASE || fielderIndex == FIELDING_POSITION_THIRD_BASE) {
-                if (g_Batter.buntStatus >= BUNT_STATUS_STARTING && g_Batter.buntStatus <= BUNT_STATUS_STRIKE) {
+                if (g_Batter.buntStatus >= BUNT_STATUS_STARTING && g_Batter.buntStatus <= BUNT_STATUS_STRIKE && mods_isBuntDefenseCalled()) {
                     useBunt = 1;
                 }
             }
@@ -15264,6 +15266,11 @@ void calculateBobble(int fielderIndex) {
         } else {
             fielder->bobble = 0;
         }
+    }
+    if (MOD_IS(MOD_BOBBLES, MOD_BOBBLES_OFF)) {
+        fielder->bobble = 0;
+    } else if (MOD_IS(MOD_BOBBLES, MOD_BOBBLES_ALWAYS)) {
+        fielder->bobble = BOBBLE_HARD_HIT;
     }
 
     g_Ball.hasKnockbackEnergyInd = 0;

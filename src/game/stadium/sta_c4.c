@@ -42,6 +42,7 @@
 #include "game/stadium/sta_c2.h"
 #include "main/graphics/graphic.h"
 #include "main/system/main.h"
+#include "main/mods/mod_settings.h"
 
 // The kinds of block the garden places; `variant` is the kind a block turns
 // into when hit (a mystery block rolls one at load).
@@ -553,6 +554,9 @@ void loadPeachGarden(void** files) {
         for (j = 0; j < GARDEN_BLOCK_COUNT; j++) {
             block->index = j;
             placement = &gardenBlockPlacements[j];
+            if (MOD_ON(MOD_GARDEN_BLOCKS) && placement->type <= GARDEN_BLOCK_MYSTERY) {
+                placement->type = modSettings[MOD_GARDEN_BLOCKS] - MOD_GARDEN_BLOCKS_BRICK;
+            }
             if (placement->type == GARDEN_BLOCK_DEBRIS) {
                 block->type = placement->type;
                 if (firstDebrisObj == 0xFFFF) {

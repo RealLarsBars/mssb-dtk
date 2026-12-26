@@ -33,6 +33,7 @@
 #include "main/system/main.h"
 #include "main/team_management/team_management.h"
 #include "main/ui/spani_default.h"
+#include "main/mods/mod_settings.h"
 #include "menus/stadium_select/stadium_select_ui.h"
 #include "menus/system/menu_boot.h"
 #include "static/menu_control.h"
@@ -540,6 +541,9 @@ void stadiumSelectControls(u8 port) {
 #if VERSION >= VERSION_JP // the demos do not wait for the last step
             } else if (gameSetUpStep.currentCharacterSelectProcess[0] == 0) {
                 g_d_GameSettings.StadiumID = cursorToStadIDMapping[menuCursors.stadium];
+                // The night version is the one that Bob-omb Derby uses.
+                g_d_GameSettings.miniGameStadiumIndicator =
+                    g_d_GameSettings.StadiumID == STADIUM_ID_MARIO_STADIUM && MOD_ON(MOD_MARIO_STADIUM);
                 cssWork.stadiumChosen = TRUE;
                 stadiumLoadQueue_pushLoad();
 #else

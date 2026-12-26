@@ -51,6 +51,7 @@
 #include "game/hud/match_hud_state.h"
 #include "main/system/system_state.h"
 #include "main/system/video_rate.h"
+#include "game/mods/match_mods.h"
 #include "game/minigame/minigame_tables.h"
 #include "game/match_setup/gameplay_tables.h"
 #include "game/animation/animation_dispatch.h"
@@ -451,7 +452,7 @@ void waitingForPitch(void) {
         }
     }
     pitcherMovementOnMound();
-    if (controls->newButtonInput & INPUT_BUTTON_A) {
+    if ((controls->newButtonInput & INPUT_BUTTON_A) || mods_isPitchClockUp()) {
         if (!g_d_GameSettings.minigamesEnabled && (controls->buttonInput & INPUT_TRIGGER_R)) {
             g_Pitcher.starPitchInd = 1;
         }
@@ -1089,6 +1090,9 @@ void adjustPitchCurveSpeedCursedBall(void) {
         if (g_Minigame.GameMode_MiniGame == MINI_GAME_ID_BOBOMB_DERBY ||
             g_Minigame.GameMode_MiniGame == MINI_GAME_ID_BARREL_BATTER) {
             g_Pitcher.pitchSpeed = g_Minigame.minigamePitchSpeedAdjustment;
+        }
+        if (mods_isEephus()) {
+            g_Pitcher.pitchSpeed = EEPHUS_PITCH_SPEED;
         }
         g_Pitcher.calced_cursedBall = cursedBall;
         g_Pitcher.calced_curveControl = curveControl;

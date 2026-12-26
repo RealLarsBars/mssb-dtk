@@ -1,0 +1,107 @@
+#ifndef __MODS_MOD_SETTINGS_H_
+#define __MODS_MOD_SETTINGS_H_
+
+#include "mssbTypes.h"
+
+// The settings of the Mods menu. They live in the DOL, so the menus write them and the match reads them.
+// Every mod has a small number of choices. The menu's names for them are in menus/mods_menu/mod_pages.c, in this order.
+typedef enum _MOD {
+    // Rules
+    MOD_INNINGS,        // the number of innings less 1: 0 to 8
+    MOD_MERCY,          // the lead that ends the game, 0 to 20 runs. 0: never
+    MOD_EXTRA_INNINGS,  // MOD_EXTRA_INNINGS_*
+    MOD_STAR_SKILLS,    // MOD_STAR_SKILLS_*
+    MOD_STARTING_STARS, // 0: from chemistry, else the number of stars plus 1
+    MOD_CAPTAIN_COST,   // the captain star skills of a character who isn't the team's captain. 0: 2 stars, 1: 1 star
+    MOD_STAR_CHANCES,   // 0: normal, 1: more
+    MOD_BATTER_PAUSING, // MOD_BATTER_PAUSING_*
+    // Batting
+    MOD_BATS,         // MOD_BATS_*
+    MOD_SLICE_HITS,   // MOD_SLICE_HITS_*
+    MOD_BUNTING,      // 0: on, 1: off
+    MOD_STAR_SWING,   // 0: normal, 1: random
+    // Pitching
+    MOD_STAR_PITCH,  // 0: normal, 1: random
+    MOD_STAMINA,     // MOD_STAMINA_*
+    MOD_PITCH_CLOCK, // on or off
+    MOD_EEPHUS,      // on or off
+    // Fielding
+    MOD_BOBBLES,      // MOD_BOBBLES_*
+    MOD_BAD_THROWS,   // MOD_BAD_THROWS_*
+    MOD_BUNT_DEFENSE, // 0: normal, 1: only while Z is held
+    MOD_DROP_SPOT,    // MOD_DROP_SPOT_*
+    // Teams
+    MOD_RANDOM_STATS,  // on or off
+    MOD_CHEMISTRY,     // MOD_CHEMISTRY_*
+    MOD_CAPTAIN_STARS, // 0: captain star skills, 1: regular ones
+    // Stadiums
+    MOD_MARIO_STADIUM, // 0: day, 1: night
+    MOD_GARDEN_BLOCKS, // MOD_GARDEN_BLOCKS_*
+    MOD_CASTLE_SHAKE,  // 0: on, 1: off
+    // Extras
+    MOD_REPLAYS,    // 0: on, 1: off
+    MOD_BALL_TRAIL, // 0: on, 1: off
+    MOD_COUNT,
+    MOD_NONE = MOD_COUNT
+} MOD;
+
+enum { MOD_EXTRA_INNINGS_NORMAL, MOD_EXTRA_INNINGS_NO_LIMIT };
+enum { MOD_STAR_SKILLS_OFF, MOD_STAR_SKILLS_NORMAL, MOD_STAR_SKILLS_UNLIMITED };
+enum { MOD_BATTER_PAUSING_ON, MOD_BATTER_PAUSING_LIMITED, MOD_BATTER_PAUSING_OFF };
+enum { MOD_BATS_NORMAL, MOD_BATS_LEFTY, MOD_BATS_RIGHTY };
+enum { MOD_SLICE_HITS_NORMAL, MOD_SLICE_HITS_NO_LATE, MOD_SLICE_HITS_OFF };
+enum { MOD_STAMINA_NORMAL, MOD_STAMINA_LOW, MOD_STAMINA_ENDLESS };
+enum { MOD_BOBBLES_NORMAL, MOD_BOBBLES_LESS, MOD_BOBBLES_OFF, MOD_BOBBLES_ALWAYS };
+enum { MOD_BAD_THROWS_NORMAL, MOD_BAD_THROWS_HALF, MOD_BAD_THROWS_ALWAYS };
+enum { MOD_DROP_SPOT_LANDING, MOD_DROP_SPOT_SHADOW, MOD_DROP_SPOT_OFF };
+enum { MOD_CHEMISTRY_NORMAL, MOD_CHEMISTRY_EASIER, MOD_CHEMISTRY_ALL_GOOD, MOD_CHEMISTRY_ALL_BAD };
+enum { MOD_GARDEN_BLOCKS_NORMAL, MOD_GARDEN_BLOCKS_BRICK, MOD_GARDEN_BLOCKS_METAL, MOD_GARDEN_BLOCKS_NOTE, MOD_GARDEN_BLOCKS_MYSTERY };
+
+typedef enum _MOD_PRESET {
+    MOD_PRESET_NORMAL,
+    MOD_PRESET_COMPETITIVE,
+    MOD_PRESET_SLOT_1,
+    MOD_PRESET_SLOT_2,
+    MOD_PRESET_SLOT_3,
+    MOD_PRESET_SLOT_4,
+    MOD_PRESET_COUNT
+} MOD_PRESET;
+
+extern u8 modSettings[MOD_COUNT];
+
+#define MOD_IS(mod, choice) (modSettings[mod] == (choice))
+#define MOD_ON(mod) (modSettings[mod] != 0)
+#define MODS_INNINGS (modSettings[MOD_INNINGS] + 1)
+#define MODS_MOST_INNINGS 9
+#define MODS_MOST_MERCY_RUNS 20
+
+// Changes a mod and puts every mod that can't work with the new choice back to normal.
+void mods_set(MOD mod, u8 choice);
+
+// The first mod that mods_set would put back to normal, or MOD_NONE.
+MOD mods_getConflict(MOD mod, u8 choice);
+
+// Whether a mod is set to something other than the original game's rule.
+BOOL mods_isChanged(MOD mod);
+
+void mods_loadPreset(MOD_PRESET preset);
+
+// Only the MOD_PRESET_SLOT_* presets can be saved to. They last until the console is turned off.
+void mods_savePreset(MOD_PRESET preset);
+BOOL mods_isPresetSaved(MOD_PRESET preset);
+const u8* mods_getPreset(MOD_PRESET preset);
+
+// The game setup screen only has room for 5 choices, normally 1, 3, 5, 7 and 9 innings. The mod's number takes the place
+// of the nearest one: this is that choice (0 to 4), and the number of innings that each choice means.
+int mods_getInningsChoice(void);
+u8 mods_getInnings(int choice);
+
+// The mercy limit for a game with the mercy rule on.
+u8 mods_getMercyRuns(void);
+
+// What the game setup screen starts with.
+BOOL mods_isMercyOn(void);
+BOOL mods_areStarSkillsOn(void);
+BOOL mods_isDropSpotOn(void);
+
+#endif // !__MODS_MOD_SETTINGS_H_

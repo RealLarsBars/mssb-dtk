@@ -67,6 +67,7 @@
 #include "game/match_setup/gameplay_tables.h"
 #include "game/match_setup/match_loading.h"
 #include "main/ui/match_transition.h"
+#include "game/mods/match_mods.h"
 
 
 // Lockout frames at the start of an at-bat, counted down in atBatScreen (set when a new at-bat or inning starts)
@@ -233,6 +234,7 @@ void initializeGame(void) {
     s32 i;
 
     initRosterForMatch();
+    mods_changeRosterStats();
     g_GameLogic.currentBatterPerTeam[0] = 1;
     g_GameLogic.currentBatterPerTeam[1] = 1;
     g_GameLogic.TeamStars[0] = Static_Stats_Tables.startingChemStars[0];
@@ -241,6 +243,7 @@ void initializeGame(void) {
     g_GameLogic.TeamStars[0] = 5;
     g_GameLogic.TeamStars[1] = 5;
 #endif
+    mods_setStartingStars();
     if (inningSetting.starSkillsSetting == 0) {
         g_GameLogic.TeamStars[0] = 0;
         g_GameLogic.TeamStars[1] = 0;
@@ -564,6 +567,8 @@ void matchTransitionPrepareNextAB(void) {
 // .text:0x0005F154 size:0x2A8 mapped:0x8069E1E8
 void newPitch(void) {
     int diff;
+
+    mods_startPitch();
 
     resetPlayStateForPitch();
     g_GameLogic._12F = 0;

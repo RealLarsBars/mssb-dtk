@@ -18,6 +18,8 @@
 #include "game/match_setup/character_constants.h"
 #include "game/minigame/toy_field.h"
 #include "main/team_management/team_management.h"
+#include "game/math/game_math.h"
+#include "main/mods/mod_settings.h"
 
 
 // Fielder speed and modifiedThrowingArm are capped at SPEED_AND_ARM_MAX here.
@@ -251,6 +253,12 @@ void setPitcherStatsToInMemPitcher(int rosterIdx) {
     } else {
         g_Pitcher.captainStarPitch = char_stats->stats.CaptainStarHitPitch;
         g_Pitcher.nonCaptainStarPitch = char_stats->stats.NonCaptainStarPitch;
+        if (MOD_ON(MOD_CAPTAIN_STARS)) {
+            g_Pitcher.captainStarPitch = CAPTAIN_STAR_TYPE_NONE;
+        }
+        if (MOD_ON(MOD_STAR_PITCH)) {
+            g_Pitcher.captainStarPitch = RandomInt_Game_Range(CAPTAIN_STAR_TYPE_MARIO, CAPTAIN_STAR_TYPE_DAISY);
+        }
     }
 }
 
@@ -443,6 +451,12 @@ void setInMemBatterConstants(int rosterID) {
     } else {
         g_Batter.captainStarHitPitch = (char_stats->stats).CaptainStarHitPitch;
         g_Batter.noncaptainStarSwing = (char_stats->stats).NonCaptainStarSwing;
+        if (MOD_ON(MOD_CAPTAIN_STARS)) {
+            g_Batter.captainStarHitPitch = CAPTAIN_STAR_TYPE_NONE;
+        }
+        if (MOD_ON(MOD_STAR_SWING)) {
+            g_Batter.captainStarHitPitch = RandomInt_Game_Range(CAPTAIN_STAR_TYPE_MARIO, CAPTAIN_STAR_TYPE_DAISY);
+        }
     }
 
     if (!g_d_GameSettings.exhibitionMatchInd) {
