@@ -26,6 +26,7 @@
 #include "main/sound/sound_ids.h"
 #include "musyx/musyx.h"
 #include "menus/character_select/scene_anim.h"
+#include "main/mods/stat_bars.h"
 #include "menus/mods_menu/career_card.h"
 #include "menus/mods_menu/main_menu_button.h"
 #include "main/frontend/game_set_up_step.h"
@@ -3290,10 +3291,7 @@ E(u8, BOOL) css_chemistryStarsDone(MenuScene *scene, s32 channel) {
 // .text:0x00074F40 size:0xC18 mapped:0x806B3FD4
 void css_showCharacterStats(MenuScene *scene, s32 channel) {
     E(s32, CHAR_ID) character;
-    s32 pitching;
-    s32 batting;
-    s32 running;
-    s32 fielding;
+    StatBars bars;
     s8 variant;
     s32 i;
 
@@ -3303,14 +3301,11 @@ void css_showCharacterStats(MenuScene *scene, s32 channel) {
         } else {
             character = challengeCaptainCharIDArray[superstarUnlocked[UNLOCK_CHALLENGE_BOWSER]][menuCursors.captain[0]];
         }
-        pitching = Static_Stats_Tables.characterStats[character / CHAR_STATS_PER_ROW][character % CHAR_STATS_PER_ROW].stats.PitchingStatBar;
-        batting = Static_Stats_Tables.characterStats[character / CHAR_STATS_PER_ROW][character % CHAR_STATS_PER_ROW].stats.BattingStatBar;
-        running = Static_Stats_Tables.characterStats[character / CHAR_STATS_PER_ROW][character % CHAR_STATS_PER_ROW].stats.RunningStatBar;
-        fielding = Static_Stats_Tables.characterStats[character / CHAR_STATS_PER_ROW][character % CHAR_STATS_PER_ROW].stats.FieldingStatBar;
-        css_setStatBar(scene, channel, pitching, 1);
-        css_setStatBar(scene, channel, running, 3);
-        css_setStatBar(scene, channel, batting, 0);
-        css_setStatBar(scene, channel, fielding, 2);
+        statBars_get(&Static_Stats_Tables.characterStats[character / CHAR_STATS_PER_ROW][character % CHAR_STATS_PER_ROW].stats, &bars);
+        css_setStatBar(scene, channel, bars.pitching, 1);
+        css_setStatBar(scene, channel, bars.running, 3);
+        css_setStatBar(scene, channel, bars.batting, 0);
+        css_setStatBar(scene, channel, bars.fielding, 2);
         CHANNEL_RECORD(scene, channel, 0xAE)->flags &= ~UI_FLAG_VISIBLE;
         careerCard_setCharacter(channel, character);
         return;
@@ -3349,23 +3344,19 @@ void css_showCharacterStats(MenuScene *scene, s32 channel) {
     }
     CHANNEL_RECORD(scene, channel, 0xAC)->flags |= UI_FLAG_VISIBLE;
     if (character >= 0 && character < NUM_CHOOSABLE_CHARACTERS) {
-        batting = Static_Stats_Tables.characterStats[character / CHAR_STATS_PER_ROW][character % CHAR_STATS_PER_ROW].stats.BattingStatBar;
-        running = Static_Stats_Tables.characterStats[character / CHAR_STATS_PER_ROW][character % CHAR_STATS_PER_ROW].stats.RunningStatBar;
-        pitching = Static_Stats_Tables.characterStats[character / CHAR_STATS_PER_ROW][character % CHAR_STATS_PER_ROW].stats.PitchingStatBar;
-        fielding = Static_Stats_Tables.characterStats[character / CHAR_STATS_PER_ROW][character % CHAR_STATS_PER_ROW].stats.FieldingStatBar;
+        statBars_get(&Static_Stats_Tables.characterStats[character / CHAR_STATS_PER_ROW][character % CHAR_STATS_PER_ROW].stats, &bars);
         CHANNEL_RECORD(scene, channel, 0xB0)->flags |= UI_FLAG_VISIBLE;
         CHANNEL_RECORD(scene, channel, 0xB0)->frame = UI_FRAME(character);
         CHANNEL_RECORD(scene, channel, 0xAC)->frame = 0;
         CHANNEL_RECORD(scene, channel, 0xAC)->playMode = UI_PLAY_FORWARD;
     } else {
-        batting = running = pitching = fielding = 0;
         CHANNEL_RECORD(scene, channel, 0xB0)->flags &= ~UI_FLAG_VISIBLE;
     }
     if (character >= 0 && character < NUM_CHOOSABLE_CHARACTERS) {
-        css_setStatBar(scene, channel, pitching, 1);
-        css_setStatBar(scene, channel, running, 3);
-        css_setStatBar(scene, channel, batting, 0);
-        css_setStatBar(scene, channel, fielding, 2);
+        css_setStatBar(scene, channel, bars.pitching, 1);
+        css_setStatBar(scene, channel, bars.running, 3);
+        css_setStatBar(scene, channel, bars.batting, 0);
+        css_setStatBar(scene, channel, bars.fielding, 2);
     } else {
         CHANNEL_RECORD(scene, channel, 0x97)->flags &= ~UI_FLAG_VISIBLE;
     }

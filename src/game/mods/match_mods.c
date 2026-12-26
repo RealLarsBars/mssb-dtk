@@ -12,12 +12,12 @@
 #include "game/replay/replay_inputs.h"
 #include "main/frontend/game_settings_types.h"
 #include "main/mods/mod_settings.h"
+#include "main/mods/stat_bars.h"
 #include "main/system/input_types.h"
 #include "main/team_management/character_tables.h"
 #include "main/team_management/roster_data.h"
 
 #define MOST_TEAM_STARS 5
-#define MONTY_EXTRA_SPEED 10 // his usual speed is 60
 #define PITCH_CLOCK_FRAMES (10 * 60)
 
 // BattingAngleRanges: which way the stick is held, and the swing frames that hit straight up the middle.
