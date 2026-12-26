@@ -28,89 +28,201 @@ const ModPage modPages[MOD_PAGE_COUNT] = {
     { "Extras", { "Replays and", "ball effects." }, ORANGE_TITLE, 135, 26, 90, 0, MOD_REPLAYS, MOD_COUNT - MOD_REPLAYS },
 };
 
-// In the order of MOD.
+// In the order of MOD. A help text has one or two lines, and each line has to fit the help panel.
 const ModText modTexts[MOD_COUNT] = {
     // Rules
     { "Innings" },
     { "Mercy Rule" },
     { "Extra Innings",
       { "NORMAL", "NO LIMIT" },
-      { "A tied game ends after 3 extra innings.", "A tied game goes on until someone wins." } },
+      { "A tied game gets up to 3 extra innings.\n"
+          "If it's still tied after those, it ends as a tie.",
+        "A tied game keeps getting extra innings\n"
+          "until one team wins." } },
     { "Star Skills",
       { "OFF", "NORMAL", "UNLIMITED" },
-      { "No star pitches or star swings.", "Star skills use up team stars.", "Team stars never run out." } },
+      { "Nobody can use star pitches or star swings,\n"
+          "and there are no star chances.",
+        "Star pitches and star swings cost team stars.\n"
+          "A team can hold up to 5.",
+        "Both teams are filled back up to 5 stars\n"
+          "before every pitch." } },
     { "Starting Stars",
       { "AUTO", "0", "1", "2", "3", "4", "5" },
-      { "Chemistry decides how many stars a team has.", "Both teams start with no stars.",
-        "Both teams start with 1 star.", "Both teams start with 2 stars.", "Both teams start with 3 stars.",
-        "Both teams start with 4 stars.", "Both teams start with 5 stars." } },
+      { "Each team starts with the stars shown at team select.\n"
+          "Better chemistry with the captain gives more.",
+        "Both teams start the game with no stars.",
+        "Both teams start the game with 1 star.",
+        "Both teams start the game with 2 stars.",
+        "Both teams start the game with 3 stars.",
+        "Both teams start the game with 4 stars.",
+        "Both teams start the game with 5 stars." } },
     { "Star Cost",
       { "NORMAL", "1 STAR" },
-      { "Captains who aren't your captain pay 2 stars.", "Every captain's star skill costs 1 star." } },
+      { "Captain star skills cost your team's captain 1 star.\n"
+          "They cost other captains on your team 2 stars.",
+        "Captain star skills cost 1 star for everyone,\n"
+          "even if they aren't your team's captain." } },
     { "Star Chances",
       { "NORMAL", "MORE" },
-      { "Star chances come up as often as usual.", "Star chances come up more often." } },
+      { "3 of 10 at bats with empty bases are star chances.\n"
+          "The team that wins the at bat gets a star.",
+        "3 of 4 at bats with empty bases are star chances.\n"
+          "The team that wins the at bat gets a star." } },
     { "Batter Pausing",
       { "ON", "LIMITED", "OFF" },
-      { "The batter can always pause.", "The batter can't pause during a swing or a bunt.", "The batter can't pause." } },
+      { "The batting team can pause at any time.",
+        "The batting team can't pause while the batter\n"
+          "swings, charges or bunts. The pitching team can.",
+        "The batting team can never pause.\n"
+          "The pitching team still can." } },
     // Batting
     { "Bats",
       { "NORMAL", "LEFTY", "RIGHTY" },
-      { "Bats hit the way they always do.", "Every bat hits like a lefty bat.", "Every bat hits like a righty bat." } },
+      { "Lefty bats have their sweet spot on the wrong side.\n"
+          "This is a mistake in the original game.",
+        "Righties get the lefty mistake too, so every bat\n"
+          "has its sweet spot on the wrong side.",
+        "Fixes the mistake for lefties, so every bat\n"
+          "has its sweet spot in the right place." } },
     { "Slice Hits",
       { "NORMAL", "NO LATE", "OFF" },
-      { "Early and late swings can slice down the line.", "Late slices go foul.", "Early and late slices go foul." } },
-    { "Bunting", { "ON", "OFF" }, { "Batters can bunt.", "Nobody can bunt." } },
+      { "A star swing timed as early or as late as possible\n"
+          "hits the ball straight up the middle.",
+        "The latest possible star swing goes foul.\n"
+          "The earliest still goes straight up the middle.",
+        "The earliest and the latest possible star swings\n"
+          "go foul, not straight up the middle." } },
+    { "Bunting",
+      { "ON", "OFF" },
+      { "Hold B to bunt.",
+        "Nobody can bunt. Holding B does nothing." } },
     { "Star Swing",
       { "NORMAL", "RANDOM" },
-      { "Captains use their own star swing.", "Star swings are random captain star swings." } },
+      { "Every character uses their own star swing.",
+        "Every batter gets a random captain's star swing,\n"
+          "with a new one each time they come up to bat." } },
     // Pitching
     { "Star Pitch",
       { "NORMAL", "RANDOM" },
-      { "Captains use their own star pitch.", "Star pitches are random captain star pitches." } },
+      { "Every character uses their own star pitch.",
+        "Every pitcher gets a random captain's star pitch,\n"
+          "with a new one for each batter." } },
     { "Stamina",
       { "NORMAL", "LOW", "ENDLESS" },
-      { "Pitchers get tired as usual.", "Pitchers start out tired.", "Pitchers never get tired." } },
-    { "Pitch Clock", { "OFF", "ON" }, { "Take all the time you need.", "Pitch in time, or the game pitches for you." } },
-    { "Eephus Pitch", { "OFF", "ON" }, { "No eephus pitch.", "Hold up on the D-Pad for a very slow pitch." } },
+      { "Pitchers tire after 7 star pitches or runs in total.\n"
+          "After that, charge pitches slow down and curves are gone.",
+        "Pitchers tire after 1 star pitch or run.\n"
+          "After that, charge pitches slow down and curves are gone.",
+        "Pitchers never get tired, no matter how many\n"
+          "star pitches they throw or runs they give up." } },
+    { "Pitch Clock",
+      { "OFF", "ON" },
+      { "There is no time limit to pitch.",
+        "The pitcher has 10 seconds to start each pitch.\n"
+          "After that, the ball is thrown automatically." } },
+    { "Eephus Pitch",
+      { "OFF", "ON" },
+      { "Holding up on the D-Pad does nothing.",
+        "Hold up on the D-Pad while pitching for a pitch at\n"
+          "speed 65, about half as fast as a normal one." } },
     // Fielding
     { "Bobbles",
       { "NORMAL", "LESS", "OFF", "ALWAYS" },
-      { "Fielders bobble as usual.", "Only hard hits can be bobbled.", "Fielders never bobble.",
-        "Fielders bobble every time they can." } },
+      { "Fielders drop 1 to 10 of every 100 normal hits,\n"
+          "and up to 15 of every 100 very hard hits.",
+        "Fielders never drop normal hits, but still drop\n"
+          "up to 15 of every 100 very hard hits.",
+        "Fielders never drop a hit.",
+        "Fielders drop every hit that they reach\n"
+          "before it has rolled or touched a wall." } },
     { "Bad Throws",
       { "NORMAL", "HALF", "ALWAYS" },
-      { "Bad chemistry sometimes ruins a throw.", "Bad chemistry ruins half of the throws.",
-        "Bad chemistry ruins every throw." } },
+      { "20 of every 100 throws between teammates\n"
+          "with bad chemistry miss their target.",
+        "Half of all throws between teammates\n"
+          "with bad chemistry miss their target.",
+        "Every throw between teammates\n"
+          "with bad chemistry misses its target." } },
     { "Bunt Defense",
       { "NORMAL", "HOLD Z" },
-      { "The corners run in when the batter bunts.", "The corners only run in while you hold Z." } },
+      { "The first and third basemen run in on their own\n"
+          "when the batter gets ready to bunt.",
+        "The first and third basemen run in for a bunt\n"
+          "only while you hold Z. CPU teams don't change." } },
     { "Drop Spot",
       { "LANDING", "SHADOW", "OFF" },
-      { "The marker shows where the ball will land.", "The marker shows where the ball is now.", "No marker." } },
+      { "The marker on the ground shows\n"
+          "where a hit ball will land.",
+        "The marker stays right under the ball.\n"
+          "It doesn't show where the ball will land.",
+        "There is no marker on the ground.\n"
+          "You have to judge where the ball will land." } },
     // Teams
-    { "Random Stats", { "OFF", "ON" }, { "Players have their usual stats.", "Every game gives players random stats." } },
+    { "Random Stats",
+      { "OFF", "ON" },
+      { "Every character has their usual stats.",
+        "Batting, bunting, speed, throwing and pitching stats\n"
+          "are random and new every game. Not in Challenge." } },
     { "Chemistry",
       { "NORMAL", "EASIER", "ALL GOOD", "ALL BAD" },
-      { "Players have their usual chemistry.", "More players have good chemistry.", "Everyone gets along.",
-        "Nobody gets along." } },
+      { "Pairs have a chemistry score from 0 to 100.\n"
+          "90 or more is good. Under 20 is bad.",
+        "A pair needs a score of 80 for good chemistry, not 90.\n"
+          "More pairs get fast throws and better hitting.",
+        "Every pair has a score of 100. Everyone throws fast\n"
+          "to each other and hits better with runners on base.",
+        "Every pair has a score of 0. No fast throws,\n"
+          "and any throw can miss its target." } },
     { "Captain Stars",
       { "CAPTAIN", "REGULAR" },
-      { "Captains have their own star skills.", "Captains have regular star skills." } },
-    { "Monty Speed", { "NORMAL", "70" }, { "Monty Mole has his usual speed of 60.", "Monty Mole is faster, with a speed of 70." } },
+      { "Captains have their special star pitch and swing,\n"
+          "such as Mario's fireball.",
+        "Captains lose their special star skills and use\n"
+          "a regular star pitch and swing." } },
+    { "Monty Speed",
+      { "NORMAL", "70" },
+      { "Monty Mole's running speed is 60, as usual.",
+        "Monty Mole's running speed goes up from 60 to 70." } },
     { "Toads",
       { "NORMAL", "FIXED" },
-      { "Red Toad's reach is different from the other Toads'.",
-        "Every Toad has the longer reach, at bat and in the field." } },
+      { "Red Toad's bat reaches farther than other Toads'.\n"
+          "The other Toads catch from farther away than Red.",
+        "All 5 Toads get Red Toad's longer bat reach\n"
+          "and the other Toads' longer catching reach." } },
     // Stadiums
-    { "Mario Stadium", { "DAY", "NIGHT" }, { "Mario Stadium by day.", "Mario Stadium at night." } },
+    { "Mario Stadium",
+      { "DAY", "NIGHT" },
+      { "Games in Mario Stadium are played by day.",
+        "Games in Mario Stadium are played at night." } },
     { "Garden Blocks",
       { "MIXED", "BRICK", "METAL", "NOTE", "MYSTERY" },
-      { "Peach Garden has its usual blocks.", "Every block in Peach Garden is brick.",
-        "Every block in Peach Garden is metal.", "Every block in Peach Garden is a note block.",
-        "Every block in Peach Garden is a mystery block." } },
-    { "Castle Shake", { "ON", "OFF" }, { "Thwomps shake the screen.", "Thwomps don't shake the screen." } },
+      { "Peach Garden has 6 mystery, 4 note,\n"
+          "4 metal and 2 brick blocks.",
+        "All 16 blocks in Peach Garden are brick. When hit,\n"
+          "they break or turn into a metal or note block.",
+        "All 16 blocks in Peach Garden are metal.\n"
+          "The ball bounces off and they never break.",
+        "All 16 blocks in Peach Garden are note blocks.\n"
+          "They spring the ball back.",
+        "All 16 blocks in Peach Garden are mystery blocks.\n"
+          "They break or turn into a metal or note block." } },
+    { "Castle Shake",
+      { "ON", "OFF" },
+      { "In Bowser's Castle, the screen shakes for 1 second\n"
+          "when a Thwomp hits the ground.",
+        "In Bowser's Castle, the screen stays still\n"
+          "when a Thwomp hits the ground." } },
     // Extras
-    { "Replays", { "ON", "OFF" }, { "Big plays get a replay.", "No replays." } },
-    { "Ball Trail", { "ON", "OFF" }, { "The ball leaves a trail.", "The ball leaves no trail." } },
+    { "Replays",
+      { "ON", "OFF" },
+      { "A replay plays after home runs, big catches\n"
+          "and other big plays.",
+        "The game goes on right after a big play,\n"
+          "with no replay." } },
+    { "Ball Trail",
+      { "ON", "OFF" },
+      { "Pitches and hits leave a colored streak\n"
+          "behind the ball.",
+        "Pitches and hits leave no streak behind the ball." } },
 };

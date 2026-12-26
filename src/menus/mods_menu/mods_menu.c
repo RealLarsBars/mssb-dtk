@@ -61,6 +61,9 @@ enum {
 
 #define PANEL_X 60.0f
 #define PANEL_Y 50.0f
+#define HELP_LENGTH 128
+#define HELP_LINE_PITCH 17.0f
+#define HELP_WIDTH 560.0f
 #define PANEL_ELEMENT_HEIGHT 130.0f
 #define ROW_PITCH 30.0f
 #define OPTIONS_X 197.0f
@@ -524,12 +527,32 @@ static void drawFooter(const FooterItem* items) {
     }
 }
 
+// The help has one or two lines. An orange note below it moves them up.
 static void drawHelp(const char* title, const char* help) {
+    char line[HELP_LENGTH];
+    int lines = 1;
+    int i;
+    f32 y;
+
+    for (i = 0; help[i] != '\0'; i++) {
+        if (help[i] == '\n') {
+            lines++;
+        }
+    }
+    y = (menu.note[0] != '\0' ? 366.0f : 374.0f) - 0.5f * HELP_LINE_PITCH * (lines - 1);
     menuDraw_rect(193.0f, 316.0f, 250.0f, 30.0f, 0x969BB980);
     menuDraw_text(title, 320.0f, 331.0f, 12.0f, &helpTitleText, MENU_TEXT_CENTER, 230.0f);
-    menuDraw_text(help, 320.0f, menu.note[0] != '\0' ? 366.0f : 374.0f, 11.0f, &helpText, MENU_TEXT_CENTER, 560.0f);
+    for (; lines > 0; lines--) {
+        for (i = 0; *help != '\0' && *help != '\n'; i++) {
+            line[i] = *help++;
+        }
+        line[i] = '\0';
+        help++;
+        menuDraw_text(line, 320.0f, y, 11.0f, &helpText, MENU_TEXT_CENTER, HELP_WIDTH);
+        y += HELP_LINE_PITCH;
+    }
     if (menu.note[0] != '\0') {
-        menuDraw_text(menu.note, 320.0f, 391.0f, 10.0f, &selectedLabelText, MENU_TEXT_CENTER, 560.0f);
+        menuDraw_text(menu.note, 320.0f, 391.0f, 10.0f, &selectedLabelText, MENU_TEXT_CENTER, HELP_WIDTH);
     }
 }
 
@@ -638,14 +661,17 @@ static void drawPresetsHelp(void) {
 
 static void drawModHelp(void) {
     int mod = modPages[menu.page].firstMod + menu.row;
-    char help[80];
+    char help[HELP_LENGTH];
+    char* end;
 
     if (mod == MOD_INNINGS) {
-        append(appendInnings(append(help, "Games last "), modSettings), ".");
+        end = appendInnings(append(help, "A game has "), modSettings);
+        append(end, ".\nIf it's tied after that, it goes to extra innings.");
     } else if (mod == MOD_MERCY && modSettings[mod] != 0) {
-        append(appendRuns(append(help, "A lead of "), modSettings), " ends the game.");
+        end = appendRuns(append(help, "The game ends early when a team is ahead by "), modSettings);
+        append(end, "\nat the end of an inning, or when the home team gets there.");
     } else if (mod == MOD_MERCY) {
-        append(help, "A big lead doesn't end the game.");
+        append(help, "The game never ends early,\nno matter how many runs a team is ahead by.");
     } else {
         append(help, modTexts[mod].help[modSettings[mod]]);
     }

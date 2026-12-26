@@ -18,9 +18,10 @@
 #define MONTY_EXTRA_SPEED 10 // his usual speed is 60
 #define PITCH_CLOCK_FRAMES (10 * 60)
 
-// BattingAngleRanges: which way the stick is held, and the swing frames that hit the ball the other way.
-#define EARLIEST_SLICE_FRAME 2
-#define LATEST_SLICE_FRAME 10
+// BattingAngleRanges: which way the stick is held, and the swing frames that hit straight up the middle.
+// A ball that is hit few frames into the swing is hit late.
+#define LATE_SLICE_FRAME 2
+#define EARLY_SLICE_FRAME 10
 
 static s16 framesOnPitchClock;
 
@@ -38,7 +39,6 @@ static void setBattingAngle(int side, int charge, int frame, int angle) {
     }
 }
 
-// Slice hits come from swings at the edge of the timing window. Their angles become foul.
 // Red Toad has the longest bat reach of the Toads, but the smallest hitbox in the field.
 static void giveToadsTheSameReach(void) {
     int i;
@@ -49,15 +49,16 @@ static void giveToadsTheSameReach(void) {
     FielderHitboxConsts[CHAR_ID_TOAD_RED] = FielderHitboxConsts[CHAR_ID_TOAD_BLUE];
 }
 
+// Slice hits come from star swings at the edge of the timing window. Their angles become foul.
 static void removeSliceHits(BOOL onlyLate) {
-    setBattingAngle(0, 1, EARLIEST_SLICE_FRAME, -600);
-    setBattingAngle(1, 1, EARLIEST_SLICE_FRAME, -600);
-    setBattingAngle(2, 1, EARLIEST_SLICE_FRAME, -550);
-    setBattingAngle(2, 0, LATEST_SLICE_FRAME, 700);
+    setBattingAngle(0, 1, LATE_SLICE_FRAME, -600);
+    setBattingAngle(1, 1, LATE_SLICE_FRAME, -600);
+    setBattingAngle(2, 1, LATE_SLICE_FRAME, -550);
+    setBattingAngle(2, 0, EARLY_SLICE_FRAME, 700);
     if (!onlyLate) {
-        setBattingAngle(0, 1, LATEST_SLICE_FRAME, 600);
-        setBattingAngle(1, 1, LATEST_SLICE_FRAME, 700);
-        setBattingAngle(2, 1, LATEST_SLICE_FRAME, 650);
+        setBattingAngle(0, 1, EARLY_SLICE_FRAME, 600);
+        setBattingAngle(1, 1, EARLY_SLICE_FRAME, 700);
+        setBattingAngle(2, 1, EARLY_SLICE_FRAME, 650);
     }
 }
 
