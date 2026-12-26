@@ -14,6 +14,11 @@ import sys
 from pathlib import Path
 
 GAME_ID = b"GYQE01"
+# Its own ID keeps saves apart from the original's, and keeps cheats made for the original from loading. The first four
+# letters stay, as loaders go by them for the game and region.
+MOD_GAME_ID = b"GYQEMD"
+TITLE_FIELD = 0x20
+MOD_TITLE = b"Mario Superstar Baseball Modded\0"
 DOL_FIELD = 0x420
 FST_FIELD = 0x424
 ENTRY = struct.Struct(">III")
@@ -79,6 +84,8 @@ def main() -> None:
             (aaaa_at, aaaa),
             (fst_offset, fst),
             (DOL_FIELD, struct.pack(">I", dol_at)),
+            (0, MOD_GAME_ID),
+            (TITLE_FIELD, MOD_TITLE),
         ):
             iso.seek(offset)
             iso.write(data)
