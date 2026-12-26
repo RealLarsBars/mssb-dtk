@@ -40,7 +40,6 @@ typedef enum _SIDE_SELECT_STEP {
 } SIDE_SELECT_STEP;
 
 static const MenuTextStyle titleText = { 0xECF0F8FF, 0x96A5BEFF, FALSE, TRUE };
-static const MenuTextStyle unpluggedText = { 0x9DB6CCFF, 0x86A0B8FF, FALSE, TRUE };
 
 static SIDE_SELECT_STEP step;
 static BOOL isClosing; // tells the drawing tasks to end
@@ -142,17 +141,11 @@ static void startDoubles(void) {
 
 // ---- Drawing ----
 
-static void drawRow(int port) {
+static void drawRow(int port, f32 y) {
     static const char* const names[PAD_MAX_CONTROLLERS] = { "Controller 1", "Controller 2", "Controller 3", "Controller 4" };
-    f32 y = ROW_FIRST_Y + ROW_PITCH * port;
     SIDE side = getSide(port);
 
     screenDraw_rect(PANEL_X + 10.0f, y - 0.5f * ROW_PITCH, 500.0f, 1.0f, 0x14285A59);
-    if (!isPluggedIn(port)) {
-        menuDraw_text(names[port], 72.0f, y, 11.5f, &unpluggedText, MENU_TEXT_LEFT, 118.0f);
-        menuDraw_text("NOT PLUGGED IN", getSideX(SIDE_NONE), y, 9.5f, &unpluggedText, MENU_TEXT_CENTER, 0.0f);
-        return;
-    }
     menuDraw_text(names[port], 72.0f, y, 11.5f, side == SIDE_NONE ? &titleText : &menuSelectedText, MENU_TEXT_LEFT, 118.0f);
     tagX[port] += (getSideX(side) - tagX[port]) * SLIDE_SPEED;
     if (side != SIDE_NONE) {
@@ -194,21 +187,29 @@ static void drawSidesHelp(void) {
 static void drawTask(void) {
     static const char* const sideNames[SIDE_COUNT] = { "LEFT TEAM", "NOT PLAYING", "RIGHT TEAM" };
     static const FooterItem footer[] = { { FOOTER_ARROWS, "Move" }, { FOOTER_A, "Join or Start" }, { FOOTER_B, "Back" } };
+    f32 y = ROW_FIRST_Y;
+    int rows = 0;
     int i;
 
     if (isClosing) {
         removeCurrentDrawingItem();
         return;
     }
+    for (i = 0; i < PAD_MAX_CONTROLLERS; i++) {
+        rows += isPluggedIn(i);
+    }
     screenDraw_begin(MENU_DRAW_LAYER);
     menuFrame_drawHeader("Pick Your Sides", ICON_TEAMS);
     screenDraw_element(GLYPHS, ELEMENT_RULES_PANEL, LAST_FRAME, PANEL_X, PANEL_Y, 1.0f,
-                       (ROW_FIRST_Y + ROW_PITCH * (PAD_MAX_CONTROLLERS - 0.5f) + 8.0f - PANEL_Y) / PANEL_ELEMENT_HEIGHT, COLOR_WHITE);
+                       (ROW_FIRST_Y + ROW_PITCH * (rows - 0.5f) + 8.0f - PANEL_Y) / PANEL_ELEMENT_HEIGHT, COLOR_WHITE);
     for (i = 0; i < SIDE_COUNT; i++) {
         menuDraw_text(sideNames[i], getSideX((SIDE)i), TITLES_Y, 9.0f, &titleText, MENU_TEXT_CENTER, SIDE_WIDTH - 12.0f);
     }
     for (i = 0; i < PAD_MAX_CONTROLLERS; i++) {
-        drawRow(i);
+        if (isPluggedIn(i)) {
+            drawRow(i, y);
+            y += ROW_PITCH;
+        }
     }
     menuFrame_drawFooter(footer, ARRAY_COUNT(footer));
     drawSidesHelp();
