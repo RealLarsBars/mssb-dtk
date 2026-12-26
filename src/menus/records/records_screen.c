@@ -338,10 +338,10 @@ UIRecordDescriptor recordsUIRecords[738] = {
     UI_DESC(64, UI_DESC_STOPPED, 7, 9, 10, 0),
     UI_DESC(60, UI_DESC_STOPPED, 5, UI_NO_PARENT, 10, 0),
     UI_DESC(57, UI_DESC_STOPPED, 5, UI_NO_PARENT, 10, 0),
-    UI_DESC(59, UI_DESC_STOPPED, 4, 13, 10, 3),
-    UI_DESC(59, UI_DESC_STOPPED, 4, 13, 10, 2),
-    UI_DESC(59, UI_DESC_STOPPED, 4, 13, 10, 1),
-    UI_DESC(59, UI_DESC_STOPPED, 4, 13, 10, 0),
+    { 0, 59, { 0.0f, RECORDS_OPTION_SHIFT(0) }, 0xFFFFFFFF, UI_DESC_STOPPED, 4, 13, 10, 0.0f, FALSE, 1, 3 },
+    { 0, 59, { 0.0f, RECORDS_OPTION_SHIFT(1) }, 0xFFFFFFFF, UI_DESC_STOPPED, 4, 13, 10, 0.0f, FALSE, 1, 2 },
+    { 0, 59, { 0.0f, RECORDS_OPTION_SHIFT(2) }, 0xFFFFFFFF, UI_DESC_STOPPED, 4, 13, 10, 0.0f, FALSE, 1, 1 },
+    { 0, 59, { 0.0f, RECORDS_OPTION_SHIFT(3) }, 0xFFFFFFFF, UI_DESC_STOPPED, 4, 13, 10, 0.0f, FALSE, 1, 0 },
     UI_DESC(55, UI_DESC_STOPPED, 20, UI_NO_PARENT, 10, 0),
     UI_DESC(54, UI_DESC_STOPPED, 19, 19, 10, 31),
     UI_DESC(45, UI_DESC_STOPPED, 19, 20, 10, 4),
@@ -4735,15 +4735,18 @@ void records_trophyPageTask(void) {
 
     case RECORDS_TROPHIES_SELECT_PAGE:
         if (RECORD_PAD.rep & INPUT_BUTTON_UP) {
-            menuWork->listFirstEntry = (menuWork->listFirstEntry + RECORDS_OPTION_COUNT - 1) % RECORDS_OPTION_COUNT;
+            menuWork->listFirstEntry = (menuWork->listFirstEntry + RECORDS_MENU_OPTIONS - 1) % RECORDS_MENU_OPTIONS;
             sndFXStartEx(MENU_SFX_CURSOR, menuFxVolumes[0], SOUND_PAN_CENTER, 0);
         } else if (RECORD_PAD.rep & INPUT_BUTTON_DOWN) {
-            menuWork->listFirstEntry = (menuWork->listFirstEntry + 1) % RECORDS_OPTION_COUNT;
+            menuWork->listFirstEntry = (menuWork->listFirstEntry + 1) % RECORDS_MENU_OPTIONS;
             sndFXStartEx(MENU_SFX_CURSOR, menuFxVolumes[0], SOUND_PAN_CENTER, 0);
         }
 
         if (RECORD_PAD.trg & INPUT_BUTTON_A) {
-            if (menuWork->listFirstEntry == RECORDS_OPTION_TROPHIES) {
+            if (menuWork->listFirstEntry == RECORDS_OPTION_LIFETIME) {
+                opensLifetimeStats = TRUE;
+                menuControlPtr->sceneState = RECORDS_TROPHIES_LEAVE;
+            } else if (menuWork->listFirstEntry == RECORDS_OPTION_TROPHIES) {
                 menuControlPtr->sceneState = RECORDS_TROPHIES_CLOSE_POPUP;
             } else {
                 menuControlPtr->sceneState = RECORDS_TROPHIES_HIDE;
@@ -4922,15 +4925,18 @@ void records_superstarPageTask(void) {
 
     case RECORDS_SUPERSTARS_SELECT_PAGE:
         if (RECORD_PAD.rep & INPUT_BUTTON_UP) {
-            menuWork->listFirstEntry = (menuWork->listFirstEntry + RECORDS_OPTION_COUNT - 1) % RECORDS_OPTION_COUNT;
+            menuWork->listFirstEntry = (menuWork->listFirstEntry + RECORDS_MENU_OPTIONS - 1) % RECORDS_MENU_OPTIONS;
             sndFXStartEx(MENU_SFX_CURSOR, menuFxVolumes[0], SOUND_PAN_CENTER, 0);
         } else if (RECORD_PAD.rep & INPUT_BUTTON_DOWN) {
-            menuWork->listFirstEntry = (menuWork->listFirstEntry + 1) % RECORDS_OPTION_COUNT;
+            menuWork->listFirstEntry = (menuWork->listFirstEntry + 1) % RECORDS_MENU_OPTIONS;
             sndFXStartEx(MENU_SFX_CURSOR, menuFxVolumes[0], SOUND_PAN_CENTER, 0);
         }
 
         if (RECORD_PAD.trg & INPUT_BUTTON_A) {
-            if (menuWork->listFirstEntry == RECORDS_OPTION_TROPHIES) {
+            if (menuWork->listFirstEntry == RECORDS_OPTION_LIFETIME) {
+                opensLifetimeStats = TRUE;
+                menuControlPtr->sceneState = RECORDS_SUPERSTARS_LEAVE;
+            } else if (menuWork->listFirstEntry == RECORDS_OPTION_TROPHIES) {
                 menuControlPtr->sceneState = RECORDS_SUPERSTARS_CLOSE_POPUP;
             } else {
                 menuControlPtr->sceneState = RECORDS_SUPERSTARS_HIDE;
@@ -5044,15 +5050,18 @@ void records_toyFieldPageTask(void) {
 
     case RECORDS_TOY_FIELD_SELECT_PAGE:
         if (RECORD_PAD.rep & INPUT_BUTTON_UP) {
-            menuWork->listFirstEntry = (menuWork->listFirstEntry + RECORDS_OPTION_COUNT - 1) % RECORDS_OPTION_COUNT;
+            menuWork->listFirstEntry = (menuWork->listFirstEntry + RECORDS_MENU_OPTIONS - 1) % RECORDS_MENU_OPTIONS;
             sndFXStartEx(MENU_SFX_CURSOR, menuFxVolumes[0], SOUND_PAN_CENTER, 0);
         } else if (RECORD_PAD.rep & INPUT_BUTTON_DOWN) {
-            menuWork->listFirstEntry = (menuWork->listFirstEntry + 1) % RECORDS_OPTION_COUNT;
+            menuWork->listFirstEntry = (menuWork->listFirstEntry + 1) % RECORDS_MENU_OPTIONS;
             sndFXStartEx(MENU_SFX_CURSOR, menuFxVolumes[0], SOUND_PAN_CENTER, 0);
         }
 
         if (RECORD_PAD.trg & INPUT_BUTTON_A) {
-            if (menuWork->listFirstEntry == RECORDS_OPTION_TOY_FIELD) {
+            if (menuWork->listFirstEntry == RECORDS_OPTION_LIFETIME) {
+                opensLifetimeStats = TRUE;
+                menuControlPtr->sceneState = RECORDS_TOY_FIELD_LEAVE;
+            } else if (menuWork->listFirstEntry == RECORDS_OPTION_TOY_FIELD) {
                 menuControlPtr->sceneState = RECORDS_TOY_FIELD_CLOSE_POPUP;
             } else {
                 menuControlPtr->sceneState = RECORDS_TOY_FIELD_HIDE;
@@ -5201,15 +5210,18 @@ void records_grandPrixMedalPageTask(void) {
     case RECORDS_GRAND_PRIX_SELECT_PAGE:
         buttons = RECORD_PAD.rep;
         if (buttons & INPUT_BUTTON_UP) {
-            menuWork->listFirstEntry = (menuWork->listFirstEntry + RECORDS_OPTION_COUNT - 1) % RECORDS_OPTION_COUNT;
+            menuWork->listFirstEntry = (menuWork->listFirstEntry + RECORDS_MENU_OPTIONS - 1) % RECORDS_MENU_OPTIONS;
             sndFXStartEx(MENU_SFX_CURSOR, menuFxVolumes[0], SOUND_PAN_CENTER, 0);
         } else if (buttons & INPUT_BUTTON_DOWN) {
-            menuWork->listFirstEntry = (menuWork->listFirstEntry + 1) % RECORDS_OPTION_COUNT;
+            menuWork->listFirstEntry = (menuWork->listFirstEntry + 1) % RECORDS_MENU_OPTIONS;
             sndFXStartEx(MENU_SFX_CURSOR, menuFxVolumes[0], SOUND_PAN_CENTER, 0);
         }
         buttons = RECORD_PAD.trg;
         if (buttons & INPUT_BUTTON_A) {
-            if (menuWork->listFirstEntry == RECORDS_OPTION_MINIGAMES) {
+            if (menuWork->listFirstEntry == RECORDS_OPTION_LIFETIME) {
+                opensLifetimeStats = TRUE;
+                menuControlPtr->sceneState = RECORDS_GRAND_PRIX_LEAVE;
+            } else if (menuWork->listFirstEntry == RECORDS_OPTION_MINIGAMES) {
                 menuControlPtr->sceneState = RECORDS_GRAND_PRIX_CLOSE_POPUP;
             } else {
                 menuControlPtr->sceneState = RECORDS_GRAND_PRIX_HIDE;
@@ -5385,15 +5397,18 @@ void records_minigamePageTask(void) {
 
     case RECORDS_MINIGAMES_SELECT_PAGE:
         if (RECORD_PAD.rep & INPUT_BUTTON_UP) {
-            menuWork->listFirstEntry = (menuWork->listFirstEntry + RECORDS_OPTION_COUNT - 1) % RECORDS_OPTION_COUNT;
+            menuWork->listFirstEntry = (menuWork->listFirstEntry + RECORDS_MENU_OPTIONS - 1) % RECORDS_MENU_OPTIONS;
             sndFXStartEx(MENU_SFX_CURSOR, menuFxVolumes[0], SOUND_PAN_CENTER, 0);
         } else if (RECORD_PAD.rep & INPUT_BUTTON_DOWN) {
-            menuWork->listFirstEntry = (menuWork->listFirstEntry + 1) % RECORDS_OPTION_COUNT;
+            menuWork->listFirstEntry = (menuWork->listFirstEntry + 1) % RECORDS_MENU_OPTIONS;
             sndFXStartEx(MENU_SFX_CURSOR, menuFxVolumes[0], SOUND_PAN_CENTER, 0);
         }
 
         if (RECORD_PAD.trg & INPUT_BUTTON_A) {
-            if (menuWork->listFirstEntry == RECORDS_OPTION_MINIGAMES) {
+            if (menuWork->listFirstEntry == RECORDS_OPTION_LIFETIME) {
+                opensLifetimeStats = TRUE;
+                menuControlPtr->sceneState = RECORDS_MINIGAMES_LEAVE;
+            } else if (menuWork->listFirstEntry == RECORDS_OPTION_MINIGAMES) {
                 menuControlPtr->sceneState = RECORDS_MINIGAMES_CLOSE_POPUP;
             } else {
                 menuControlPtr->sceneState = RECORDS_MINIGAMES_HIDE;
@@ -5569,15 +5584,18 @@ void records_mvpPageTask(void) {
     case RECORDS_MVPS_SELECT_PAGE:
         buttons = RECORD_PAD.rep;
         if (buttons & INPUT_BUTTON_UP) {
-            menuWork->listFirstEntry = (menuWork->listFirstEntry + RECORDS_OPTION_COUNT - 1) % RECORDS_OPTION_COUNT;
+            menuWork->listFirstEntry = (menuWork->listFirstEntry + RECORDS_MENU_OPTIONS - 1) % RECORDS_MENU_OPTIONS;
             sndFXStartEx(MENU_SFX_CURSOR, menuFxVolumes[0], SOUND_PAN_CENTER, 0);
         } else if (buttons & INPUT_BUTTON_DOWN) {
-            menuWork->listFirstEntry = (menuWork->listFirstEntry + 1) % RECORDS_OPTION_COUNT;
+            menuWork->listFirstEntry = (menuWork->listFirstEntry + 1) % RECORDS_MENU_OPTIONS;
             sndFXStartEx(MENU_SFX_CURSOR, menuFxVolumes[0], SOUND_PAN_CENTER, 0);
         }
         buttons = RECORD_PAD.trg;
         if (buttons & INPUT_BUTTON_A) {
-            if (menuWork->listFirstEntry == RECORDS_OPTION_MVPS) {
+            if (menuWork->listFirstEntry == RECORDS_OPTION_LIFETIME) {
+                opensLifetimeStats = TRUE;
+                menuControlPtr->sceneState = RECORDS_MVPS_LEAVE;
+            } else if (menuWork->listFirstEntry == RECORDS_OPTION_MVPS) {
                 menuControlPtr->sceneState = RECORDS_MVPS_CLOSE_POPUP;
             } else {
                 menuControlPtr->sceneState = RECORDS_MVPS_HIDE;

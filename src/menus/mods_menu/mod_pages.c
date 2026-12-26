@@ -107,8 +107,8 @@ const ModText modTexts[MOD_COUNT] = {
     { "Hot Streaks",
       { "OFF", "ON" },
       { "Getting hits doesn't change how a player bats.",
-        "2 hits in a row add 10 percent power to charged swings\n"
-          "and aim others at gaps. 3 hits double it. Outs end it." } },
+        "3 hits in a row add 10 percent power to charged swings\n"
+          "and aim others at gaps. 4 hits double it. Outs end it." } },
     // Pitching
     { "Star Pitch",
       { "NORMAL", "RANDOM" },

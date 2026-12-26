@@ -11,7 +11,7 @@
 #include "main/team_management/character_tables.h"
 #include "string.h"
 
-#define HITS_TO_BE_HOT 2
+#define HITS_TO_BE_HOT 3
 #define POWER_PER_LEVEL 0.1f
 #define TURN_PER_LEVEL ANGLE4K(4)
 

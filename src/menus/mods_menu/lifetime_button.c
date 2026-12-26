@@ -6,9 +6,14 @@
 #include "menus/system/menu_work_buffer.h"
 
 #define RECORDS_PICTURES 10 // the container that records_screen.c loads
-#define BUTTON_LAYER 6      // the options' own
 
-#define REC_MENU_PANEL 3 // of recordsUIRecords: it moves the options in, one after the other
+// The two places with the options: the menu itself, and the popup that B opens on its pages.
+typedef struct OptionList {
+    u8 panel; // of recordsUIRecords: it moves the options in, one after the other
+    u8 layer; // the options' own
+} OptionList;
+
+static const OptionList optionLists[] = { { 3, 6 }, { 13, 4 } };
 
 // The last option of the game fades in between these frames of the panel, and this one with it.
 #define FADE_START 20
@@ -95,10 +100,26 @@ static u32 mixColor(int gray, int selected) {
     return gray + (selected - gray) * selectFrame / SELECT_FRAMES;
 }
 
+static void drawOption(const OptionList* list) {
+    const UIRecord* panel = UI_RECORD(recordsTask, list->panel);
+    int fade = UI_FRAME_NUMBER(panel->frame) - FADE_START;
+    u32 color = mixColor(UNSELECTED_GRAY, SELECTED_RED) << 24 | mixColor(UNSELECTED_GRAY, SELECTED_GREEN) << 16 |
+                mixColor(UNSELECTED_GRAY, SELECTED_BLUE) << 8 | 0xFF;
+
+    if (!(panel->flags & UI_FLAG_VISIBLE) || fade <= 0) {
+        return;
+    }
+    screenDraw_begin(list->layer);
+    screenDraw_setAlpha(fade >= FADE_END - FADE_START ? 255 : 255 * fade / (FADE_END - FADE_START));
+    screenDraw_picture(RECORDS_PICTURES, PICTURE_BAR, BUTTON_X, BUTTON_Y - 0.5f * BUTTON_HEIGHT, BUTTON_WIDTH, BUTTON_HEIGHT,
+                       COLOR_WHITE);
+    screenDraw_picture(RECORDS_PICTURES, PICTURE_DOT, DOT_X - 0.5f * DOT_SIZE, BUTTON_Y - 0.5f * DOT_SIZE, DOT_SIZE, DOT_SIZE,
+                       color);
+    drawName(color);
+}
+
 static void drawTask(void) {
-    const UIRecord* panel;
-    int fade;
-    u32 color;
+    int i;
 
     if (recordsTask == NULL) {
         removeCurrentDrawingItem();
@@ -107,26 +128,14 @@ static void drawTask(void) {
     if (recordsTask->state == 0) {
         return;
     }
-    panel = UI_RECORD(recordsTask, REC_MENU_PANEL);
-    fade = UI_FRAME_NUMBER(panel->frame) - FADE_START;
-    if (!(panel->flags & UI_FLAG_VISIBLE) || fade <= 0) {
-        return;
-    }
     if (menuWork->listFirstEntry != RECORDS_OPTION_LIFETIME) {
         selectFrame -= selectFrame > 0;
     } else {
         selectFrame += selectFrame < SELECT_FRAMES;
     }
-    color = mixColor(UNSELECTED_GRAY, SELECTED_RED) << 24 | mixColor(UNSELECTED_GRAY, SELECTED_GREEN) << 16 |
-            mixColor(UNSELECTED_GRAY, SELECTED_BLUE) << 8 | 0xFF;
-
-    screenDraw_begin(BUTTON_LAYER);
-    screenDraw_setAlpha(fade >= FADE_END - FADE_START ? 255 : 255 * fade / (FADE_END - FADE_START));
-    screenDraw_picture(RECORDS_PICTURES, PICTURE_BAR, BUTTON_X, BUTTON_Y - 0.5f * BUTTON_HEIGHT, BUTTON_WIDTH, BUTTON_HEIGHT,
-                       COLOR_WHITE);
-    screenDraw_picture(RECORDS_PICTURES, PICTURE_DOT, DOT_X - 0.5f * DOT_SIZE, BUTTON_Y - 0.5f * DOT_SIZE, DOT_SIZE, DOT_SIZE,
-                       color);
-    drawName(color);
+    for (i = 0; i < ARRAY_COUNT(optionLists); i++) {
+        drawOption(&optionLists[i]);
+    }
 }
 
 void lifetimeButton_start(const MenuTableTask* records) {

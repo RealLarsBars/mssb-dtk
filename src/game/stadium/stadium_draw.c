@@ -358,6 +358,16 @@ static StadiumViewCallback viewProjectionTasks[4][2] = {
     {{2, setStadiumViewProjection, 3}, {2, setStadiumViewProjection, 3}},
 };
 
+// Mod: every stadium is as clear as Mario Stadium. The game blurs most of the others, and Peach Garden and DK Jungle have fog too.
+static void removeHaze(StadiumDrawSettings* settings) {
+    int i;
+
+    for (i = 0; i < ARRAY_COUNT(settings->blur); i++) {
+        settings->fog[i].color.a = GX_FOG_NONE;
+        settings->blur[i].flags = 0;
+    }
+}
+
 void (*queuedStadiumObjectDraw[2])(Mtx view, int flag, u32 pass) = { 0, 0 };
 
 // Codes with STADIUM_ATLAS_SKIP_FLAG set in a menu text string: a move, not a glyph.
@@ -451,6 +461,7 @@ void initStadiumFile(void* file) {
 
     STADIUM_DRAW_STATE->settings =
         stadiumDrawSettings[g_d_GameSettings.miniGameStadiumIndicator * NUM_STADIUMS + g_d_GameSettings.StadiumID];
+    removeHaze(&STADIUM_DRAW_STATE->settings);
     STADIUM_DRAW_STATE->textures = texture + 4;
     STADIUM_DRAW_STATE->isLiveBallScene = 0;
     setShadowGreyLevel(STADIUM_DRAW_STATE->settings.shadowLevel);
