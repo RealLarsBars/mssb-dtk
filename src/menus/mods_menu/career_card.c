@@ -48,27 +48,13 @@ static int getAlpha(int team) {
     return getShownAmount(UI_FRAME_NUMBER(card->frame)) * getShownAmount(FADE_FRAMES - (offset < 0 ? -offset : offset)) / 255;
 }
 
-// An average is written like .312, and a perfect one is 1.000.
-static void writeAverage(int average, char* text) {
-    int divisor;
-
-    if (average >= 1000) {
-        *text++ = '1';
-    }
-    *text++ = '.';
-    for (divisor = 100; divisor > 0; divisor /= 10) {
-        *text++ = '0' + average / divisor % 10;
-    }
-    *text = '\0';
-}
-
 static void drawStrip(int team, int averageShown) {
     const UIRecord* nameStrip = CHANNEL_RECORD(panels, team, REC_NAME_STRIP);
     f32 x = STRIP_X + TEAM_PITCH * team;
     int color = nameStrip->flags & UI_FLAG_VISIBLE ? UI_FRAME_NUMBER(nameStrip->frame) : 0;
     char average[8];
 
-    writeAverage(averageShown, average);
+    careerStats_writeAverage(averageShown, average);
     screenDraw_element(UI_TAG_GLYPH_SHEETS, ELEMENT_NAME_STRIP, color, x, STRIP_Y - NAME_STRIP_Y * STRIP_SCALE_Y, 1.0f,
                        STRIP_SCALE_Y, COLOR_WHITE);
     menuDraw_text("AVG", x + LABEL_X, STRIP_Y, TEXT_SIZE, &cardText, MENU_TEXT_LEFT, 0.0f);

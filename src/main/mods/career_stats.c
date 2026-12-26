@@ -32,6 +32,19 @@ int careerStats_getAverage(int character) {
     return (career->hits * 1000 + career->atBats / 2) / career->atBats;
 }
 
+void careerStats_writeAverage(int average, char* text) {
+    int divisor;
+
+    if (average >= 1000) {
+        *text++ = '1';
+    }
+    *text++ = '.';
+    for (divisor = 100; divisor > 0; divisor /= 10) {
+        *text++ = '0' + average / divisor % 10;
+    }
+    *text = '\0';
+}
+
 // ---- The part of the save file ----
 
 static u16 getCrc(CareerSave* save) {

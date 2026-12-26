@@ -24,6 +24,7 @@ typedef enum _MENU_SCREEN {
     /* 15 */ MENU_SCREEN_CHALLENGE_SAVE_SELECT, // challengeSaveSelectScreen
     /* 16 */ MENU_SCREEN_CHALLENGE,             // challengeModeScreen
     /* 17 */ MENU_SCREEN_PROGRESSIVE_SCAN,      // progressiveScanScreen: asks whether to use progressive scan
+    /* 18 */ MENU_SCREEN_LIFETIME_STATS,        // lifetimeStatsScreen: a screen of the mods
 } MENU_SCREEN;
 
 // How the menu REL was entered, kept in byte 0x1D of g_System (the loader's

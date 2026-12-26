@@ -34,6 +34,9 @@ BOOL careerStats_isSaveNeeded(void);
 // Hits in 1000 at bats, or -1 before the first at bat.
 int careerStats_getAverage(int character);
 
+// Writes an average like .312. A perfect one is 1.000.
+void careerStats_writeAverage(int average, char* text);
+
 void careerStats_store(SaveImage* save);
 void careerStats_load(const SaveImage* save);
 

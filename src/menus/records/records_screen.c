@@ -50,9 +50,11 @@
 #include "menus/system/menu_camera.h"
 #include "static/menu_control.h"
 #include "menus/options/options_ui.h"
+#include "menus/mods_menu/lifetime_button.h"
 
 u8 recordsTrophyDebugDrawEnabled;
 u8 recordsMvpDebugDrawEnabled;
+static BOOL opensLifetimeStats; // the screen that comes after this one
 
 // menu_camera.c gives it a Mtx parameter, which no caller passes.
 void menuCamera_snapToPreset(void);
@@ -326,10 +328,10 @@ UIRecordDescriptor recordsUIRecords[738] = {
     UI_DESC(EU_VALUE(292, US_JP_DEMO(291, 287, 286)), UI_DESC_STOPPED, 22, UI_NO_PARENT, 1, 0),
     UI_DESC(60, UI_DESC_STOPPED, 7, UI_NO_PARENT, 10, 0),
     UI_DESC(57, UI_DESC_STOPPED, 7, UI_NO_PARENT, 10, 0),
-    UI_DESC(59, UI_DESC_STOPPED, 6, 3, 10, 3),
-    UI_DESC(59, UI_DESC_STOPPED, 6, 3, 10, 2),
-    UI_DESC(59, UI_DESC_STOPPED, 6, 3, 10, 1),
-    UI_DESC(59, UI_DESC_STOPPED, 6, 3, 10, 0),
+    { 0, 59, { 0.0f, RECORDS_OPTION_SHIFT(0) }, 0xFFFFFFFF, UI_DESC_STOPPED, 6, 3, 10, 0.0f, FALSE, 1, 3 },
+    { 0, 59, { 0.0f, RECORDS_OPTION_SHIFT(1) }, 0xFFFFFFFF, UI_DESC_STOPPED, 6, 3, 10, 0.0f, FALSE, 1, 2 },
+    { 0, 59, { 0.0f, RECORDS_OPTION_SHIFT(2) }, 0xFFFFFFFF, UI_DESC_STOPPED, 6, 3, 10, 0.0f, FALSE, 1, 1 },
+    { 0, 59, { 0.0f, RECORDS_OPTION_SHIFT(3) }, 0xFFFFFFFF, UI_DESC_STOPPED, 6, 3, 10, 0.0f, FALSE, 1, 0 },
     UI_DESC(63, UI_DESC_STOPPED, 8, UI_NO_PARENT, 10, 0),
     UI_DESC(62, UI_DESC_STOPPED, 7, 9, 10, 0),
     UI_DESC(61, UI_DESC_STOPPED, 7, 9, 10, 0),
@@ -4360,6 +4362,10 @@ void recordsScreen(void) {
     case RECORDS_SCREEN_RESET:
         resetGameStadiumStateOnExit();
         memset(&menuWorkBuffer, 0, sizeof(menuWorkBuffer));
+        if (menuControlVariables->previousScreen == MENU_SCREEN_LIFETIME_STATS) {
+            menuWork->listFirstEntry = RECORDS_OPTION_LIFETIME;
+        }
+        opensLifetimeStats = FALSE;
         menuTables_reset();
         menuControlVariables->currentState = RECORDS_SCREEN_LOAD;
         records_refreshTrophies();
@@ -4398,6 +4404,7 @@ void recordsScreen(void) {
         task = (MenuTableTask *)insertSceneTask(records_updateUITask, 0);
         task->state = 0;
         task->_1E = 0;
+        lifetimeButton_start(task);
         largeMenuTable_addEntries(recordsLayout, RECORDS_LAYOUT_ROWS);
         largeMenuTable->flags[MENU_REQUEST_INIT][RECORDS_GROUP_ALWAYS] = TRUE;
         largeMenuTable->flags[MENU_REQUEST_INIT][RECORDS_GROUP_MENU] = TRUE;
@@ -4448,6 +4455,7 @@ void recordsScreen(void) {
     case RECORDS_SCREEN_RUN:
         if (item->state == 1) {
             menuNumber.closeRequest = 1;
+            lifetimeButton_stop();
             largeMenuTable->closeRequested = TRUE;
             smallMenuTable->closeRequested = TRUE;
             menuControlVariables->currentState = RECORDS_SCREEN_EXIT;
@@ -4465,7 +4473,7 @@ void recordsScreen(void) {
         }
         menuControlPtr->_34 = 0;
         menuControlVariables->currentState = RECORDS_SCREEN_RESET;
-        changeScreenVariables(MENU_SCREEN_MAIN_MENU);
+        changeScreenVariables(opensLifetimeStats ? MENU_SCREEN_LIFETIME_STATS : MENU_SCREEN_MAIN_MENU);
         menuControlPtr->sceneState = RECORDS_STEP_FIRST;
         break;
     }
@@ -4499,16 +4507,17 @@ void records_menuTask(void) {
 
         if (RECORD_PAD.rep & INPUT_BUTTON_UP) {
             cursor = menuWork->listFirstEntry;
-            menuWork->listFirstEntry = (cursor + RECORDS_OPTION_COUNT - 1) % RECORDS_OPTION_COUNT;
+            menuWork->listFirstEntry = (cursor + RECORDS_MENU_OPTIONS - 1) % RECORDS_MENU_OPTIONS;
             sndFXStartEx(MENU_SFX_CURSOR, menuFxVolumes[0], SOUND_PAN_CENTER, 0);
         } else if (RECORD_PAD.rep & INPUT_BUTTON_DOWN) {
             cursor = menuWork->listFirstEntry;
-            menuWork->listFirstEntry = (cursor + 1) % RECORDS_OPTION_COUNT;
+            menuWork->listFirstEntry = (cursor + 1) % RECORDS_MENU_OPTIONS;
             sndFXStartEx(MENU_SFX_CURSOR, menuFxVolumes[0], SOUND_PAN_CENTER, 0);
         }
 
         if (RECORD_PAD.trg & INPUT_BUTTON_A) {
-            menuControlPtr->sceneState = RECORDS_MENU_HIDE;
+            opensLifetimeStats = menuWork->listFirstEntry == RECORDS_OPTION_LIFETIME;
+            menuControlPtr->sceneState = opensLifetimeStats ? RECORDS_MENU_LEAVE : RECORDS_MENU_HIDE;
             sndFXStartEx(MENU_SFX_CONFIRM, menuFxVolumes[1], SOUND_PAN_CENTER, 0);
         } else if (RECORD_PAD.trg & INPUT_BUTTON_B) {
             menuControlPtr->sceneState = RECORDS_MENU_LEAVE;
