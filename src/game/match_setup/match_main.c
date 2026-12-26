@@ -270,7 +270,7 @@ void initGameState(void) {
     mode = g_d_GameSettings.GameModeSelected;
     g_Scores.inningLimit = inningSetting.inningCount;
     g_Scores.maxNumberOfExtraInnings = DEMO_VALUE(inningSetting.inningCount, inningSetting.inningCount + 3); // the demos have no extra innings
-    if (MOD_IS(MOD_EXTRA_INNINGS, MOD_EXTRA_INNINGS_NO_LIMIT)) {
+    if (!MOD_IS(MOD_EXTRA_INNINGS, MOD_EXTRA_INNINGS_NORMAL)) {
         g_Scores.maxNumberOfExtraInnings = U8_MAX;
     }
     if (mode == GAME_TYPE_DEMO) {

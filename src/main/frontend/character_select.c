@@ -13,6 +13,7 @@
 #include "game/challenge/challenge_state.h"
 #include "main/system/system_state.h"
 #include "main/sound/sound_setup.h"
+#include "main/mods/duplicates.h"
 #include "main/team_management/character_tables.h"
 
 // The rows of charGridUIRecords. The grid has 36 slots, so these runs have one row per slot.
@@ -1145,7 +1146,7 @@ int captainSelect_processCursorMovement_getCharID(int player, u16 held, u16 pres
 #if VERSION >= VERSION_JP
     for (i = 0, count = NUM_CAPTAINS; i < NUM_CAPTAINS; i++) {
         taken[i] = -1;
-        if (charSelectStruct.slotTeam[i] >= 0) {
+        if (charSelectStruct.slotTeam[i] >= 0 && !mods_areDuplicatesAllowed()) {
             count--;
             taken[i] = 0;
         } else {
@@ -1801,7 +1802,7 @@ void charGrid_setSlotTeam(s32 team, s32 charID, BOOL add) {
 
     for (i = 0; i < CHAR_SELECT_GRID_SLOTS; i++) {
         if (characterIconsOnCSS[i] == id) {
-            if (add) {
+            if (add && !mods_areDuplicatesAllowed()) {
                 charSelectStruct.slotTeam[i] = team;
             } else {
                 charSelectStruct.slotTeam[i] = -1;

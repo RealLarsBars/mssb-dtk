@@ -1259,6 +1259,7 @@ void switchHalfInning(void) {
     resetInMemFielders();
     resetGameControlVars_duringNewInning();
     resetVsSituationsForInning();
+    mods_placeExtraInningRunner();
 }
 
 // .text:0x0005D3FC size:0x120 mapped:0x8069C490

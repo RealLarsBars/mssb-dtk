@@ -1,5 +1,6 @@
 #define REP_HEADER_DATA_FN getRepHeaderData_menus_character_select
 #include "menus/character_select/character_select.h"
+#include "main/mods/duplicates.h"
 #include "main/mods/smart_random_teams.h"
 #include "main/sound/sound_ids.h"
 #include "game/match_setup/match_loading.h"
@@ -300,6 +301,7 @@ void characterSelectControls(u16 port) {
     s32 variant;
     E(s8, CHAR_ID) id;
 
+    mods_freeCharacters();
 #if VERSION < VERSION_JP // with two players the demos wait until the cursor may move
     if (gameSetUpStep.preventCursorMovement[team] != 0 && g_d_GameSettings.p2_CPU_match_code == P2_CPU_CODE_2_PLAYER_GAME) {
         input[0] = input[1] = input[2] = 0;
@@ -485,6 +487,7 @@ void cssRandomFillRoster(u8 port) {
             picked[i] = FALSE;
         }
     }
+    mods_takeTeam(team);
     if (cssWork.onCharacterGrid[(u32)port ^ 1] != 0 && Static_Stats_Tables.charOnCharacterGridSelected[menuCursors.grid[(u32)port ^ 1]] == 0) {
         Static_Stats_Tables.charOnCharacterGridSelected[menuCursors.grid[(u32)port ^ 1]] = TRUE;
         cssWork.reservedOtherGridChar[team] = TRUE;
@@ -1034,7 +1037,7 @@ void characterSelectAPress(int port) {
             }
             css_randomFillOrClearRoster(port);
             cursorSndFx(0x100);
-        } else if (cursorPositions.roster.rosterCharID[port][slot] == Static_Stats_Tables.captainSelectedID[port]) {
+        } else if (mods_isCaptainSlot(port, slot)) {
             sndFXStartEx(MENU_SFX_DENIED, menuFxVolumes[3], SOUND_PAN_CENTER, 0);
         } else {
             locked = FALSE;
@@ -1063,7 +1066,8 @@ void characterSelectAPress(int port) {
         return;
     }
     if (g_d_GameSettings.p2_CPU_match_code == P2_CPU_CODE_2_PLAYER_GAME && menuCursors.grid[port] != -1 &&
-        menuCursors.grid[port] == menuCursors.grid[port ^ 1] && cssWork.onCharacterGrid[port ^ 1] != 0) {
+        menuCursors.grid[port] == menuCursors.grid[port ^ 1] && cssWork.onCharacterGrid[port ^ 1] != 0 &&
+        !mods_areDuplicatesAllowed()) {
         sndFXStartEx(MENU_SFX_DENIED, menuFxVolumes[3], SOUND_PAN_CENTER, 0);
         return;
     }
@@ -1275,7 +1279,7 @@ void characterSelectBPress(s32 port) {
                         slot = i;
                     }
                 }
-                if (cursorPositions.roster.rosterCharID[port][slot] == captain) {
+                if (mods_isCaptainSlot(port, slot)) {
                     sndFXStartEx(MENU_SFX_DENIED, menuFxVolumes[3], SOUND_PAN_CENTER, 0);
                     return;
                 }
@@ -1284,7 +1288,7 @@ void characterSelectBPress(s32 port) {
                 if (cssWork.lineupCursor[port] < 0) {
                     cssWork.lineupCursor[port] = FIELDING_POSITION_RIGHT_FIELD;
                 }
-                if (cursorPositions.roster.rosterCharID[port][cssWork.lineupCursor[port]] == captain) {
+                if (!mods_areDuplicatesAllowed() && cursorPositions.roster.rosterCharID[port][cssWork.lineupCursor[port]] == captain) {
                     cssWork.lineupCursor[port]--;
                     if (cssWork.lineupCursor[port] < 0) {
                         cssWork.lineupCursor[port] = FIELDING_POSITION_RIGHT_FIELD;
@@ -2105,7 +2109,7 @@ void css_cycleSlotVariant(s32 group, s32 variant, u8 team, u8 slot) {
         if (variant == CSS_VARIANTS_PER_GROUP || variantPairs[group][variant] == CHAR_ID_NONE) {
             variant = 0;
         }
-        for (rosterTeam = 0; rosterTeam < TEAMS_PER_GAME; rosterTeam++) {
+        for (rosterTeam = 0; rosterTeam < TEAMS_PER_GAME && !mods_areDuplicatesAllowed(); rosterTeam++) {
             for (j = 0; j < PLAYERS_PER_TEAM; j++) {
                 if (cursorPositions.roster.rosterCharID[rosterTeam][j] == variantPairs[group][variant]) {
                     return;
@@ -3448,7 +3452,7 @@ void css_randomFillOrClearRoster(u8 port) {
         return;
     }
     for (i = 0; i < PLAYERS_PER_TEAM; i++) {
-        if (Static_Stats_Tables.captainSelectedID[port] != cursorPositions.roster.rosterCharID[port][i]) {
+        if (!mods_isCaptainSlot(port, i)) {
             Static_Stats_Tables.charOnCharacterGridSelected[cursorPositions.roster.rosterCharID[port][i]] = FALSE;
             charGrid_setSlotTeam(Static_Stats_Tables.playerNumberByPort[port], cursorPositions.roster.rosterCharID[port][i], FALSE);
             setVariantsSelected(port, cursorPositions.roster.rosterCharID[port][i], FALSE);
@@ -3481,7 +3485,7 @@ void css_removeCharacterAtCursor(u8 port, s32 captain) {
         }
     }
     charID = cursorPositions.roster.rosterCharID[port][slot];
-    if (charID == captain) {
+    if (mods_isCaptainSlot(port, slot)) {
         cssWork.lineupCursor[port]--;
         if (cssWork.lineupCursor[port] < 0) {
             cssWork.lineupCursor[port] = FIELDING_POSITION_RIGHT_FIELD;

@@ -18,7 +18,7 @@ static const u8 codeRooms[MOD_COUNT] = {
     3, 3, 2, 3,              // Batting
     3, 3, 2, 2,              // Pitching
     4, 3, 2, 3,              // Fielding
-    2, 5, 2, 2, 2,           // Teams
+    2, 2, 5, 2, 2, 2,        // Teams
     2, 5, 2,                 // Stadiums
     2, 2,                    // Extras
 };

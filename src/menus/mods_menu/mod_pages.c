@@ -20,9 +20,9 @@ const ModPage modPages[MOD_PAGE_COUNT] = {
     { "Pitching", { "Stamina, slow pitches,", "star pitches and a clock." }, PURPLE_TITLE, 397, 39, 94, 50, MOD_STAR_PITCH,
       MOD_BOBBLES - MOD_STAR_PITCH },
     { "Fielding", { "Bobbles, bad throws, bunt", "defense and the drop spot." }, GREEN_TITLE, 227, 28, 91, 70, MOD_BOBBLES,
-      MOD_RANDOM_STATS - MOD_BOBBLES },
-    { "Teams", { "Player stats, chemistry", "and captains." }, YELLOW_TITLE, 30, 41, 86, 60, MOD_RANDOM_STATS,
-      MOD_MARIO_STADIUM - MOD_RANDOM_STATS },
+      MOD_DUPLICATES - MOD_BOBBLES },
+    { "Teams", { "Copies, player stats,", "chemistry and captains." }, YELLOW_TITLE, 30, 41, 86, 60, MOD_DUPLICATES,
+      MOD_MARIO_STADIUM - MOD_DUPLICATES },
     { "Stadiums", { "Night games, blocks", "and shaking ground." }, BLUE_TITLE, 287, 34, MOD_PAGE_NO_CHARACTER, 0,
       MOD_MARIO_STADIUM, MOD_REPLAYS - MOD_MARIO_STADIUM },
     { "Extras", { "Replays and", "ball effects." }, ORANGE_TITLE, 135, 26, 90, 0, MOD_REPLAYS, MOD_COUNT - MOD_REPLAYS },
@@ -34,11 +34,13 @@ const ModText modTexts[MOD_COUNT] = {
     { "Innings" },
     { "Mercy Rule" },
     { "Extra Innings",
-      { "NORMAL", "NO LIMIT" },
+      { "NORMAL", "NO LIMIT", "RUNNER ON 2ND" },
       { "A tied game gets up to 3 extra innings.\n"
           "If it's still tied after those, it ends as a tie.",
         "A tied game keeps getting extra innings\n"
-          "until one team wins." } },
+          "until one team wins.",
+        "Like NO LIMIT, but each team starts with a runner on\n"
+          "2nd, whose chemistry is off until they next bat." } },
     { "Star Skills",
       { "OFF", "NORMAL", "UNLIMITED" },
       { "Nobody can use star pitches or star swings,\n"
@@ -159,17 +161,23 @@ const ModText modTexts[MOD_COUNT] = {
         "There is no marker on the ground.\n"
           "You have to judge where the ball will land." } },
     // Teams
+    { "Copies",
+      { "OFF", "ON" },
+      { "Once a character is picked, nobody can pick\n"
+          "that character again, not even in another color.",
+        "Any character can be picked any number of times\n"
+          "by both teams. Not in Challenge." } },
     { "Random Stats",
       { "OFF", "ON" },
       { "Every character has their usual stats.",
         "Batting, bunting, speed, throwing and pitching stats\n"
           "are random and new every game. Not in Challenge." } },
     { "Chemistry",
-      { "NORMAL", "EASIER", "ALL GOOD", "ALL BAD" },
+      { "NORMAL", "VARIANTS", "ALL GOOD", "ALL BAD" },
       { "Pairs have a chemistry score from 0 to 100.\n"
           "90 or more is good. Under 20 is bad.",
-        "A pair needs a score of 80 for good chemistry, not 90.\n"
-          "More pairs get fast throws and better hitting.",
+        "Copies and color variants of the same character get\n"
+          "a score of 99, which is good. Others stay the same.",
         "Every pair has a score of 100. Everyone throws fast\n"
           "to each other and hits better with runners on base.",
         "Every pair has a score of 0. No fast throws,\n"

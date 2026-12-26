@@ -1,5 +1,6 @@
 #include "game/mods/match_mods.h"
 #include "game/baserunning/runner.h"
+#include "game/baserunning/runner_types.h"
 #include "game/batting/batter_types.h"
 #include "game/match_setup/character_constants.h"
 #include "game/match_setup/game_logic_types.h"
@@ -24,6 +25,8 @@
 #define EARLY_SLICE_FRAME 10
 
 static s16 framesOnPitchClock;
+#define NO_PLACED_RUNNER -1
+static s8 placedRunner = NO_PLACED_RUNNER; // roster ID
 
 static BOOL isMatch(void) {
     return !g_d_GameSettings.minigamesEnabled && g_d_GameSettings.GameModeSelected != GAME_TYPE_PRACTICE &&
@@ -87,9 +90,6 @@ void mods_changeMatchTables(void) {
     }
     if (!MOD_IS(MOD_BAD_THROWS, MOD_BAD_THROWS_NORMAL)) {
         badChemistryThrowProb[0] = badChemistryThrowProb[1] = MOD_IS(MOD_BAD_THROWS, MOD_BAD_THROWS_HALF) ? 50 : 100;
-    }
-    if (MOD_IS(MOD_CHEMISTRY, MOD_CHEMISTRY_EASIER)) {
-        chemThresholds[0] = chemThresholds[2] = chemThresholds[3] = 80;
     }
     if (MOD_ON(MOD_TOADS)) {
         giveToadsTheSameReach();
@@ -196,4 +196,34 @@ BOOL mods_isBuntDefenseCalled(void) {
         return TRUE;
     }
     return (g_Controls[g_GameLogic.teamPort[g_GameLogic.teamFielding]].buttonInput & INPUT_TRIGGER_Z) != 0;
+}
+
+void mods_placeExtraInningRunner(void) {
+    int team = g_GameLogic.battingTeamIsHome;
+    int slot;
+
+    placedRunner = NO_PLACED_RUNNER;
+    if (!MOD_IS(MOD_EXTRA_INNINGS, MOD_EXTRA_INNINGS_RUNNER) || !isMatch() || g_Scores.Inning <= g_Scores.inningLimit) {
+        return;
+    }
+    // The player who bats before the first batter of the inning, so that they aren't needed at bat soon.
+    slot = g_GameLogic.currentBatterPerTeam[team] - 1;
+    if (slot == 0) {
+        slot = PLAYERS_PER_TEAM;
+    }
+    placedRunner = g_GameLogic.battingOrderAndPositionMapping[team][slot][0];
+    running_setRunnerRoster(RUNNER_SLOT_FROM_SECOND, placedRunner);
+    g_Runners[RUNNER_SLOT_FROM_SECOND].runIsEarned = 0;
+    g_Runners[RUNNER_SLOT_FROM_SECOND].pitcherWhoLetRunnerOnBase =
+        g_GameLogic.battingOrderAndPositionMapping[g_GameLogic.fieldingTeamIsHome][0][0];
+}
+
+BOOL mods_isPlacedRunner(int rosterID) {
+    return placedRunner != NO_PLACED_RUNNER && rosterID == placedRunner;
+}
+
+void mods_startAtBat(void) {
+    if (mods_isPlacedRunner(g_Runners[RUNNER_SLOT_BATTER].rosterID)) {
+        placedRunner = NO_PLACED_RUNNER;
+    }
 }

@@ -28,6 +28,7 @@
 #include "main/frontend/cursor_lock.h"
 #include "main/frontend/game_set_up_step.h"
 #include "main/frontend/mb_subfunc.h"
+#include "main/mods/duplicates.h"
 #include "main/graphics/look_at.h"
 #include "main/sound/menu_sound.h"
 #include "main/sound/sound_setup.h"
@@ -331,6 +332,7 @@ void captainSelect_handleInputs(int port) {
     cursorPositions.cursor[p] = menuCursors[MENU_CURSOR_CAPTAIN + slot];
     {
         origVal = menuCursors[captainCursor];
+        mods_freeCharacters();
         do {
             prevVal = menuCursors[captainCursor];
             captainSelect_handleCursor(slot, &input);
@@ -339,7 +341,7 @@ void captainSelect_handleInputs(int port) {
         } while (Static_Stats_Tables.charOnCharacterGridSelected[mappedID] != 0 && origVal != curVal && prevVal != curVal);
     }
 
-    if (menuCursors[MENU_CURSOR_CAPTAIN + (u8)port] == menuCursors[MENU_CURSOR_CAPTAIN + ((u8)port ^ 1)]) {
+    if (menuCursors[MENU_CURSOR_CAPTAIN + (u8)port] == menuCursors[MENU_CURSOR_CAPTAIN + ((u8)port ^ 1)] && !mods_areDuplicatesAllowed()) {
         if (g_MatchInfo.player2Ind2 != 0) {
             menuCursors[captainCursor]++;
             if (menuCursors[captainCursor] >= NUM_CAPTAINS) {

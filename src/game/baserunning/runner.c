@@ -3,6 +3,7 @@
 #include "game/challenge/scout_state.h"
 #define REP_HEADER_DATA_FN getRepHeaderData_runner
 #include "header_rep_data.h"
+#include "game/mods/match_mods.h"
 #include "game/math/spline.h"
 #include "game/fielding/fielder.h"
 #include "game/math/game_math.h"
@@ -554,8 +555,9 @@ void running_setDefaultRunners(void) {
     g_RunningLogic.batterFramesToFirst += 0x14;
     g_Batter.chemLinkedRunnersMask = 0;
     g_Batter.chemLinksOnBase = 0;
+    mods_startAtBat();
     for (i = 1; i < RUNNER_SLOT_COUNT; i++) {
-        if (g_Runners[i].rosterID >= 0 &&
+        if (g_Runners[i].rosterID >= 0 && !mods_isPlacedRunner(g_Runners[i].rosterID) &&
             calculateChemistry(g_GameLogic.teamBatting, g_Batter.charID, g_Runners[i].charID) >= chemThresholds[3]) {
             g_Batter.chemLinksOnBase++;
             g_Batter.chemLinkedRunnersMask |= 1 << (i - 1);

@@ -1,4 +1,5 @@
 #include "menus/mods_menu/main_menu_button.h"
+#include "main/mods/variant_chemistry.h"
 #include "main/system/scene_task_list.h"
 #include "main/ui/spani_default.h"
 #include "main/text/text.h"
@@ -50,6 +51,7 @@ static void drawTask(void) {
 
 void mainMenuMods_start(MenuScene* scene) {
     mainMenuScene = scene;
+    mods_updateVariantChemistry();
     menuDraw_init();
     UI_RECORD(scene, REC_MAIN_MENU_LABEL + MAIN_MENU_MODS_ROW)->rgba = COLOR_ALPHA(COLOR_WHITE, 0);
     insertSceneTask(drawTask, MENU_DRAW_PRIORITY);

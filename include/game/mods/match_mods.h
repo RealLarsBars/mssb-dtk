@@ -11,6 +11,15 @@ void mods_changeMatchTables(void);
 void mods_changeRosterStats(void);
 void mods_setStartingStars(void);
 
+// Puts a runner on second base when a half of an extra inning starts, if that rule is on.
+void mods_placeExtraInningRunner(void);
+
+// Whether this player is on base only because the rule put them there. They have no chemistry with the batter.
+BOOL mods_isPlacedRunner(int rosterID);
+
+// Called when the next batter is up. A placed runner who bats is a normal player again.
+void mods_startAtBat(void);
+
 // Called before every pitch.
 void mods_startPitch(void);
 
