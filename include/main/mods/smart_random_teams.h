@@ -4,7 +4,15 @@
 #include "mssbTypes.h"
 
 // Gives a randomly filled team the fielding positions that suit it best as a whole, then gives each character the
-// colour that suits its position. picked[slot] is TRUE for characters the player chose, which keep their colour.
+// colour with the best star swing. picked[slot] is TRUE for characters the player chose, which keep their colour.
 void mods_arrangeRandomTeam(u8 team, const u8* picked);
+
+// Random picks whose colour has a pop fly star swing bat right-handed. This returns the side a character bats from on
+// this team (BATTING_HAND), which is defaultSide for everyone else.
+s32 mods_getBattingSide(u8 team, s32 charID, s32 defaultSide);
+
+// A character the player picks bats from its usual side.
+void mods_clearBattingSide(u8 team, s32 charID);
+void mods_resetBattingSides(u8 team);
 
 #endif // !__MODS_SMART_RANDOM_TEAMS_H_

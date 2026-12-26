@@ -47,6 +47,9 @@ static const PositionRating positionRatings[NUM_BASE_CHARACTERS] = {
     { CHAR_ID_DRYBONES_GRAY, { 4, 4, 4, 6, 4, 6, 5, 7, 4 } },
 };
 
+// Random picks that bat right-handed whatever their usual side. Kept by character, as the lineup can change order.
+static u8 batsRight[TEAMS_PER_GAME][NUM_CHOOSABLE_CHARACTERS];
+
 static s32 findVariantGroup(s32 charID) {
     s32 group;
     s32 i;
@@ -118,36 +121,61 @@ static void choosePositions(s32 team) {
     }
 }
 
-// The best colour depends on the job only for characters with a pitching colour.
+// The colour with a line drive star swing, or else the best one with a pop fly.
 static s32 chooseColour(s32 charID, s32 position) {
-    s32 pitching = position == FIELDING_POSITION_PITCHER;
     s32 group = findVariantGroup(charID);
 
     if (group == -1) {
         return charID;
     }
     switch (variantPairs[group][0]) {
-    case CHAR_ID_KOOPA_GREEN: // faster
-        return CHAR_ID_KOOPA_GREEN;
-    case CHAR_ID_TOAD_RED: // more bat reach and power
-        return CHAR_ID_TOAD_RED;
-    case CHAR_ID_PARATROOPA_RED: // line drive star swing
+    // Line drive
+    case CHAR_ID_PARATROOPA_RED:
         return CHAR_ID_PARATROOPA_GREEN;
-    case CHAR_ID_SHYGUY_RED: // green pitches best, blue is the fastest
-        return pitching ? CHAR_ID_SHYGUY_GREEN : CHAR_ID_SHYGUY_BLUE;
-    case CHAR_ID_PIANTA_BLUE: // most charge power
-        return CHAR_ID_PIANTA_RED;
-    case CHAR_ID_NOKI_BLUE: // line drive star swing
+    case CHAR_ID_NOKI_BLUE:
         return CHAR_ID_NOKI_GREEN;
-    case CHAR_ID_MAGIKOOPA_BLUE: // green has the better curve and keeps its slap power
-        return pitching ? CHAR_ID_MAGIKOOPA_GREEN : CHAR_ID_MAGIKOOPA_BLUE;
-    case CHAR_ID_DRYBONES_GRAY: // line drive star swing
+    case CHAR_ID_DRYBONES_GRAY:
         return CHAR_ID_DRYBONES_GREEN;
-    case CHAR_ID_BRO_HAMMER: // easiest home runs
-        return CHAR_ID_BRO_HAMMER;
+    case CHAR_ID_BRO_HAMMER:
+        return CHAR_ID_BRO_BOOMERANG;
+    case CHAR_ID_MAGIKOOPA_BLUE: // every colour has it: green has the better curve, blue hits best
+        return position == FIELDING_POSITION_PITCHER ? CHAR_ID_MAGIKOOPA_GREEN : CHAR_ID_MAGIKOOPA_BLUE;
+    // Pop fly
+    case CHAR_ID_KOOPA_GREEN:
+        return CHAR_ID_KOOPA_RED;
+    case CHAR_ID_TOAD_RED: // purple has it too, with less bat reach
+        return CHAR_ID_TOAD_RED;
+    case CHAR_ID_SHYGUY_RED: // black has it too
+        return CHAR_ID_SHYGUY_RED;
+    case CHAR_ID_PIANTA_BLUE:
+        return CHAR_ID_PIANTA_RED;
     default:
         return charID;
     }
+}
+
+static BOOL isPopFlyColour(s32 charID) {
+    return charID == CHAR_ID_KOOPA_RED || charID == CHAR_ID_TOAD_RED || charID == CHAR_ID_SHYGUY_RED ||
+           charID == CHAR_ID_PIANTA_RED;
+}
+
+void mods_resetBattingSides(u8 team) {
+    s32 i;
+
+    for (i = 0; i < NUM_CHOOSABLE_CHARACTERS; i++) {
+        batsRight[team][i] = FALSE;
+    }
+}
+
+void mods_clearBattingSide(u8 team, s32 charID) {
+    batsRight[team][charID] = FALSE;
+}
+
+s32 mods_getBattingSide(u8 team, s32 charID, s32 defaultSide) {
+    if (charID >= 0 && charID < NUM_CHOOSABLE_CHARACTERS && batsRight[team][charID]) {
+        return BATTING_HAND_RIGHT;
+    }
+    return defaultSide;
 }
 
 void mods_arrangeRandomTeam(u8 team, const u8* picked) {
@@ -161,6 +189,7 @@ void mods_arrangeRandomTeam(u8 team, const u8* picked) {
             charID = chooseColour(cursorPositions.roster.rosterCharID[team][slot],
                                   cursorPositions.roster.positionSwapMapping[team][slot]);
             cursorPositions.roster.rosterCharID[team][slot] = charID;
+            batsRight[team][charID] = isPopFlyColour(charID);
             cursorPositions.roster.chemWCaptain[team][slot] =
                 Static_Stats_Tables.characterStats[charID / CHAR_STATS_PER_ROW][charID % CHAR_STATS_PER_ROW]
                     .chemistryByCharacter[captain];

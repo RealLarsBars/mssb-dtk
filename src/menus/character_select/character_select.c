@@ -1119,6 +1119,7 @@ void characterSelectAPress(int port) {
 done: // goto: leaves both loops; an inline search does not match
     id = menuCursors.grid[port];
     cursorPositions.roster.rosterCharID[port][slot] = id;
+    mods_clearBattingSide(port, id);
     cursorPositions.roster.rosterSpotFilledInd[port][slot] = TRUE;
     playPlayerSelectedSound(cursorPositions.roster.rosterCharID[port][slot]);
     teamLogoDetermination(port);
@@ -2379,6 +2380,7 @@ void copyInfoToInMemRoster(void) {
             src = &Static_Stats_Tables.characterStats[id / CHAR_STATS_PER_ROW][id % CHAR_STATS_PER_ROW];
             dst = &inMemRoster[team][i];
             copyCharacterStats(dst, src);
+            dst->stats.BattingStance = mods_getBattingSide(team, id, src->stats.BattingStance);
             lineUpInfoStruct[team][i].fieldingPosition = cursorPositions.roster.positionSwapMapping[team][i];
 #if VERSION >= VERSION_JP // the demos have no saved handedness
             if (team == 0 && g_d_GameSettings.GameModeSelected == GAME_TYPE_CHALLENGE) {
@@ -2713,6 +2715,7 @@ void cssResetRosterStruct(void) {
         }
     } else {
         for (team = 0; team < TEAMS_PER_GAME; team++) {
+            mods_resetBattingSides(team);
             for (i = 0; i < PLAYERS_PER_TEAM; i++) {
                 cursorPositions.roster.signedPositionSwapMapping[team][i] = i;
                 cursorPositions.roster.rosterSpotFilledInd[team][i] = FALSE;

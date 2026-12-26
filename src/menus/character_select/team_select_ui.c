@@ -1,6 +1,7 @@
 #define REP_HEADER_DATA_FN getRepHeaderData_menus_team_select_ui
 #include "menus/character_select/team_select_ui.h"
 #include "main/challenge/unlocks.h"
+#include "main/mods/smart_random_teams.h"
 #include "main/frontend/character_select.h"
 #include "main/frontend/game_settings_types.h"
 #include "main/system/input_types.h"
@@ -2907,6 +2908,9 @@ void css_updateZMenuMainPage(MenuScene *scene, u8 channel) {
         pushPull = Static_Stats_Tables.characterStats[(s8)(character / CHAR_STATS_PER_ROW)][(s8)(character % CHAR_STATS_PER_ROW)].stats.HitTrajectoryPushPull;
         highLow = Static_Stats_Tables.characterStats[(s8)(character / CHAR_STATS_PER_ROW)][(s8)(character % CHAR_STATS_PER_ROW)].stats.HitTrajectoryHighLow;
         stance = Static_Stats_Tables.characterStats[(s8)(character / CHAR_STATS_PER_ROW)][(s8)(character % CHAR_STATS_PER_ROW)].stats.BattingStance;
+        if (cssWork.onCharacterGrid[channel] == 0) {
+            stance = mods_getBattingSide(channel, character, stance);
+        }
 #if VERSION < VERSION_JP // the demos restart the opening animation on every redraw
         CHANNEL_RECORD(scene, channel, 0xB4)->frame = 0;
 #endif
