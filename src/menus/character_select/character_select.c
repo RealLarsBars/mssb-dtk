@@ -1561,7 +1561,8 @@ void css_applyChallengeOpponentPreset(void) {
         for (i = 0; i < (s32)ARRAY_COUNT(Static_Stats_Tables.challengeRosters); i++) {
             if (captainIDOrderedOnCapSS[i] == Static_Stats_Tables.captainSelectedID[0]) {
                 captainIndex[0] = Static_Stats_Tables.captainRosterIndex[0] = i;
-            } else if (captainIDOrderedOnCapSS[i] == Static_Stats_Tables.captainSelectedID[1]) {
+            }
+            if (captainIDOrderedOnCapSS[i] == Static_Stats_Tables.captainSelectedID[1]) {
                 captainIndex[1] = Static_Stats_Tables.captainRosterIndex[1] = i;
             }
         }
@@ -1665,7 +1666,8 @@ void css_loadPresetRosters(void) {
         for (i = 0; i < (s32)ARRAY_COUNT(Static_Stats_Tables.challengeRosters); i++) {
             if (captainIDOrderedOnCapSS[i] == Static_Stats_Tables.captainSelectedID[0]) {
                 captainIndex[0] = Static_Stats_Tables.captainRosterIndex[0] = i;
-            } else if (captainIDOrderedOnCapSS[i] == Static_Stats_Tables.captainSelectedID[1]) {
+            }
+            if (captainIDOrderedOnCapSS[i] == Static_Stats_Tables.captainSelectedID[1]) {
                 captainIndex[1] = Static_Stats_Tables.captainRosterIndex[1] = i;
             }
         }
@@ -2040,7 +2042,8 @@ void css_checkPresetsAgainstCaptain(void) {
         if (captain == Static_Stats_Tables.captainSelectedID[0]) {
             Static_Stats_Tables.captainRosterIndex[0] = i;
             captainIndex = (u8)i;
-        } else if (captain == Static_Stats_Tables.captainSelectedID[1]) {
+        }
+        if (captain == Static_Stats_Tables.captainSelectedID[1]) {
             Static_Stats_Tables.captainRosterIndex[1] = i;
         }
     }

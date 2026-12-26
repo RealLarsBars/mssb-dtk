@@ -1149,7 +1149,7 @@ int captainSelect_processCursorMovement_getCharID(int player, u16 held, u16 pres
         if (charSelectStruct.slotTeam[i] >= 0 && !mods_areDuplicatesAllowed()) {
             count--;
             taken[i] = 0;
-        } else {
+        } else if (!mods_areDuplicatesAllowed()) {
             for (k = 0; k < PAD_MAX_CONTROLLERS; k++) {
                 if (k != player && charSelectStruct.cursorPos[k] == i && charSelectStruct.cursorTimer[k] != 0) {
                     count--;
@@ -1837,7 +1837,7 @@ s32 charGrid_moveCursor(s32 player, u16 held, u16 pressed, u16 repeat, s32 solo)
         } else if (characterIconsOnCSS[i] == (u8)CHAR_ID_NONE) {
             count--;
             taken[i] = 5;
-        } else if (solo != 1) {
+        } else if (solo != 1 && !mods_areDuplicatesAllowed()) {
             for (j = 0; j < 4; j++) {
                 if (j != player && charSelectStruct.cursorPos[j] == i && charSelectStruct.cursorTimer[j] != 0) {
                     count--;

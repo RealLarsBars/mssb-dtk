@@ -170,8 +170,8 @@ const ModText modTexts[MOD_COUNT] = {
       { "OFF", "ON" },
       { "Once a character is picked, nobody can pick\n"
           "that character again, not even in another color.",
-        "Any character can be picked any number of times\n"
-          "by both teams. Not in Challenge." } },
+        "Any character any number of times, and both teams\n"
+          "can have the same captain. Not in Challenge." } },
     { "Random Stats",
       { "OFF", "ON" },
       { "Every character has their usual stats.",

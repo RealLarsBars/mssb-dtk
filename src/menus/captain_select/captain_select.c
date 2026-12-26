@@ -630,6 +630,11 @@ void captainSelect_BPress(u8 port) {
 #endif
         Static_Stats_Tables.charOnCharacterGridSelected[Static_Stats_Tables.captainSelectedID[port]] = FALSE;
         captainGrid_setSlotTeam(port, Static_Stats_Tables.captainSelectedID[port], FALSE);
+        if (capSelectState.captainLocked[port ^ 1] != 0 &&
+            Static_Stats_Tables.captainSelectedID[port ^ 1] == Static_Stats_Tables.captainSelectedID[port]) {
+            // The other team keeps its copy of this captain, and its mark on the grid.
+            captainGrid_setSlotTeam(Static_Stats_Tables.playerNumberByPort[port ^ 1], Static_Stats_Tables.captainSelectedID[port], TRUE);
+        }
     } else if (port != 0 && doubles_isOn() && g_d_GameSettings.p2_CPU_match_code == P2_CPU_CODE_2_PLAYER_GAME) {
         return; // the second team can't leave, only the first one goes back
     } else if (port != 0) {
