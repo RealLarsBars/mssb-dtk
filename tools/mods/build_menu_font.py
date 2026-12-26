@@ -340,17 +340,27 @@ static const u16 menuFontLetters[MENU_FONT_CHARACTERS + MENU_FONT_LETTERS][5] = 
 {write_words(["{ " + ", ".join(map(str, glyph)) + " }" for glyph in glyphs], 4, "{},")}
 }};
 
-static u16 menuFontOutlinePalette[16] ATTRIBUTE_ALIGN(32) = {{
+typedef struct MenuFont {{
+    u16 outlinePalette[16];
+    u16 facePalette[16];
+    u8 pixels[MENU_FONT_WIDTH * MENU_FONT_HEIGHT / 2];
+}} MenuFont;
+
+// With room to move the font up to an address that the graphics chip can read.
+static struct {{
+    MenuFont font;
+    u8 room[32];
+}} menuFontFile = {{ {{
+    {{
 {write_words(outline, 8, "0x{:04X},")}
-}};
-
-static u16 menuFontFacePalette[16] ATTRIBUTE_ALIGN(32) = {{
+    }},
+    {{
 {write_words(face, 8, "0x{:04X},")}
-}};
-
-static u8 menuFontPixels[MENU_FONT_WIDTH * MENU_FONT_HEIGHT / 2] ATTRIBUTE_ALIGN(32) = {{
+    }},
+    {{
 {write_words(packed.tolist(), 24, "{:d},")}
-}};
+    }},
+}} }};
 """
     out = ROOT / "build" / args.version / "include" / "mods" / "menu_font.inc"
     out.parent.mkdir(parents=True, exist_ok=True)

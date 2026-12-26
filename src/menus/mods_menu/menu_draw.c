@@ -2,9 +2,11 @@
 #include "Dolphin/mtx.h"
 #include "Dolphin/os.h"
 #include "main/graphics/sprt.h"
+#include "main/system/sub.h"
 #include "main/ui/spani_default.h"
 #include "main/ui/ui_draw.h"
 #include "main/ui/ui_records.h"
+#include "string.h"
 
 #include "mods/menu_font.inc" // made by tools/mods/build_menu_font.py
 
@@ -27,32 +29,40 @@
 
 extern Mtx44 uiProjection;
 
+// The graphics chip only reads pictures and palettes from addresses that are a multiple of this. The game loads the menu
+// code with its data at any multiple of 8, so menuDraw_init moves the font up into its spare room.
+#define TEXTURE_ALIGNMENT 32
+
+static MenuFont* font; // NULL: not moved yet
 static SpriteTexObj outlineFont;
 static SpriteTexObj faceFont;
 static u8 currentAlpha;
 
-static void initFont(SpriteTexObj* font, u16* palette) {
-    font->image = (u32)menuFontPixels;
-    font->tlut = (u32)palette;
-    font->height = MENU_FONT_HEIGHT;
-    font->width = MENU_FONT_WIDTH;
-    font->wrapS = GX_CLAMP;
-    font->wrapT = GX_CLAMP;
-    font->minFilter = GX_LINEAR;
-    font->magFilter = GX_LINEAR;
-    font->lodBias = 0.0f;
-    font->minLod = 0;
-    font->maxLod = 0;
-    font->format = GX_TF_C4;
-    font->tlutCount = 16;
-    font->tlutFormat = GX_TL_IA8;
-    DCFlushRange(palette, sizeof(menuFontFacePalette));
+static void initFont(SpriteTexObj* texture, u16* palette) {
+    texture->image = (u32)font->pixels;
+    texture->tlut = (u32)palette;
+    texture->height = MENU_FONT_HEIGHT;
+    texture->width = MENU_FONT_WIDTH;
+    texture->wrapS = GX_CLAMP;
+    texture->wrapT = GX_CLAMP;
+    texture->minFilter = GX_LINEAR;
+    texture->magFilter = GX_LINEAR;
+    texture->lodBias = 0.0f;
+    texture->minLod = 0;
+    texture->maxLod = 0;
+    texture->format = GX_TF_C4;
+    texture->tlutCount = 16;
+    texture->tlutFormat = GX_TL_IA8;
 }
 
 void menuDraw_init(void) {
-    DCFlushRange(menuFontPixels, sizeof(menuFontPixels));
-    initFont(&outlineFont, menuFontOutlinePalette);
-    initFont(&faceFont, menuFontFacePalette);
+    if (font == NULL) {
+        font = (MenuFont*)(((u32)&menuFontFile.font + TEXTURE_ALIGNMENT - 1) & ~(TEXTURE_ALIGNMENT - 1));
+        memmove(font, &menuFontFile.font, sizeof(*font));
+        DCFlushRange(font, sizeof(*font));
+    }
+    initFont(&outlineFont, font->outlinePalette);
+    initFont(&faceFont, font->facePalette);
 }
 
 void menuDraw_begin(void) {
@@ -97,13 +107,15 @@ static void setPart(SpriteVertex* corners, int left, int top, int right, int bot
     corners[1].t = corners[2].t = bottom;
 }
 
-static TextureRecord* getPicture(int tag, int texture) {
-    return &textureContainerSlots[getUIContainerSlot(tag)].textures->records[texture];
+static TextureBody* getPicture(int tag, int texture) {
+    TextureBody* pictures = (TextureBody*)textureContainerSlots[getUIContainerSlot(tag)].textures->records;
+
+    return &pictures[pictures[texture].redirectIndex];
 }
 
-static void drawPictureCorners(SpriteVertex* corners, TextureRecord* picture) {
+static void drawPictureCorners(SpriteVertex* corners, TextureBody* picture) {
     setTextRenderingMode(SPRITE_BLEND_ALPHA);
-    renderSprite(corners, &picture->pixels, PICTURE_PIXELS, PICTURE_PIXELS);
+    renderSprite(corners, picture, PICTURE_PIXELS, PICTURE_PIXELS);
 }
 
 void menuDraw_rect(f32 x, f32 y, f32 width, f32 height, u32 rgba) {
@@ -124,7 +136,7 @@ void menuDraw_picturePart(int tag, int texture, const MenuPicturePart* part, f32
 }
 
 void menuDraw_picture(int tag, int texture, f32 x, f32 y, f32 width, f32 height, u32 rgba) {
-    TextureRecord* picture = getPicture(tag, texture);
+    TextureBody* picture = getPicture(tag, texture);
     MenuPicturePart part;
 
     part.left = part.top = 0;
@@ -134,7 +146,7 @@ void menuDraw_picture(int tag, int texture, f32 x, f32 y, f32 width, f32 height,
 }
 
 void menuDraw_icon(int tag, int texture, f32 centerX, f32 centerY, f32 height, int quarterTurns, u32 rgba) {
-    TextureRecord* picture = getPicture(tag, texture);
+    TextureBody* picture = getPicture(tag, texture);
     SpriteVertex upright[4];
     SpriteVertex corners[4];
     f32 width;
@@ -240,8 +252,8 @@ static u32 getRowColor(const MenuTextStyle* style, int row) {
     return color | (style->top & 0xFF);
 }
 
-static void drawLetters(const char* text, f32 x, f32 centerY, f32 scaleX, f32 scaleY, BOOL isSlanted, SpriteTexObj* font,
-                        u32 top, u32 bottom) {
+static void drawLetters(const char* text, f32 x, f32 centerY, f32 scaleX, f32 scaleY, BOOL isSlanted,
+                        SpriteTexObj* texture, u32 top, u32 bottom) {
     f32 foot = centerY + 0.5f * MENU_FONT_CAPITAL * scaleY;
 
     for (; *text != '\0'; text++) {
@@ -256,7 +268,7 @@ static void drawLetters(const char* text, f32 x, f32 centerY, f32 scaleX, f32 sc
         setCorners(corners, x - letter[3] * scale * scaleX, foot - (MENU_FONT_ABOVE + MENU_FONT_CAPITAL) * scale * scaleY,
                    letter[2] * scale * scaleX, MENU_FONT_LINE * scale * scaleY, top, bottom);
         setPart(corners, letter[0], letter[1], letter[0] + letter[2], letter[1] + MENU_FONT_LINE);
-        renderSprite(corners, font, PICTURE_PIXELS, PICTURE_PIXELS);
+        renderSprite(corners, texture, PICTURE_PIXELS, PICTURE_PIXELS);
         x += letter[4] * scale * scaleX;
     }
 }
