@@ -3,7 +3,10 @@
 
 #include "mssbTypes.h"
 
-// The screen between the main menu and captain select when Doubles is on: every controller picks a team.
+// Whether Exhibition starts with the side select screen: it does when more than one controller is plugged in.
+BOOL sideSelect_isNeeded(void);
+
+// The screen between the main menu and captain select, where every controller picks a team.
 void sideSelectScreen(void);
 
 // TRUE once after the players picked their sides, for the main menu to go on to captain select.

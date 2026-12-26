@@ -24,8 +24,8 @@ const ModPage modPages[MOD_PAGE_COUNT] = {
     { "Teams", { "Copies, player stats,", "chemistry and captains." }, YELLOW_TITLE, 30, 41, 86, 60, MOD_DUPLICATES,
       MOD_MARIO_STADIUM - MOD_DUPLICATES },
     { "Stadiums", { "Night games, blocks,", "shaking ground and wind." }, BLUE_TITLE, 287, 34, MOD_PAGE_NO_CHARACTER, 0,
-      MOD_MARIO_STADIUM, MOD_DOUBLES - MOD_MARIO_STADIUM },
-    { "Extras", { "Doubles, replays, trails", "and homer distance." }, ORANGE_TITLE, 135, 26, 90, 0, MOD_DOUBLES, MOD_COUNT - MOD_DOUBLES },
+      MOD_MARIO_STADIUM, MOD_REPLAYS - MOD_MARIO_STADIUM },
+    { "Extras", { "Replays, ball trails", "and homer distance." }, ORANGE_TITLE, 135, 26, 90, 0, MOD_REPLAYS, MOD_COUNT - MOD_REPLAYS },
 };
 
 // In the order of MOD. A help text has one or two lines, and each line has to fit the help panel.
@@ -232,11 +232,6 @@ const ModText modTexts[MOD_COUNT] = {
         "Wind of 5 to 20 mph pushes hit balls. It changes every\n"
           "inning, and the arrow at the top right shows it." } },
     // Extras
-    { "Doubles",
-      { "OFF", "ON" },
-      { "Exhibition is for 1 or 2 players, one per team.",
-        "Exhibition starts with a screen to pick sides, for up to\n"
-          "4 controllers. Teammates take turns batting and fielding." } },
     { "Replays",
       { "ON", "OFF" },
       { "A replay plays after home runs, big catches\n"

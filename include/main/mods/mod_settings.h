@@ -44,7 +44,6 @@ typedef enum _MOD {
     MOD_CASTLE_SHAKE,  // 0: on, 1: off
     MOD_WIND,          // on or off
     // Extras
-    MOD_DOUBLES,    // on or off
     MOD_REPLAYS,    // 0: on, 1: off
     MOD_BALL_TRAIL, // 0: on, 1: off
     MOD_HOMER_DISTANCE, // on or off

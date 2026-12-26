@@ -71,6 +71,16 @@ static int countPlayers(SIDE side) {
     return count;
 }
 
+BOOL sideSelect_isNeeded(void) {
+    int count = 0;
+    int port;
+
+    for (port = 0; port < PAD_MAX_CONTROLLERS; port++) {
+        count += isPluggedIn(port);
+    }
+    return count > 1;
+}
+
 static f32 getSideX(SIDE side) {
     return FIRST_SIDE_X + SIDE_WIDTH * side;
 }
@@ -100,7 +110,8 @@ static void updateInput(void) {
                 leave(TRUE);
                 return;
             }
-            playModsMenuSound(MENU_SFX_DENIED);
+            sides[port] = countPlayers(SIDE_RIGHT) < countPlayers(SIDE_LEFT) ? SIDE_RIGHT : SIDE_LEFT;
+            playModsMenuSound(MENU_SFX_CURSOR);
         } else if ((pad->rep & INPUT_BUTTON_LEFT) && sides[port] > SIDE_LEFT) {
             sides[port]--;
             playModsMenuSound(MENU_SFX_CURSOR);
@@ -121,6 +132,10 @@ static void startDoubles(void) {
         SIDE side = getSide(port);
 
         teams[port] = side == SIDE_NONE ? DOUBLES_NOBODY : side != firstSide;
+    }
+    // One player on the first controller is the game's own start, where a second player can still join.
+    if (teams[0] == 0 && countPlayers(SIDE_NONE) == PAD_MAX_CONTROLLERS - 1) {
+        return;
     }
     doubles_start(teams);
 }
@@ -156,7 +171,7 @@ static void drawRow(int port) {
 
 static void drawSidesHelp(void) {
     static const char* const help[PAD_MAX_CONTROLLERS + 1] = {
-        "Press left or right to join a team.",
+        "Press A, left or right to join a team.",
         "A player alone on a team does everything,\nbatting, running, pitching and fielding.",
         "Two on a team take turns at bat. One pitches, the other\nfields hit balls, and they swap jobs every inning.",
         "Three on a team take turns at bat. One pitches, one plays\ninfield, one plays outfield. The jobs rotate every inning.",
@@ -170,17 +185,15 @@ static void drawSidesHelp(void) {
     int most = left > right ? left : right;
     const char* note = "";
 
-    if (most != 0 && right == 0) {
-        note = "The computer plays the right team.";
-    } else if (most != 0 && left == 0) {
-        note = "The computer plays the left team.";
+    if (most != 0 && (left == 0 || right == 0)) {
+        note = "The computer plays the other team.";
     }
     menuFrame_drawHelp(titles[most], help[most], note);
 }
 
 static void drawTask(void) {
     static const char* const sideNames[SIDE_COUNT] = { "LEFT TEAM", "NOT PLAYING", "RIGHT TEAM" };
-    static const FooterItem footer[] = { { FOOTER_ARROWS, "Move" }, { FOOTER_A, "Start" }, { FOOTER_B, "Back" } };
+    static const FooterItem footer[] = { { FOOTER_ARROWS, "Move" }, { FOOTER_A, "Join or Start" }, { FOOTER_B, "Back" } };
     int i;
 
     if (isClosing) {
