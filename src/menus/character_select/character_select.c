@@ -1,5 +1,6 @@
 #define REP_HEADER_DATA_FN getRepHeaderData_menus_character_select
 #include "menus/character_select/character_select.h"
+#include "main/mods/smart_random_teams.h"
 #include "main/sound/sound_ids.h"
 #include "game/match_setup/match_loading.h"
 #include "main/sound/sound_setup.h"
@@ -475,10 +476,13 @@ void cssRandomFillRoster(u8 port) {
     s32 i;
     s32 empty = 0;
     s32 team = port;
+    E(u8, BOOL) picked[PLAYERS_PER_TEAM]; // chosen by the player, so its colour stays
 
     for (i = 0; i < PLAYERS_PER_TEAM; i++) {
+        picked[i] = TRUE;
         if (cursorPositions.roster.rosterCharID[team][i] == CHAR_ID_NONE || cursorPositions.roster.rosterCharID[team][i] == NUM_CHOOSABLE_CHARACTERS) {
             empty++;
+            picked[i] = FALSE;
         }
     }
     if (cssWork.onCharacterGrid[(u32)port ^ 1] != 0 && Static_Stats_Tables.charOnCharacterGridSelected[menuCursors.grid[(u32)port ^ 1]] == 0) {
@@ -502,7 +506,7 @@ void cssRandomFillRoster(u8 port) {
             break;
         }
         teamLogoDetermination(port);
-        assignFieldingPositions(port);
+        mods_arrangeRandomTeam(port, picked);
         updateCharacterSelectProcessCode(port, CHAR_SELECT_PROCESS_CSS_RANDOM_FILL);
         cssWork.rosterComplete[team] = TRUE;
         mbSubfuncWork.prevRandomFillMode = mbSubfuncWork.randomFillMode;

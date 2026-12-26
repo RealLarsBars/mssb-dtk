@@ -1,0 +1,169 @@
+#include "main/mods/smart_random_teams.h"
+#include "main/frontend/mb_subfunc.h"
+#include "main/team_management/character_tables.h"
+#include "main/team_management/roster_data.h"
+
+#define POSITION_SETS (1 << PLAYERS_PER_TEAM) // every set of taken positions, one bit each
+
+typedef struct PositionRating {
+    /* 0x0 */ E(s8, CHAR_ID) charID; // the first colour
+    /* 0x1 */ u8 rating[PLAYERS_PER_TEAM]; // by FIELDING_POSITION, 0 to 10
+} PositionRating;
+
+// How well each character plays each position, from the competitive community's guides and the character stats.
+static const PositionRating positionRatings[NUM_BASE_CHARACTERS] = {
+    //  P  C  1B 2B 3B SS LF CF RF
+    { CHAR_ID_MARIO, { 3, 3, 4, 4, 4, 4, 6, 6, 10 } },
+    { CHAR_ID_LUIGI, { 3, 3, 6, 4, 6, 4, 6, 6, 8 } },
+    { CHAR_ID_DK, { 2, 6, 5, 10, 5, 10, 3, 3, 3 } },
+    { CHAR_ID_DIDDY, { 9, 4, 4, 4, 4, 4, 7, 7, 7 } },
+    { CHAR_ID_PEACH, { 7, 2, 4, 5, 4, 5, 4, 4, 4 } },
+    { CHAR_ID_DAISY, { 6, 2, 4, 7, 4, 7, 4, 4, 4 } },
+    { CHAR_ID_YOSHI, { 3, 2, 4, 9, 4, 7, 10, 8, 7 } },
+    { CHAR_ID_BABYMARIO, { 3, 1, 2, 2, 2, 2, 5, 5, 7 } },
+    { CHAR_ID_BABYLUIGI, { 3, 1, 2, 2, 2, 2, 5, 5, 6 } },
+    { CHAR_ID_BOWSER, { 1, 9, 7, 5, 7, 5, 1, 1, 1 } },
+    { CHAR_ID_WARIO, { 2, 5, 5, 8, 5, 8, 3, 3, 3 } },
+    { CHAR_ID_WALUIGI, { 8, 5, 8, 5, 8, 5, 3, 3, 3 } },
+    { CHAR_ID_KOOPA_GREEN, { 4, 3, 4, 5, 4, 4, 4, 4, 4 } },
+    { CHAR_ID_TOAD_RED, { 3, 3, 4, 4, 4, 4, 5, 5, 5 } },
+    { CHAR_ID_BOO, { 10, 2, 5, 4, 5, 4, 5, 5, 5 } },
+    { CHAR_ID_TOADETTE, { 2, 2, 3, 3, 3, 3, 7, 7, 9 } },
+    { CHAR_ID_SHYGUY_RED, { 5, 2, 6, 4, 4, 4, 4, 4, 4 } },
+    { CHAR_ID_BIRDO, { 3, 4, 5, 10, 5, 10, 4, 4, 4 } },
+    { CHAR_ID_MONTY, { 3, 3, 3, 3, 3, 3, 4, 4, 4 } },
+    { CHAR_ID_BOWSERJR, { 2, 5, 5, 4, 5, 4, 4, 4, 7 } },
+    { CHAR_ID_PARATROOPA_RED, { 5, 4, 6, 4, 6, 4, 8, 8, 5 } },
+    { CHAR_ID_PIANTA_BLUE, { 1, 8, 5, 9, 5, 9, 1, 1, 1 } },
+    { CHAR_ID_NOKI_BLUE, { 5, 3, 4, 5, 4, 5, 8, 8, 5 } },
+    { CHAR_ID_BRO_HAMMER, { 1, 8, 7, 4, 7, 4, 2, 4, 2 } },
+    { CHAR_ID_TOADSWORTH, { 5, 2, 3, 3, 3, 3, 6, 8, 4 } },
+    { CHAR_ID_MAGIKOOPA_BLUE, { 5, 3, 10, 3, 10, 3, 1, 1, 1 } },
+    { CHAR_ID_KINGBOO, { 1, 6, 9, 4, 9, 4, 1, 1, 1 } },
+    { CHAR_ID_PETEY, { 1, 10, 6, 4, 6, 4, 1, 1, 1 } },
+    { CHAR_ID_DIXIE, { 8, 6, 4, 4, 4, 4, 6, 6, 6 } },
+    { CHAR_ID_GOOMBA, { 6, 2, 3, 3, 3, 3, 3, 3, 3 } },
+    { CHAR_ID_PARAGOOMBA, { 3, 3, 6, 4, 6, 4, 7, 7, 6 } },
+    { CHAR_ID_DRYBONES_GRAY, { 4, 4, 4, 6, 4, 6, 5, 7, 4 } },
+};
+
+static s32 findVariantGroup(s32 charID) {
+    s32 group;
+    s32 i;
+
+    for (group = 0; group < CSS_VARIANT_GROUPS; group++) {
+        for (i = 0; i < CSS_VARIANTS_PER_GROUP; i++) {
+            if (variantPairs[group][i] == charID) {
+                return group;
+            }
+        }
+    }
+    return -1;
+}
+
+static const u8* getRatings(s32 charID) {
+    s32 group = findVariantGroup(charID);
+    s32 i;
+
+    if (group != -1) {
+        charID = variantPairs[group][0];
+    }
+    for (i = 0; i < NUM_BASE_CHARACTERS - 1; i++) {
+        if (positionRatings[i].charID == charID) {
+            break;
+        }
+    }
+    return positionRatings[i].rating;
+}
+
+// Finds the assignment with the highest total rating. Slot n is placed once the set holds n positions, so each set
+// needs only its best total and the position its last slot took.
+static void choosePositions(s32 team) {
+    static u8 best[POSITION_SETS];
+    static s8 last[POSITION_SETS];
+    s32 set;
+    s32 slot;
+    s32 position;
+    s32 total;
+    const u8* ratings[PLAYERS_PER_TEAM];
+
+    for (slot = 0; slot < PLAYERS_PER_TEAM; slot++) {
+        ratings[slot] = getRatings(cursorPositions.roster.rosterCharID[team][slot]);
+    }
+    best[0] = 0;
+    for (set = 1; set < POSITION_SETS; set++) {
+        slot = -1;
+        for (position = 0; position < PLAYERS_PER_TEAM; position++) {
+            if (set & (1 << position)) {
+                slot++;
+            }
+        }
+        best[set] = 0;
+        last[set] = FIELDING_POSITION_NONE;
+        for (position = 0; position < PLAYERS_PER_TEAM; position++) {
+            if (set & (1 << position)) {
+                total = best[set & ~(1 << position)] + ratings[slot][position];
+                if (last[set] == FIELDING_POSITION_NONE || total > best[set]) {
+                    best[set] = total;
+                    last[set] = position;
+                }
+            }
+        }
+    }
+    set = POSITION_SETS - 1;
+    for (slot = PLAYERS_PER_TEAM - 1; slot >= 0; slot--) {
+        position = last[set];
+        cursorPositions.roster.positionSwapMapping[team][slot] = position;
+        set &= ~(1 << position);
+    }
+}
+
+// The best colour depends on the job only for characters with a pitching colour.
+static s32 chooseColour(s32 charID, s32 position) {
+    s32 pitching = position == FIELDING_POSITION_PITCHER;
+    s32 group = findVariantGroup(charID);
+
+    if (group == -1) {
+        return charID;
+    }
+    switch (variantPairs[group][0]) {
+    case CHAR_ID_KOOPA_GREEN: // faster
+        return CHAR_ID_KOOPA_GREEN;
+    case CHAR_ID_TOAD_RED: // more bat reach and power
+        return CHAR_ID_TOAD_RED;
+    case CHAR_ID_PARATROOPA_RED: // line drive star swing
+        return CHAR_ID_PARATROOPA_GREEN;
+    case CHAR_ID_SHYGUY_RED: // green pitches best, blue is the fastest
+        return pitching ? CHAR_ID_SHYGUY_GREEN : CHAR_ID_SHYGUY_BLUE;
+    case CHAR_ID_PIANTA_BLUE: // most charge power
+        return CHAR_ID_PIANTA_RED;
+    case CHAR_ID_NOKI_BLUE: // line drive star swing
+        return CHAR_ID_NOKI_GREEN;
+    case CHAR_ID_MAGIKOOPA_BLUE: // green has the better curve and keeps its slap power
+        return pitching ? CHAR_ID_MAGIKOOPA_GREEN : CHAR_ID_MAGIKOOPA_BLUE;
+    case CHAR_ID_DRYBONES_GRAY: // line drive star swing
+        return CHAR_ID_DRYBONES_GREEN;
+    case CHAR_ID_BRO_HAMMER: // easiest home runs
+        return CHAR_ID_BRO_HAMMER;
+    default:
+        return charID;
+    }
+}
+
+void mods_arrangeRandomTeam(u8 team, const u8* picked) {
+    s32 captain = Static_Stats_Tables.captainSelectedID[team];
+    s32 slot;
+    s32 charID;
+
+    choosePositions(team);
+    for (slot = 0; slot < PLAYERS_PER_TEAM; slot++) {
+        if (!picked[slot]) {
+            charID = chooseColour(cursorPositions.roster.rosterCharID[team][slot],
+                                  cursorPositions.roster.positionSwapMapping[team][slot]);
+            cursorPositions.roster.rosterCharID[team][slot] = charID;
+            cursorPositions.roster.chemWCaptain[team][slot] =
+                Static_Stats_Tables.characterStats[charID / CHAR_STATS_PER_ROW][charID % CHAR_STATS_PER_ROW]
+                    .chemistryByCharacter[captain];
+        }
+    }
+}
