@@ -26,6 +26,7 @@
 #include "main/sound/sound_ids.h"
 #include "musyx/musyx.h"
 #include "menus/character_select/scene_anim.h"
+#include "menus/mods_menu/career_card.h"
 #include "menus/mods_menu/main_menu_button.h"
 #include "main/frontend/game_set_up_step.h"
 #include "main/sound/sound_setup.h"
@@ -514,6 +515,7 @@ void css_initTeamPanelsTask(void) {
 
     Static_Stats_Tables.teamPanelsScene = scene;
     addGraphicsElementToScene((DrawingSceneStruct *)scene, cssTeamPanelLayout);
+    careerCard_open(scene);
     for (i = 0; i < TEAMS_PER_GAME; i++) {
         if (g_d_GameSettings.p2_CPU_match_code == P2_CPU_CODE_1_PLAYER_GAME && i != 0) {
             if (g_d_GameSettings.p2_CPU_match_code == P2_CPU_CODE_1_PLAYER_GAME) {
@@ -579,6 +581,7 @@ void css_updateTeamPanels(void) {
     s32 channel;
 
     if (Static_Stats_Tables.removeTeamPanelsAtOnce) {
+        careerCard_close();
         removeGraphicsElementFromScene((DrawingSceneStruct *)scene);
         removeCurrentDrawingItem();
     }
@@ -706,6 +709,7 @@ void css_updateTeamPanels(void) {
         }
     }
     if (Static_Stats_Tables.removeTeamPanels) {
+        careerCard_close();
         removeGraphicsElementFromScene((DrawingSceneStruct *)scene);
         removeCurrentDrawingItem();
     }
@@ -3308,6 +3312,7 @@ void css_showCharacterStats(MenuScene *scene, s32 channel) {
         css_setStatBar(scene, channel, batting, 0);
         css_setStatBar(scene, channel, fielding, 2);
         CHANNEL_RECORD(scene, channel, 0xAE)->flags &= ~UI_FLAG_VISIBLE;
+        careerCard_setCharacter(channel, character);
         return;
     }
     if (cssWork.onCharacterGrid[channel]) {
@@ -3324,6 +3329,7 @@ void css_showCharacterStats(MenuScene *scene, s32 channel) {
     } else {
         character = CHAR_ID_NONE;
     }
+    careerCard_setCharacter(channel, character);
     if (character != CHAR_ID_NONE && setVariantsSelected(0, character, 2) && g_d_GameSettings.GameModeSelected != GAME_TYPE_CHALLENGE) {
         CHANNEL_RECORD(scene, channel, 0xB2)->flags |= UI_FLAG_VISIBLE;
         CHANNEL_RECORD(scene, channel, 0xB2)->frame = 0;

@@ -4,6 +4,7 @@
 #include "main/mcard/mcard.h"
 #include "main/mcard/mcard_message_box.h"
 #include "main/mods/always_on.h"
+#include "main/mods/career_stats.h"
 #include "main/mods/mod_settings.h"
 #include "main/sound/sound_setup.h"
 #include "main/system/scene_task_list.h"
@@ -107,11 +108,13 @@ static void loadFrom(SaveImage* image) {
         unpackAll(&onCard);
     }
     packAll(&onCard);
+    careerStats_load(image);
 }
 
 void modSave_store(SaveImage* save) {
     packAll(&onCard);
     memcpy(save->padding, &onCard, sizeof(onCard));
+    careerStats_store(save);
 }
 
 BOOL modSave_isPossible(void) {
@@ -120,7 +123,10 @@ BOOL modSave_isPossible(void) {
 
 BOOL modSave_isNeeded(void) {
     packAll(&current);
-    return modSave_isPossible() && memcmp(&current, &onCard, sizeof(current)) != 0;
+    if (!modSave_isPossible()) {
+        return FALSE;
+    }
+    return careerStats_isSaveNeeded() || memcmp(&current, &onCard, sizeof(current)) != 0;
 }
 
 // ---- Reading the card ----

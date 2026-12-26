@@ -1,5 +1,6 @@
 #include "game/mods/homer_distance.h"
 #include "game/ball/ball_types.h"
+#include "game/batting/batter_types.h"
 #include "game/hud/match_hud_state.h"
 #include "game/match_setup/game_logic_types.h"
 #include "game/match_setup/match_loading.h"
@@ -36,6 +37,7 @@
 
 static int hitFeet;
 static int shownFrames;
+static u16 longestHomers[TEAMS_PER_GAME][PLAYERS_PER_TEAM];
 
 void mods_measureHit(void) {
     f32 kept = 1.0f - (f32)g_Ball.airResistance / 10000.0f;
@@ -96,8 +98,23 @@ static void drawDistance(void) {
                        LETTER_SIZE, COLOR_WHITE);
 }
 
+int mods_takeLongestHomer(int team, int player) {
+    int feet = longestHomers[team][player];
+
+    longestHomers[team][player] = 0;
+    return feet;
+}
+
 void mods_showHomerDistance(void) {
-    if (MOD_ON(MOD_HOMER_DISTANCE) && mods_isMatch() && g_Stats.replayInd == 0) {
+    u16* longest = &longestHomers[g_GameLogic.teamBatting][g_Batter.rosterID];
+
+    if (!mods_isMatch() || g_Stats.replayInd != 0) {
+        return;
+    }
+    if (hitFeet > *longest) {
+        *longest = hitFeet;
+    }
+    if (MOD_ON(MOD_HOMER_DISTANCE)) {
         shownFrames = 0;
         insertSceneTask(drawDistance, SCREEN_DRAW_PRIORITY);
     }

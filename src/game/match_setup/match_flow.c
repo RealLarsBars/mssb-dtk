@@ -67,6 +67,7 @@
 #include "game/match_setup/gameplay_tables.h"
 #include "game/match_setup/match_loading.h"
 #include "main/ui/match_transition.h"
+#include "game/mods/career_game.h"
 #include "game/mods/doubles_turns.h"
 #include "game/mods/hot_streaks.h"
 #include "game/mods/match_mods.h"
@@ -1150,6 +1151,7 @@ void settingGameStatus(void) {
             }
         }
         endOfGameStats_MVP();
+        mods_addGameToCareers();
     }
     g_GameLogic.writeOnly_always0 = 0;
     g_GameLogic.writeOnly_always0_2 = 0;

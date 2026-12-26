@@ -1,6 +1,7 @@
 #include "game/match_setup/match_end.h"
 #include "game/match_setup/match_loading.h"
 #include "game/match_setup/match_main.h"
+#include "main/mods/mod_save.h"
 #include "game/match_setup/match_flow.h"
 #include "game/challenge/scout_state.h"
 #include "mem.h"
@@ -114,7 +115,7 @@ void matchEndGameScreenFunction(void) {
     case MVP_END_GAME_STEP_MVP_BANNER:
         if (g_GameLogic.framesInGameStatusStep > FRAMES(180)) {
             g_GameLogic.framesInGameStatusStep = 0;
-            if (g_GameLogic.humanMvpInd != 0) {
+            if (g_GameLogic.humanMvpInd != 0 || modSave_isNeeded()) {
                 if (!g_d_GameSettings.exhibitionMatchInd) {
                     g_GameLogic.gameStatusStep = MVP_END_GAME_STEP_SCOREBOARD;
                 } else {
