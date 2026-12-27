@@ -1,11 +1,15 @@
 #include "game/mods/toolshed.h"
+#include "Dolphin/os.h"
 #include "game/ball/ball_physics.h"
 #include "game/math/game_math.h"
 #include "game/math/vec_math.h"
 #include "game/mods/park_show.h"
 #include "game/replay/replay_inputs.h"
 #include "game/sound/m_sound.h"
+#include "main/effects/ball_water.h"
 #include "main/mods/new_parks.h"
+#include "main/system/sub.h"
+#include "string.h"
 
 // The arches, from the pole toward center field. toolshed.py has them as arches().
 #define ARCH_COUNT 8
@@ -47,6 +51,55 @@ static s16 trickFrames;
 static s8 trickIn;
 static s8 trickOut;
 static Vec trickStart;
+
+// Hits into the bay. Between the brick wall and the water is a walkway, and a home run only counts as a splash hit if the
+// water is the first thing that it touches. The walkway and all else there is higher than this, so a low ball to the right of
+// the shore is in the water.
+#define SHORE_X 56.0f
+#define WATER_TOUCH_HEIGHT 0.6f // the middle of the ball. The game doesn't let it fall under the ground.
+#define SPLASH_SIZE 5.0f
+#define SPLASH_HEIGHT 6.0f
+#define MOST_SPLASH_HITS 99
+
+typedef enum _SPLASH_STATE {
+    SPLASH_STATE_WATCH,   // the hit has touched nothing yet
+    SPLASH_STATE_TOUCHED, // something else than the water
+    SPLASH_STATE_FLOAT
+} SPLASH_STATE;
+
+static u8 splashState;
+static s16 splashHitTime; // the ball's framesSinceHit when it was last looked at
+static int splashHits;    // in this match
+
+// The two digits on the sign are pictures of their own, with the ten that they can show after them (FIRST in toolshed.py).
+#define COUNT_TEXTURE 5
+#define COUNT_DIGITS 2
+#define DIGIT_TEXTURE (COUNT_TEXTURE + COUNT_DIGITS)
+#define DIGIT_BYTES (32 * 56 / 2)
+
+// Water that shoots up over the brick wall, and fire on the chimneys and beside the park's sign, as in build_elements().
+#define JETS_MOST 5
+#define JET_FRAMES 420 // after a splash hit
+#define JET_RISE 24
+#define JET_APART 9 // from one to the next
+#define FLAMES_MOST 4
+#define STEAM_MOST 3
+#define STEAM_FRAMES 330
+#define STEAM_RISE 15.0f
+#define STEAM_DRIFT 5.0f
+#define STEAM_SIZE 2.4f
+
+static const f32 flameSizes[FLAMES_MOST] = { 5.2f, 5.2f, 2.7f, 2.7f };
+
+static Control* jets[JETS_MOST];
+static Vec jetHomes[JETS_MOST]; // y down
+static u8 jetCount;
+static s16 jetTime; // that is left
+static Control* flames[FLAMES_MOST];
+static u8 flameCount;
+static Control* steam[STEAM_MOST];
+static Vec steamHome;
+static u8 steamCount;
 
 // The Bros on the Brick Blocks, as in build_bros().
 #define BRO_COLORS 3
@@ -215,6 +268,70 @@ static void moveLamp(void) {
     }
 }
 
+static void moveJets(void) {
+    int i;
+
+    if (jetTime > 0) {
+        jetTime--;
+    }
+    for (i = 0; i < jetCount; i++) {
+        int time = JET_FRAMES - jetTime - i * JET_APART;
+        int left = jetTime - (jetCount - 1 - i) * JET_APART;
+        f32 height;
+
+        if (jetTime == 0 || time <= 0 || left <= 0) {
+            CTRLSetTranslation(jets[i], 0.0f, HIDDEN_Y, 0.0f);
+            continue;
+        }
+        height = 1.0f + 0.14f * parkShow_sway(parkTime + i * 13, 23);
+        if (time < JET_RISE) {
+            height *= (f32)time / (f32)JET_RISE;
+        }
+        if (left < JET_RISE) {
+            height *= (f32)left / (f32)JET_RISE;
+        }
+        CTRLSetTranslation(jets[i], jetHomes[i].x, jetHomes[i].y, jetHomes[i].z);
+        CTRLSetRotation(jets[i], 0.0f, ((parkTime >> 2) + i) & 1 ? 180.0f : 0.0f, 0.0f);
+        CTRLSetScale(jets[i], 1.0f, height, 1.0f);
+    }
+}
+
+static void moveFireAndSteam(void) {
+    f32 blaze = jetTime > 0 || isCelebrating() ? 1.35f : 1.0f;
+    int i;
+
+    for (i = 0; i < flameCount; i++) {
+        int time = parkTime + i * 29;
+        f32 height = blaze * (1.0f + 0.1f * parkShow_sway(time, 31) + 0.07f * parkShow_sway(time, 13));
+
+        // Half a turn swaps its sides.
+        CTRLSetRotation(flames[i], 0.0f, (time / 9) & 1 ? 180.0f : 0.0f, 0.0f);
+        CTRLSetScale(flames[i], flameSizes[i], flameSizes[i] * height, flameSizes[i]);
+    }
+    for (i = 0; i < steamCount; i++) {
+        f32 way = (f32)((parkTime + i * (STEAM_FRAMES / STEAM_MOST)) % STEAM_FRAMES) / (f32)STEAM_FRAMES;
+        // Grows fast, and is gone at the top.
+        f32 size = STEAM_SIZE * (way < 0.6f ? 0.2f + way : 0.8f * (1.0f - way) / 0.4f) + 0.01f;
+
+        CTRLSetTranslation(steam[i], steamHome.x + STEAM_DRIFT * way * way, steamHome.y - STEAM_RISE * way, steamHome.z);
+        CTRLSetScale(steam[i], size, 0.85f * size, size);
+    }
+}
+
+static void showSplashHits(void) {
+    TextureBody* textures = (TextureBody*)g_StadiumDetails.textures;
+    int value = splashHits;
+    int i;
+
+    for (i = COUNT_DIGITS - 1; i >= 0; i--) {
+        u8* pixels = textures[COUNT_TEXTURE + i].pixels;
+
+        memcpy(pixels, textures[DIGIT_TEXTURE + value % 10].pixels, DIGIT_BYTES);
+        DCStoreRange(pixels, DIGIT_BYTES);
+        value /= 10;
+    }
+}
+
 static void moveModels(StadiumObject* object) {
     int i;
 
@@ -245,6 +362,8 @@ static void moveModels(StadiumObject* object) {
         CTRLSetRotation(oilCan, 0.0f, 0.0f, time < CAN_TIPS ? 32.0f * parkShow_sway(time, 2 * CAN_TIPS) : 0.0f);
     }
     moveLamp();
+    moveJets();
+    moveFireAndSteam();
 }
 
 static u8 findAll(Control** found, int most, const char* name, int count) {
@@ -302,6 +421,19 @@ void toolshed_load(void) {
     oilCan = parkShow_findModel("oil_can", 0);
     hook = parkShow_findModel("hook", 0);
     lamp = parkShow_findModel("arch_lamp", 0);
+    splashState = SPLASH_STATE_TOUCHED;
+    splashHitTime = 0x7FFF; // so that the first hit is a new one
+    splashHits = 0; // as the file has it
+    jetTime = 0;
+    jetCount = findAll(jets, JETS_MOST, "jet", 0);
+    for (i = 0; i < jetCount; i++) {
+        CTRLGetTranslation(jets[i], &jetHomes[i].x, &jetHomes[i].y, &jetHomes[i].z);
+    }
+    flameCount = findAll(flames, FLAMES_MOST, "flame", 0);
+    steamCount = findAll(steam, STEAM_MOST, "steam", 0);
+    if (steamCount != 0) {
+        CTRLGetTranslation(steam[0], &steamHome.x, &steamHome.y, &steamHome.z);
+    }
     parkShow_start(moveModels);
 }
 
@@ -402,11 +534,57 @@ static void moveInside(void) {
     }
 }
 
+static BOOL isInBay(void) {
+    return g_Ball.ballPosition.x > SHORE_X && g_Ball.ballPosition.z > g_Ball.ballPosition.x && g_Ball.ballPosition.y < WATER_TOUCH_HEIGHT;
+}
+
+// Looks at what the last frame did to the ball.
+static void updateSplash(void) {
+    BOOL isNewHit = g_Ball.framesSinceHit < splashHitTime;
+    Vec place;
+
+    splashHitTime = g_Ball.framesSinceHit;
+    if (isNewHit) {
+        splashState = SPLASH_STATE_WATCH;
+    }
+    if (splashState == SPLASH_STATE_FLOAT) {
+        // It stays where it fell in.
+        g_Ball.physicsSubstruct.velocity.x = 0.0f;
+        g_Ball.physicsSubstruct.velocity.y = 0.0f;
+        g_Ball.physicsSubstruct.velocity.z = 0.0f;
+        return;
+    }
+    if (g_Ball.framesSinceLastBounce < 0 && g_Ball.numFieldersWhoHandledBallDuringPlay == 0) {
+        return; // still in the air
+    }
+    if (isInBay()) {
+        place.x = g_Ball.ballPosition.x;
+        place.y = 0.0f;
+        place.z = g_Ball.ballPosition.z;
+        spawnScaledWaterSplash(&place, TRUE, SPLASH_SIZE, SPLASH_HEIGHT);
+        playSoundEffectAtPosition(SFX_BALL_SPLASH, place.x, place.y, place.z);
+        if (splashState == SPLASH_STATE_WATCH && g_Ball.deadBallReason == DEAD_BALL_REASON_HOME_RUN &&
+            g_Ball.numFieldersWhoHandledBallDuringPlay == 0) {
+            if (splashHits < MOST_SPLASH_HITS) {
+                splashHits++;
+            }
+            showSplashHits();
+            jetTime = JET_FRAMES;
+        }
+        splashState = SPLASH_STATE_FLOAT;
+    } else {
+        splashState = SPLASH_STATE_TOUCHED;
+    }
+}
+
 void toolshed_updateBall(void) {
     int arch;
 
     if (!newParks_isIn(STADIUM_HAMMER_TOOLSHED)) {
         return;
+    }
+    if (g_Ball.ballState == BALL_STATE_HIT) {
+        updateSplash();
     }
     if (trickState == TRICK_STATE_INSIDE) {
         if (!g_Ball.pauseBallMovementWhenInPlant || g_Ball.deadBallReason != DEAD_BALL_REASON_NONE) {
@@ -432,10 +610,18 @@ void toolshed_updateBall(void) {
 
 #if PARK_TEST
 #define TRICK_TEST_FRAMES 75
+#define SPLASH_TEST_FRAMES 190
 
+// Into an arch, into the bay, and so on.
 void toolshed_aimTestHit(void) {
+    static int count;
+
     if (newParks_isIn(STADIUM_HAMMER_TOOLSHED)) {
-        parkShow_aimTestHit(arches[3].x, 1.4f, arches[3].z, TRICK_TEST_FRAMES);
+        if (count++ & 1) {
+            parkShow_aimTestHit(74.0f, 0.0f, 92.0f, SPLASH_TEST_FRAMES);
+        } else {
+            parkShow_aimTestHit(arches[3].x, 1.4f, arches[3].z, TRICK_TEST_FRAMES);
+        }
     }
 }
 #else
