@@ -1,4 +1,5 @@
 #include "game/mods/park_show.h"
+#include "game/mods/homer_distance.h"
 #include "HugeAnimStruct.h"
 #include "game/baserunning/runner.h"
 #include "main/system/input_types.h"
@@ -217,6 +218,7 @@ void parkShow_aimTestHit(f32 x, f32 y, f32 z, int frames) {
     g_Ball.physicsSubstruct.acceleration.y = 0.0f;
     g_Ball.physicsSubstruct.acceleration.z = 0.0f;
     g_Ball.currentStarSwing = CAPTAIN_STAR_TYPE_NONE;
+    mods_measureHit(); // it was measured with the speed that it had before
 }
 #endif
 

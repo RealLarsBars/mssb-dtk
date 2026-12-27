@@ -268,7 +268,7 @@ def textures(game):
 
 # What lies under the ball and the players is less bright and busy, like in the original parks: color, contrast, brightness.
 SOFT = {"grass": (0.62, 0.6, 0.98), "grass_edge": (0.6, 0.7, 0.96), "sawdust": (0.76, 0.6, 0.95), "tread_plate": (0.9, 0.7, 0.96),
-        "saw_blade": (0.8, 0.75, 0.92), "mound": (0.76, 0.6, 0.95), "ruler": (0.82, 0.9, 0.96), }
+        "base_blade": (0.9, 0.9, 0.98), "mound": (0.76, 0.6, 0.95), "ruler": (0.82, 0.9, 0.96), }
 
 
 def rect(x0, z0, x1, z1):
@@ -343,7 +343,7 @@ def build_field(b, shadows):
         uv = [(0.5 + 0.5 * math.sqrt(2) * math.cos(t + math.pi * (k + 0.5) / 2), 0.5 + 0.5 * math.sqrt(2) * math.sin(t + math.pi * (k + 0.5) / 2)) for k in range(4)]
         spots = [(x + r * v * math.sqrt(2) * math.cos(math.pi * (k + 0.5) / 2), 0.02, z + r * v * math.sqrt(2) * math.sin(math.pi * (k + 0.5) / 2)) for k, v in enumerate((1,) * 4)]
         for tri in ((0, 1, 2), (0, 2, 3)):
-            b.triangle("saw_blade", [spots[k] for k in tri], [uv[k] for k in tri], (c, c, c), (0, 0), (0, 1, 0))
+            b.triangle("base_blade", [spots[k] for k in tri], [uv[k] for k in tri], (c, c, c), (0, 0), (0, 1, 0))
 
     # The crest in center field, a little longer than it is wide, because everybody sees it from low above the ground.
     b.part("field_crest", shadow=True)
@@ -848,6 +848,36 @@ def build_bros(b, bro):
 HIDDEN = -30.0
 HAMMERS = 4
 
+# Barry Bonds' 756th home run, the one that broke the record, came down 435 feet from home plate in right center. Here
+# the record belongs to the Hammer Bros.' grandpa, who stands there in brass. He has the shapes of the green Bro.
+GRANDPA = (12.5, 112.0)
+GRANDPA_SIZE, GRANDPA_BASE = 2.3, 13.6
+
+
+def build_grandpa(b, bro):
+    (x, z), y, size = GRANDPA, GRANDPA_BASE, GRANDPA_SIZE
+    brass = {f"bro{t}": f"grandpa{t}" for t in {t[0][0] for t in bro.triangles}}
+    shoulder = SHOULDER * BRO_SIZE * size * (1, -1, 1)
+    arm = np.array((x, y, z)) + shoulder
+    b.part("grandpa", origin=(0, 0, 0), copies=[(x, y, z)], like="bro_green", swap=brass, scale=size)
+    b.part("grandpa_arm", origin=(0, 0, 0), copies=[tuple(arm)], like="bro_green_arm", swap=brass, scale=size)
+    b.part("grandpa_hammer", origin=(0, 0, 0), copies=[tuple(arm + (0, 1.3 * size, 0))], like="hammer", swap={"post": "brass", "bright_iron": "brass"}, scale=size)
+    b.part("grandpa_base")
+    b.box("bricks", (x, 0, z), (4.6, y - 0.5, 4.6), tile=5, color=WARM)
+    b.box("iron", (x, y - 0.5, z), (5.4, 0.5, 5.4), tile=4, color=WARM)
+    # His mustache, over the beak.
+    for side in (-1, 1):
+        ball(b, "chalk_white", (x - 0.06 + side * 0.44, y + 4.98, z - 1.66), 0.27, 2.0, 8, 5, (side * 1.0, -0.5, 0.25), color=(270, 244, 206))
+    b.card("record_shield", (x, y - 4.9, z - 2.5), 4.8, 4.8, (0, -1), color=(270, 262, 246))
+
+
+def brassy(img, size):
+    """A picture of a Bro as cast brass."""
+    a = np.asarray(img.convert("RGBA").resize((min(img.width, size), min(img.height, size)), Image.BOX)).astype(float)
+    light = np.clip((a[..., :3] @ (0.35, 0.5, 0.15) / 255 - 0.12) / 0.6, 0, 1)[..., None]
+    out = np.array((104, 52, 14)) * (1 - light) + np.array((255, 196, 74)) * light
+    return Image.fromarray(np.dstack([out, a[..., 3]]).clip(0, 255).astype(np.uint8))
+
 
 def build_moving(b):
     """The lamp over the arch where the ball comes out, and the rafts in the bay."""
@@ -1172,14 +1202,15 @@ def build(game):
     build_blocks(b)
     bro = Bro(game.file("hammer_bro/model_lod"))
     build_bros(b, bro)
+    build_grandpa(b, bro)
     build_moving(b)
     lay_ground(b.parts)
     images = textures(game)
     for number in {t[0][0] for t in bro.triangles}:
         images[f"bro{number}"] = game("hammer_bro/model_lod", number)
+        images[f"grandpa{number}"] = brassy(images[f"bro{number}"], 128 if number == 14 else 32)
         images[f"bro{number}_red"] = game("fire_bro/model_lod", number)
         images[f"bro{number}_blue"] = game("boomerang_bro/model_lod", number)
-    images["blade"] = images["saw_blade"]  # the one on the roof stays bright
     for name, amounts in SOFT.items():
         images[name] = soften(images[name], *amounts)
     clouds = np.asarray(images["clouds"].convert("RGBA")).astype(float)
