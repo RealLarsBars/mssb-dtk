@@ -5,7 +5,7 @@ import random
 
 import numpy as np
 import shapely
-from PIL import Image
+from PIL import Image, ImageDraw
 from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import unary_union
 
@@ -60,6 +60,7 @@ HOME_RADIUS, CORNER_RADIUS = 4.2, 3.6  # of the saw blades
 GAP = 1.3  # of sawdust around them, before the grass begins
 BASES = [(0.0, 0.0), (BASE, BASE), (0.0, 2 * BASE), (-BASE, BASE)]
 
+EVENING = (0.96, 0.86, 0.76)  # the light on the crowd
 WOOD, WARM = (255, 236, 212), (255, 244, 226)
 LOWER_ROWS, UPPER_ROWS, BLEACHER_ROWS = 6, 5, 8
 WATER = -1.0
@@ -155,12 +156,31 @@ def picture(model, textures, size, turns, yaw=0.0, pitch=0.0, over=4):
 
 
 FAN_PITCH = -0.42
+FAN_SCALE = 4  # they are drawn this many times larger
+
+
+def fan_hammer(d, x, y, size, turn=0.0, line=1.6, handle=(196, 140, 84, 255), head=(150, 150, 156, 255)):
+    """The hammer in the hand of a small fan, its middle at x, y."""
+    c, s = math.cos(turn), math.sin(turn)
+
+    def shape(x0, y0, x1, y1, grow, color):
+        points = ((x0 - grow, y0 - grow), (x1 + grow, y0 - grow), (x1 + grow, y1 + grow), (x0 - grow, y1 + grow))
+        d.polygon([((x + px * c - py * s) * FAN_SCALE, (y + px * s + py * c) * FAN_SCALE) for px, py in points], fill=color)
+    dark = tuple(int(v * 0.72) for v in head[:3]) + (255,)
+    bright = tuple(int(v + (255 - v) * 0.6) for v in head[:3]) + (255,)
+    for grow, colors in ((line, ((44, 22, 16, 255),) * 5), (0, (handle, head, dark, bright, bright))):
+        shape(-size * 0.055, -size * 0.3, size * 0.055, size * 0.5, grow, colors[0])
+        shape(-size * 0.3, -size * 0.5, size * 0.3, -size * 0.18, grow, colors[1])
+        if not grow:
+            shape(-size * 0.3, -size * 0.27, size * 0.3, -size * 0.18, 0, colors[2])
+            shape(-size * 0.26, -size * 0.46, size * 0.26, -size * 0.41, 0, colors[3])
+            for side in (-1, 1):
+                a, b = sorted((side * size * 0.2, side * size * 0.24))
+                shape(a, -size * 0.5, b, -size * 0.18, 0, dark)
 
 
 def bro_fans(game, name):
     """Four pictures of a Bro who cheers with a hammer, seen from a little above, so that the color of the helmet shows."""
-    from toolshed_textures import SCALE, hammer
-    from PIL import ImageDraw
     model = Bro(game.file(f"{name}/model_lod"))
     images = {n: np.asarray(game(f"{name}/model_lod", n)) for n in {t[0][0] for t in model.triangles}}
     out = []
@@ -170,11 +190,11 @@ def bro_fans(game, name):
             HOLDING_ARM[0]: turn_to((-1, 0, 0), (-math.cos(other), -math.sin(other), -0.3))}, yaw, FAN_PITCH)
         shoulder, hand = np.array(joints[THROWING_ARM[0]]), np.array(joints[THROWING_ARM[2]])
         way = (hand - shoulder) / (np.linalg.norm(hand - shoulder) or 1)
-        x, y = (hand + way * 12) / 4 * (4 / SCALE)
+        x, y = (hand + way * 12) / FAN_SCALE
         size = 21
         lean = -0.5 + up * 0.5
         # The handle's middle is in the hand.
-        hammer(ImageDraw.Draw(img), max(size * 0.42, min(64 - size * 0.42, x - 0.0)), max(size * 0.62, y - size * 0.24), size, lean, line=1.0)
+        fan_hammer(ImageDraw.Draw(img), max(size * 0.42, min(64 - size * 0.42, x - 0.0)), max(size * 0.62, y - size * 0.24), size, lean, line=1.0)
         a = np.asarray(img.resize((64, 64), Image.BOX)).copy()
         # The game shows a pixel or it doesn't, so that the crowd needs no sorting.
         a[..., 3] = np.where(a[..., 3] > 110, 255, 0)
@@ -223,8 +243,8 @@ def textures(game):
 # The field
 
 # What lies under the ball and the players is less bright and busy, like in the original parks: color, contrast, brightness.
-SOFT = {"grass": (0.7, 0.6, 1.08), "grass_edge": (0.7, 0.7, 1.08), "grass_mat": (0.66, 0.72, 0.96), "sawdust": (0.76, 0.6, 0.95), "tread_plate": (0.9, 0.7, 0.96),
-        "saw_blade": (0.8, 0.75, 0.92), "bolt": (0.76, 0.6, 0.95), "tape": (0.82, 0.9, 0.96), "hazard": (0.85, 0.85, 0.96)}
+SOFT = {"grass": (0.62, 0.6, 0.98), "grass_edge": (0.6, 0.7, 0.96), "sawdust": (0.76, 0.6, 0.95), "tread_plate": (0.9, 0.7, 0.96),
+        "saw_blade": (0.8, 0.75, 0.92), "mound": (0.76, 0.6, 0.95), "ruler": (0.82, 0.9, 0.96), }
 
 
 def rect(x0, z0, x1, z1):
@@ -252,7 +272,7 @@ def bar(x0, z0, x1, z1, width):
 
 
 def painted_tools(x, z, size):
-    """A hammer and a wrench that cross, painted on the grass like the logos on real outfields: (outline, wood, steel)."""
+    """A hammer and a wrench that cross, painted on the grass in chalk."""
     def turned(shape, way):
         return shapely.affinity.translate(shapely.affinity.scale(shapely.affinity.rotate(shape, way, origin=(0, 0)), size, size, origin=(0, 0)), x, z)
     handle = turned(rect(-0.09, -1.05, 0.09, 0.5), 42)
@@ -260,14 +280,12 @@ def painted_tools(x, z, size):
     jaw = Point(0, 0.78).buffer(0.32, 6).difference(rect(-0.13, 0.76, 0.13, 1.3))
     eye = Point(0, -0.86).buffer(0.24, 6).difference(Point(0, -0.86).buffer(0.1, 4))
     wrench = turned(unary_union([jaw, eye, rect(-0.1, -0.7, 0.1, 0.6)]), -42)
-    outline = unary_union([handle, head, wrench]).buffer(0.09 * size, 2)
-    front = unary_union([handle, head]).buffer(0.06 * size, 2)
-    return outline, handle, unary_union([head, wrench.difference(front)])
+    front = unary_union([handle, head])
+    return unary_union([front, wrench.difference(front.buffer(0.06 * size, 2))])
 
 
 def build_field(b, shadows):
-    """A workbench: sawdust for the infield with saw blades around the bases, a cutting mat between them, a giant bolt
-    for the mound, foul lines that are tape measures, and a warning track of steel plate with a striped edge."""
+    """Sawdust for the infield with saw blades around the bases, foul lines that are rulers, and a warning track of cinders."""
     b.part("field", shadow=True)
     infield, turf, track = field_areas()
     lawn = FIELD.difference(track).difference(infield).difference(turf)
@@ -275,11 +293,11 @@ def build_field(b, shadows):
     rings = [(Point(0, 0).buffer(r + 7, 48).difference(Point(0, 0).buffer(r, 48)).intersection(FIELD), 0.84) for r in (50, 64, 78, 92)]
     rings = [(ring.simplify(0.12), v) for ring, v in rings]
     white = (255, 255, 255)
-    outline, wood, steel = painted_tools(0.0, 80.0, 8.5)
+    tools = painted_tools(0.0, 80.0, 8.5)
     edge = FIELD.buffer(-3.8, join_style=2).difference(FIELD.buffer(-4.4, join_style=2)).difference(infield)
-    grass = (246, 250, 226)
-    b.ground([(infield, "sawdust", 9.0, white, 0), (turf, "grass_mat", 10.0, white, 0),
-              (wood, "bench", 5.0, (255, 220, 170), 0), (steel, "cream", 3.0, (226, 232, 240), 0), (outline, "dark_wood", 4.0, (110, 92, 92), 0),
+    grass = (255, 232, 190)
+    b.ground([(infield, "sawdust", 9.0, white, 0), (turf, "grass", 5.0, tuple(int(v * 0.9) for v in grass), 0),
+              (tools, "chalk_white", 3.0, (238, 232, 214), 0),
               (track, "tread_plate", 4.0, white, 0), (lawn.difference(edge), "grass", 5.0, grass, 0), (edge, "grass", 5.0, grass, 0)],
              shadows, rings)
 
@@ -298,13 +316,12 @@ def build_field(b, shadows):
                     middle = Point((p[0] + q[0]) / 2, (p[1] + q[1]) / 2)
                     if length < 0.02:
                         continue
-                    striped = track.distance(middle) < 0.05
-                    tex, w, tile, y = ("hazard", 0.62, 1.7, 0.018) if striped else ("grass_edge", 0.45, 2.6, 0.015)
+                    tex, w, tile, y = "grass_edge", 0.45, 2.6, 0.015
                     nx, nz = (q[1] - p[1]) / length * outward, -(q[0] - p[0]) / length * outward
                     level = 0.6 if shadows.covers(middle) else 1.0
-                    color = tuple(np.array(white if striped else grass) * level * 0.96)
+                    color = tuple(np.array(grass) * level * 0.96)
                     u2 = u + length / tile
-                    b.quad(tex, (p[0] + nx * w, y, p[1] + nz * w), (q[0] + nx * w, y, q[1] + nz * w), (q[0], y, q[1]), (p[0], y, p[1]),
+                    b.quad(tex, (p[0] + nx * w, y, p[1] + nz * w), (q[0] + nx * w, y, q[1] + nz * w), (q[0] - nx * 0.1, y, q[1] - nz * 0.1), (p[0] - nx * 0.1, y, p[1] - nz * 0.1),
                            (u, 0.04, u2, 0.95), color, wrap=(1, 0), normal=(0, 1, 0))
                     u = u2
     for i, ((x, z), r) in enumerate(zip(BASES, (HOME_RADIUS, *(CORNER_RADIUS,) * 3))):
@@ -327,7 +344,7 @@ def build_field(b, shadows):
     for s in (1, -1):
         pole = RIGHT_POLE if s > 0 else LEFT_POLE
         # The outside edge of the tape is on the foul line's outside edge.
-        line(s * 1.55, 1.55, pole[0], pole[1], 0.42, "tape", 4.0, (0.02, 0.98) if s > 0 else (0.98, 0.02))
+        line(s * 1.55, 1.55, pole[0], pole[1], 0.42, "ruler", 4.0, (0.02, 0.98) if s > 0 else (0.98, 0.02))
         # The boxes of the batter and the catcher, as large as in the game's own stadiums.
         for x in (0.84, 2.69):
             line(s * x, -1.51, s * x, 1.51, 0.17)
@@ -340,7 +357,7 @@ def build_field(b, shadows):
     for i in range(1, 4):
         tri = [corners[0], corners[i], corners[i + 1]]
         b.triangle("plate", [(x, 0.04, z) for x, z in tri], [((x + 0.58) / 1.16, (1.17 - z) / 1.15) for x, z in tri], (c, c, c), (0, 0), (0, 1, 0))
-    b.dome("bolt", (0, 0, 18.4), MOUND, 18)
+    b.dome("mound", (0, 0, 18.4), MOUND, 18)
     b.box("base", (0, 0.21, 18.4), (0.7, 0.05, 0.2), tile=1)
     for x, z in ((BASE - 0.35, BASE), (0, 2 * BASE), (-BASE + 0.35, BASE)):
         b.box("base", (x, 0, z), (0.55, 0.14, 0.55), math.pi / 4, tile=0.55)
@@ -368,12 +385,12 @@ def build_walls(b):
         b.band("dark_wood", [tuple(near[0]), tuple(near[1])], [tuple(v) for v in far], 0.03, 0.03, 3, color=(190, 150, 120), lit=False)
         # Its lamp, which is off. The game puts a model with a bright one in its place.
         p = middle + out * 0.32
-        b.lathe("dark_steel", (*(p[:1]), ARCH_ROW + 0.1, p[1]), [(0.5, 0.42), (0.34, 0.62), (0.1, 0.72)], 8)
-        b.lathe("red_metal", (p[0], ARCH_ROW + 0.52, p[1]), [(0.32, 0), (0.3, 0.3), (0, 0.5)], 8, axis=(0, -1, 0), color=(120, 96, 96))
+        b.lathe("iron", (*(p[:1]), ARCH_ROW + 0.1, p[1]), [(0.5, 0.42), (0.34, 0.62), (0.1, 0.72)], 8)
+        b.lathe("iron", (p[0], ARCH_ROW + 0.52, p[1]), [(0.32, 0), (0.3, 0.3), (0, 0.5)], 8, axis=(0, -1, 0), color=(120, 96, 96))
 
     # A steel rail with a walk behind it, like the one over the arches at the real park.
-    b.strip("hazard", offset(BRICK, -0.07), BRICK_TOP - 0.5, BRICK_TOP, 1.7, wrap=(1, 0), dark=(0.95, 1))
-    b.band("red", offset(BRICK, -0.07), offset(BRICK, 0.4), BRICK_TOP, BRICK_TOP, 3)
+    b.strip("rail", offset(BRICK, -0.07), BRICK_TOP - 0.5, BRICK_TOP, 1.7, wrap=(1, 0), dark=(0.95, 1))
+    b.band("iron", offset(BRICK, -0.07), offset(BRICK, 0.4), BRICK_TOP, BRICK_TOP, 3)
     walk = offset(BRICK, 3.4)
     b.band("bench", offset(BRICK, 0.4), walk, BRICK_TOP - 0.05, BRICK_TOP - 0.05, 4, WOOD)
     b.strip("bricks", walk[::-1], WATER - 0.5, BRICK_TOP, 4, dark=(0.6, 0.9), color=WARM)
@@ -381,9 +398,9 @@ def build_walls(b):
         b.strip("bricks", path[::-1], WATER - 0.5, BRICK_TOP, 4, color=WARM, both_sides=True)
     rail = resample(offset(BRICK, 3.2), 5.0)
     for p, q in zip(rail, rail[1:]):
-        b.beam("steel", (p[0], BRICK_TOP + 1.05, p[1]), (q[0], BRICK_TOP + 1.05, q[1]), 0.12)
+        b.beam("bright_iron", (p[0], BRICK_TOP + 1.05, p[1]), (q[0], BRICK_TOP + 1.05, q[1]), 0.12)
     for p in rail:
-        b.box("steel", (p[0], BRICK_TOP, p[1]), (0.12, 1.05, 0.12), tile=2)
+        b.box("bright_iron", (p[0], BRICK_TOP, p[1]), (0.12, 1.05, 0.12), tile=2)
 
     # Stacked logs held by straps, with planks lying on them.
     b.strip("logs", LUMBER, 0, LUMBER_TOP, 2 * LUMBER_TOP * 8 / 7, uv_v=(0, 7 / 8), dark=(0.76, 1.06), color=WARM)
@@ -393,20 +410,20 @@ def build_walls(b):
         for k in range(1, count):
             m = np.array(p) + np.subtract(q, p) * k / count
             strap = [tuple(m - way * 0.16), tuple(m + way * 0.16)]
-            b.strip("red_metal", offset(strap, -0.05), 0, LUMBER_TOP + 0.02, 0.32, uv_v=(0, 1))
+            b.strip("iron", offset(strap, -0.05), 0, LUMBER_TOP + 0.02, 0.32, uv_v=(0, 1))
     b.band("bench", LUMBER, offset(LUMBER, 6.0), LUMBER_TOP, LUMBER_TOP, 4.0, WOOD)
     b.strip("lumber", offset(LUMBER, 6.0)[::-1], 0, LUMBER_TOP, 9.0, dark=(0.6, 0.9))
     for end, back, turn in ((LUMBER[0], offset(LUMBER, 6.0)[0], -1), (LUMBER[-1], offset(LUMBER, 6.0)[-1], 1)):
         b.strip("logs", (end, back)[::turn], 0, LUMBER_TOP, 2 * LUMBER_TOP * 8 / 7, uv_v=(0, 7 / 8), color=WARM, both_sides=True)
 
     # The pegboard with its tools.
-    b.strip("pegboard", PEGBOARD, 0, LEFT_TOP, LEFT_TOP * 4, dark=(0.82, 1.06), color=WARM)
-    b.band("red", PEGBOARD, offset(PEGBOARD, 0.45), LEFT_TOP, LEFT_TOP, 3)
+    b.strip("tool_wall", PEGBOARD, 0, LEFT_TOP, LEFT_TOP * 4, dark=(0.82, 1.06), color=WARM)
+    b.band("iron", PEGBOARD, offset(PEGBOARD, 0.45), LEFT_TOP, LEFT_TOP, 3)
 
     # The foul side: low boards under a striped rail.
     b.strip("dark_wood", FOUL, 0, FOUL_TOP, 3.0, dark=(0.75, 1.15), color=(255, 236, 214))
-    b.strip("hazard", offset(FOUL, -0.05), FOUL_TOP - 0.34, FOUL_TOP, 1.4, wrap=(1, 0))
-    b.band("red", offset(FOUL, -0.05), offset(FOUL, 0.35), FOUL_TOP, FOUL_TOP, 2.0)
+    b.strip("rail", offset(FOUL, -0.05), FOUL_TOP - 0.34, FOUL_TOP, 1.4, wrap=(1, 0))
+    b.band("iron", offset(FOUL, -0.05), offset(FOUL, 0.35), FOUL_TOP, FOUL_TOP, 2.0)
 
 
 # The stands
@@ -433,7 +450,7 @@ def add_fans(b, path, y, size, bright, rng, spacing=FAN_SPACING, empty=None):
             if rng.random() < 0.5:
                 u0, u1 = u1, u0
             b.quad(f"crowd{rng.randrange(3)}", (x - size / 2, y, z), (x + size / 2, y, z), (x + size / 2, y + size, z), (x - size / 2, y + size, z),
-                   (u0, 0, u1, 1), (bright,) * 3, (0.8, 1.0), lit=False, wrap=(0, 0), normal=(0, 0, -1))
+                   (u0, 0, u1, 1), tuple(int(bright * v) for v in EVENING), (0.8, 1.0), lit=False, wrap=(0, 0), normal=(0, 0, -1))
     b.current = before_part
 
 
@@ -483,7 +500,7 @@ def stand(b, path, rows, low, rise, run, setback, size, seed, dark=1.0, aisles=(
         c = split_at_aisles(offset(path, d), (s,), 0.75)
         p, q, r, t = a[0][-1], a[1][0], c[1][0], c[0][-1]
         lift = rise / run * 0.0 + 0.1
-        b.quad("hazard", (p[0], low - rise + lift, p[1]), (q[0], low - rise + lift, q[1]), (r[0], y - rise + lift, r[1]), (t[0], y - rise + lift, t[1]),
+        b.quad("dark_wood", (p[0], low - rise + lift, p[1]), (q[0], low - rise + lift, q[1]), (r[0], y - rise + lift, r[1]), (t[0], y - rise + lift, t[1]),
                (0, 0, 0.9, rows * 1.0), tuple(int(v * dark) for v in (236, 220, 196)), normal=(0, 1, 0), lit=False)
     return offset(path, d), y - rise
 
@@ -496,8 +513,8 @@ def build_stands(b):
     b.strip("shop_front", top, y, y + 4.6, -18.4, dark=(0.86, 1.0), color=WARM, lit=False)
     balcony = offset(foul, 7.6)
     deck = y + 4.4
-    b.strip("steel", balcony, deck, deck + 0.35, 3)
-    b.strip("teal", balcony, deck + 0.35, deck + 1.5, 4, dark=(0.85, 1.05), color=WARM)
+    b.strip("bright_iron", balcony, deck, deck + 0.35, 3)
+    b.strip("iron", balcony, deck + 0.35, deck + 1.5, 4, dark=(0.85, 1.05), color=WARM)
     b.strip("saw_edge", offset(balcony, -0.06), deck - 0.9, deck + 0.4, 5.2, wrap=(1, 0), lit=False)
     b.band("dark_wood", balcony, offset(foul, 9.8), deck, deck, 4, color=(170, 160, 150), lit=False, under=True)
     top, y = stand(b, foul, UPPER_ROWS, deck + 1.0, 1.05, 1.5, 7.8, 2.3, 2, 0.94, aisles=(0.2, 0.4, 0.6, 0.8))
@@ -505,7 +522,7 @@ def build_stands(b):
     eave, ridge = offset(foul, 6.0), offset(foul, 16.8)
     roof = y + 3.2  # which is ROOF
     print(roof) if abs(roof - ROOF) > 0.01 else None
-    b.band("corrugated", eave, ridge, roof, roof + 3.4, 5.0, WARM)
+    b.band("roof_iron", eave, ridge, roof, roof + 3.4, 5.0, WARM)
     b.band("dark_wood", offset(foul, 6.05), ridge, roof - 0.3, roof + 3.1, 4, color=(150, 128, 108), lit=False, under=True)
     b.strip("saw_edge", offset(foul, 5.92), roof - 1.3, roof + 0.12, 5.6, wrap=(1, 0), lit=False)
     b.strip("siding", ridge[::-1], 0, roof + 3.4, 7, uv_v=(0, 3))
@@ -521,7 +538,7 @@ def build_stands(b):
     for path, seed in ((FOUL[-2:], 11), (FOUL[:2], 12)):
         top, y = stand(b, path, 5, 2.2, 0.95, 1.5, 0.6, 2.3, seed, aisles=(0.5,))
         b.strip("siding", top, y, y + 2.4, 5.0, color=WARM)
-        b.band("red", top, offset(top, 0.6), y + 2.4, y + 2.4, 3)
+        b.band("iron", top, offset(top, 0.6), y + 2.4, y + 2.4, 3)
         b.strip("siding", offset(top, 0.6)[::-1], 0, y + 2.4, 5.0)
         end = (path[-1], offset(top, 0.6)[-1]) if seed == 11 else (offset(top, 0.6)[0], path[0])
         b.strip("siding", end[::-1], 0, (y + 2.4, 2.2) if seed == 11 else (2.2, y + 2.4), 5.0, color=WARM, both_sides=True)
@@ -531,8 +548,8 @@ def build_stands(b):
     path = [LEFT_CENTER, LEFT, LEFT_POLE]
     b.strip("dark_wood", offset(path, 0.9), 0, LEFT_TOP + 0.9, 4)
     top, y = stand(b, path, BLEACHER_ROWS, LEFT_TOP + 1.0, 0.95, 1.6, 0.9, 2.3, 3, aisles=(0.22, 0.5, 0.78))
-    b.strip("adverts", top, y, y + 4.2, -16.8, color=WARM, dark=(0.94, 1.04))
-    b.band("red", top, offset(top, 0.6), y + 4.2, y + 4.2, 3)
+    b.strip("back_boards", top, y, y + 4.2, -16.8, color=WARM, dark=(0.94, 1.04))
+    b.band("iron", top, offset(top, 0.6), y + 4.2, y + 4.2, 3)
     b.strip("siding", offset(top, 0.6)[::-1], 0, y + 4.2, 7)
     for end, back, turn in ((path[0], offset(top, 0.6)[0], -1), (path[-1], offset(top, 0.6)[-1], 1)):
         b.strip("siding", (end, back) if turn > 0 else (back, end), 0, (LEFT_TOP, y + 4.2)[::turn], 6.0, color=WARM, both_sides=True)
@@ -555,18 +572,18 @@ def build_dugouts(b):
         lid, front, back = offset(path, -0.75), offset(path, -0.25), offset(path, 2.4)
         length = math.dist(*path)
         b.strip("toolbox", front, 0, 2.45, length / 2, lit=False)
-        b.strip("red_metal", lid, 2.35, 3.0, 40, color=WARM)
-        b.strip("steel", offset(lid, -0.02), 2.55, 2.66, 40)
-        b.band("red", lid, back, 3.0, 3.15, 4, color=WARM)
+        b.strip("iron", lid, 2.35, 3.0, 40, color=WARM)
+        b.strip("bright_iron", offset(lid, -0.02), 2.55, 2.66, 40)
+        b.band("iron", lid, back, 3.0, 3.15, 4, color=WARM)
         b.band("dark_wood", lid, front, 2.35, 2.35, 4, under=True)
         for i in (0, 1):
-            b.strip("red", (lid[i], back[i]) if i else (back[i], lid[i]), 0, 3.05, 4.0, color=WARM, both_sides=True)
+            b.strip("iron", (lid[i], back[i]) if i else (back[i], lid[i]), 0, 3.05, 4.0, color=WARM, both_sides=True)
         a, c = (np.array(offset(path, 0.7)[0]) * (1 - t) + np.array(offset(path, 0.7)[1]) * t for t in (0.36, 0.64))
         for p in (a, c):
-            b.beam("dark_steel", (p[0], 3.0, p[1]), (p[0], 3.9, p[1]), 0.22)
-        b.beam("steel", (a[0], 3.9, a[1]), (c[0], 3.9, c[1]), 0.34)
+            b.beam("iron", (p[0], 3.0, p[1]), (p[0], 3.9, p[1]), 0.22)
+        b.beam("bright_iron", (a[0], 3.9, a[1]), (c[0], 3.9, c[1]), 0.34)
         for p in resample(offset(path, -0.7), 5.0)[1:-1]:
-            b.beam("yellow_metal", (p[0], 0, p[1]), (p[0], 2.4, p[1]), 0.13)
+            b.beam("iron", (p[0], 0, p[1]), (p[0], 2.4, p[1]), 0.13)
 
 
 def build_pennants(b):
@@ -575,7 +592,7 @@ def build_pennants(b):
     places = resample(offset(foul, 6.3), 17)[1:-1]
     for k, color in enumerate(BROS):
         b.part(f"flag_{color}", origin=(0, 0, 0), copies=[(x, ROOF + 0.2, z) for x, z in places[k::3]])
-        b.lathe("steel", (0, 0, 0), [(0.09, 0), (0.07, 4.6)], 5)
+        b.lathe("bright_iron", (0, 0, 0), [(0.09, 0), (0.07, 4.6)], 5)
         b.quad("pennant", (0, 2.5, 0), (3.4, 2.5, 0), (3.4, 4.5, 0), (0, 4.5, 0), (k / 3 + 0.004, 0, k / 3 + 0.33, 1), lit=False, wrap=(0, 0), both_sides=True)
 
 
@@ -668,12 +685,12 @@ def build_landmarks(b):
     for (px, pz), height in ((RIGHT_POLE, 21.0), (LEFT_POLE, 21.0)):
         k = 0.1 if px > 0 else -0.1
         px, pz = px + k, pz + 0.1
-        b.lathe("yellow_metal", (px, 0, pz), [(0.3, 0), (0.3, height)], 8, color=(330, 316, 200))
+        b.lathe("brass", (px, 0, pz), [(0.3, 0), (0.3, height)], 8, color=(350, 330, 290))
         d = np.array((px, pz)) / math.hypot(px, pz)
         way = np.array((d[1], 0, -d[0]))
-        b.lathe("steel", np.array((px, height + 0.9, pz)) - way * 2.6, [(1.25, 0), (1.4, 0.2), (1.4, 1.1), (1.05, 1.35), (1.05, 3.85), (1.4, 4.1), (1.4, 5.0), (1.25, 5.2)], 12, axis=way, cap="steel")
-        b.disc("steel", np.array((px, height + 0.9, pz)) - way * 2.6, 1.25, -way, 12)
-        b.lathe("red", (px, height + 2.0, pz), [(0.55, 0), (0.55, 0.8), (0, 1.0)], 8)
+        b.lathe("bright_iron", np.array((px, height + 0.9, pz)) - way * 2.6, [(1.25, 0), (1.4, 0.2), (1.4, 1.1), (1.05, 1.35), (1.05, 3.85), (1.4, 4.1), (1.4, 5.0), (1.25, 5.2)], 12, axis=way, cap="bright_iron")
+        b.disc("bright_iron", np.array((px, height + 0.9, pz)) - way * 2.6, 1.25, -way, 12)
+        b.lathe("iron", (px, height + 2.0, pz), [(0.55, 0), (0.55, 0.8), (0, 1.0)], 8)
 
     # Work lamps on tripods light the field.
     for px, pz, height in ((-84, 38, 34), (76, 30, 34), (-75, 92, 31), (22, 124, 31)):
@@ -682,31 +699,31 @@ def build_landmarks(b):
         r = np.array((-f[1], f[0]))
         for side, front in ((-3.2, 1.8), (3.2, 1.8), (0, -3.6)):
             p = np.array((px, pz)) + r * side + f * front
-            b.beam("yellow_metal", (p[0], 0, p[1]), (px, height - 3.0, pz), 0.55, tile=6)
+            b.beam("post", (p[0], 0, p[1]), (px, height - 3.0, pz), 0.55, tile=6)
         for k in range(2):
             for side in (-2.5, 2.5):
                 q = np.array((px, pz)) + r * side
-                b.box("yellow", (q[0], height - 3 + 3.6 * k, q[1]), (4.7, 3.4, 1.2), math.atan2(f[0], f[1]), tile=4)
-                b.card("cream", (q[0] + f[0] * 0.65, height - 2.7 + 3.6 * k, q[1] + f[1] * 0.65), 4.1, 2.8, f, color=(330, 322, 280), wrap=(1, 1))
-        b.beam("dark_steel", (px - r[0] * 5, height + 0.6, pz - r[1] * 5), (px + r[0] * 5, height + 0.6, pz + r[1] * 5), 0.4)
+                b.box("iron", (q[0], height - 3 + 3.6 * k, q[1]), (4.7, 3.4, 1.2), math.atan2(f[0], f[1]), tile=4)
+                b.card("lamp", (q[0] + f[0] * 0.65, height - 2.7 + 3.6 * k, q[1] + f[1] * 0.65), 4.1, 2.8, f, color=(330, 322, 280), wrap=(1, 1))
+        b.beam("iron", (px - r[0] * 5, height + 0.6, pz - r[1] * 5), (px + r[0] * 5, height + 0.6, pz + r[1] * 5), 0.4)
 
     # Lumber and barrels of bolts in the yard, seen between the stands.
     rng = random.Random(8)
     for px, pz in ((-31, 114), (8, 121), (13, 119), (30, 116)):
         b.box("lumber", (px, 0, pz), (6, rng.uniform(8.0, 10.5), 4), rng.uniform(-0.3, 0.3), tile=9, color=WARM, top="bench")
     for px, pz, h in ((5, 110.5, LUMBER_TOP), (20, 111.5, LUMBER_TOP)):
-        b.lathe("dark_wood", (px, h - 0.2, pz), [(1.0, 0), (1.25, 1.1), (1.0, 2.2)], 10, (2, 1), cap="dark_steel")
+        b.lathe("dark_wood", (px, h - 0.2, pz), [(1.0, 0), (1.25, 1.1), (1.0, 2.2)], 10, (2, 1), cap="iron")
 
     # The oil can and its drop.
     can = CAN
     b.box("lumber", (can[0], 0, can[2]), (8, can[1], 8), 0.6, tile=9, color=WARM, top="bench")
     b.part("oil_can", origin=(0, 0, 0), copies=[can])
-    b.lathe("red_metal", (0, 0, 0), [(3.4, 0), (3.6, 0.4), (3.6, 3.6), (3.0, 4.4), (1.2, 7.2), (0.8, 7.8)], 16, (3, 1), WARM)
-    b.lathe("steel", (0, 7.6, 0), [(0.95, 0), (0.6, 0.6), (0.24, 7.4)], 8, axis=(0.45, 1, -0.3))
+    b.lathe("iron", (0, 0, 0), [(3.4, 0), (3.6, 0.4), (3.6, 3.6), (3.0, 4.4), (1.2, 7.2), (0.8, 7.8)], 16, (3, 1), WARM)
+    b.lathe("bright_iron", (0, 7.6, 0), [(0.95, 0), (0.6, 0.6), (0.24, 7.4)], 8, axis=(0.45, 1, -0.3))
     for y0, y1 in ((1.0, 0.8), (3.0, 0.8)):
-        b.beam("steel", (-3.4, y0 + 0.2, 0), (-5.6, y0 + 0.8, 0), 0.5)
-    b.beam("steel", (-5.5, 0.8, 0), (-5.5, 4.2, 0), 0.5)
-    b.card("cream", (0.0, 0.8, -3.7), 3.4, 2.4, (0, -1))
+        b.beam("bright_iron", (-3.4, y0 + 0.2, 0), (-5.6, y0 + 0.8, 0), 0.5)
+    b.beam("bright_iron", (-5.5, 0.8, 0), (-5.5, 4.2, 0), 0.5)
+    
 
 
 CAN = (-31.0, 9.5, 121.0)
@@ -728,8 +745,8 @@ def hammer_shapes(b, center, size):
     """A hammer that stands upright, with its handle's middle at center."""
     c = np.array(center, float)
     b.lathe("post", c - (0, 0.5 * size, 0), [(0.075 * size, 0), (0.075 * size, size)], 6)
-    b.lathe("steel", c + (0.0, 0.52 * size, 0.36 * size), [(0.2 * size, 0), (0.2 * size, 0.72 * size)], 8, axis=(0, 0, -1), cap="steel")
-    b.disc("steel", c + (0.0, 0.52 * size, 0.36 * size), 0.2 * size, (0, 0, 1), 8)
+    b.lathe("bright_iron", c + (0.0, 0.52 * size, 0.36 * size), [(0.2 * size, 0), (0.2 * size, 0.72 * size)], 8, axis=(0, 0, -1), cap="bright_iron")
+    b.disc("bright_iron", c + (0.0, 0.52 * size, 0.36 * size), 0.2 * size, (0, 0, 1), 8)
 
 
 def build_bros(b, bro):
@@ -776,7 +793,7 @@ HAMMERS = 4
 def build_moving(b):
     """The lamp over the arch where the ball comes out, and the rafts in the bay."""
     b.part("arch_lamp", origin=(0, 0, 0), copies=[(0, HIDDEN, 0)] * 2)
-    b.lathe("yellow", (0, 0.3, 0), [(0.36, 0), (0.34, 0.35), (0, 0.6)], 8, axis=(0, -1, 0), color=(420, 400, 300), lit=False)
+    b.lathe("lamp", (0, 0.3, 0), [(0.36, 0), (0.34, 0.35), (0, 0.6)], 8, axis=(0, -1, 0), color=(420, 400, 300), lit=False)
     f = 2.3
     b.quad("glow", (f, -f, -0.5), (-f, -f, -0.5), (-f, f, -0.5), (f, f, -0.5), lit=False, wrap=(0, 0), normal=(0, 0, -1), both_sides=True)
     b.part("raft", origin=(0, 0, 0), copies=[(68.0, WATER, 80.0), (62.5, WATER, 101.0), (84.0, WATER, 98.0), (72.0, WATER, 116.0)])
@@ -787,10 +804,10 @@ def build_moving(b):
         b.disc("log_end", (start[0], 0.45, -3.62), r, (0, 0, -1), 8)
         b.disc("log_end", (start[0], 0.45, 3.62), r, (0, 0, 1), 8)
     for z in (-2.0, 2.0):
-        b.beam("yellow", (-4.3, 1.4, z), (4.3, 1.4, z), 0.22)
+        b.beam("dark_wood", (-4.3, 1.4, z), (4.3, 1.4, z), 0.22)
     b.lathe("post", (0, 1.0, 0.6), [(0.16, 0), (0.13, 6.4)], 6)
     for back in (-1, 1):
-        b.triangle("red", ((0, 7.2, 0.6), (0, 4.9, 0.6), (3.6, 6.05, 0.6)), ((0, 0), (0, 1), (1, 0.5)), (WARM,) * 3, normal=(0, 0, back))
+        b.triangle("leather", ((0, 7.2, 0.6), (0, 4.9, 0.6), (3.6, 6.05, 0.6)), ((0, 0), (0, 1), (1, 0.5)), (WARM,) * 3, normal=(0, 0, back))
 
 
 def build_surroundings(b, shadows):
@@ -801,14 +818,14 @@ def build_surroundings(b, shadows):
     land = Polygon([(-190, -190), (190, -190), (190, 34), (70, 34), brick_back[0], brick_back[1], brick_back[2], (shore, 112), (shore, 178), (-190, 178)]).buffer(0)
     lot = Polygon(offset(FOUL, 24) + [(60, 60), (-80, 60)]).buffer(0)
     lawn = land.difference(FIELD)
-    b.ground([(lot.intersection(lawn), "paving", 7.0, (240, 226, 206), -0.05), (lawn, "grass", 9.0, (224, 236, 196), -0.05)], shadows, shadow_level=0.66)
-    b.quad("grass", (-420, -1.4, -300), (420, -1.4, -300), (420, -1.4, 420), (-420, -1.4, 420), (0, 0, 40, 40), (214, 232, 204), lit=False, normal=(0, 1, 0))
+    b.ground([(lot.intersection(lawn), "paving", 7.0, (240, 226, 206), -0.05), (lawn, "grass", 9.0, (236, 220, 180), -0.05)], shadows, shadow_level=0.66)
+    b.quad("grass", (-420, -1.4, -300), (420, -1.4, -300), (420, -1.4, 420), (-420, -1.4, 420), (0, 0, 40, 40), (220, 206, 170), lit=False, normal=(0, 1, 0))
 
     # A quay of beams along the water.
     quay = [(190, 34), (70, 34), brick_back[0]], [brick_back[2], (shore, 112), (shore, 178)]
     for path in quay:
         b.strip("lumber", path[::-1], WATER - 0.6, 0.05, 9, dark=(0.6, 1.0), color=WARM, both_sides=True)
-    b.quad("waves", (40, WATER, 30), (420, WATER, 30), (420, WATER, 330), (40, WATER, 330), (0, 0, 15, 12), (170, 224, 232), lit=False, normal=(0, 1, 0))
+    b.quad("waves", (40, WATER, 30), (420, WATER, 30), (420, WATER, 330), (40, WATER, 330), (0, 0, 15, 12), (200, 170, 150), lit=False, normal=(0, 1, 0))
 
     # A little town of workshops behind left and center field.
     rng = random.Random(21)
@@ -822,7 +839,7 @@ def build_surroundings(b, shadows):
         def at(px, y, pz):
             return (x + px * c + pz * s, y, z - px * s + pz * c)
         w, d, peak = w / 2 + 0.8, d / 2 + 0.8, h + w * 0.4
-        tex = rng.choice(("shingles", "corrugated"))
+        tex = rng.choice(("shingles", "roof_iron"))
         for side in (-1, 1):
             n = np.array((side * c * 0.6, 1.0, -side * s * 0.6))
             b.quad(tex, at(side * w, h - 0.3, -d), at(side * w, h - 0.3, d), at(0, peak, d), at(0, peak, -d), (0, 0, 2, 1), WARM, normal=n / np.linalg.norm(n))
@@ -840,36 +857,39 @@ def build_crane(b):
     b.box("lumber", (x, WATER, z), (9, 2.4, 9), 0.7, tile=9, color=WARM, top="bench")
     for k in range(4):
         a, c = ((-1.6, -1.6), (1.6, -1.6), (1.6, 1.6), (-1.6, 1.6))[k], ((1.6, -1.6), (1.6, 1.6), (-1.6, 1.6), (-1.6, -1.6))[k]
-        b.beam("yellow_metal", (x + a[0], 1.4, z + a[1]), (x + a[0] * 0.8, top, z + a[1] * 0.8), 0.5, tile=8)
+        b.beam("iron", (x + a[0], 1.4, z + a[1]), (x + a[0] * 0.8, top, z + a[1] * 0.8), 0.5, tile=8)
         for h in range(4):
             y0, y1 = 1.4 + h * 8.6, 1.4 + (h + 1) * 8.6
-            b.beam("yellow_metal", (x + a[0], y0, z + a[1]), (x + c[0] * 0.9, y1, z + c[1] * 0.9), 0.24)
-    b.box("red", (x, top - 3.5, z), (4.2, 4.2, 4.2), 0.7, tile=4, color=WARM)
+            b.beam("iron", (x + a[0], y0, z + a[1]), (x + c[0] * 0.9, y1, z + c[1] * 0.9), 0.24)
+    b.box("iron", (x, top - 3.5, z), (4.2, 4.2, 4.2), 0.7, tile=4, color=WARM)
     tip, tail = np.array(HOOK) + (0, 13.0, 0), np.array((x + 9, top + 1.0, z - 8))
     for up in (0.0, 2.2):
-        b.beam("yellow_metal", tail + (0, up, 0), tip + (0, up * 0.3, 0), 0.5, tile=8)
+        b.beam("iron", tail + (0, up, 0), tip + (0, up * 0.3, 0), 0.5, tile=8)
     for k in range(8):
         a = tail + (tip - tail) * k / 8 + (0, 2.2 * (1 - 0.7 * k / 8) if k % 2 else 0, 0)
         c = tail + (tip - tail) * (k + 1) / 8 + (0, 2.2 * (1 - 0.7 * (k + 1) / 8) if k % 2 == 0 else 0, 0)
-        b.beam("yellow_metal", a, c, 0.24)
+        b.beam("iron", a, c, 0.24)
     b.part("hook", origin=(0, 0, 0), copies=[tuple(tip)])
-    b.beam("dark_steel", (0, 0, 0), (0, -9.4, 0), 0.2)
-    b.box("yellow", (0, -10.8, 0), (1.0, 1.4, 0.8), tile=4)
-    b.beam("dark_steel", (0, -10.8, 0), (-3.0, -13.0, 0), 0.12), b.beam("dark_steel", (0, -10.8, 0), (3.0, -13.0, 0), 0.12)
+    b.beam("iron", (0, 0, 0), (0, -9.4, 0), 0.2)
+    b.box("iron", (0, -10.8, 0), (1.0, 1.4, 0.8), tile=4)
+    b.beam("iron", (0, -10.8, 0), (-3.0, -13.0, 0), 0.12), b.beam("iron", (0, -10.8, 0), (3.0, -13.0, 0), 0.12)
     b.box("lumber", (0, -14.2, 0), (9.0, 1.2, 1.2), tile=5, color=WARM)
 
 
 HOOK = (56.0, 24.0, 96.0)
 
 
-SKY_TOP = (100, 160, 212)  # what the picture of the clouds ends in
+SKY_TOP = (122, 124, 152)  # what the picture of the clouds ends in
+
+
+SKY_LOW = (255, 196, 118)
 
 
 def build_sky(b):
-    """A clear afternoon, a little golden near the ground."""
+    """A golden evening."""
     b.part("sky", sky=True)
-    low = (250, 226, 186)
-    rings = [(330, -30, low), (330, 4, low), (327, 40, (196, 220, 228)), (318, 118, SKY_TOP), (200, 230, (86, 148, 204)), (0, 290, (78, 140, 198))]
+    low = SKY_LOW
+    rings = [(330, -30, low), (330, 4, low), (327, 40, (230, 170, 130)), (318, 118, SKY_TOP), (200, 230, (92, 104, 144)), (0, 290, (80, 94, 138))]
     n = 20
     for (r0, y0, c0), (r1, y1, c1) in zip(rings, rings[1:]):
         for k in range(n):
@@ -881,7 +901,7 @@ def build_sky(b):
                     b.triangle("white", [p[i] for i in tri], [(0.5, 0.5)] * 3, colors, normal=-np.mean([p[i] for i in tri], 0))
     b.part("clouds", sky=True)
     path = [(-318 * math.sin(2 * math.pi * k / n), 318 * math.cos(2 * math.pi * k / n)) for k in range(n + 1)]
-    b.strip("clouds", path, 6, 128, 666, lit=False, uv_v=(0, 0.985), wrap=(1, 0), color=(255, 246, 232))
+    b.strip("clouds", path, 6, 128, 666, lit=False, uv_v=(0, 0.985), wrap=(1, 0), color=(255, 250, 244))
 
 
 def build_collision():
@@ -970,7 +990,7 @@ def build_collision():
 
 FORMATS = {name: (CI8, False) for name in ("scoreboard", "crowd0", "crowd1", "crowd2", "fans", "saw_edge", "glow", "bulb", "grass_edge", "chalk",
                                            "plate", "houses", "pennant")}
-MIPMAPS = ("grass", "grass_mat", "sawdust", "tread_plate", "paving", "bricks", "lumber", "shed_wall", "siding", "shingles", "corrugated", "waves", "bench", "tape")
+MIPMAPS = ("grass", "sawdust", "tread_plate", "dark_wood", "paving", "bricks", "lumber", "shed_wall", "siding", "shingles", "roof_iron", "waves", "bench", "ruler")
 
 # The pictures that the game changes come first in the file, as in src/game/mods/toolshed.c.
 CROWD = ("crowd0", "crowd1", "crowd2", "fans")
@@ -989,7 +1009,7 @@ def lay_ground(parts):
 
 
 def build(game):
-    b = Builder(sun=(-0.62, 1.0, -0.55), sun_color=(1.04, 0.93, 0.76), ambient=(0.72, 0.71, 0.76))
+    b = Builder(sun=(-0.62, 1.0, -0.55), sun_color=(1.16, 0.88, 0.6), ambient=(0.78, 0.71, 0.68))
     foul = FOUL[1:-1]
     shapes = []
     for (p, q), (r, s) in zip(zip(foul, foul[1:]), zip(offset(foul, 16.8), offset(foul, 16.8)[1:])):
@@ -1022,8 +1042,10 @@ def build(game):
     for name, amounts in SOFT.items():
         images[name] = soften(images[name], *amounts)
     clouds = np.asarray(images["clouds"].convert("RGBA")).astype(float)
-    # Between white and the color of the sky behind them, instead of the game's deep blue.
+    # The clouds are lit by the evening sun, and the sky behind them goes from gold to blue instead of the game's deep blue.
     share = np.clip((clouds[..., :1] - 8) / 235, 0, 1)
-    images["clouds"] = Image.fromarray(np.dstack([share * (255, 252, 244) + (1 - share) * SKY_TOP, clouds[..., 3]]).astype(np.uint8))
+    up = 1 - np.linspace(0, 1, len(clouds))[:, None, None]
+    behind = SKY_LOW + (np.array((214, 160, 136)) - SKY_LOW) * np.minimum(1, up * 2.5) + (np.array(SKY_TOP) - (214, 160, 136)) * np.clip((up - 0.4) / 0.6, 0, 1)
+    images["clouds"] = Image.fromarray(np.dstack([share * (255, 234, 196) + (1 - share) * behind, clouds[..., 3]]).astype(np.uint8))
     images["white"] = Image.new("RGBA", (8, 8), (255, 255, 255, 255))
     return b, {name: (img, *FORMATS.get(name, (CMPR, name in MIPMAPS))) for name, img in images.items()}

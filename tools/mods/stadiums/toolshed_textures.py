@@ -1,631 +1,718 @@
-"""The Hammer Bros. Toolshed's own textures, drawn in code. Nothing here comes from the game."""
+"""The Hammer Bros. Toolshed's own textures, drawn in code. Nothing here comes from the game.
+
+The whole park is made of four things: old timber, black iron, sooty brick and the glow of a forge. Everything is drawn as a
+height map with light from the upper left, so nothing has outlines, and only what is hot or lit is orange."""
 
 import math
+from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageChops, ImageDraw
+from PIL import Image, ImageDraw, ImageFont
+from scipy.ndimage import gaussian_filter
 
-from pinthouse_textures import (CREAM, DIGIT, DIGIT_HEIGHT, INK, LAMP, LAMP_Y, LAMPS, NARROW_DIGIT, RED, SCALE, SCOREBOARD, SLATE,
-                                SLATE_ROWS, SLATES, YELLOW, canvas, ellipse, font, grain, grass_edge, lettering,
-                                metal, mushroom, noise, paint, planks, shade, shrink)
+from pinthouse_textures import DIGIT, DIGIT_HEIGHT, LAMP, LAMP_Y, LAMPS, NARROW_DIGIT, SCOREBOARD, SLATE, SLATE_ROWS, SLATES, grass_edge, noise
 
-ORANGE, TEAL, STEEL = (244, 132, 32, 255), (44, 140, 138, 255), (176, 184, 196, 255)
-BRO_GREEN, BRO_RED, BRO_BLUE = (30, 170, 60, 255), (222, 52, 34, 255), (38, 92, 222, 255)
-PEG = (222, 178, 118, 255)
+FONT = Path(__file__).parent / "fonts/AlfaSlabOne-Regular.ttf"  # Alfa Slab One, under the SIL Open Font License
+OVER = 2  # textures are drawn this many times larger, then shrunk
+
+TIMBER, PALE_TIMBER, DARK_TIMBER = (150, 104, 66), (190, 146, 98), (98, 66, 46)
+IRON, BRIGHT_IRON = (88, 88, 94), (150, 150, 156)
+BRICK, MORTAR = (156, 84, 60), (120, 96, 80)
+BRASS, EMBER, HOT = (214, 158, 74), (240, 140, 44), (255, 214, 128)
+CANVAS = (206, 184, 146)
 
 
-def clear(img, color=INK):
+def blur(a, r):
+    """Blurs a height map whose edges go on at the other side."""
+    return gaussian_filter(a.astype(np.float32), r, mode="wrap")
+
+
+class Sheet:
+    """A texture in the making: colors and heights."""
+
+    def __init__(self, w, h, color=(0, 0, 0), high=0.0):
+        self.w, self.h = w, h
+        self.size = (h * OVER, w * OVER)
+        self.color = np.empty((*self.size, 3))
+        self.color[:] = color
+        self.high = np.full(self.size, float(high))
+        self.alpha = np.ones(self.size)
+
+    def mask(self, draw, soft=0.0):
+        """What a function draws in white, from 0 to 1. It gets a pen and the scale."""
+        img = Image.new("L", self.size[::-1])
+        draw(ImageDraw.Draw(img), OVER)
+        a = np.asarray(img).astype(float) / 255
+        return blur(a, soft * OVER) if soft else a
+
+    def put(self, mask, color=None, high=None, rise=None):
+        m = mask[..., None]
+        if color is not None:
+            self.color = self.color * (1 - m) + np.asarray(color, float) * m
+        if high is not None:
+            self.high = self.high * (1 - mask) + high * mask
+        if rise is not None:
+            self.high = self.high + rise * mask
+
+    def tint(self, amount):
+        self.color = self.color * np.asarray(amount)[..., None]
+
+    def noise(self, cells_x, cells_y, seed):
+        return noise(self.size[1], self.size[0], cells_x, cells_y, seed)
+
+    def done(self, depth=1.0, soot=0.35, wrap=True):
+        """Lights it, and shrinks it. depth: of the relief. soot: how dark the low places are."""
+        high = self.high * OVER
+        if wrap:
+            gx, gy = (np.roll(high, -1, k) - np.roll(high, 1, k) for k in (1, 0))
+        else:
+            gy, gx = (g * 2 for g in np.gradient(high))
+        light = 1 + np.clip((gx * 0.45 + gy * 0.9) * 0.16 * depth, -0.42, 0.42)
+        low = np.clip((blur(self.high, 3 * OVER) - self.high) * 0.25, 0, 1)
+        rgb = self.color * (light * (1 - soot * low))[..., None]
+        img = Image.fromarray(np.dstack([np.clip(rgb, 0, 255), self.alpha * 255]).astype(np.uint8), "RGBA")
+        return img.resize((self.w, self.h), Image.LANCZOS)
+
+
+def clear(img, color=(60, 48, 42)):
     """Gives the see-through pixels the color of what is beside them, so that edges don't get a halo."""
     a = np.asarray(img).copy()
-    a[a[..., 3] < 8, :3] = color[:3]
+    a[a[..., 3] < 8, :3] = color
     return Image.fromarray(a)
 
 
-def box(*v):
-    return [k * SCALE for k in v]
+def boards(s, count, tones, seed, vertical=False, wear=1.0, nails=False):
+    """Covers a sheet with old boards. count: across them."""
+    rng = np.random.default_rng(seed)
+    h, w = s.size
+    across, along = (w, h) if vertical else (h, w)
+    grain = noise(along, across, 3, max(8, round(across / OVER / 2.2)), seed + 1) * 0.6 + noise(along, across, 9, max(16, round(across / OVER / 1.1)), seed + 2) * 0.4
+    stain = noise(along, across, 4, count, seed + 3)
+    color, high = np.empty((across, along, 3)), np.empty((across, along))
+    edges = np.round(np.linspace(0, across, count + 1)).astype(int)
+    for k, (a, b) in enumerate(zip(edges, edges[1:])):
+        base = np.array(tones[k % len(tones)], float) * rng.uniform(0.9, 1.08)
+        g = np.roll(grain, rng.integers(along), 1)[a:b]
+        # A knot or two that the grain goes around.
+        y, x = np.mgrid[0:b - a, 0:along].astype(float)
+        for _ in range(rng.integers(0, 2)):
+            cx, cy, r = rng.uniform(0, along), (b - a) * rng.uniform(0.3, 0.7), (b - a) * rng.uniform(0.12, 0.2)
+            dx = (x - cx + along / 2) % along - along / 2
+            q = np.hypot(dx / 1.7, y - cy) / r
+            g = np.where(q < 2.6, 0.5 + 0.5 * np.cos(q * 5) * np.exp(-q * 0.5), g)
+            g = np.where(q < 0.6, 0.0, g)
+        color[a:b] = base * (0.72 + 0.4 * g + 0.16 * stain[a:b])[..., None]
+        edge = np.minimum(np.arange(b - a), np.arange(b - a)[::-1])[:, None] / OVER
+        worn = np.clip((edge - 0.4 - 1.2 * wear * stain[a:b]) / 1.6, 0, 1)
+        high[a:b] = worn * 3 + g * 0.5
+        color[a:b] *= (0.42 + 0.58 * np.clip(edge / 1.4, 0, 1))[..., None]
+        if nails:
+            for t in np.arange(0.125, 1, 0.25 if vertical else 0.5):
+                cx = t * along
+                for q in (0.28, 0.72) if not vertical else (0.5,):
+                    dot = np.hypot(x - cx, y - (b - a) * q) / OVER
+                    color[a:b][dot < 1.7] = (62, 56, 54)
+                    high[a:b][dot < 1.7] += 0.8
+    if vertical:
+        color, high = color.transpose(1, 0, 2), high.T
+    s.color, s.high = color, high
+
+
+def wood(w, h, count, tones, seed, vertical=False, **more):
+    s = Sheet(w, h)
+    boards(s, count, tones, seed, vertical, **more)
+    return s
+
+
+def forged(s, mask, seed, color=IRON, high=3.0, dents=1.0, edge=1.4):
+    """Hammered iron where the mask is: dents of the hammer, rust in the low places."""
+    n = s.noise(max(4, s.w // 11), max(4, s.h // 11), seed)
+    fine = s.noise(max(8, s.w // 3), max(8, s.h // 3), seed + 1)
+    rust = np.clip(s.noise(max(3, s.w // 40), max(3, s.h // 40), seed + 2) * 1.8 - 0.95, 0, 1)
+    tone = np.array(color, float) * (0.86 + 0.2 * n + 0.08 * fine)[..., None]
+    tone = tone * (1 - 0.35 * rust[..., None]) + np.array((126, 78, 52)) * 0.35 * rust[..., None]
+    s.put(mask, tone)
+    round_edge = np.minimum(blur(mask, edge * OVER) * 2 - 0.9, 1).clip(0, 1) * mask
+    s.high = s.high * (1 - mask) + (high * round_edge + dents * 1.6 * n) * mask
+
+
+def rivets(s, places, r=2.2, color=(116, 116, 122)):
+    y, x = np.mgrid[0:s.size[0], 0:s.size[1]] / OVER
+    for cx, cy in places:
+        d = np.hypot(x - cx, y - cy) / r
+        s.put((d < 1).astype(float), color)
+        s.high += np.sqrt(np.clip(1 - d * d, 0, 1)) * r * 0.9
+
+
+def rect(x0, y0, x1, y1, r=0.0):
+    return lambda d, k: d.rounded_rectangle([x0 * k, y0 * k, x1 * k - 1, y1 * k - 1], r * k, fill=255)
+
+
+def shape(points):
+    return lambda d, k: d.polygon([(x * k, y * k) for x, y in points], fill=255)
+
+
+def turned(points, x, y, size, turn):
+    c, s = math.cos(turn), math.sin(turn)
+    return shape([(x + (px * c - py * s) * size, y + (px * s + py * c) * size) for px, py in points])
+
+
+def write(x, y, text, size):
+    return lambda d, k: d.text((x * k, y * k), text, font=ImageFont.truetype(str(FONT), int(size * k)), fill=255, anchor="mm")
+
+
+HANDLE = [(-0.05, -0.3), (0.05, -0.3), (0.062, 0.5), (-0.062, 0.5)]
+HEAD = [(-0.31, -0.5), (-0.24, -0.5), (-0.22, -0.47), (0.22, -0.47), (0.24, -0.5), (0.31, -0.5), (0.31, -0.18), (0.24, -0.18), (0.22, -0.21), (-0.22, -0.21), (-0.24, -0.18), (-0.31, -0.18)]
+
+
+def mallet(s, x, y, size, turn=0.0, seed=1, handle=PALE_TIMBER, head=BRIGHT_IRON, high=4.0):
+    """A hammer like those of the Hammer Bros., its middle at x, y, with its shadow on what is behind it."""
+    both = np.maximum(s.mask(turned(HANDLE, x, y, size, turn)), s.mask(turned(HEAD, x, y, size, turn)))
+    drop = max(1, round(size * 0.035 * OVER))
+    s.tint(1 - 0.5 * np.roll(blur(both, size * 0.02 * OVER), (drop, drop), (0, 1)) * (1 - both))
+    m = s.mask(turned(HANDLE, x, y, size, turn))
+    s.put(m, np.array(handle, float) * (0.8 + 0.4 * s.noise(9, 40, seed))[..., None], high * 0.6 + 2 * blur(m, size * 0.02 * OVER))
+    m = s.mask(turned(HEAD, x, y, size, turn))
+    s.put(m, np.array(head, float) * (0.84 + 0.26 * s.noise(max(4, s.w // 6), max(4, s.h // 6), seed + 1))[..., None], high + 4 * blur(m, size * 0.03 * OVER))
+
+
+def light(s, x, y, r, amount=1.0, color=EMBER):
+    """A glow on what is there."""
+    yy, xx = np.mgrid[0:s.size[0], 0:s.size[1]] / OVER
+    m = np.exp(-((xx - x) ** 2 + (yy - y) ** 2) / (2 * r * r))[..., None] * amount
+    s.color = s.color * (1 + m) + np.asarray(color) * m * 0.25
 
 
 # The brick wall. Both pictures show one part of the wall with the same bricks, so that they fit next to each other.
 COURSES = 8
 
 
-def bricks():
-    w = 128
-    img, d = canvas(w, w, (228, 196, 158, 255))
-    rng = np.random.default_rng(31)
-    h, length = w / COURSES, w / 4
-    for r in range(COURSES):
-        for k in range(4):
+def brick_sheet(w=128, courses=COURSES, across=4, color=BRICK, seed=31):
+    s = Sheet(w, w, MORTAR)
+    rng = np.random.default_rng(seed)
+    h, length = w / courses, w / across
+    rough = s.noise(40, 40, seed + 1)
+    s.tint(0.7 + 0.4 * rough)
+    for r in range(courses):
+        for k in range(across):
             x = k * length + (length / 2 if r % 2 else 0)
-            base = np.array(((206, 98, 62), (192, 82, 52), (218, 116, 74))[rng.integers(3)]) * (0.95 + rng.random() * 0.1)
+            tone = np.array(color) * rng.uniform(0.78, 1.14) * (1, rng.uniform(0.94, 1.06), rng.uniform(0.92, 1.08))
+            m = np.zeros(s.size)
             for ox in (0, -w):
-                for inset, light in ((1.0, 0.72), (1.6, 1.16), (3.0, 1.0)):
-                    b = inset + (0.9 if inset == 3.0 else 0)
-                    d.rounded_rectangle(box(x + ox + inset, r * h + inset, x + ox + length - inset, r * h + h - b), 3 * SCALE,
-                                        fill=tuple(int(min(255, v * light)) for v in base) + (255,))
-    return shade(shrink(img), 0.95 + noise(w, w, 8, 8, 32) * 0.1)
+                m = np.maximum(m, s.mask(rect(x + ox + 0.9, r * h + 0.9, x + ox + length - 0.9, r * h + h - 0.9, 1.8)))
+            s.put(m, tone * (0.82 + 0.3 * rough)[..., None])
+            s.high += m * (2.4 + rng.uniform(-0.5, 0.5) + rough * 1.6)
+    s.high = blur(s.high, 0.5 * OVER)
+    s.tint(0.8 + 0.34 * s.noise(3, 3, seed + 2))  # soot
+    return s
+
+
+def bricks():
+    return brick_sheet().done(1.1)
 
 
 ARCH = (0.17, 0.83, 0.74)  # the opening in the picture of an arch: its left and right side, and its height, in parts of it
 
 
 def arch():
-    """An opening in the bricks with fat stones around it. What is behind it shows through."""
+    """An opening in the bricks with cut stones around it, and an iron band. What is behind it shows through."""
     w = 128
-    img = bricks().resize((w * SCALE,) * 2, Image.BICUBIC)
-    d = ImageDraw.Draw(img)
+    s = brick_sheet()
     left, right, high = (v * w for v in ARCH)
     r = (right - left) / 2
     x, y = (left + right) / 2, w - high + r
-    ring = 15
-    d.pieslice(box(x - r - ring - 2, y - r - ring - 2, x + r + ring + 2, y + r + ring + 2), 180, 360, fill=INK)
-    d.rectangle(box(x - r - ring + 1, y, x + r + ring - 1, w), fill=INK)
-    count = 7
+    ring, count, stones = 13, 9, 4
+    rough = s.noise(36, 36, 33)
+    rng = np.random.default_rng(34)
+    parts = []
     for k in range(count):
-        a, c = 180 + 180 * k / count + 1.2, 180 + 180 * (k + 1) / count - 1.2
-        key = k == count // 2
-        for grow, color in ((0, (170, 122, 70, 255)), (2, (255, 226, 160, 255) if not key else (255, 214, 74, 255)), (4, (240, 200, 128, 255) if not key else (246, 178, 34, 255))):
-            d.pieslice(box(x - r - ring + grow, y - r - ring + grow, x + r + ring - grow, y + r + ring - grow), a + grow * 0.4, c - grow * 0.4, fill=color)
-    stones = 3
+        a, c = math.radians(180 + 180 * k / count + 1.0), math.radians(180 + 180 * (k + 1) / count - 1.0)
+        far = r + ring + (4 if k == count // 2 else 0)
+        parts.append([(x + q * math.cos(t), y + q * math.sin(t)) for q, ts in ((far, (a, (a + c) / 2, c)), (r - 1, (c, (a + c) / 2, a))) for t in ts])
     for side in (-1, 1):
         for k in range(stones):
-            y0, y1 = y + (w - y) * k / stones, y + (w - y) * (k + 1) / stones
-            x0, x1 = sorted((x + side * r, x + side * (r + ring - 1)))
-            for grow, color in ((1, (170, 122, 70, 255)), (2, (255, 226, 160, 255)), (4, (240, 200, 128, 255))):
-                d.rounded_rectangle(box(x0 + grow * 0.6, y0 + grow * 0.6, x1 - grow * 0.6, y1 - grow * 0.6), 2 * SCALE, fill=color)
-    hole = Image.new("L", img.size, 255)
-    pen = ImageDraw.Draw(hole)
-    pen.pieslice(box(x - r, y - r, x + r, y + r), 180, 360, fill=0)
-    pen.rectangle(box(x - r, y - 1, x + r, w), fill=0)
-    img.putalpha(hole)
-    return clear(shrink(img))
+            y0, y1 = y + (w - y) * k / stones + 0.6, y + (w - y) * (k + 1) / stones - 0.6
+            x0, x1 = sorted((x + side * (r - 1), x + side * (r + ring - 1 + 2 * (k % 2))))
+            parts.append([(x0, y0), (x1, y0), (x1, y1), (x0, y1)])
+    whole = np.zeros(s.size)
+    for p in parts:
+        whole = np.maximum(whole, s.mask(shape(p)))
+    s.put(blur(whole, 1.2 * OVER), (52, 40, 34), 0.0)
+    for p in parts:
+        m = s.mask(shape(p))
+        s.put(m, np.array((170, 146, 116)) * rng.uniform(0.86, 1.08) * (0.8 + 0.34 * rough)[..., None], None)
+        s.high = s.high * (1 - m) + m * (6.5 * np.minimum(1, blur(m, 1.6 * OVER) * 1.7 - 0.7).clip(0, 1) + rough * 1.5)
+    hole = np.maximum(s.mask(lambda d, k: d.ellipse([(x - r) * k, (y - r) * k, (x + r) * k, (y + r) * k], fill=255)), s.mask(rect(x - r, y, x + r, w)))
+    light(s, x, w - high * 0.3, 40, 0.3)
+    s.alpha = 1 - hole
+    return clear(s.done(1.0, wrap=False), (70, 48, 36))
 
 
 def tunnel():
-    """What is seen through an arch: a warm glow deep inside, and a chute of boards."""
+    """What is seen through an arch: the forge deep inside, and a chute of boards."""
     w = 64
     y, x = np.mgrid[0:w, 0:w] / (w - 1)
-    glow = np.exp(-(((x - 0.5) / 0.34) ** 2 + ((y - 0.62) / 0.4) ** 2))[..., None]
-    a = np.array((44, 24, 22)) * (1 - glow) + np.array((178, 92, 34)) * glow
-    img = Image.fromarray(np.dstack([a, np.full((w, w), 255)]).astype(np.uint8)).resize((w * SCALE,) * 2)
-    d = ImageDraw.Draw(img)
-    for k in range(-3, 4):
-        d.line(box(32 + k * 5, 38, 32 + k * 14, 64), fill=(60, 28, 18, 255), width=SCALE)
-    d.line(box(8, 38, 56, 38), fill=(60, 28, 18, 255), width=SCALE)
-    return shrink(img)
+    fire = np.exp(-(((x - 0.5) / 0.26) ** 2 + ((y - 0.62) / 0.3) ** 2))[..., None]
+    a = np.array((30, 20, 18)) * (1 - fire) + np.array((224, 112, 36)) * fire
+    floor = (y > 0.6)[..., None] * (0.55 + 0.45 * np.abs(np.sin((x - 0.5) / (y - 0.45 + 1e-6) * 5)))[..., None]
+    a = np.where(floor > 0, a * floor * 0.9, a)
+    return Image.fromarray(np.dstack([a, np.full((w, w), 255)]).clip(0, 255).astype(np.uint8))
+
+
+def end_grain(s, m, cx, cy, tone, rng, stretch=1.0):
+    """The rings of a log or a beam seen from its end."""
+    y, x = np.mgrid[0:s.size[0], 0:s.size[1]] / OVER
+    q = np.hypot((x - cx) / stretch, y - cy) + 1.3 * s.noise(8, 5, int(rng.integers(99)))
+    rings = 0.5 + 0.5 * np.cos(q * 1.9)
+    s.put(m, np.array(tone, float) * (0.76 + 0.28 * rings)[..., None])
+    s.high += m * (3 + rings * 0.5)
 
 
 def lumber():
-    """The ends of stacked beams, some of them painted."""
+    """The ends of stacked beams."""
     w = 256
-    img, d = canvas(w, 128, (92, 46, 22, 255))
+    s = Sheet(w, 128, (40, 28, 22))
     rng = np.random.default_rng(41)
     y = 0
     for r, h in enumerate((32, 24, 40, 32)):
-        x, first = 0, None
-        widths = {32: (40, 32, 48, 32, 56, 48), 24: (48, 40, 56, 40, 72), 40: (48, 64, 40, 56, 48)}[h]
-        shift = (0, 18, 7, 26)[r]
-        for k, width in enumerate(widths):
-            base = np.array(((240, 186, 112), (228, 166, 92), (248, 204, 136))[rng.integers(3)])
-            painted = ((214, 62, 44), (52, 150, 142), (246, 190, 44))[rng.integers(3)] if rng.random() < 0.18 else None
-            cx, cy = x + width * (0.35 + rng.random() * 0.3), y + h * (0.4 + rng.random() * 0.3)
-            for ox in (shift, shift - w):
-                for inset, c in ((0.8, base * 0.62), (1.8, base * 1.06), (3.4, base * 0.98 if painted is None else np.array(painted))):
-                    d.rounded_rectangle(box(x + ox + inset, y + inset, x + ox + width - inset, y + h - inset), 3 * SCALE, fill=tuple(int(min(255, v)) for v in c) + (255,))
-                cell = Image.new("RGBA", img.size)
-                pen = ImageDraw.Draw(cell)
-                ink = tuple(int(v * 0.74) for v in (base if painted is None else painted)) + (255,)
-                for q in range(1, 7):
-                    pen.ellipse(box(cx + ox - q * 5.6, cy - q * 4.4, cx + ox + q * 5.6, cy + q * 4.4), outline=ink, width=int(1.3 * SCALE))
-                mask = Image.new("L", img.size)
-                ImageDraw.Draw(mask).rounded_rectangle(box(x + ox + 4, y + 4, x + ox + width - 4, y + h - 4), 3 * SCALE, fill=255)
-                img.paste(cell, (0, 0), ImageChops.multiply(mask, cell.getchannel("A")))
+        x = (0, 18, 7, 26)[r]
+        for width in {32: (40, 32, 48, 32, 56, 48), 24: (48, 40, 56, 40, 72), 40: (48, 64, 40, 56, 48)}[h]:
+            tone = np.array(PALE_TIMBER) * rng.uniform(0.74, 1.02)
+            cx, cy = x + width * rng.uniform(0.35, 0.65), y + h * rng.uniform(0.4, 0.7)
+            for ox in (0, -w):
+                if x + width + ox > 0:
+                    end_grain(s, s.mask(rect(x + ox + 1, y + 1, x + ox + width - 1, y + h - 1, 2)), cx + ox, cy, tone, rng, 1.2)
             x += width
         y += h
-    return shade(shrink(img), 0.96 + noise(w, 128, 10, 6, 42) * 0.08)
+    s.high = blur(s.high, 0.6 * OVER)
+    return s.done(1.2)
 
 
 def logs():
-    """The wall in right center: a stack of logs, seen from their ends. A few have been painted for the saw."""
+    """The wall in right center: a stack of logs, seen from their ends."""
     w, h, size = 256, 128, 32
-    img, d = canvas(w, h, (66, 36, 22, 255))
+    s = Sheet(w, h, (34, 24, 20))
     rng = np.random.default_rng(171)
-    paints = {(0, 5): (214, 62, 44), (1, 2): (52, 150, 142), (2, 6): (246, 190, 44), (3, 3): (214, 62, 44)}
     for r in range(4):
         for k in range(8):
             x, y = k * size + (size if r % 2 else size / 2), (r + 0.5) * size
-            base = np.array(((246, 200, 128), (236, 182, 108), (250, 210, 146))[rng.integers(3)])
-            dx, dy = rng.random() * 4 - 2, rng.random() * 4 - 2
+            tone = np.array(PALE_TIMBER) * rng.uniform(0.76, 1.04)
+            dx, dy, big = rng.uniform(-2, 2), rng.uniform(-2, 2), rng.uniform(14.6, 16.2)
             for ox in (0, -w):
-                for radius, color in ((16.6, (66, 36, 22)), (15.6, (150, 92, 50)), (14.6, (112, 64, 34)), (12.6, base)):
-                    ellipse(d, x + ox, y, radius, radius * 0.99, tuple(int(v) for v in color) + (255,))
-                ink = tuple(int(v * 0.78) for v in base) + (255,)
-                for q in (2.4, 5.4, 8.6):
-                    d.ellipse(box(x + ox + dx * (1 - q / 11) - q, y + dy * (1 - q / 11) - q, x + ox + dx * (1 - q / 11) + q, y + dy * (1 - q / 11) + q), outline=ink, width=int(1.2 * SCALE))
-                d.arc(box(x + ox - 11.4, y - 11.4, x + ox + 11.4, y + 11.4), 200, 290, fill=(255, 238, 196, 255), width=int(1.4 * SCALE))
-                if (r, k) in paints:
-                    for a in (45, 135):
-                        t = math.radians(a)
-                        d.line(box(x + ox - 7 * math.cos(t), y - 7 * math.sin(t), x + ox + 7 * math.cos(t), y + 7 * math.sin(t)), fill=(*paints[r, k], 255), width=int(4 * SCALE))
-            # A small one fills the gap between four large ones.
-            for ox in (0, -w):
-                ellipse(d, x + size / 2 + ox, y, 1.5, 3, (120, 70, 38, 255))
-    return shrink(img)
+                if x + ox < -20:
+                    continue
+
+                def circle(q):
+                    return lambda d, j, q=q, ox=ox: d.ellipse([(x + ox - q) * j, (y - q) * j, (x + ox + q) * j, (y + q) * j], fill=255)
+                m = s.mask(circle(big))
+                s.put(m, np.array(DARK_TIMBER) * (0.6 + 0.7 * s.noise(60, 30, 7))[..., None], 1.5)
+                end_grain(s, s.mask(circle(big - 2.4)), x + ox + dx, y + dy, tone, rng)
+    s.high = blur(s.high, 0.7 * OVER)
+    return s.done(1.3)
 
 
-def hammer(d, x, y, size, turn=0.0, line=1.6, handle=(224, 150, 70, 255), head=STEEL):
-    """A mallet like those of the Hammer Bros., its middle at x, y."""
-    c, s = math.cos(turn), math.sin(turn)
-
-    def shape(x0, y0, x1, y1, grow, color):
-        points = ((x0 - grow, y0 - grow), (x1 + grow, y0 - grow), (x1 + grow, y1 + grow), (x0 - grow, y1 + grow))
-        d.polygon([((x + px * c - py * s) * SCALE, (y + px * s + py * c) * SCALE) for px, py in points], fill=color)
-    dark = tuple(int(v * 0.72) for v in head[:3]) + (255,)
-    bright = tuple(int(v + (255 - v) * 0.6) for v in head[:3]) + (255,)
-    for grow, colors in ((line, (INK,) * 5), (0, (handle, head, dark, bright, bright))):
-        shape(-size * 0.055, -size * 0.3, size * 0.055, size * 0.5, grow, colors[0])
-        shape(-size * 0.3, -size * 0.5, size * 0.3, -size * 0.18, grow, colors[1])
-        if not grow:
-            shape(-size * 0.3, -size * 0.27, size * 0.3, -size * 0.18, 0, colors[2])
-            shape(-size * 0.26, -size * 0.46, size * 0.26, -size * 0.41, 0, colors[3])
-            for side in (-1, 1):
-                a, b = sorted((side * size * 0.2, side * size * 0.24))
-                shape(a, -size * 0.5, b, -size * 0.18, 0, dark)
-
-
-def wrench(d, x, y, size, turn=0.0, line=1.6, color=STEEL):
-    c, s = math.cos(turn), math.sin(turn)
-
-    def at(px, py):
-        return ((x + px * c - py * s) * SCALE, (y + px * s + py * c) * SCALE)
-    for grow, fill in ((line, INK), (0, color)):
-        w = size * 0.07 + grow
-        d.polygon([at(-w, -size * 0.32), at(w, -size * 0.32), at(w, size * 0.36), at(-w, size * 0.36)], fill=fill)
-        for py, r in ((-size * 0.36, 0.17), (size * 0.38, 0.13)):
-            q = at(0, py)
-            d.ellipse([v + k * (r * size + grow) * SCALE for k in (-1, 1) for v in q], fill=fill)
-    w = size * 0.06
-    for grow, fill in ((line, INK), (0, PEG)):
-        d.polygon([at(-w + grow, -size * 0.6), at(w - grow, -size * 0.6), at(w - grow, -size * 0.36 - grow), at(-w + grow, -size * 0.36 - grow)], fill=fill)
-    q = at(0, size * 0.38)
-    d.ellipse([v + k * size * 0.055 * SCALE for k in (-1, 1) for v in q], fill=INK)
-    d.line((*at(-size * 0.025, -size * 0.2), *at(-size * 0.025, size * 0.24)), fill=(236, 242, 248, 255), width=int(size * 0.03 * SCALE))
-
-
-def hand_saw(d, x, y, size, line=1.6):
-    teeth = [(x + size * (0.5 - 0.72 * k / 14), y + size * (0.16 if k % 2 else 0.1)) for k in range(15)]
-    blade = [(x - size * 0.22, y - size * 0.18), (x + size * 0.5, y - size * 0.02)] + teeth
-    points = [(px * SCALE, py * SCALE) for px, py in blade]
-    d.line(points + points[:2], fill=INK, width=int(2 * line * SCALE), joint="curve")
-    d.polygon(points, fill=(200, 208, 218, 255))
-    for grow, fill in ((line, INK), (0, (222, 60, 44, 255))):
-        d.rounded_rectangle(box(x - size * 0.5 - grow, y - size * 0.2 - grow, x - size * 0.2 + grow, y + size * 0.16 + grow), size * 0.08 * SCALE, fill=fill)
-    d.rounded_rectangle(box(x - size * 0.42, y - size * 0.1, x - size * 0.29, y + size * 0.07), size * 0.05 * SCALE, fill=INK)
-
-
-def screwdriver(d, x, y, size, color, line=1.6):
-    for grow, fill in ((line, INK), (0, STEEL)):
-        d.rectangle(box(x - size * 0.045 - grow, y - 0.02 * size, x + size * 0.045 + grow, y + size * 0.5 + grow), fill=fill)
-    for grow, fill in ((line, INK), (0, color)):
-        d.rounded_rectangle(box(x - size * 0.14 - grow, y - size * 0.5 - grow, x + size * 0.14 + grow, y + grow), size * 0.1 * SCALE, fill=fill)
-    d.rounded_rectangle(box(x - size * 0.09, y - size * 0.44, x - size * 0.03, y - size * 0.06), size * 0.03 * SCALE, fill=tuple(int(v + (255 - v) * 0.55) for v in color[:3]) + (255,))
-
-
-def pegboard():
-    """The low wall in left field: a board full of holes, with a tool here and there."""
+def tool_wall():
+    """The low wall in left field: heavy boards between iron rails, with a tool hung on them here and there."""
     w, h = 512, 128
-    img, d = canvas(w, h, PEG)
-    s = SCALE
-    for y in range(24, 112, 16):
-        for x in range(8, w, 16):
-            ellipse(d, x, y, 1.5, 1.5, (176, 130, 78, 255))
-    hammer(d, 90, 66, 78, 0.16)
-    wrench(d, 256, 66, 78, -0.12)
-    hand_saw(d, 420, 66, 92)
-    # The rail on top and the shelf at the foot.
-    for y0, y1, color in ((0, 11, (206, 60, 42, 255)), (117, 128, (150, 82, 38, 255))):
-        d.rectangle(box(0, y0, w, y1), fill=color)
-        d.rectangle(box(0, y0 + 1.5, w, y0 + 4), fill=tuple(int(v + (255 - v) * 0.35) for v in color[:3]) + (255,))
-        d.rectangle(box(0, y1 - 1 if y0 == 0 else y0 - 1, w, y1 + 1 if y0 == 0 else y0 + 1), fill=INK)
-    return shade(shrink(img), 0.97 + noise(w, h, 12, 4, 51) * 0.06)
+    s = wood(w, h, 4, [TIMBER, (140, 96, 60)], 51)
+    for x in (0, 256, 512):
+        forged(s, s.mask(rect(x - 9, 0, x + 9, h)), 52)
+        rivets(s, [(x + dx, y) for dx in (-5, 5) if 0 < x + dx < w for y in (28, 64, 100)])
+    for y0, y1 in ((0, 13), (115, 128)):
+        forged(s, s.mask(rect(0, y0, w, y1)), 53)
+    rivets(s, [(x, y) for x in range(32, w, 64) for y in (6.5, 121.5)])
+    mallet(s, 128, 66, 78, 0.3, 54)
+    # A saw.
+    x, y, size = 384, 66, 104
+    teeth = [(x + size * (0.5 - 0.72 * k / 14), y + size * (0.16 if k % 2 else 0.1)) for k in range(15)]
+    m = s.mask(shape([(x - size * 0.22, y - size * 0.18), (x + size * 0.5, y - size * 0.02)] + teeth))
+    s.tint(1 - 0.45 * np.roll(blur(m, 2 * OVER), (5, 5), (0, 1)) * (1 - m))
+    s.put(m, np.array(BRIGHT_IRON) * (0.9 + 0.2 * s.noise(60, 20, 55))[..., None], 5)
+    m = s.mask(rect(x - size * 0.5, y - size * 0.2, x - size * 0.2, y + size * 0.16, size * 0.08)) - s.mask(rect(x - size * 0.41, y - size * 0.1, x - size * 0.29, y + size * 0.06, size * 0.05))
+    m = m.clip(0, 1)
+    s.put(m, np.array(DARK_TIMBER) * (0.8 + 0.4 * s.noise(50, 30, 56))[..., None])
+    s.high += m * 6
+    return s.done(1.0)
 
 
-def hazard():
-    """Slanted stripes in yellow and black."""
-    img, d = canvas(64, 32, YELLOW)
-    for k in range(-2, 5):
-        x = k * 32
-        d.polygon([(px * SCALE, py * SCALE) for px, py in ((x, 33), (x + 16, 33), (x + 32 + 16, -1), (x + 32, -1))], fill=(48, 42, 48, 255))
-    d.rectangle(box(0, 0, 64, 2), fill=(255, 236, 140, 255))
-    d.rectangle(box(0, 29.5, 64, 32), fill=(150, 104, 20, 255))
-    return shrink(img)
+def rail():
+    """The iron along the tops of the walls."""
+    s = Sheet(64, 32)
+    forged(s, np.ones(s.size), 57, high=0)
+    s.put(s.mask(rect(0, 0, 64, 5)), rise=3), s.put(s.mask(rect(0, 27, 64, 32)), rise=3)
+    rivets(s, [(16, 16), (48, 16)], 3.2)
+    return s.done(1.1)
 
 
 def tread_plate():
-    """The warning track: worn steel with raised marks, warm enough to go with the grass."""
-    w = 64
-    img, d = canvas(w, w, (176, 164, 148, 255))
-    for i in range(4):
-        for k in range(4):
-            x, y, a = 8 + 16 * i, 8 + 16 * k, 45 if (i + k) % 2 else -45
-            cell, pen = canvas(24, 24)
-            for dy, color in ((1.0, (140, 128, 116, 255)), (0, (194, 184, 168, 255)), (-0.6, (212, 204, 190, 255))):
-                pen.ellipse(box(4.5, 9.9 + dy + 0.3 * (dy < 0), 19.5, 14.1 + dy - 0.9 * (dy < 0)), fill=color)
-            cell = cell.rotate(a, resample=Image.BICUBIC)
-            for ox in (0, -w, w):
-                for oy in (0, -w, w):
-                    img.paste(cell, (int((x + ox - 12) * SCALE), int((y + oy - 12) * SCALE)), cell)
-    return shrink(img)
+    """The warning track: gravel and cinders."""
+    w = 128
+    s = Sheet(w, w)
+    n = [s.noise(c, c, 60 + k) for k, c in enumerate((5, 22, 60))]
+    s.color[:] = np.array((150, 126, 104)) * (0.74 + 0.16 * n[0] + 0.2 * n[1] + 0.18 * n[2])[..., None]
+    s.high = n[2] * 2 + n[1]
+    return s.done(0.7)
 
 
 def sawdust():
-    """The infield: packed sawdust with shavings in it."""
+    """The infield: packed sawdust."""
     w = 256
-    base = noise(w, w, 6, 6, 61) * 0.5 + noise(w, w, 24, 24, 62) * 0.3 + noise(w, w, 90, 90, 63) * 0.2
-    a = np.array((222, 172, 112))[None, None] * (0.92 + 0.16 * base[..., None])
-    img = Image.fromarray(np.dstack([np.clip(a, 0, 255), np.full((w, w), 255)]).astype(np.uint8)).resize((w * SCALE,) * 2, Image.BICUBIC)
-    d = ImageDraw.Draw(img)
-    rng = np.random.default_rng(64)
-    for k in range(230):
-        x, y, r = rng.random() * w, rng.random() * w, 1.6 + rng.random() * 2.6
-        a0 = rng.random() * 360
-        color = ((246, 210, 154, 255), (196, 138, 80, 255), (238, 194, 132, 255))[k % 3]
-        for ox in (0, w, -w):
-            for oy in (0, w, -w):
-                if -8 < x + ox < w + 8 and -8 < y + oy < w + 8:
-                    d.arc(box(x + ox - r, y + oy - r, x + ox + r, y + oy + r), a0, a0 + 200, fill=color, width=int(1.2 * SCALE))
-    return shrink(img)
+    s = Sheet(w, w)
+    n = [s.noise(c, c, 61 + k) for k, c in enumerate((5, 20, 80, 128))]
+    s.color[:] = np.array((206, 156, 104)) * (0.82 + 0.12 * n[0] + 0.1 * n[1] + 0.08 * n[2] + 0.1 * n[3])[..., None]
+    s.high = n[2] * 0.8 + n[3] * 0.8
+    return s.done(0.5)
 
 
 def saw_blade():
-    """A round blade, around the bases and on the shed. The gaps between its teeth are see-through."""
-    w, c = 256, 128
-    img, d = canvas(w, w)
-    count = 20
-    for grow, color in ((0, INK), (3.4, (196, 202, 212, 255))):
-        points = []
-        for k in range(count):
-            t = 2 * math.pi * k / count
-            for dt, r in ((0.0, 126), (0.045, 125), (0.2, 107), (0.29, 107)):
-                points.append(((c + (r - grow * (1.3 if r > 110 else 1)) * math.cos(t + dt)) * SCALE, (c + (r - grow * (1.3 if r > 110 else 1)) * math.sin(t + dt)) * SCALE))
-        d.polygon(points, fill=color)
-    # Two bright wedges, like the shine on a real one.
-    y, x = np.mgrid[0:w, 0:w] - c + 0.5
-    shine = 1 + 0.2 * np.cos(2 * np.arctan2(y, x) + 0.9)
-    for r, width, color in ((97, 2.4, (140, 146, 160, 255)), (72, 1.6, (166, 172, 184, 255))):
-        d.ellipse(box(c - r, c - r, c + r, c + r), outline=color, width=int(width * SCALE))
-    for k in range(5):
-        t = 2 * math.pi * k / 5 + 0.3
-        ellipse(d, c + 85 * math.cos(t), c + 85 * math.sin(t), 5, 5, (92, 96, 112, 255))
-    ellipse(d, c, c, 45, 45, BRO_RED, 2.4)
-    ellipse(d, c, c, 38, 38, CREAM)
-    ellipse(d, c, c, 34, 34, BRO_RED)
-    hammer(d, c, c + 2, 50, 0.5)
-    return clear(shade(shrink(img), np.where(np.hypot(x, y) > 48, shine, 1.0)), (150, 156, 168, 255))
+    """A round blade of forged iron, around the bases and on the shed. The gaps between its teeth are see-through."""
+    w, c, count = 256, 128, 18
+    s = Sheet(w, w)
+    points = []
+    for k in range(count):
+        t = 2 * math.pi * k / count
+        for dt, r in ((0.0, 126), (0.05, 125), (0.22, 106), (0.32, 106)):
+            points.append((c + r * math.cos(t + dt), c + r * math.sin(t + dt)))
+    m = s.mask(shape(points))
+    forged(s, m, 71, (132, 132, 138), 3.0, 0.7)
+    y, x = (np.mgrid[0:w * OVER, 0:w * OVER] + 0.5) / OVER - c
+    r = np.hypot(x, y)
+    # Two bright wedges, like the shine on a real one, and the marks of the grindstone.
+    s.tint(np.where(r > 40, 1 + 0.16 * np.cos(2 * np.arctan2(y, x) + 0.9) + 0.05 * np.cos(r * 1.7), 1.0))
+    s.high += 2.0 * (np.abs(r - 97) < 1.4) - 2.5 * (np.abs(r - 100) < 1.2)
+    for k in range(6):
+        t = 2 * math.pi * k / 6
+        d = np.hypot(x - 72 * math.cos(t), y - 72 * math.sin(t))
+        s.put((d < 7).astype(float), (46, 40, 40), 0.0)
+    hub = (r < 44).astype(float)
+    s.high += hub * 4
+    s.put(hub, np.array(IRON) * (0.8 + 0.3 * s.noise(26, 26, 73))[..., None])
+    s.high -= 3 * (np.abs(r - 37) < 1.5)
+    mallet(s, c, c + 1, 52, 0.5, 74, BRASS, BRASS, 8)
+    s.alpha = m
+    return clear(s.done(1.0, wrap=False), (110, 110, 116))
 
 
-def bolt():
-    """The mound: sawdust like the ground around it, worn off a little in the shape of a bolt's head."""
-    w, c = 256, 128
-    img = sawdust().resize((w * SCALE,) * 2, Image.BICUBIC)
-    top = Image.new("RGBA", img.size)
-    d = ImageDraw.Draw(top)
-    for r, color in ((92, (150, 96, 52, 70)), (84, (246, 206, 150, 90)), (78, (196, 140, 84, 60))):
-        d.polygon([((c + r * math.cos(math.pi * k / 3)) * SCALE, (c + r * math.sin(math.pi * k / 3)) * SCALE) for k in range(6)], fill=color)
-    img.alpha_composite(top)
-    return shrink(img).resize((128, 128), Image.LANCZOS)
+def mound():
+    """Sawdust like the ground around it, a little worn."""
+    img = np.asarray(sawdust()).astype(float)
+    y, x = np.mgrid[0:256, 0:256] - 127.5
+    r = np.hypot(x, y)
+    img[..., :3] *= (1 - 0.07 * np.exp(-((r - 84) / 9) ** 2) + 0.04 * np.exp(-(r / 50) ** 2))[..., None]
+    return Image.fromarray(img.clip(0, 255).astype(np.uint8)).resize((128, 128), Image.LANCZOS)
 
 
-def cutting_mat():
-    """The turf inside the bases: grass under a cutting mat's lines."""
-    w = 256
-    img = Image.new("RGBA", (w, w), (74, 150, 92, 255))
-    img = shade(img, 0.9 + noise(w, w, 60, 60, 71) * 0.14 + noise(w, w, 9, 9, 72) * 0.06).resize((w * SCALE,) * 2, Image.BICUBIC)
-    d = ImageDraw.Draw(img)
-    for k in range(9):
-        v, wide = k * 32, 2.4 if k % 4 == 0 else 1.1
-        color = (226, 240, 176, 255) if k % 4 == 0 else (146, 200, 132, 255)
-        d.line(box(v, 0, v, w), fill=color, width=int(wide * SCALE)), d.line(box(0, v, w, v), fill=color, width=int(wide * SCALE))
-        for q in range(0, w, 8):
-            if k % 4 == 0:
-                d.line(box(v - 3, q, v + 3, q), fill=color, width=SCALE), d.line(box(q, v - 3, q, v + 3), fill=color, width=SCALE)
-    return shrink(img)
-
-
-def tape():
-    """The foul lines: a tape measure, one meter for each part of the picture."""
+def ruler():
+    """The foul lines: a folding ruler of pale wood, one meter for each part of the picture."""
     w, h = 256, 32
-    img, d = canvas(w, h, (255, 214, 44, 255))
-    d.rectangle(box(0, 0, w, 2), fill=(255, 246, 190, 255)), d.rectangle(box(0, 30, w, 32), fill=(255, 246, 190, 255))
+    s = Sheet(w, h, (238, 226, 196))
+    s.tint(0.9 + 0.12 * s.noise(6, 12, 75))
     for k in range(32):
-        long = 20 if k % 8 == 0 else 13 if k % 4 == 0 else 8
-        d.line(box(k * 8 + 1.5, 2, k * 8 + 1.5, 2 + long), fill=INK, width=int((2.2 if k % 8 == 0 else 1.4) * SCALE))
+        long = 19 if k % 8 == 0 else 12 if k % 4 == 0 else 7
+        s.put(s.mask(rect(k * 8 + 0.6, 0, k * 8 + (3.0 if k % 8 == 0 else 2.2), long)), (70, 48, 38))
     for k in range(4):
-        d.text(((k * 64 + 18) * SCALE, 22 * SCALE), str(k + 1), font=font(15), fill=(210, 40, 30, 255) if k == 3 else INK, anchor="mm")
-    return shrink(img)
+        s.put(s.mask(write(k * 64 + 19, 21, str(k + 1), 15)), (70, 48, 38))
+    return s.done(0.5)
 
 
 def siding():
-    """The shed's red boards."""
-    img = planks(128, 128, 5, [(206, 66, 46), (192, 54, 40), (214, 78, 54)], 81, gap=(96, 22, 20))
-    d = ImageDraw.Draw(img)
-    for x in range(5):
-        for y in (8, 118):
-            px = (x + 0.5) * 128 / 5
-            d.ellipse((px - 2, y - 2, px + 2, y + 2), fill=(120, 32, 26, 255))
-    return img
+    """The sheds' old boards."""
+    return wood(128, 128, 5, [(136, 92, 60), (122, 82, 54), (146, 102, 68)], 81, True, nails=True).done(1.1)
 
 
-def corrugated():
-    """A tin roof."""
-    x = np.arange(64) * 2 * math.pi * 4 / 64
-    v = 0.86 + 0.2 * np.sin(x) + 0.12 * np.maximum(0, np.sin(x + 0.7)) ** 8
-    a = np.clip(np.array((116, 168, 170))[None, None] * v[None, :, None].repeat(64, 0), 0, 255)
-    img = shade(Image.fromarray(np.dstack([a, np.full((64, 64), 255)]).astype(np.uint8)), 0.95 + noise(64, 64, 4, 4, 91) * 0.1)
-    d = ImageDraw.Draw(img)
-    d.rectangle((0, 60, 63, 63), fill=(70, 112, 118, 255))
-    for k in range(4):
-        px = 16 * k + 4
-        d.ellipse((px - 2, 54, px + 1, 57), fill=(228, 240, 236, 255))
-    return img
+def roof_iron():
+    """Sheets of rusty iron."""
+    s = Sheet(64, 64)
+    x = np.arange(s.size[1]) / OVER
+    forged(s, np.ones(s.size), 91, (112, 104, 102), 0, 0.5)
+    s.high += 2.6 * np.sin(x * 2 * math.pi * 4 / 64)[None]
+    rust = np.clip(s.noise(4, 3, 94) * 1.8 - 0.7, 0, 1)
+    s.put(rust * 0.6, (142, 84, 54))
+    s.put(s.mask(rect(0, 61, 64, 64)), (50, 44, 44), -2)
+    return s.done(1.2)
 
 
 def saw_edge():
     """A long saw blade, teeth down, along the edges of the roofs."""
     w, h = 128, 32
-    img, d = canvas(w, h)
-    for grow, color in ((0, INK), (1.8, (206, 212, 222, 255))):
-        points = [(-9, 0), (w + 9, 0)]
-        for k in range(9, -2, -1):
-            points += [(k * 16 + 14 - grow, 16 - grow * 0.4), (k * 16 + 2, 30 - grow * 1.6), (k * 16 - 1 + grow * 0.4, 16 - grow * 0.4)]
-        d.polygon([(x * SCALE, y * SCALE) for x, y in points], fill=color)
-    d.rectangle(box(0, 0, w, 2), fill=INK), d.rectangle(box(0, 4, w, 6.5), fill=(244, 248, 250, 255)), d.rectangle(box(0, 11, w, 12.5), fill=(150, 158, 172, 255))
-    return clear(shrink(img))
+    s = Sheet(w, h)
+    points = [(-9, 0), (w + 9, 0)]
+    for k in range(9, -2, -1):
+        points += [(k * 16 + 14, 15), (k * 16 + 2, 30), (k * 16 - 1, 15)]
+    m = s.mask(shape(points))
+    forged(s, m, 95, (128, 128, 134), 2.0, 0.5)
+    s.put(s.mask(rect(0, 0, w, 5)), (84, 82, 86), rise=2)
+    s.alpha = m
+    return clear(s.done(1.0, wrap=False), (100, 98, 102))
 
 
 def shop_front():
-    """The concourse between the rows: a food stand, a tool stand, and closed shutters between them."""
+    """The concourse between the rows: a stand under an awning now and then, and shutters. Lanterns light it."""
     w, h = 512, 128
-    img = planks(w, h, 26, [(196, 134, 76), (182, 120, 64)], 101).resize((w * SCALE, h * SCALE), Image.BICUBIC)
-    d = ImageDraw.Draw(img)
-    for x in range(0, w + 1, 128):
-        for grow, color in ((0, INK), (2, (150, 82, 38, 255)), (5, (200, 120, 58, 255))):
-            d.rectangle(box(x - 9 + grow, 0, x + 9 - grow, h), fill=color)
+    s = wood(w, h, 24, [(122, 82, 54), (110, 74, 48)], 101, True)
     for i in range(4):
         x0 = i * 128
-        color = ((30, 140, 134, 255), (222, 52, 34, 255))[i // 2]
-        d.rounded_rectangle(box(x0 + 16, 34, x0 + 112, 98), 5 * SCALE, fill=INK)
         if i % 2:
-            # Closed: a shutter.
-            for y in range(36, 97, 10):
-                d.rectangle(box(x0 + 18, y, x0 + 110, y + 8.5), fill=(206, 176, 132, 255))
-            continue
-        d.rounded_rectangle(box(x0 + 18, 36, x0 + 110, 98), 4 * SCALE, fill=(255, 218, 142, 255))
-        d.rectangle(box(x0 + 12, 94, x0 + 116, 120), fill=INK), d.rectangle(box(x0 + 14, 96, x0 + 114, 120), fill=color)
-        if i == 0:
-            mushroom(d, x0 + 64, 72, 34)
+            sub = Sheet(w, h)
+            boards(sub, 14, [(116, 80, 54)], 103)
+            m = s.mask(rect(x0 + 20, 34, x0 + 108, 118))
+            s.put(m, sub.color)
+            s.high = s.high * (1 - m) + sub.high * m
         else:
-            hammer(d, x0 + 64, 73, 36, 0.3)
-        for k in range(8):
-            c = color if k % 2 == 0 else CREAM
-            d.rounded_rectangle(box(x0 + 12 + 13 * k, 24, x0 + 25 + 13 * k, 52), 6 * SCALE, fill=INK)
-            d.rounded_rectangle(box(x0 + 13 + 13 * k, 24, x0 + 24.6 + 13 * k, 50), 5.5 * SCALE, fill=c)
-    return shrink(img)
+            m = s.mask(rect(x0 + 18, 34, x0 + 110, 92))
+            s.put(m, (92, 52, 30), -3)
+            for t in (0.25, 0.75):
+                light(s, x0 + 18 + 92 * t, 58, 17, 1.5)
+            # The counter.
+            s.put(s.mask(rect(x0 + 12, 90, x0 + 116, 97)), np.array(PALE_TIMBER) * (0.8 + 0.3 * s.noise(20, 60, 104))[..., None], 7)
+            for k in range(5):
+                a = x0 + 32 + 16 * k
+                s.put(s.mask(rect(a - 4, 81, a + 4, 90, 2)), BRASS if k % 2 else BRIGHT_IRON, 5)
+            # The awning: canvas in folds.
+            m = s.mask(lambda d, k, x0=x0: (d.rectangle([(x0 + 10) * k, 18 * k, (x0 + 118) * k, 42 * k], fill=255),
+                                            [d.ellipse([(x0 + 10 + 13.5 * q) * k, 34 * k, (x0 + 23.5 + 13.5 * q) * k, 49 * k], fill=255) for q in range(8)]))
+            stripes = (np.floor((np.arange(s.size[1]) / OVER - x0 - 10) / 13.5) % 2)[None, :, None]
+            s.tint(1 - 0.5 * np.roll(blur(m, 3 * OVER), 8, 0) * (1 - m))
+            s.put(m, (np.array(CANVAS) * (1 - stripes) + np.array((150, 88, 56)) * stripes) * (0.86 + 0.2 * s.noise(40, 10, 105))[..., None], 8)
+    for x in range(0, w + 1, 128):
+        m = s.mask(rect(x - 8, 0, x + 8, h))
+        s.put(m, np.array(DARK_TIMBER) * (0.8 + 0.4 * s.noise(70, 9, 106))[..., None], 9)
+    return s.done(0.9)
 
 
 def shed_wall():
-    """The side of a workshop: red boards, white beams, a wide lit window with tools in it."""
+    """The side of a workshop: old boards between heavy beams with iron on the joints, and a wide window lit from inside."""
     w = 256
-    img = siding().resize((w * SCALE,) * 2, Image.BICUBIC)
-    img.paste(siding().resize((w // 2 * SCALE,) * 2, Image.BICUBIC).crop((0, 0, w // 2 * SCALE, w // 2 * SCALE)), (0, 0))
-    tile = siding().resize((w // 2 * SCALE,) * 2, Image.BICUBIC)
-    for x in (0, 1):
-        for y in (0, 1):
-            img.paste(tile, (x * w // 2 * SCALE, y * w // 2 * SCALE))
-    d = ImageDraw.Draw(img)
+    s = wood(w, w, 10, [(136, 92, 60), (122, 82, 54), (146, 102, 68)], 81, True)
+    beam = Sheet(w, w)
+    boards(beam, 14, [DARK_TIMBER], 112)
 
-    def bar(x0, y0, x1, y1, width=13):
-        for grow, color in ((3, INK), (0, (232, 222, 200, 255)), (-5, (255, 250, 234, 255))):
-            d.line(box(x0, y0, x1, y1), fill=color, width=int((width + grow) * SCALE))
-    bar(4, 250, 118, 136), bar(138, 136, 252, 250)
+    def bar(x0, y0, x1, y1, width):
+        m = s.mask(lambda d, k: d.line([x0 * k, y0 * k, x1 * k, y1 * k], fill=255, width=int(width * k)))
+        s.tint(1 - 0.4 * np.roll(blur(m, 2.5 * OVER), (4, 4), (0, 1)) * (1 - m))
+        s.put(m, np.array(DARK_TIMBER) * (0.76 + 0.44 * s.noise(24, 24, 113))[..., None])
+        s.high = s.high * (1 - m) + m * (4 + 5 * blur(m, 2 * OVER))
+    bar(0, 256, 128, 128, 13), bar(128, 128, 256, 256, 13)
     for y in (0, 128, 256):
-        bar(0, y, w, y)
-    for x in (0, 128, 256):
-        bar(x, 128 if x == 128 else 0, x, w)
-    for grow, color in ((9, INK), (6, (255, 250, 234, 255)), (1.5, INK), (0, (255, 214, 116, 255))):
-        d.rounded_rectangle(box(46 - grow, 34 - grow, 210 + grow, 104 + grow), 8 * SCALE, fill=color)
-    ellipse(d, 128, 66, 70, 26, (255, 240, 176, 255))
-    d.rectangle(box(100, 34, 104, 104), fill=INK), d.rectangle(box(152, 34, 156, 104), fill=INK)
-    return shrink(img)
+        bar(-9, y, w + 9, y, 16)
+    for x in (0, 256):
+        bar(x, -9, x, w + 9, 16)
+    bar(128, 128, 128, 256, 14)
+    for x, y in ((0, 0), (0, 128), (0, 256), (256, 0), (256, 128), (256, 256), (128, 128), (128, 256)):
+        forged(s, s.mask(shape([(x - 15, y), (x, y - 15), (x + 15, y), (x, y + 15)])), 114, high=11)
+        rivets(s, [(x - 8, y), (x + 8, y), (x, y - 8), (x, y + 8)], 1.8)
+    # The window.
+    s.put(s.mask(rect(38, 26, 218, 112)), np.array(DARK_TIMBER) * (0.8 + 0.4 * s.noise(40, 20, 115))[..., None], 8)
+    glass = s.mask(rect(46, 34, 210, 104))
+    y, x = np.mgrid[0:s.size[0], 0:s.size[1]] / OVER
+    fire = np.exp(-(((x - 128) / 66) ** 2 + ((y - 84) / 34) ** 2))[..., None]
+    s.put(glass, np.array((176, 96, 40)) * (1 - fire) + np.array((255, 206, 118)) * fire, 2)
+    for a in (87, 128, 169):
+        s.put(s.mask(rect(a - 2, 34, a + 2, 104)), (70, 48, 36), 5)
+    s.put(s.mask(rect(46, 67, 210, 71)), (70, 48, 36), 5)
+    return s.done(0.9)
 
 
 def toolbox():
-    """A dugout is an open toolbox: a bench in the shade, with helmets on hooks and hammers and bats in a rack."""
-    img, d = canvas(256, 64, (92, 30, 26, 255))
-
-    def rect(x0, y0, x1, y1, color, r=0):
-        d.rounded_rectangle(box(x0, y0, x1, y1), r * SCALE, fill=color)
-    for x in range(0, 256, 32):
-        rect(x, 0, x + 30, 64, (108, 38, 32, 255))
-    rect(0, 0, 256, 9, (54, 20, 20, 255)), rect(0, 58, 256, 64, (86, 90, 104, 255))
-    rect(18, 40, 172, 46, INK, 1), rect(19, 41, 171, 45, (232, 172, 98, 255), 1)
+    """A dugout: a bench in the shade under lanterns, with helmets on hooks and hammers and bats in a rack."""
+    w, h = 256, 64
+    s = wood(w, h, 16, [(96, 64, 44), (86, 58, 40)], 116, True)
+    s.tint(0.62 + 0.3 * np.linspace(0, 1, s.size[0])[:, None] * np.ones(s.size))
+    for x in (60, 196):
+        light(s, x, 14, 20, 1.3)
+    s.put(s.mask(rect(18, 40, 172, 46)), np.array(TIMBER) * (0.8 + 0.4 * s.noise(20, 40, 117))[..., None], 8)
     for x in (28, 92, 156):
-        rect(x, 46, x + 5, 59, (120, 128, 144, 255))
-    rect(22, 14, 152, 17, STEEL)
-    for i, x in enumerate(range(32, 146, 17)):
-        color = (BRO_GREEN, BRO_RED, BRO_BLUE)[i % 3]
-        ellipse(d, x, 24, 6.4, 6, color, 1), rect(x - 6, 26, x + 6, 30, CREAM, 2)
+        s.put(s.mask(rect(x, 46, x + 5, 60)), IRON, 6)
+    s.put(s.mask(rect(22, 13, 152, 15)), IRON, 5)
+    y, x = np.mgrid[0:s.size[0], 0:s.size[1]] / OVER
+    for cx in range(32, 146, 17):
+        d = np.hypot((x - cx) / 6.6, (y - 26) / 7.5)
+        m = ((d < 1) & (y < 28)).astype(float)
+        s.put(m, (134, 116, 92), 0), s.put(m, rise=np.sqrt(np.clip(1 - d * d, 0, 1)) * 7)
     for k in range(3):
-        hammer(d, 188 + 15 * k, 40, 30, 0, line=1.0)
+        mallet(s, 188 + 15 * k, 40, 30, 0, 118 + k)
     for k in range(3):
-        rect(228 + 8 * k, 22, 232 + 8 * k, 56, INK, 2), rect(228.8 + 8 * k, 23, 231.2 + 8 * k, 56, (238, 184, 106, 255), 1)
-    rect(178, 48, 252, 51, STEEL)
-    return shrink(img)
+        m = s.mask(rect(228 + 8 * k, 22, 232 + 8 * k, 56, 2))
+        s.put(m, PALE_TIMBER, 6)
+    s.put(s.mask(rect(178, 48, 252, 51)), IRON, 9)
+    s.put(s.mask(rect(0, 58, w, h)), (70, 60, 54), 0)
+    return s.done(0.9)
 
 
 def pennant():
-    """Three flags in the Bros.' colors, side by side, with a hammer on each."""
-    img, d = canvas(192, 64)
-    for k, color in enumerate((BRO_GREEN, BRO_RED, BRO_BLUE)):
-        x = 64 * k
-        for grow, fill in ((0, INK), (2, color)):
-            d.polygon([(a * SCALE, b * SCALE) for a, b in ((x + grow, 2 + grow), (x + 63 - grow * 2.4, 32), (x + grow, 62 - grow))], fill=fill)
-        hammer(d, x + 20, 32, 26, 0.0, line=1.0)
-    return clear(shrink(img))
+    """A flag of canvas dyed in rust, with a hammer on it. All three places have the same one."""
+    s = Sheet(192, 64)
+    s.alpha[:] = 0
+    y, x = np.mgrid[0:s.size[0], 0:s.size[1]] / OVER
+    s.color[:] = np.array((164, 78, 46)) * (0.86 + 0.22 * s.noise(90, 30, 121))[..., None]
+    s.high = 2 * np.sin(x * 2 * math.pi / 21.3)
+    for k in range(3):
+        m = s.mask(shape([(64 * k, 1), (64 * k + 62, 32), (64 * k, 63)]))
+        s.alpha = np.maximum(s.alpha, m)
+        for part in (HANDLE, HEAD):
+            s.put(s.mask(turned(part, 64 * k + 21, 32, 32, 0)), CANVAS)
+    return clear(s.done(0.8), (150, 72, 44))
 
 
 def shingles():
+    """Wooden shingles, dark with age."""
     w = 128
-    img, d = canvas(w, w, (40, 74, 92, 255))
-    rng = np.random.default_rng(121)
+    s = Sheet(w, w, (40, 32, 28))
+    grain = s.noise(64, 6, 122)
     for r in range(8, -1, -1):
         for k in range(-1, 6):
+            rng = np.random.default_rng((r % 8) * 5 + k % 5)
             x, y = k * 25.6 + 12.8 * (r % 2), r * 16 - 16
-            tone = 0.92 + 0.16 * np.random.default_rng((r % 8) * 5 + k % 5).random()
-            for grow, base in ((0, (32, 60, 78)), (1.4, (112, 160, 176)), (3, (84, 134, 154))):
-                d.rounded_rectangle(box(x + grow, y - 6, x + 25.6 - grow, y + 22 - grow * 1.2), 5 * SCALE, fill=tuple(int(v * tone) for v in base) + (255,))
-    del rng
-    return shrink(img)
+            m = s.mask(rect(x + 0.7, y - 6, x + 24.9, y + 20.5 + rng.uniform(-1, 1), 2))
+            fall = np.clip((np.arange(s.size[0]) / OVER - y) / 20, 0, 1)[:, None]
+            s.put(m, np.array((104, 84, 72)) * rng.uniform(0.82, 1.14) * (0.74 + 0.36 * grain)[..., None])
+            s.high = s.high * (1 - m) + m * (4 * fall + 2 * grain)
+    return s.done(1.0)
 
 
 def leather():
     """The work glove."""
     w = 128
-    a = np.array((226, 168, 92))[None, None] * (0.9 + 0.12 * noise(w, w, 7, 7, 131) + 0.08 * noise(w, w, 40, 40, 132))[..., None]
-    img = Image.fromarray(np.dstack([np.clip(a, 0, 255), np.full((w, w), 255)]).astype(np.uint8))
-    d = ImageDraw.Draw(img)
+    s = Sheet(w, w)
+    n = [s.noise(c, c, 131 + k) for k, c in enumerate((5, 18, 60))]
+    s.color[:] = np.array((168, 116, 70)) * (0.72 + 0.26 * n[0] + 0.16 * n[1] + 0.1 * n[2])[..., None]
+    s.high = n[2] * 1.4 + n[1] * 2
     for x in (32, 96):
+        s.put(s.mask(rect(x - 5, 0, x + 5, w)), rise=-2)
         for y in range(2, w, 12):
-            d.line((x, y, x, y + 6), fill=(255, 226, 160, 255), width=3)
-            d.line((x + 3, y, x + 3, y + 6), fill=(158, 98, 44, 255), width=1)
-    return img
+            s.put(s.mask(rect(x - 1.2, y, x + 1.2, y + 7, 1)), (212, 178, 128), rise=3)
+    return s.done(0.9)
 
 
 def cuff():
-    img, d = canvas(64, 64, BRO_RED)
-    for y in (12, 34):
-        d.rectangle(box(0, y, 64, y + 10), fill=CREAM)
-    return shade(shrink(img), 0.95 + noise(64, 64, 20, 20, 133) * 0.1)
+    s = Sheet(64, 64)
+    s.color[:] = np.array((112, 74, 48)) * (0.8 + 0.34 * s.noise(20, 20, 133))[..., None]
+    forged(s, s.mask(rect(0, 22, 64, 42)), 134)
+    rivets(s, [(16, 32), (48, 32)], 3.4)
+    return s.done(1.0)
 
 
 def brick_block():
     """A Brick Block."""
-    w = 64
-    img, d = canvas(w, w, (64, 26, 12, 255))
-    for r in range(4):
-        for k in range(-1, 3):
-            x = k * 32 + (0 if r % 2 else 16)
-            for inset, color in ((1, (252, 176, 104, 255)), (2.6, (214, 106, 46, 255)), (4.4, (228, 122, 56, 255))):
-                d.rounded_rectangle(box(x + inset, r * 16 + inset, x + 32 - inset * 0.8, r * 16 + 16 - inset * 0.8), 2 * SCALE, fill=color)
-    return shrink(img)
+    return brick_sheet(64, 4, 2, (184, 100, 56), 135).done(1.2)
 
 
 def question_block():
     w = 64
-    img, d = canvas(w, w, INK)
-    for inset, color in ((1.5, (255, 238, 140, 255)), (4, (236, 150, 20, 255)), (5.5, (255, 192, 36, 255))):
-        d.rounded_rectangle(box(inset, inset, w - inset, w - inset), 6 * SCALE, fill=color)
-    for x in (10, 54):
-        for y in (10, 54):
-            ellipse(d, x, y, 2.6, 2.6, (150, 84, 12, 255))
-    lettering(img, 32, 32, "?", 44, ((255, 255, 255, 255),), 0, 0, 2.4)
-    return shrink(img)
+    s = Sheet(w, w)
+    forged(s, np.ones(s.size), 136, (210, 150, 62), 4, 0.5)
+    s.put(np.ones(s.size) - s.mask(rect(4, 4, 60, 60, 3)), (150, 100, 46), 6)
+    rivets(s, [(x, y) for x in (10, 54) for y in (10, 54)], 2.6, (170, 118, 54))
+    m = s.mask(write(32, 32, "?", 44))
+    s.put(m, (250, 226, 176))
+    s.high += m * 5
+    return s.done(1.0)
 
 
 def bark():
-    img = planks(64, 64, 3, [(150, 94, 52), (134, 82, 44)], 141, vertical=False, gap=(74, 40, 20))
-    d = ImageDraw.Draw(img)
-    rng = np.random.default_rng(142)
-    for _ in range(14):
-        x, y = rng.integers(0, 64), rng.integers(0, 64)
-        d.line((x, y, x + rng.integers(6, 18), y), fill=(92, 52, 26, 255))
-    return img
+    s = wood(64, 64, 6, [(104, 72, 50), (92, 62, 44)], 141, wear=2.2)
+    return s.done(1.4)
 
 
 def log_end():
-    img, d = canvas(64, 64)
-    for r, color in ((31.5, INK), (30, (150, 94, 52, 255)), (25, (250, 208, 142, 255)), (20, (222, 164, 94, 255)), (18, (246, 200, 132, 255)),
-                     (12, (222, 164, 94, 255)), (10, (246, 200, 132, 255)), (4.5, (206, 144, 78, 255))):
-        ellipse(d, 32, 32, r, r, color)
-    return clear(shrink(img))
+    s = Sheet(64, 64, DARK_TIMBER)
+    y, x = np.mgrid[0:128, 0:128] / OVER - 32
+    r = np.hypot(x, y)
+    end_grain(s, (r < 28).astype(float), 33, 31, PALE_TIMBER, np.random.default_rng(143))
+    s.alpha = (r < 31.5).astype(float)
+    return clear(s.done(1.2, wrap=False), DARK_TIMBER)
+
+
+STEEL = (206, 202, 196)
+
+
+def raised(s, m, seed, color=STEEL, high=8.0, bevel=2.2):
+    """Forged letters, with the glow of the fire behind them."""
+    hot = blur(m, 6 * OVER)[..., None] * 2
+    s.color = s.color + np.asarray(EMBER) * np.clip(hot, 0, 1) * (1 - m[..., None])
+    s.tint(1 - 0.5 * np.roll(blur(m, 2.2 * OVER), (int(3.4 * OVER), int(2 * OVER)), (0, 1)) * (1 - m))
+    tone = np.array(color, float) * (0.92 + 0.1 * s.noise(max(4, s.w // 9), max(4, s.h // 9), seed) + 0.06 * s.noise(s.w // 3, s.h // 3, seed + 1))[..., None]
+    s.put(m, tone)
+    face = np.minimum(1, blur(m, bevel * OVER) * 2 - 1).clip(0, 1)
+    s.high = s.high * (1 - m) + m * (high * 0.45 + high * face + 0.5 * s.noise(max(4, s.w // 9), max(4, s.h // 9), seed))
 
 
 def big_sign():
-    """The park's name on a plank, with a hammer through it."""
+    """The park's name in steel on black iron."""
     w, h = 512, 256
-    img, d = canvas(w, h)
-    wood = planks(w, h, 7, [(240, 186, 108), (226, 166, 88)], 151, vertical=False, gap=(150, 90, 40)).resize(img.size, Image.BICUBIC)
-    for inset, r, color in ((0, 26, INK), (4, 23, (222, 60, 44, 255)), (13, 16, INK)):
-        d.rounded_rectangle(box(14 + inset, 46 + inset, w - 14 - inset, h - 6 - inset), r * SCALE, fill=color)
-    mask = Image.new("L", img.size)
-    ImageDraw.Draw(mask).rounded_rectangle(box(30, 62, w - 30, h - 22), 14 * SCALE, fill=255)
-    img.paste(wood, (0, 0), mask)
-    for x in (44, w - 44):
-        for y in (76, h - 36):
-            ellipse(d, x, y, 6, 6, STEEL, 2), ellipse(d, x - 1.5, y - 2, 2.4, 2, (255, 255, 255, 255))
-    hammer(d, 442, 92, 150, 0.45, line=3.4)
-    lettering(img, 212, 94, "HAMMER BROS.", 47, (BRO_GREEN, BRO_RED, BRO_BLUE, YELLOW), 4, 0.04, line=4, rim=3.4)
-    lettering(img, 256, 178, "TOOLSHED", 86, (YELLOW, ORANGE), 4, 0.03, line=5, rim=4)
-    return clear(shrink(img))
+    s = Sheet(w, h)
+
+    def plate(q):
+        """With its corners cut off."""
+        a, b, c, d, e = 2 + q, 22 + q, w - 2 - q, h - 2 - q, 26 - q * 0.4
+        return s.mask(shape([(a + e, b), (c - e, b), (c, b + e), (c, d - e), (c - e, d), (a + e, d), (a, d - e), (a, b + e)]))
+    s.alpha = plate(0)
+    forged(s, plate(0), 153, (112, 110, 114), 9, 0.8, 2)
+    forged(s, plate(12), 155, (56, 50, 50), 0, 1.6, 1)
+    rivets(s, [(a, b) for a in (44, 150, 256, 362, 468) for b in (28, h - 8)] + [(a, b) for a in (8, w - 8) for b in (84, 138, 192)], 3.6, (140, 138, 142))
+    raised(s, s.mask(write(w / 2, 76, "HAMMER BROS.", 47)), 157, bevel=1.6, high=5)
+    raised(s, s.mask(write(w / 2, 171, "TOOLSHED", 76)), 158, high=6)
+    return clear(s.done(0.8, wrap=False), (62, 56, 56))
 
 
-def adverts():
-    """The wall behind the bleachers: plain boards with two painted signs."""
+def back_boards():
+    """The wall behind the bleachers: old boards, with the Bros.' hammers burned into them."""
     w, h = 512, 128
-    img = planks(w, h, 20, [(74, 146, 142), (66, 134, 132)], 181, gap=(34, 82, 84)).resize((w * SCALE, h * SCALE), Image.BICUBIC)
-    d = ImageDraw.Draw(img)
-    d.rectangle(box(0, 0, w, 8), fill=(250, 238, 210, 255)), d.rectangle(box(0, 8, w, 10), fill=INK)
-    for x, color in ((128, BRO_RED), (384, BRO_BLUE)):
-        d.rounded_rectangle(box(x - 74, 18, x + 74, 120), 10 * SCALE, fill=INK), d.rounded_rectangle(box(x - 71, 21, x + 71, 117), 8 * SCALE, fill=CREAM)
-        d.rounded_rectangle(box(x - 66, 26, x + 66, 112), 6 * SCALE, fill=color)
-        if color == BRO_RED:
-            hammer(d, x - 17, 70, 70, -0.6), hammer(d, x + 17, 70, 70, 0.6)
-        else:
-            d.arc(box(x - 26, 40, x + 26, 104), 150, 390, fill=INK, width=22 * SCALE), d.arc(box(x - 23, 43, x + 23, 101), 152, 388, fill=YELLOW, width=16 * SCALE)
-    return shrink(img)
+    s = wood(w, h, 20, [(136, 92, 60), (122, 82, 54), (146, 102, 68)], 181, True)
+    forged(s, s.mask(rect(0, 0, w, 10)), 182)
+    forged(s, s.mask(rect(0, 116, w, 128)), 183)
+    rivets(s, [(x, y) for x in range(16, w, 32) for y in (5, 122)], 2)
+    for turn in (-0.62, 0.62):
+        for part in (HANDLE, HEAD):
+            m = s.mask(turned(part, 256 + 22 * (1 if turn > 0 else -1), 62, 84, turn), 0.8)
+            s.tint(1 - 0.66 * m), s.put(m, rise=-2)
+    return s.done(1.0)
 
 
-SLATE_COLOR, TOTAL_COLOR, BOARD_COLOR = (255, 248, 226, 255), (255, 214, 96, 255), (38, 92, 96, 255)
+SLATE_COLOR, TOTAL_COLOR, BOARD_COLOR = (70, 62, 58), (70, 62, 58), (46, 42, 44)
+CHALK = (240, 224, 190)
 
 
 def scoreboard():
     """The scoreboard on the shed, with the digits and lamps for the game under it. All places are those of the Pinthouse's,
     so that the game writes on both the same way."""
     width, height = SCOREBOARD
-    img, d = canvas(width, height, INK)
-    s = SCALE
-    for inset, r, fill in ((2, 10, (222, 60, 44, 255)), (4, 9, (248, 106, 78, 255)), (6, 8, (222, 60, 44, 255)), (9, 6, INK), (11, 5, BOARD_COLOR)):
-        d.rounded_rectangle(box(inset, inset, width - inset, height - inset), r * s, fill=fill)
+    s = wood(width, height, 6, [TIMBER, (138, 94, 60)], 191)
+    s.put(s.mask(rect(10, 10, width - 10, height - 10)), BOARD_COLOR, 0)
+    for x in (6, width - 6):
+        for y in (6, height - 6):
+            forged(s, s.mask(rect(x - 14, y - 14, x + 14, y + 14)) * (1 - s.mask(rect(10, 10, width - 10, height - 10))), 192, high=6)
+            rivets(s, [(x, y)], 2.4)
     for i, (x, label) in enumerate(zip(SLATES, "123456789RHE")):
-        lettering(img, x + SLATE[0] / 2, 22, label, 16, ((255, 236, 170, 255) if i < 9 else (255, 180, 70, 255),), 0, 0, 1.6)
-    for y, name, color in zip(SLATE_ROWS, ("GUEST", "HOME"), ((110, 206, 255, 255), (140, 230, 110, 255))):
-        lettering(img, 82, y + SLATE[1] / 2, name, 27, (color,), 3, 0.03, 2.2)
-        for i, x in enumerate(SLATES):
-            d.rounded_rectangle(box(x, y, x + SLATE[0], y + SLATE[1]), 4 * s, fill=INK)
-            d.rounded_rectangle(box(x + 1.2, y + 1.2, x + SLATE[0] - 1.2, y + SLATE[1] - 1.2), 3 * s, fill=TOTAL_COLOR if i > 8 else SLATE_COLOR)
+        s.put(s.mask(write(x + SLATE[0] / 2, 22, label, 14)), CHALK if i < 9 else BRASS)
+    for y, name in zip(SLATE_ROWS, ("GUEST", "HOME")):
+        s.put(s.mask(write(82, y + SLATE[1] / 2, name, 23)), CHALK)
+        for x in SLATES:
+            s.put(s.mask(rect(x, y, x + SLATE[0], y + SLATE[1], 2)), (24, 20, 20), 2)
+            s.put(s.mask(rect(x + 1.2, y + 1.2, x + SLATE[0] - 1.2, y + SLATE[1] - 1.2, 1.4)), SLATE_COLOR, 2)
     for label, (x, _) in LAMPS.items():
-        lettering(img, x - {"BALL": 32, "STRIKE": 40, "OUT": 28}[label], LAMP_Y + LAMP / 2, label, 15, (CREAM,), 0, 0, 1.4)
-    out = Image.new("RGBA", (width, height + DIGIT_HEIGHT), BOARD_COLOR)
-    out.paste(shrink(img), (0, 0))
-    x = 0
+        s.put(s.mask(write(x - {"BALL": 32, "STRIKE": 40, "OUT": 28}[label], LAMP_Y + LAMP / 2, label, 12.5)), CHALK)
+    out = Image.new("RGBA", (width, height + DIGIT_HEIGHT), (*BOARD_COLOR, 255))
+    out.paste(s.done(0.8, 0.2, wrap=False), (0, 0))
+    k, x = 4, 0
     for size in (DIGIT, NARROW_DIGIT):
-        for ink, paper in (((40, 48, 96, 255), SLATE_COLOR), ((190, 34, 26, 255), TOTAL_COLOR)):
+        for ink, paper in ((CHALK, SLATE_COLOR), ((255, 186, 84), TOTAL_COLOR)):
             for digit in "0123456789":
-                cell, pen = canvas(20, DIGIT_HEIGHT, paper)
-                pen.text((10 * s, DIGIT_HEIGHT / 2 * s), digit, font=font(23), fill=ink, anchor="mm")
-                cell = cell.crop((int(2.5 * s), 0, int(17.5 * s), DIGIT_HEIGHT * s))
+                cell = Image.new("RGBA", (20 * k, DIGIT_HEIGHT * k), (*paper, 255))
+                ImageDraw.Draw(cell).text((10 * k, DIGIT_HEIGHT / 2 * k), digit, font=ImageFont.truetype(str(FONT), 20 * k), fill=(*ink, 255), anchor="mm")
+                cell = cell.crop((int(1.7 * k), 0, int(18.3 * k), DIGIT_HEIGHT * k))
                 out.paste(cell.resize((size, DIGIT_HEIGHT), Image.LANCZOS), (x, height))
                 x += size
-    for k, color in enumerate(((20, 50, 54, 255), (90, 232, 90, 255), (255, 214, 40, 255), (255, 70, 50, 255))):
-        cell, pen = canvas(LAMP, LAMP, BOARD_COLOR)
-        ellipse(pen, LAMP / 2, LAMP / 2, 4.6, 4.6, color, 1.3)
-        if k:
-            ellipse(pen, LAMP / 2 - 1.4, LAMP / 2 - 1.6, 1.3, 1.1, (255, 255, 255, 255))
-        out.paste(shrink(cell), (x + LAMP * (k % 2), height + LAMP * (k // 2)))
+    for n, color in enumerate(((26, 22, 22), HOT, HOT, EMBER)):
+        cell = Image.new("RGBA", (LAMP * k, LAMP * k), (*BOARD_COLOR, 255))
+        pen = ImageDraw.Draw(cell)
+        for r, c in ((5.2, (108, 100, 94)), (4.0, color)) + (((2.0, (255, 246, 214)),) if n else ()):
+            pen.ellipse([(LAMP / 2 - r) * k, (LAMP / 2 - r) * k, (LAMP / 2 + r) * k, (LAMP / 2 + r) * k], fill=(*c, 255))
+        out.paste(cell.resize((LAMP, LAMP), Image.LANCZOS), (x + LAMP * (n % 2), height + LAMP * (n // 2)))
     off = out.crop((x, height, x + LAMP, height + LAMP))
     for left, count in LAMPS.values():
-        for k in range(count):
-            out.paste(off, (left + (LAMP + 3) * k, LAMP_Y))
+        for n in range(count):
+            out.paste(off, (left + (LAMP + 3) * n, LAMP_Y))
     return out
 
 
@@ -634,49 +721,59 @@ def glow():
     w = 64
     y, x = np.mgrid[0:w, 0:w] - (w - 1) / 2
     r = np.hypot(x, y) / (w / 2)
-    rays = 1 + 0.25 * np.cos(8 * np.arctan2(y, x))
-    alpha = np.clip(1 - r / np.minimum(1, 0.8 * rays), 0, 1) ** 1.3 * 255
+    alpha = np.clip(1 - r, 0, 1) ** 1.6 * 255
     core = np.clip(1.3 - r * 2.6, 0, 1)[..., None]
-    rgb = np.array([255, 196, 50]) * (1 - core) + np.array([255, 255, 226]) * core
+    rgb = np.array([255, 164, 56]) * (1 - core) + np.array([255, 244, 206]) * core
     return Image.fromarray(np.dstack([rgb, np.where(r < 0.26, 255, alpha)]).astype(np.uint8))
 
 
 def houses():
-    """Workshops on far hills, a little pale."""
+    """Hills far away in the evening, with a workshop's chimney here and there."""
     w, h = 512, 64
-    img, d = canvas(w, h)
-    line = (74, 104, 116, 255)
-    for x, rx, ry, color in ((60, 90, 34, (142, 196, 142, 255)), (210, 110, 42, (126, 184, 138, 255)), (380, 100, 32, (142, 196, 142, 255)), (480, 80, 38, (126, 184, 138, 255))):
-        for ox in (0, -w, w):
-            ellipse(d, x + ox, h, rx, ry, color, 1.2, line)
-    for x, y, bw, bh, wall, roof, chimney in ((30, 38, 26, 16, (238, 206, 166), (206, 106, 86), 1), (78, 42, 20, 14, (214, 226, 222), (96, 150, 166), 0), (150, 36, 24, 18, (240, 216, 176), (96, 150, 166), 1),
-                                              (204, 30, 34, 20, (222, 128, 104), (110, 128, 146), 1), (256, 40, 22, 16, (238, 206, 166), (206, 106, 86), 0), (330, 42, 24, 16, (214, 226, 222), (206, 106, 86), 1),
-                                              (388, 38, 30, 18, (240, 216, 176), (96, 150, 166), 1), (450, 34, 26, 18, (222, 128, 104), (110, 128, 146), 0)):
-        if chimney:
-            d.rectangle(box(x + bw * 0.2, y - 17, x + bw * 0.2 + 5, y), fill=line), d.rectangle(box(x + bw * 0.2 + 1, y - 16, x + bw * 0.2 + 4, y), fill=(196, 110, 92, 255))
-            for k in range(3):
-                ellipse(d, x + bw * 0.2 + 4 + 3 * k, y - 20 - 4 * k, 2.4 + k, 2 + k * 0.8, (246, 248, 246, 255))
-        d.rectangle(box(x - bw / 2 - 1, y - 1, x + bw / 2 + 1, y + bh), fill=line), d.rectangle(box(x - bw / 2, y, x + bw / 2, y + bh), fill=(*wall, 255))
-        d.polygon([(a * SCALE, b * SCALE) for a, b in ((x - bw / 2 - 4, y + 1), (x + bw / 2 + 4, y + 1), (x, y - 12))], fill=line)
-        d.polygon([(a * SCALE, b * SCALE) for a, b in ((x - bw / 2 - 2, y), (x + bw / 2 + 2, y), (x, y - 10))], fill=(*roof, 255))
-        for k in (-1, 1):
-            d.rectangle(box(x + k * bw / 4 - 2, y + 4, x + k * bw / 4 + 2, y + 9), fill=(255, 236, 160, 255))
-    return clear(shrink(img), line)
+    s = Sheet(w, h)
+    s.alpha[:] = 0
+    x = np.arange(s.size[1]) / OVER
+    y = (np.arange(s.size[0]) / OVER)[:, None]
+    t = x * 2 * math.pi / w
+    rough = s.noise(70, 9, 201)
+    for base, sizes, tone in ((20, ((3, 7), (5, 4), (11, 1.6)), (188, 138, 110)), (36, ((2, 6), (7, 3), (13, 1.4)), (128, 104, 82))):
+        line = base + sum(a * np.sin(f * t + f * 1.3) for f, a in sizes)
+        m = np.clip((y - line[None]) * OVER, 0, 1)
+        s.put(m, np.array(tone) * (0.88 + 0.2 * rough)[..., None])
+        s.alpha = np.maximum(s.alpha, m)
+        if base == 20:
+            for cx, bw, bh in ((66, 26, 12), (170, 34, 16), (300, 24, 11), (420, 36, 15)):
+                top = 30 - bh
+                m = np.maximum(s.mask(rect(cx - bw / 2, top, cx + bw / 2, 48)), s.mask(shape([(cx - bw / 2 - 2, top), (cx + bw / 2 + 2, top), (cx, top - 9)])))
+                m = np.maximum(m, s.mask(rect(cx + bw * 0.22, top - 13, cx + bw * 0.22 + 4, top)))
+                s.put(m, (112, 86, 74)), s.put(s.mask(rect(cx - bw * 0.3, top + 4, cx + bw * 0.3, top + 8)), (250, 186, 96))
+                s.alpha = np.maximum(s.alpha, m)
+    return clear(s.done(0.3, wrap=False), (150, 128, 112))
+
+
+def plain(color, seed, spread=0.2, cells=14):
+    s = Sheet(64, 64)
+    s.color[:] = np.array(color, float) * (1 - spread / 2 + spread * (0.6 * s.noise(cells, cells, seed) + 0.4 * s.noise(4, 4, seed + 1)))[..., None]
+    return s.done(0)
+
+
+def iron(color, seed, dents=0.8):
+    s = Sheet(64, 64)
+    forged(s, np.ones(s.size), seed, color, 0, dents)
+    return s.done(0.9)
 
 
 def own_textures():
-    oak = [(236, 176, 104), (222, 158, 86)]
     return {
-        "bricks": bricks(), "arch": arch(), "tunnel": tunnel(), "lumber": lumber(), "logs": logs(), "toolbox": toolbox(), "pennant": pennant(), "pegboard": pegboard(), "hazard": hazard(),
-        "tread_plate": tread_plate(), "sawdust": sawdust(), "saw_blade": saw_blade(), "bolt": bolt(), "grass_mat": cutting_mat(), "tape": tape(),
-        "siding": siding(), "corrugated": corrugated(), "saw_edge": saw_edge(), "shop_front": shop_front(), "shed_wall": shed_wall(),
+        "bricks": bricks(), "arch": arch(), "tunnel": tunnel(), "lumber": lumber(), "logs": logs(), "toolbox": toolbox(), "pennant": pennant(), "tool_wall": tool_wall(), "rail": rail(),
+        "tread_plate": tread_plate(), "sawdust": sawdust(), "saw_blade": saw_blade(), "mound": mound(), "ruler": ruler(),
+        "siding": siding(), "roof_iron": roof_iron(), "saw_edge": saw_edge(), "shop_front": shop_front(), "shed_wall": shed_wall(),
         "shingles": shingles(), "leather": leather(), "cuff": cuff(), "brick_block": brick_block(), "question_block": question_block(),
-        "bark": bark(), "log_end": log_end(), "big_sign": big_sign(), "adverts": adverts(), "scoreboard": scoreboard(), "glow": glow(),
+        "bark": bark(), "log_end": log_end(), "big_sign": big_sign(), "back_boards": back_boards(), "scoreboard": scoreboard(), "glow": glow(),
         "houses": houses(), "grass_edge": grass_edge(),
-        "steel": metal((184, 192, 206)), "dark_steel": metal((104, 112, 130)), "red_metal": metal((222, 60, 44)), "yellow_metal": metal((250, 190, 40)),
-        "red": paint((222, 60, 44)), "yellow": paint((250, 196, 40)), "teal": paint((52, 146, 142)), "cream": paint((250, 238, 210)),
-        "bench": planks(128, 128, 4, oak, 161, vertical=False), "post": planks(64, 64, 2, oak, 162),
-        "dark_wood": planks(128, 128, 4, [(158, 92, 48), (142, 78, 38)], 163),
+        "bright_iron": iron(BRIGHT_IRON, 211), "iron": iron(IRON, 214), "brass": iron(BRASS, 217, 0.5), "lamp": plain((255, 226, 160), 220, 0.05), "chalk_white": plain((238, 226, 200), 222, 0.12),
+        "bench": wood(128, 128, 4, [(168, 122, 80), (156, 112, 74)], 161).done(1.0), "post": wood(64, 64, 2, [TIMBER], 162, True).done(1.0),
+        "dark_wood": wood(128, 128, 4, [DARK_TIMBER, (88, 60, 42)], 163, True).done(1.0),
     }
 
 
