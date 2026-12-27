@@ -399,42 +399,69 @@ def steel_plate():
     return out.resize((w, w), Image.LANCZOS).convert("RGBA")
 
 
-def base_blade():
-    """The saw blade around a base: a cartoon like the one of the crest, in few flat tones that are easy on the eyes."""
-    w, k, teeth = 256, 4, 14
-    out = Image.new("RGBA", (w * k, w * k))
-    pen, c, step = ImageDraw.Draw(out), w * k / 2, 2 * math.pi / teeth
-    line, steel, shade, shine, cream = (74, 64, 62), (158, 156, 154), (138, 135, 135), (184, 181, 174), (222, 208, 178)
+BLADE_DRIFT = 2.4  # the side of the blades that the clay lies on, as an angle
+BLADE_TEETH, BLADE_TIP, BLADE_GAP = 14, 0.93, 0.79  # the radius at the tips and between the teeth, of half the picture
 
-    def spot(r, t):
-        return c + r * k * math.cos(t), c + r * k * math.sin(t)
 
-    def disc(r, color, x=0.0, y=0.0):
-        pen.ellipse([c + (x - r) * k, c + (y - r) * k, c + (x + r) * k, c + (y + r) * k], fill=(*color, 255))
-    for grow, color in ((8.5, cream), (5.5, line), (0, steel)):
-        disc(101 + grow, color)
-        for n in range(teeth):
-            t, side = n * step, grow / 118
-            # A long round back and a steep front.
-            back = [spot(100 + 18 * math.sin(v * math.pi / 2) ** 0.8 + grow, t - side + (step * 0.8 + 2 * side) * v) for v in np.linspace(0, 1, 10)]
-            pen.polygon([spot(80, t - side), *back, spot(80, t + step * 0.72 + side)], fill=(*color, 255))
-    # Two wide shines across the plate, a groove, and the holes.
-    disc(92, shade)
-    disc(88, steel)
-    for t in (-0.95, math.pi - 0.95):
-        pen.pieslice([c - 88 * k, c - 88 * k, c + 88 * k, c + 88 * k], math.degrees(t), math.degrees(t) + 44, fill=(*shine, 255))
+def blade_outline(steps=3):
+    """The edge of the saw blades around the bases, as (x, y) from -1 to 1: teeth with a long round back and a steep front."""
+    step = 2 * math.pi / BLADE_TEETH
+    points = []
+    for n in range(BLADE_TEETH):
+        for v in np.linspace(0, 1, steps):
+            r = BLADE_GAP + (BLADE_TIP - BLADE_GAP) * math.sin(v * math.pi / 2) ** 0.8
+            points.append((r * math.cos((n + 0.85 * v) * step), r * math.sin((n + 0.85 * v) * step)))
+    return points
+
+
+def base_blade(clay, meters, clay_tile):
+    """The top of the saw blades around the bases: worn steel that lies in the infield. The clay of the infield shows in its holes
+    and has blown over a part of it. The shape of the teeth is that of the model, so the steel goes on around them. clay: the
+    picture of the infield, which is clay_tile meters wide; meters: the width of this one."""
+    w = 512
+    y, x = ((np.mgrid[0:w, 0:w] + 0.5) / w * 2 - 1)
+    r, t = np.hypot(x, y), np.arctan2(y, x)
+    size = round(w * clay_tile / meters)
+    tile = np.asarray(clay.convert("RGB").resize((size, size), Image.BICUBIC)).astype(float)
+    ground = np.tile(tile, (w // size + 2, w // size + 2, 1))[:w, :w]
+    rng = np.random.default_rng(23)
+
+    def noise(cells):
+        """From 0 to 1, soft."""
+        small = Image.fromarray((rng.random((cells, cells)) * 255).astype(np.uint8))
+        return np.asarray(small.resize((w, w), Image.BICUBIC)).astype(float) / 255
+
+    def step(a, b, v):
+        v = np.clip((v - a) / (b - a), 0, 1)
+        return v * v * (3 - 2 * v)
+    rings = np.interp(r * 90, np.arange(140), rng.normal(0, 1, 140))  # from the grindstone
+    shine = np.cos(2 * t + 1.9) ** 3
+    steel = np.array((164, 168, 175)) + (3.0 * rings + 26 * shine)[..., None]
+    steel *= (1 - 0.16 * np.exp(-((r - 0.66) / 0.012) ** 2) + 0.08 * np.exp(-((r - 0.685) / 0.012) ** 2))[..., None]
+    # The holes: how far inside of one each spot is.
+    inside = 0.31 - r
     for n in range(5):
-        x, y = (66 * f(2 * math.pi * n / 5 + 0.3) for f in (math.cos, math.sin))
-        disc(12, line, x, y)
-        disc(8.5, (118, 100, 84), x, y + 1.5)
-    disc(43, line)
-    disc(38, (204, 170, 122))
-    disc(31, (190, 154, 106))
-    # Outside of the blade it is cream too, so that no dark edge shows where the picture ends.
-    small = np.asarray(out.resize((w, w), Image.LANCZOS)).copy()
-    small[small[..., 3] < 128] = (*cream, 0)
-    small[small[..., 3] >= 128, 3] = 255
-    return Image.fromarray(small)
+        u = 2 * math.pi * n / 5 + 0.3
+        inside = np.maximum(inside, 0.082 - np.hypot(x - 0.5 * math.cos(u), y - 0.5 * math.sin(u)))
+    steel *= (1 + 0.22 * np.exp(-((inside + 0.014) / 0.009) ** 2))[..., None]  # the worn edge around them
+    deep = ground * (0.42 + 0.58 * step(0.0, 0.075, inside))[..., None]
+    out = np.where((inside > 0)[..., None], deep, steel)
+    # The clay lies on one side, around the holes, and thinly wherever feet carry it.
+    side = 0.5 + 0.5 * np.cos(t - BLADE_DRIFT)
+    drift = 0.34 * noise(6) + 0.16 * noise(30) + 0.75 * step(0.3, 0.95, r) * side ** 3 + 0.14 * np.exp(-np.abs(inside) / 0.05)
+    cover = step(0.5, 0.78, drift)
+    out *= (1 - 0.2 * step(0.42, 0.54, drift) * (1 - cover) * (inside <= 0))[..., None]
+    cover = np.maximum(cover, 0.2 * noise(40) + 0.06)
+    out = out * (1 - cover[..., None]) + ground * cover[..., None]
+    return Image.fromarray(np.clip(out, 0, 255).astype(np.uint8)).resize((256, 256), Image.LANCZOS).convert("RGBA")
+
+
+def blade_shadow():
+    """What is dark on the ground close around the blades."""
+    w = 64
+    y, x = ((np.mgrid[0:w, 0:w] + 0.5) / w * 2 - 1)
+    dark = np.clip((1.0 - np.hypot(x, y)) / 0.3, 0, 1) ** 1.2 * 105
+    return Image.fromarray(np.dstack([np.full((w, w), v) for v in (62, 42, 28)] + [dark]).astype(np.uint8))
 
 
 def mound():
@@ -961,7 +988,7 @@ def own_textures():
         "bricks": bricks(), "arch": arch(), "tunnel": tunnel(), "lumber": lumber(), "plates": plates(), "foundry": foundry(), "flame": flame(), "jet": jet(), "splash_sign": splash_sign(), "record_shield": record_shield(),
         **{f"count{k}": count_digit(0) for k in range(2)}, **{f"digit{k}": count_digit(k) for k in range(10)},
         "toolbox": toolbox(), "pennant": pennant(), "tool_wall": tool_wall(), "rail": rail(),
-        "tread_plate": tread_plate(), "sawdust": sawdust(), "blade": saw_blade().resize((128, 128), Image.LANCZOS), "base_blade": base_blade(), "steel_plate": steel_plate(), "mound": mound().resize((64, 64), Image.LANCZOS), "ruler": ruler(),
+        "tread_plate": tread_plate(), "sawdust": sawdust(), "blade": saw_blade().resize((128, 128), Image.LANCZOS), "blade_shadow": blade_shadow(), "steel_plate": steel_plate(), "mound": mound().resize((64, 64), Image.LANCZOS), "ruler": ruler(),
         "siding": siding(), "roof_iron": roof_iron(), "saw_edge": saw_edge(), "shop_front": shop_front(), "shed_wall": shed_wall(),
         "shingles": shingles(), "leather": leather().resize((64, 64), Image.LANCZOS), "cuff": cuff(), "brick_block": brick_block(), "question_block": question_block(),
         "big_sign": big_sign(), "back_boards": back_boards().resize((256, 64), Image.LANCZOS), "scoreboard": scoreboard(), "glow": glow(),

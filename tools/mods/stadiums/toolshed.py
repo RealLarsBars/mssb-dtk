@@ -15,7 +15,7 @@ from mesh import Builder, offset, resample
 from pinthouse import soften
 from stadium_file import CI8, CMPR, DIRT, FOUL as FOUL_SIDE, FOUL_LINE, GRASS, STRUCTURE, UNCLIMBABLE, WALL, Collision
 from toolshed_crest import draw_crest
-from toolshed_textures import ARCH, DIGIT_HEIGHT, SCOREBOARD, own_textures
+from toolshed_textures import ARCH, DIGIT_HEIGHT, SCOREBOARD, BLADE_DRIFT, base_blade, blade_outline, own_textures
 
 FT = 0.3048 * 0.85  # one foot of the real park
 
@@ -59,6 +59,7 @@ MOUND_RADIUS = 2.75
 MOUND = [(MOUND_RADIUS, 0.0), (2.0, 0.15), (1.3, 0.22), (0.0, 0.22)]  # radius and height, as in the original parks
 SINK = 0.02  # how far the field is drawn under the floor that players stand on, so that no foot goes through it
 HOME_RADIUS, CORNER_RADIUS = 4.2, 3.6  # of the clay at home plate and of the saw blades at the other bases
+SAWDUST_TILE = 5.5
 GAP = 1.3  # of sawdust around them, before the grass begins
 BASES = [(0.0, 0.0), (BASE, BASE), (0.0, 2 * BASE), (-BASE, BASE)]
 
@@ -268,7 +269,7 @@ def textures(game):
 
 # What lies under the ball and the players is less bright and busy, like in the original parks: color, contrast, brightness.
 SOFT = {"grass": (0.62, 0.6, 0.98), "grass_edge": (0.6, 0.7, 0.96), "sawdust": (0.76, 0.6, 0.95), "tread_plate": (0.9, 0.7, 0.96),
-        "base_blade": (0.9, 0.9, 0.98), "mound": (0.76, 0.6, 0.95), "ruler": (0.82, 0.9, 0.96), }
+        "mound": (0.76, 0.6, 0.95), "ruler": (0.82, 0.9, 0.96), }
 
 
 def rect(x0, z0, x1, z1):
@@ -295,6 +296,45 @@ def bar(x0, z0, x1, z1, width):
     return LineString([(x0, z0), (x1, z1)]).buffer(width / 2, cap_style=2)
 
 
+BLADE_THICK, BLADE_SLOPE = 0.055, 0.09  # how far the blades stand out of the ground, and how wide their slanted edge is
+SHADOW_RADIUS = 4.4
+
+
+def build_base_blade(b, x, z, spin, level):
+    """A saw blade that lies in the clay around a base."""
+    up = b.light((0, 1, 0))
+    flat = tuple(255 * up * level)
+    c, s = math.cos(spin), math.sin(spin)
+    shape = blade_outline()
+    low = [(p * c - q * s, p * s + q * c) for p, q in shape]
+    # The same corners on the upper edge: each moves in along the middle between its two sides.
+    top = []
+    for before, (p, q), after in zip([low[-1], *low], low, [*low[1:], low[0]]):
+        a = np.array((q - before[1], before[0] - p)) / math.dist((p, q), before)
+        d = np.array((after[1] - q, p - after[0])) / math.dist((p, q), after)
+        m = (a + d) / max(0.7, 1 + float(a @ d))
+        top.append((p - m[0] * BLADE_SLOPE / CORNER_RADIUS, q - m[1] * BLADE_SLOPE / CORNER_RADIUS))
+
+    def uv(p):
+        return 0.5 + (p[0] * c + p[1] * s) / 2, 0.5 + (p[1] * c - p[0] * s) / 2
+
+    def spot(p, y):
+        return x + p[0] * CORNER_RADIUS, y, z + p[1] * CORNER_RADIUS
+    f = SHADOW_RADIUS
+    b.quad("blade_shadow", (x - f, 0.01, z - f), (x + f, 0.01, z - f), (x + f, 0.01, z + f), (x - f, 0.01, z + f), color=(255 * level,) * 3, wrap=(0, 0), normal=(0, 1, 0))
+    for k in range(len(low)):
+        n = (k + 1) % len(low)
+        b.triangle("base_blade", [(x, BLADE_THICK, z), spot(top[k], BLADE_THICK), spot(top[n], BLADE_THICK)], [uv(p) for p in ((0, 0), top[k], top[n])], (flat,) * 3, normal=(0, 1, 0))
+        out = np.array((low[n][1] - low[k][1], 0, low[k][0] - low[n][0]))
+        out = out / np.linalg.norm(out)
+        # Under the clay that has blown over one side, the edge can't be seen.
+        p, q = shape[k]
+        buried = min(1, 1.7 * (0.5 + 0.5 * math.cos(math.atan2(q, p) - BLADE_DRIFT)) ** 3)
+        color = tuple(np.minimum(255, 255 * up * level * (b.light(out * 0.85 + (0, 0.53, 0)) / up) ** (2.6 * (1 - buried))))
+        for tri in ((low[k], low[n], top[n]), (low[k], top[n], top[k])):
+            b.triangle("base_blade", [spot(p, 0.0 if p in low else BLADE_THICK) for p in tri], [uv(p) for p in tri], (color,) * 3, normal=out + (0, 1, 0))
+
+
 CREST_Z, CREST_WIDTH, CREST_LENGTH = 73.0, 22.0, 28.0
 
 
@@ -309,7 +349,7 @@ def build_field(b, shadows):
     white = (255, 255, 255)
     edge = FIELD.buffer(-3.8, join_style=2).difference(FIELD.buffer(-4.4, join_style=2)).difference(infield)
     grass = (255, 232, 190)
-    b.ground([(infield, "sawdust", 5.5, white, 0), (turf, "grass", 5.0, tuple(int(v * 0.9) for v in grass), 0),
+    b.ground([(infield, "sawdust", SAWDUST_TILE, white, 0), (turf, "grass", 5.0, tuple(int(v * 0.9) for v in grass), 0),
               (track, "tread_plate", 4.0, white, 0), (lawn.difference(edge), "grass", 5.0, grass, 0), (edge, "grass", 5.0, grass, 0)],
              shadows, rings)
 
@@ -337,14 +377,7 @@ def build_field(b, shadows):
                            (u, 0.04, u2, 0.95), color, wrap=(1, 0), normal=(0, 1, 0))
                     u = u2
     for i, (x, z) in enumerate(BASES[1:], 1):
-        r = CORNER_RADIUS
-        level = 0.6 if shadows.covers(Point(x, z)) else 1.0
-        c = tuple(np.array((226, 228, 232)) * level * b.light((0, 1, 0)))
-        t = 0.4 * i
-        uv = [(0.5 + 0.5 * math.sqrt(2) * math.cos(t + math.pi * (k + 0.5) / 2), 0.5 + 0.5 * math.sqrt(2) * math.sin(t + math.pi * (k + 0.5) / 2)) for k in range(4)]
-        spots = [(x + r * v * math.sqrt(2) * math.cos(math.pi * (k + 0.5) / 2), 0.02, z + r * v * math.sqrt(2) * math.sin(math.pi * (k + 0.5) / 2)) for k, v in enumerate((1,) * 4)]
-        for tri in ((0, 1, 2), (0, 2, 3)):
-            b.triangle("base_blade", [spots[k] for k in tri], [uv[k] for k in tri], (c, c, c), (0, 0), (0, 1, 0))
+        build_base_blade(b, x, z, 0.4 * i, 0.6 if shadows.covers(Point(x, z)) else 1.0)
 
     # The crest in center field, a little longer than it is wide, because everybody sees it from low above the ground.
     b.part("field_crest", shadow=True)
@@ -354,15 +387,21 @@ def build_field(b, shadows):
     b.part("field_lines", shadow=True)
     y, chalk = 0.03, (255, 255, 255)
 
-    def line(x0, z0, x1, z1, width, tex="chalk", tile=2.0, uv=(0.1, 0.9)):
+    def line(x0, z0, x1, z1, width, tex="chalk", tile=2.0, uv=(0.1, 0.9), y=y, start=0.0):
         length = math.hypot(x1 - x0, z1 - z0)
         nx, nz = -(z1 - z0) / length * width / 2, (x1 - x0) / length * width / 2
         b.quad(tex, (x0 - nx, y, z0 - nz), (x1 - nx, y, z1 - nz), (x1 + nx, y, z1 + nz), (x0 + nx, y, z0 + nz),
-               (0, uv[0], length / tile, uv[1]), chalk, wrap=(1, 0), normal=(0, 1, 0))
+               (start / tile, uv[0], (start + length) / tile, uv[1]), chalk, wrap=(1, 0), normal=(0, 1, 0))
     for s in (1, -1):
         pole = RIGHT_POLE if s > 0 else LEFT_POLE
         # The outside edge of the tape is on the foul line's outside edge.
-        line(s * 1.55, 1.55, pole[0], pole[1], 0.42, "ruler", 4.0, (0.02, 0.98) if s > 0 else (0.98, 0.02))
+        # It goes over the blades at first and third base.
+        start, end, middle = np.array((s * 1.55, 1.55)), np.array(pole), np.array((s * BASE, BASE))
+        way = (end - start) / np.linalg.norm(end - start)
+        at = float((middle - start) @ way)
+        stops = [0.0, at - CORNER_RADIUS * 0.95, at + CORNER_RADIUS * 0.95, float((end - start) @ way)]
+        for k, (p, q) in enumerate(zip(stops, stops[1:])):
+            line(*(start + way * p), *(start + way * q), 0.42, "ruler", 4.0, (0.02, 0.98) if s > 0 else (0.98, 0.02), BLADE_THICK + 0.01 if k == 1 else y, p)
         # The boxes of the batter and the catcher, as large as in the game's own stadiums.
         for x in (0.84, 2.69):
             line(s * x, -1.51, s * x, 1.51, 0.17)
@@ -1216,7 +1255,7 @@ def build_collision():
     return c
 
 
-FORMATS = {name: (CI8, False) for name in ("scoreboard", "crowd0", "crowd1", "crowd2", "fans", "saw_edge", "glow", "bulb", "grass_edge", "chalk",
+FORMATS = {name: (CI8, False) for name in ("scoreboard", "crowd0", "crowd1", "crowd2", "fans", "saw_edge", "glow", "blade_shadow", "bulb", "grass_edge", "chalk",
                                            "flame", "jet")}
 MIPMAPS = ("grass", "sawdust", "tread_plate", "dark_wood", "paving", "bricks", "lumber", "shed_wall", "siding", "shingles", "roof_iron", "waves", "bench", "seat", "foundry", "plates", "ruler", "crest")
 
@@ -1283,6 +1322,7 @@ def build(game):
         images[f"hull_{name}"] = Image.new("RGBA", (8, 8), (*color, 255))
     for name, amounts in SOFT.items():
         images[name] = soften(images[name], *amounts)
+    images["base_blade"] = base_blade(images["sawdust"], 2 * CORNER_RADIUS, SAWDUST_TILE)
     clouds = np.asarray(images["clouds"].convert("RGBA")).astype(float)
     # The clouds are lit by the evening sun, and the sky behind them goes from gold to blue instead of the game's deep blue.
     share = np.clip((clouds[..., :1] - 8) / 235, 0, 1)
