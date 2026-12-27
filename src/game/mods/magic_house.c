@@ -177,7 +177,6 @@ static const f32 fireSizes[FIRE_COUNT] = { 1.5f, 1.95f, 1.4f };
 
 static PlacedModel pipes[PIPE_COUNT];
 static s16 pipeTime[PIPE_COUNT]; // above 0: it shakes for so long. Below 0: until it plays its note.
-static PlacedModel organist;
 static PlacedModel bubbles[BUBBLE_COUNT];
 static PlacedModel candles[CANDLE_COUNT];
 static PlacedModel candleFlames[CANDLE_COUNT];
@@ -292,17 +291,10 @@ static void movePipes(void) {
             shake = pipeTime[i] & 2 ? 0.09f : -0.09f;
             swell = 1.08f;
         } else if (isRally && ((parkShow_crowdTime >> 4) * 5) % PIPE_COUNT == i) {
-            swell = 1.03f; // the organist plays
+            swell = 1.03f; // the organ plays by itself
         }
         place(&pipes[i], shake, 0.0f, -shake);
         CTRLSetScale(pipes[i].model, swell, 2.0f - swell, swell);
-    }
-    if (organist.model != NULL) {
-        int time = parkShow_crowdTime + (isRally ? parkShow_crowdTime : 0);
-
-        // The console is to its left, seen from the field.
-        CTRLSetRotation(organist.model, 6.0f * parkShow_sway(time, 90), getTurn(0.85111f, -0.52498f) + 9.0f * parkShow_sway(time, 140), 0.0f);
-        place(&organist, 0.0f, isRally ? -0.12f * (1.0f + parkShow_sway(time, 45)) : 0.0f, 0.0f);
     }
     if (noteTime > 0 && --noteTime == 0) {
         stopNote();
@@ -533,7 +525,6 @@ void magicHouse_load(void) {
         find(&pipes[i], pipeName, 0);
         pipeTime[i] = 0;
     }
-    find(&organist, "organist", 0);
     for (i = 0; i < BUBBLE_COUNT; i++) {
         find(&bubbles[i], "bubble", i);
     }

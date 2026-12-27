@@ -627,12 +627,6 @@ def build_scoreboard(b):
     b.lathe("crystal", (0, 0, 0), profile, 16, (2, 1), (300, 300, 300), lit=False)
 
 
-KOOPA_TRIANGLES = 420
-ROBES, GLASSES = toolshed.ROBES, toolshed.GLASSES
-ORGANIST = "yellow"
-ORGANIST_SIZE = 2.3
-
-
 def cauldron_place():
     m, out, along = frame(RIGHT_CENTER, CENTER_RIGHT, 0.62)
     return tuple(m - out * 8.2)
@@ -656,38 +650,6 @@ def build_cauldron(b):
     # Bubbles that rise from it, and fly out of it when it erupts.
     b.part("bubble", origin=(0, 0, 0), copies=[(x + 2 * math.cos(k * 2.4), y + 6.2 + 0.5 * k, z + 2 * math.sin(k * 2.4), 0.7) for k in range(8)])
     toolshed.ball(b, "brew", (0, 0, 0), 1.0, sides=7, rings=4, color=(330, 330, 330), uv=(1, 1))
-
-
-def organ_seat():
-    m, out, along = frame(RIGHT_CENTER, CENTER_RIGHT, 0.12)
-    return m - out * 3.4, out
-
-
-def build_organist(b, koopa):
-    """The only Magikoopa in the park that is a model, because it plays the organ. It looks toward -z, and the game moves it."""
-    points, normals, _ = koopa.pose({17: turn_to((1, 0, 0), (0.45, 0.35, -0.85)), 23: turn_to((-1, 0, 0), (-0.45, 0.35, -0.85))})
-    glasses = [t for t in koopa.triangles if t[0][0] == GLASSES]
-    koopa.triangles = [t for t in koopa.triangles if t[0][0] != GLASSES]
-    koopa.simplify(KOOPA_TRIANGLES)
-    koopa.triangles += glasses
-
-    # The organist, who looks at the crowd's side of the console, a little to the field.
-    (x, z), out = organ_seat()
-    y = WALL_TOP
-    b.part("organist", origin=(0, 0, 0), copies=[(x, y + 0.5, z)])
-    for (texture, wrap_s, wrap_t), corners, uvs in koopa.triangles:
-        places = [points[k] * ORGANIST_SIZE * (1, -1, 1) for k in corners]
-        colors = [np.full(3, 240.0) * np.clip(b.light(normals[k] * (1, -1, 1)), 0.6, 1.1) for k in corners]
-        b.triangle(f"koopa{texture}", places, uvs, colors, (wrap_s, wrap_t), np.cross(places[1] - places[0], places[2] - places[0]))
-    b.part("console")
-    side = np.array((-out[1], out[0]))
-    p = np.array((x, z)) + side * 2.9
-    yaw = math.atan2(out[0], out[1])
-    b.box("walnut", (p[0], y, p[1]), (2.0, 2.7, 5.0), yaw, tile=4, color=WARM)
-    b.box("walnut", (p[0] + side[0] * 0.5, y + 2.7, p[1] + side[1] * 0.5), (1.0, 2.2, 5.0), yaw, tile=4, color=WARM)
-    q = np.array((x, z)) + side * 1.7
-    b.box("pages", (q[0], y + 2.1, q[1]), (0.9, 0.24, 4.4), yaw, tile=1.2, color=WARM)
-    b.box("velvet", (x, y, z), (2.0, 0.6, 2.4), yaw, tile=2, color=WARM)
 
 
 def wand_pole(b, x, z, height):
@@ -955,9 +917,6 @@ def build(game):
     wand_pole(b, LEFT_POLE[0] - 0.1, LEFT_POLE[1] + 0.1, 20.0)
     build_candles(b)
     build_chandelier(b)
-    koopa = Bro(game.file("magikoopa_blue/model_lod"))
-    koopa_textures = {t[0][0] for t in koopa.triangles}
-    build_organist(b, koopa)
     build_moving(b)
     lay_ground(b.parts)
     for part in b.parts:
@@ -966,8 +925,6 @@ def build(game):
             if key[0] in ("seat", "dark_wood"):
                 part.groups[({"seat": "velvet", "dark_wood": "walnut"}[key[0]], *key[1:])] += part.groups.pop(key)
     images = textures(game)
-    for number in koopa_textures:
-        images[f"koopa{number}"] = game(f"magikoopa_{ORGANIST if number in ROBES else 'blue'}/model_lod", number)
     for name, amounts in SOFT.items():
         images[name] = soften(images[name], *amounts)
     return b, {name: (img, *FORMATS.get(name, (CMPR, name in MIPMAPS))) for name, img in images.items()}
