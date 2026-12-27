@@ -4,7 +4,9 @@
     python patch_iso.py ORIGINAL.iso CODE_DIR OUTPUT.iso
 
 CODE_DIR holds main.dol and aaaa.dat from pack_code.py. The original image is only read. The new files go in the
-unused space in the middle of the disc, so no other file moves. This script needs nothing else from the repository.
+unused space in the middle of the disc, so no other file moves. The game's name in lists of games comes from the
+output's file name, so that builds can be told apart: "Mario Superstar Baseball Modded - Test 3.iso" is listed as
+"Test 3 (Mario Superstar Baseball Modded)". This script needs nothing else from the repository.
 """
 
 import argparse
@@ -18,7 +20,10 @@ GAME_ID = b"GYQE01"
 # letters stay, as loaders go by them for the game and region.
 MOD_GAME_ID = b"GYQEMD"
 TITLE_FIELD = 0x20
-MOD_TITLE = b"Mario Superstar Baseball Modded\0"
+MOD_TITLE = "Mario Superstar Baseball Modded"
+BANNER_FILE = "opening.bnr"
+# Where the banner keeps the short and the long name, and their sizes.
+BANNER_NAMES = ((0x1820, 0x20), (0x1860, 0x40))
 DOL_FIELD = 0x420
 FST_FIELD = 0x424
 ENTRY = struct.Struct(">III")
@@ -28,6 +33,10 @@ ALIGN = 0x8000
 
 def align(value: int) -> int:
     return (value + ALIGN - 1) // ALIGN * ALIGN
+
+
+def name_field(name: str, size: int) -> bytes:
+    return name.encode("ascii", "replace")[: size - 1].ljust(size, b"\0")
 
 
 def main() -> None:
@@ -51,19 +60,28 @@ def main() -> None:
         fst = bytearray(iso.read(fst_size))
 
     count = ENTRY.unpack_from(fst, 0)[2]
-    names = count * ENTRY.size
+    strings = count * ENTRY.size
     used = [(0, fst_offset + fst_size)]
     code_entry = None
+    banner = None
     for i in range(1, count):
         name, offset, size = ENTRY.unpack_from(fst, i * ENTRY.size)
         if name >> 24:
             continue
-        start = names + (name & 0xFFFFFF)
+        start = strings + (name & 0xFFFFFF)
         if fst[start : fst.index(0, start)] == CODE_FILE.encode():
             code_entry = i
+        if fst[start : fst.index(0, start)] == BANNER_FILE.encode():
+            banner = offset
         used.append((offset, offset + size))
     if code_entry is None:
         sys.exit(f"{CODE_FILE} is not on the disc")
+
+    build = args.output.stem.removeprefix(MOD_TITLE).strip(" -")
+    title = f"{build} ({MOD_TITLE})" if build else MOD_TITLE
+    names = [(TITLE_FIELD, name_field(title, 0x40))]
+    if banner is not None:
+        names += [(banner + field, name_field(title, size)) for field, size in BANNER_NAMES]
 
     # The largest gap between files.
     used.sort()
@@ -85,7 +103,7 @@ def main() -> None:
             (fst_offset, fst),
             (DOL_FIELD, struct.pack(">I", dol_at)),
             (0, MOD_GAME_ID),
-            (TITLE_FIELD, MOD_TITLE),
+            *names,
         ):
             iso.seek(offset)
             iso.write(data)
