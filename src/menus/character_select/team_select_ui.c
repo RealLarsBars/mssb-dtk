@@ -2782,17 +2782,7 @@ void css_updateRosterClearAndZMenu(MenuScene *scene, s32 port) {
             }
         }
         if (captainPosition != FIELDING_POSITION_NONE) {
-            UIRecord* portrait = ROSTER_RECORD(scene, 0x58, captainPosition, channel);
-            UIRecord* slot = ROSTER_RECORD(scene, REC_ROSTER_SLOT, captainPosition, channel);
-            u32 captainFrame = UI_FRAME(Static_Stats_Tables.captainSelectedID[channel]);
-
-            if (portrait->frame != captainFrame || !(slot->flags & UI_FLAG_VISIBLE)) {
-                // The captain is back on a team that played without them.
-                portrait->frame = captainFrame;
-                slot->flags |= UI_FLAG_VISIBLE;
-                slot->frame = 0;
-            }
-            slot->playMode = UI_PLAY_FORWARD;
+            ROSTER_RECORD(scene, REC_ROSTER_SLOT, captainPosition, channel)->playMode = UI_PLAY_FORWARD;
         }
         teamSelectionSetChemStars(scene, channel);
         CHANNEL_RECORD(scene, channel, 0x91)->playMode = UI_PLAY_FORWARD;

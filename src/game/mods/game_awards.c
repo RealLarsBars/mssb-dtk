@@ -23,12 +23,12 @@
 #define FIRST_FRAME 75 // when the first card comes in. The banner has landed by then.
 #define FRAMES_BETWEEN 15
 #define SLIDE_FRAMES 10
-#define SLIDE_DISTANCE 40.0f
+#define SLIDE_DISTANCE (-40.0f) // from above
 #define LAST_FRAME (FIRST_FRAME + FRAMES_BETWEEN * AWARD_COUNT)
 #define FADE_FRAMES 8
 
 #define CARDS_X 24.0f
-#define CARD_Y 296.0f
+#define CARD_Y 22.0f // over the MVP banner; the MVP stands under it
 #define CARD_WIDTH 192.0f
 #define CARD_HEIGHT 92.0f
 #define CARD_PITCH 200.0f

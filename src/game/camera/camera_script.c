@@ -1,4 +1,5 @@
 #include "game/camera/camera_script.h"
+#include "game/mods/replay_cameras.h"
 #include "game/animation/anim_object.h"
 #include "main/graphics/screen_size.h"
 #include "main/file/dvd_cancel.h"
@@ -1473,31 +1474,10 @@ s32 camScene_replayForceOut[] = {
     CAM_CMD_WAIT, 90,
     CAM_CMD_END,
 };
-// Of a long or walk-off home run (replay_show.c): close to the contact, then behind the ball on its way out.
-s32 camScene_replaySecondAngle[] = {
+// Every replay of a match: the view comes from replay_cameras.c.
+s32 camScene_replayDirected[] = {
     CAM_CMD_BEGIN,
-    CAM_CMD_SET_FILTER, 1,
-    CAM_CMD_SET_EYE_SPRING, 8000, 2000, 1,
-    CAM_CMD_SET_AIM_SPRING, 8000, 2000, 1,
-    CAM_CMD_SET_MOTION_LOOP, 0,
-    CAM_CMD_SET_TARGET, CAM_TARGET_BALL,
-    CAM_CMD_SET_RANDOM_MOTION, CAM_MOTIONS_REPLAY_PITCH_B, 4,
-    CAM_CMD_WAIT_CONTACT, -10,
-    CAM_CMD_SET_TARGET, CAM_TARGET_BALL,
-    CAM_CMD_SET_MOTION_BY_BATTER_HAND, 44, 45,
-    CAM_CMD_WAIT_CONTACT, 15,
-    CAM_CMD_SET_EYE_SPRING, 11000, 2000, 1,
-    CAM_CMD_SET_AIM_SPRING, 11000, 2000, 1,
-    CAM_CMD_SET_TARGET_FOLLOW_HEADING, CAM_TARGET_BALL,
-    CAM_CMD_SET_MOTION, 126,
-    CAM_CMD_WAIT_CONTACT, 80,
-    CAM_CMD_SET_EYE_SPRING, 8000, 2000, 1,
-    CAM_CMD_SET_AIM_SPRING, 8000, 2000, 1,
-    CAM_CMD_SET_TARGET, CAM_TARGET_BALL,
-    CAM_CMD_SET_MOTION_BY_HIT_SIDE, 47, 48,
-    CAM_CMD_WAIT_DEAD_BALL, -40,
-    CAM_CMD_SET_RANDOM_MOTION_BY_HIT_SIDE, CAM_MOTIONS_HOME_RUN_BALL_HIT_LEFT, CAM_MOTIONS_HOME_RUN_BALL_HIT_RIGHT, 2,
-    CAM_CMD_WAIT_DEAD_BALL, 600,
+    CAM_CMD_WAIT_CONTACT, S16_MAX, // for as long as replay_cameras.c likes
     CAM_CMD_END,
 };
 AnimSetupEntry animSetupEntries[113] = {
@@ -2571,7 +2551,7 @@ s32 *camSceneScripts[] = {
     camScene_toyFieldTurnEnd,
     camScene_gameResults, camScene_soloMinigameResults, camScene_pitcherChange, camScene_vsSetup1,
     camScene_unusedSplit, camScene_unused109,
-    camScene_replaySecondAngle,
+    camScene_replayDirected,
 };
 s32 camTrackKeySizes[] = {
     52, 56, 48,
@@ -5117,6 +5097,7 @@ void camScript_update(void) {
             break;
         }
     }
+    replayCameras_update();
 }
 
 // .text:0x000FD5A8 size:0xC8 mapped:0x8073C63C
@@ -5324,6 +5305,9 @@ Vec camFilterStep(Vec prevOut, Vec cur, Vec prevIn, f32 scale, f32 stiffness, f3
 
 // .text:0x000FBE24 size:0x4D8
 void camera_replay(void) {
+    if (replayCameras_start()) {
+        return;
+    }
     switch (g_Stats.replayReason) {
     case REPLAY_REASON_HOME_RUN:
     case REPLAY_REASON_WALK_OFF_HOME_RUN:

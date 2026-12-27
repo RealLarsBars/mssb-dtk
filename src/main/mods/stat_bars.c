@@ -56,8 +56,7 @@ static s32 toBar(f32 score, f32 worst, f32 best) {
     return score <= worst ? 1 : bar > 1 + BAR_STEPS ? 1 + BAR_STEPS : bar;
 }
 
-// How much a star swing adds
-static f32 rateStarSwing(const StatTable* stats) {
+f32 statBars_rateStarSwing(const StatTable* stats) {
     if (stats->Captain) {
         switch (stats->CaptainStarHitPitch) {
             case CAPTAIN_STAR_TYPE_DK:
@@ -76,7 +75,7 @@ static f32 rateStarSwing(const StatTable* stats) {
 static f32 rateBatting(const StatTable* stats) {
     f32 charge = stats->ChargeHitPower / 100.0f;
     f32 score = (0.7f * stats->SlapContactSize + 0.3f * stats->SlapHitPower + 0.2f * stats->ChargeContactSize) / 100.0f +
-                1.2f * charge * charge * charge + rateStarSwing(stats);
+                1.2f * charge * charge * charge + statBars_rateStarSwing(stats);
 
     if (stats->FieldingStats & FIELDING_ABILITIES_SUPER_CURVE) {
         score += 0.17f;

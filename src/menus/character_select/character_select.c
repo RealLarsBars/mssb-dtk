@@ -317,21 +317,28 @@ static void css_emptySlot(u8 team, s32 slot) {
     cursorPositions.roster.chemWCaptain[team][slot] = 0;
 }
 
-// A team that starts over has its captain again, unless the other team picked them meanwhile.
-static void css_returnCaptain(u8 team) {
-    s32 captain = Static_Stats_Tables.captainSelectedID[team];
+// A random team without a strong pitcher gets one, in place of one of the random players.
+static void css_addPitcher(u8 team, const u8* picked) {
+    s32 id = mods_chooseMissingPitcher(team);
+    s32 slot;
 
-    if (!mods_isCaptainOptional() || mods_isCaptainSlot(team, 0)) {
+    if (id == CHAR_ID_NONE) {
         return;
     }
-    css_emptySlot(team, 0);
-    if (Static_Stats_Tables.charOnCharacterGridSelected[captain] && !mods_areDuplicatesAllowed()) {
-        return;
+    do {
+        slot = randRangeInclusive(0, PLAYERS_PER_TEAM - 1);
+    } while (picked[slot]);
+    css_emptySlot(team, slot);
+    cursorPositions.roster.rosterCharID[team][slot] = id;
+    Static_Stats_Tables.charOnCharacterGridSelected[id] = TRUE;
+    css_setGridTeam(team, id, TRUE);
+}
+
+// The captain's place, which stays filled when a team starts over unless the captain is optional.
+static void css_emptyCaptainSlot(u8 team) {
+    if (mods_isCaptainOptional()) {
+        css_emptySlot(team, 0);
     }
-    cursorPositions.roster.rosterCharID[team][0] = captain;
-    cursorPositions.roster.rosterSpotFilledInd[team][0] = TRUE;
-    Static_Stats_Tables.charOnCharacterGridSelected[captain] = TRUE;
-    css_setGridTeam(team, captain, TRUE);
 }
 
 // .text:0x000104FC size:0xBB4 mapped:0x8064F590
@@ -444,7 +451,7 @@ void characterSelectControls(u16 port) {
                 filled++;
             }
         }
-        if (filled == 1) {
+        if (filled == (mods_isCaptainOptional() ? 0 : 1)) {
             return;
         }
 #if VERSION >= VERSION_JP
@@ -465,7 +472,7 @@ void characterSelectControls(u16 port) {
                     cursorPositions.roster.chemWCaptain[team][i] = 0;
                 }
             }
-            css_returnCaptain(team);
+            css_emptyCaptainSlot(team);
             cssWork.rosterComplete[team] = FALSE;
             cssWork.onCharacterGrid[team] = FALSE;
             cssWork.variantChanged[team] = FALSE;
@@ -541,10 +548,6 @@ void cssRandomFillRoster(u8 port) {
         savedTeams_fillRoster(team); // someone the other team has is replaced at random
     } else if (mods_isCaptainOptional() && cssWork.rosterComplete[team] == 0) {
         isCaptainOut = TRUE;
-        if (mods_isCaptainSlot(team, 0)) {
-            css_emptySlot(team, 0);
-            isCaptainTaken = FALSE;
-        }
     }
     for (i = 0; i < PLAYERS_PER_TEAM; i++) {
         picked[i] = TRUE;
@@ -587,6 +590,7 @@ void cssRandomFillRoster(u8 port) {
             css_randomFillByClass(port);
             break;
         }
+        css_addPitcher(port, picked);
         teamLogoDetermination(port);
         mods_arrangeRandomTeam(port, picked);
         updateCharacterSelectProcessCode(port, CHAR_SELECT_PROCESS_CSS_RANDOM_FILL);
@@ -1241,7 +1245,7 @@ void characterSelectBPress(s32 port) {
     } else {
         captain = Static_Stats_Tables.captainSelectedID[port];
         for (index = 0; index < PLAYERS_PER_TEAM; index++) {
-            if (css_isSlotFilled(port, index) && !mods_isCaptainSlot(port, index)) {
+            if (css_isSlotFilled(port, index) && !mods_isLockedSlot(port, index)) {
                 filled++;
             }
         }
@@ -1258,7 +1262,6 @@ void characterSelectBPress(s32 port) {
         }
         cssWork.lineupCursorPrev[port] = cssWork.lineupCursor[port];
         if (filled == 0) {
-            css_returnCaptain(port);
             cssWork.rosterComplete[port] = FALSE;
             if (cssWork.lineupCursor[port] == CSS_LINEUP_CURSOR_DONE) {
                 cssWork.lineupCursor[port] = FIELDING_POSITION_PITCHER;
@@ -1442,7 +1445,7 @@ void characterSelectBPress(s32 port) {
                             cursorPositions.roster.rosterSpotFilledInd[index][i] = FALSE;
                             cursorPositions.roster.chemWCaptain[index][i] = 0;
                         }
-                        css_returnCaptain(index);
+                        css_emptyCaptainSlot(index);
                         cssWork.rosterComplete[index] = FALSE;
                         if (cssWork.lineupCursor[index] == CSS_LINEUP_CURSOR_DONE) {
                             cssWork.lineupCursor[index] = FIELDING_POSITION_PITCHER;
@@ -3540,7 +3543,7 @@ void css_randomFillOrClearRoster(u8 port) {
         return;
     }
     for (i = 0; i < PLAYERS_PER_TEAM; i++) {
-        if (!mods_isCaptainSlot(port, i)) {
+        if (!mods_isLockedSlot(port, i)) {
             Static_Stats_Tables.charOnCharacterGridSelected[cursorPositions.roster.rosterCharID[port][i]] = FALSE;
             charGrid_setSlotTeam(Static_Stats_Tables.playerNumberByPort[port], cursorPositions.roster.rosterCharID[port][i], FALSE);
             setVariantsSelected(port, cursorPositions.roster.rosterCharID[port][i], FALSE);

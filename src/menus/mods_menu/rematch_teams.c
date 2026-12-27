@@ -47,6 +47,15 @@ static void replaceCaptain(int team) {
         Static_Stats_Tables.characterStats[id / CHAR_STATS_PER_ROW][id % CHAR_STATS_PER_ROW].chemistryByCharacter[captain];
 }
 
+static void addPitcher(int team) {
+    int id = mods_chooseMissingPitcher(team);
+
+    if (id != CHAR_ID_NONE) {
+        cursorPositions.roster.rosterCharID[team][randRangeInclusive(1, PLAYERS_PER_TEAM - 1)] = id;
+        Static_Stats_Tables.charOnCharacterGridSelected[id] = TRUE;
+    }
+}
+
 void matchTeams_draft(void) {
     u8 picked[PLAYERS_PER_TEAM];
     int team;
@@ -63,6 +72,7 @@ void matchTeams_draft(void) {
         if (mods_isCaptainOptional()) {
             replaceCaptain(team);
         }
+        addPitcher(team);
         teamLogoDetermination(team);
         mods_arrangeRandomTeam(team, picked);
         calcStartingChemStars(team);

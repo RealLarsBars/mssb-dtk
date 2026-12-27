@@ -174,8 +174,8 @@ const ModText modTexts[MOD_COUNT] = {
     { "Captains",
       { "ON TEAM", "OPTIONAL" },
       { "The captain you choose always plays on the team.",
-        "The captain can be replaced or taken off the team,\n"
-          "and random teams leave them out. Not in Challenge." } },
+        "Teams start empty, and random teams leave your captain\n"
+          "out. You can still pick them. Not in Challenge." } },
     { "Starting Stars",
       { "AUTO", "0", "1", "2", "3", "4", "5" },
       { "Each team starts with the stars shown at team select.\n"
@@ -251,8 +251,8 @@ const ModText modTexts[MOD_COUNT] = {
     // Extras
     { "Replays",
       { "ON", "OFF" },
-      { "Big plays are shown again in slow motion, with\n"
-          "the speed, launch angle and distance of the hit.",
+      { "Big plays are shown again, with the speed,\n"
+          "launch angle and distance of the hit.",
         "The game goes on right after a big play,\n"
           "with no replay." } },
     { "Ball Trail",

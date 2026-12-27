@@ -3,6 +3,8 @@
 #include "main/team_management/character_tables.h"
 #include "main/team_management/roster_data.h"
 
+#define PITCHER_WEIGHT 4 // a strong pitcher is worth more than their fielding elsewhere
+#define STRONG_PITCHER 6
 #define POSITION_SETS (1 << PLAYERS_PER_TEAM) // every set of taken positions, one bit each
 
 typedef struct PositionRating {
@@ -13,8 +15,8 @@ typedef struct PositionRating {
 // How well each character plays each position, from the competitive community's guides and the character stats.
 static const PositionRating positionRatings[NUM_BASE_CHARACTERS] = {
     //  P  C  1B 2B 3B SS LF CF RF
-    { CHAR_ID_MARIO, { 3, 3, 4, 4, 4, 4, 6, 6, 10 } },
-    { CHAR_ID_LUIGI, { 3, 3, 6, 4, 6, 4, 6, 6, 8 } },
+    { CHAR_ID_MARIO, { 4, 3, 4, 4, 4, 4, 6, 6, 10 } },
+    { CHAR_ID_LUIGI, { 4, 3, 6, 4, 6, 4, 6, 6, 8 } },
     { CHAR_ID_DK, { 2, 6, 5, 10, 5, 10, 3, 3, 3 } },
     { CHAR_ID_DIDDY, { 9, 4, 4, 4, 4, 4, 7, 7, 7 } },
     { CHAR_ID_PEACH, { 7, 2, 4, 5, 4, 5, 4, 4, 4 } },
@@ -37,12 +39,12 @@ static const PositionRating positionRatings[NUM_BASE_CHARACTERS] = {
     { CHAR_ID_PIANTA_BLUE, { 1, 8, 5, 9, 5, 9, 1, 1, 1 } },
     { CHAR_ID_NOKI_BLUE, { 5, 3, 4, 5, 4, 5, 8, 8, 5 } },
     { CHAR_ID_BRO_HAMMER, { 1, 8, 7, 4, 7, 4, 2, 4, 2 } },
-    { CHAR_ID_TOADSWORTH, { 5, 2, 3, 3, 3, 3, 6, 8, 4 } },
+    { CHAR_ID_TOADSWORTH, { 4, 2, 3, 3, 3, 3, 6, 8, 4 } },
     { CHAR_ID_MAGIKOOPA_BLUE, { 5, 3, 10, 3, 10, 3, 1, 1, 1 } },
     { CHAR_ID_KINGBOO, { 1, 6, 9, 4, 9, 4, 1, 1, 1 } },
     { CHAR_ID_PETEY, { 1, 10, 6, 4, 6, 4, 1, 1, 1 } },
     { CHAR_ID_DIXIE, { 8, 6, 4, 4, 4, 4, 6, 6, 6 } },
-    { CHAR_ID_GOOMBA, { 6, 2, 3, 3, 3, 3, 3, 3, 3 } },
+    { CHAR_ID_GOOMBA, { 4, 2, 3, 3, 3, 3, 3, 3, 3 } },
     { CHAR_ID_PARAGOOMBA, { 3, 3, 6, 4, 6, 4, 7, 7, 6 } },
     { CHAR_ID_DRYBONES_GRAY, { 4, 4, 4, 6, 4, 6, 5, 7, 4 } },
 };
@@ -79,6 +81,25 @@ static const u8* getRatings(s32 charID) {
     return positionRatings[i].rating;
 }
 
+E(s32, CHAR_ID) mods_chooseMissingPitcher(u8 team) {
+    E(s8, CHAR_ID) pitchers[NUM_BASE_CHARACTERS];
+    s32 count = 0;
+    s32 i;
+
+    for (i = 0; i < PLAYERS_PER_TEAM; i++) {
+        if (getRatings(cursorPositions.roster.rosterCharID[team][i])[FIELDING_POSITION_PITCHER] >= STRONG_PITCHER) {
+            return CHAR_ID_NONE;
+        }
+    }
+    for (i = 0; i < NUM_BASE_CHARACTERS; i++) {
+        if (positionRatings[i].rating[FIELDING_POSITION_PITCHER] >= STRONG_PITCHER &&
+            !Static_Stats_Tables.charOnCharacterGridSelected[positionRatings[i].charID]) {
+            pitchers[count++] = positionRatings[i].charID;
+        }
+    }
+    return count == 0 ? CHAR_ID_NONE : pitchers[randRangeInclusive(0, count - 1)];
+}
+
 // Finds the assignment with the highest total rating. Slot n is placed once the set holds n positions, so each set
 // needs only its best total and the position its last slot took.
 static void choosePositions(s32 team) {
@@ -105,7 +126,11 @@ static void choosePositions(s32 team) {
         last[set] = FIELDING_POSITION_NONE;
         for (position = 0; position < PLAYERS_PER_TEAM; position++) {
             if (set & (1 << position)) {
-                total = best[set & ~(1 << position)] + ratings[slot][position];
+                total = ratings[slot][position];
+                if (position == FIELDING_POSITION_PITCHER) {
+                    total *= PITCHER_WEIGHT;
+                }
+                total += best[set & ~(1 << position)];
                 if (last[set] == FIELDING_POSITION_NONE || total > best[set]) {
                     best[set] = total;
                     last[set] = position;

@@ -5,36 +5,35 @@
 #include "game/mods/match_mods.h"
 #include "game/pitching/pitcher_types.h"
 #include "game/replay/replay_inputs.h"
+#include "main/mods/character_names.h"
 #include "main/mods/menu_draw.h"
 #include "main/mods/mod_settings.h"
 #include "main/team_management/roster_data.h"
 #include "string.h"
 
-#define BACK_LAYER 8  // behind the pictures of the players
-#define FRONT_LAYER 7 // with the numbers of the display
+#define TEXT_LAYER 7 // with the numbers of the at bat display
 
-#define SHOWN_FRAMES 300 // for each batter, with MOD_LIVE_STATS_START
-#define FADE_FRAMES 15
+// They come up slowly, and only after the display around them.
+#define DELAY_FRAMES 40
+#define FADE_IN_FRAMES 40
+#define FADE_OUT_FRAMES 30
+#define SHOWN_FRAMES 340 // for each batter, with MOD_LIVE_STATS_START
+#define MOST_ALPHA 255
 
-// The pictures are on the side the batter doesn't stand on, so there is only grass beside them.
-#define CENTER_RIGHTY_X 430.0f
-#define CENTER_LEFTY_X 210.0f
-#define PITCHER_Y 290.0f
-#define BATTER_Y 384.0f
-#define LINE_PITCH 17.0f
+// Under the wind in the top right corner, where the scoreboard and the count are on the left: over
+// the stands, and away from the batter, the pitch and the pictures of the players.
+#define RIGHT_X 616.0f
+#define TOP_Y 112.0f
+#define LINE_PITCH 14.0f
+#define PLAYER_PITCH 34.0f
+#define NAME_SIZE 10.5f
+#define STATS_SIZE 10.0f
 
-// In the colors of the scoreboard
-#define PLATE_WIDTH 134.0f
-#define PLATE_HEIGHT 42.0f
-#define PLATE_BORDER 2.0f
-#define PLATE_EDGE_COLOR 0xD2E1E1FF
-#define PLATE_COLOR 0x4C443CFF
+#define TEXT_WIDTH 160.0f
+#define LINE_LENGTH 48
 
-#define TEXT_WIDTH 108.0f
-#define LINE_LENGTH 40
-
-static const MenuTextStyle mainText = { 0xFFDC3CFF, 0xFFB414FF, FALSE, TRUE };
-static const MenuTextStyle quietText = { 0xFFFFFFFF, 0xE4EAF2FF, FALSE, TRUE };
+static const MenuTextStyle nameText = { 0xFFDC3CFF, 0xFFB414FF, FALSE, TRUE };
+static const MenuTextStyle statsText = { 0xFFFFFFFF, 0xE4EAF2FF, FALSE, TRUE };
 
 static s8 shownTeam = -1;
 static s8 shownBatter = -1;
@@ -54,69 +53,65 @@ static char* appendNumber(char* end, int number) {
     return end;
 }
 
-// ", 2 RBI", or without the number if there is one. Nothing for none.
-static char* appendCount(char* end, const char* start, int count, const char* name) {
+// ", 2 RBI", or ", RBI" for one. Nothing for none.
+static char* appendCount(char* end, int count, const char* name) {
     if (count == 0) {
         return end;
     }
-    if (end != start) {
-        end = append(end, ", ");
-    }
+    end = append(end, ", ");
     if (count > 1) {
         end = append(appendNumber(end, count), " ");
     }
     return append(end, name);
 }
 
-// This game's hits and times at bat like 1-3, and what came of them like HR, 2 RBI. Empty before the first time up.
-static void writeBattingLines(char* hits, char* results) {
+// This game's hits and times at bat, and what came of them: "1-3, HR, 2 RBI". FALSE before the first time up.
+static BOOL writeBatting(char* line) {
     const StatisticsBatter* stats = &BatterStats_P1_P2[g_GameLogic.teamBatting][g_Batter.rosterID];
-    char* end = results;
 
-    hits[0] = results[0] = '\0';
     if (stats->plateAppearances == 0) {
-        return;
+        return FALSE;
     }
-    appendNumber(append(appendNumber(hits, stats->Hits), "-"), stats->AtBats);
-    end = appendCount(end, results, stats->HomeRuns, "HR");
-    end = appendCount(end, results, stats->RBI, "RBI");
-    end = appendCount(end, results, stats->Walks_4Balls, "BB");
-    appendCount(end, results, stats->BasesStolen, "SB");
+    line = appendNumber(append(appendNumber(line, stats->Hits), "-"), stats->AtBats);
+    line = appendCount(line, stats->HomeRuns, "HR");
+    line = appendCount(line, stats->RBI, "RBI");
+    line = appendCount(line, stats->Walks_4Balls, "BB");
+    appendCount(line, stats->BasesStolen, "SB");
+    return TRUE;
 }
 
-static void writePitchingLines(char* pitches, char* results) {
+static BOOL writePitching(char* line) {
     const StatisticsPitcher* stats = &PitcherStats_P1_P2[g_GameLogic.teamFielding][g_Pitcher.rosterID];
-    char* end = results;
 
-    pitches[0] = results[0] = '\0';
     if (stats->pitchesThrown == 0) {
-        return;
+        return FALSE;
     }
-    append(appendNumber(pitches, stats->pitchesThrown), stats->pitchesThrown == 1 ? " pitch" : " pitches");
-    end = append(appendNumber(end, stats->strikeouts), " K, ");
-    append(appendNumber(end, stats->runsAllowed), stats->runsAllowed == 1 ? " run" : " runs");
+    line = append(appendNumber(line, stats->pitchesThrown), stats->pitchesThrown == 1 ? " pitch, " : " pitches, ");
+    line = append(appendNumber(line, stats->strikeouts), " K, ");
+    append(appendNumber(line, stats->runsAllowed), stats->runsAllowed == 1 ? " run" : " runs");
+    return TRUE;
 }
 
-static void drawPlate(f32 x, f32 centerY, f32 inset, u32 color) {
-    menuDraw_pill(x - 0.5f * PLATE_WIDTH + inset, centerY, PLATE_WIDTH - 2.0f * inset, PLATE_HEIGHT - 2.0f * inset, color);
+static void drawPlayer(f32 y, int team, int player, const char* stats) {
+    int character = inMemRoster[team][player].stats.CharID;
+
+    if (character >= 0 && character < NUM_CHOOSABLE_CHARACTERS) {
+        menuDraw_text(characterNames[character], RIGHT_X, y, NAME_SIZE, &nameText, MENU_TEXT_RIGHT, TEXT_WIDTH);
+    }
+    menuDraw_text(stats, RIGHT_X, y + LINE_PITCH, STATS_SIZE, &statsText, MENU_TEXT_RIGHT, TEXT_WIDTH);
 }
 
-// Without one of the lines the other is in the middle.
-static void drawLines(f32 centerY, const char* first, const char* second, int alpha) {
-    f32 x = g_Batter.batterHand == BATTING_HAND_RIGHT ? CENTER_RIGHTY_X : CENTER_LEFTY_X;
-    f32 offset = first[0] != '\0' && second[0] != '\0' ? 0.5f * LINE_PITCH : 0.0f;
+// Of the text, 0 to MOST_ALPHA, by how long it has been since the batter came up.
+static int getAlpha(void) {
+    int frame = shownFrames - DELAY_FRAMES;
 
-    if (first[0] == '\0' && second[0] == '\0') {
-        return;
+    if (frame <= 0) {
+        return 0;
     }
-    screenDraw_begin(BACK_LAYER);
-    screenDraw_setAlpha(alpha);
-    drawPlate(x, centerY, 0.0f, PLATE_EDGE_COLOR);
-    drawPlate(x, centerY, PLATE_BORDER, PLATE_COLOR);
-    screenDraw_begin(FRONT_LAYER);
-    screenDraw_setAlpha(alpha);
-    menuDraw_text(first, x, centerY - offset, 11.0f, &mainText, MENU_TEXT_CENTER, TEXT_WIDTH);
-    menuDraw_text(second, x, centerY + offset, 10.0f, &quietText, MENU_TEXT_CENTER, TEXT_WIDTH);
+    if (MOD_IS(MOD_LIVE_STATS, MOD_LIVE_STATS_START) && shownFrames > SHOWN_FRAMES - FADE_OUT_FRAMES) {
+        return MOST_ALPHA * (SHOWN_FRAMES - shownFrames) / FADE_OUT_FRAMES;
+    }
+    return frame < FADE_IN_FRAMES ? MOST_ALPHA * frame / FADE_IN_FRAMES : MOST_ALPHA;
 }
 
 BOOL liveStats_open(void) {
@@ -134,20 +129,23 @@ BOOL liveStats_open(void) {
 }
 
 void liveStats_draw(int alpha) {
-    char first[LINE_LENGTH];
-    char second[LINE_LENGTH];
+    char line[LINE_LENGTH];
+    f32 y = TOP_Y;
 
-    if (MOD_IS(MOD_LIVE_STATS, MOD_LIVE_STATS_START)) {
-        if (shownFrames >= SHOWN_FRAMES) {
-            return;
-        }
-        if (shownFrames > SHOWN_FRAMES - FADE_FRAMES) {
-            alpha = alpha * (SHOWN_FRAMES - shownFrames) / FADE_FRAMES;
-        }
+    if (shownFrames < SHOWN_FRAMES) {
         shownFrames++;
     }
-    writePitchingLines(first, second);
-    drawLines(PITCHER_Y, first, second, alpha);
-    writeBattingLines(first, second);
-    drawLines(BATTER_Y, first, second, alpha);
+    alpha = alpha * getAlpha() / 255;
+    if (alpha <= 0) {
+        return;
+    }
+    screenDraw_begin(TEXT_LAYER);
+    screenDraw_setAlpha(alpha);
+    if (writeBatting(line)) {
+        drawPlayer(y, g_GameLogic.teamBatting, g_Batter.rosterID, line);
+        y += PLAYER_PITCH;
+    }
+    if (writePitching(line)) {
+        drawPlayer(y, g_GameLogic.teamFielding, g_Pitcher.rosterID, line);
+    }
 }
