@@ -21,6 +21,9 @@ BOOL pinthouse_isMonster(const Vec* point);
 // bullpens is about to catch the ball and throw it back.
 BOOL pinthouse_keepsHomeRun(BOOL hasLanded);
 
+// Called when the bat has hit the ball. Does something only in a build with ROWDY_TEST.
+void pinthouse_aimTestHit(void);
+
 // The Pianta with the ball waits for somebody to be on first base, and then throws it there. Every frame of the ball.
 void pinthouse_updateBall(void);
 

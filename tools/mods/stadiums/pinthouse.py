@@ -10,7 +10,7 @@ from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import unary_union
 
 from mesh import Builder, offset, resample
-from pinthouse_textures import own_textures
+from pinthouse_textures import DIGIT_HEIGHT, SCOREBOARD, own_textures
 from stadium_file import CI8, CMPR, DIRT, FOUL as FOUL_SIDE, FOUL_LINE, GRASS, STRUCTURE, UNCLIMBABLE, WALL, Collision
 
 FT = 0.3048 * 0.85  # one foot of the real park
@@ -274,10 +274,10 @@ def build_walls(b):
     along = (ax - az) / length  # from the pole toward center, to the right for the batter
     facing = (along[1], -along[0])
 
-    def board(tex, middle, y, width, height, out=0.12):
+    def board(tex, middle, y, width, height, out=0.12, uv=(0, 0, 1, 1)):
         c = az + along * middle
-        b.card(tex, (c[0] + facing[0] * out, y, c[1] + facing[1] * out), width, height, facing, color=(255, 255, 255))
-    board("scoreboard", 16.2, 1.6, 26.0, 6.5)
+        b.card(tex, (c[0] + facing[0] * out, y, c[1] + facing[1] * out), width, height, facing, uv, color=(255, 255, 255))
+    board("scoreboard", 16.2, 1.6, 26.0, 6.5, uv=(0, 0, 1, SCOREBOARD[1] / (SCOREBOARD[1] + DIGIT_HEIGHT)))
     board("beer_menu", 37.0, 0.7, 9.6, 9.6)
     # The ladder that Fenway has on its wall.
     for o in (-0.35, 0.35):
@@ -743,8 +743,10 @@ FORMATS = {name: (CI8, False) for name in ("scoreboard", "crowd0", "crowd1", "cr
 MIPMAPS = ("grass", "dirt", "sand", "paving", "barrel_wall", "thatch", "timber", "monster", "waves")
 
 
-# The game writes the rows of fans anew from the sheet, so these share their colors, and are the first pictures in the file.
+# The pictures that the game changes come first in the file. The rows of fans are written anew from the sheet with the
+# fans, so those share their colors.
 CROWD = ("crowd0", "crowd1", "crowd2", "fans")
+FIRST = CROWD + ("scoreboard",)
 
 
 def lay_ground(parts):

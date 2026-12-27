@@ -458,6 +458,7 @@ void setLiveBallVariablesAfterContact(void) {
                 g_Batter.predictedHitOutcome = PREDICTED_HIT_OUTCOME_FOUL_BUNT;
             }
         }
+        pinthouse_aimTestHit();
         estimateAndSetFutureCoords(FUTURE_COORDS_MODE_AT_CONTACT);
         classifyHit();
 #if VERSION >= VERSION_JP // in the demos fielders ignore the Peach and Daisy fake spot

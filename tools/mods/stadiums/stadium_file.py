@@ -98,9 +98,12 @@ def encode_ci8(img):
         for v in share:
             mask = levels == v
             n = 1 if (v == 0 and not solid) else 12 if v in edge else budget
-            q = Image.fromarray(rgb[mask][None]).quantize(n, Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
+            # Each color counts by the root of its pixels, so that small things such as lamps keep theirs.
+            found, where, counts = np.unique(rgb[mask], axis=0, return_inverse=True, return_counts=True)
+            shares = np.ceil(np.sqrt(counts)).astype(int)
+            q = Image.fromarray(np.repeat(found, shares, axis=0)[None]).quantize(n, Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
             colors = np.array(q.getpalette()).reshape(-1, 3)[:n]
-            index[mask] = np.asarray(q)[0] + len(palette)
+            index[mask] = np.asarray(q)[0][np.cumsum(shares) - 1][where.ravel()] + len(palette)
             if solid:
                 palette += rgb565(colors).tolist()
             elif v == 7:
@@ -332,9 +335,9 @@ def touches(p, x, z):
     return True
 
 
-def write_stadium(parts, images, collision, sun_textures, first=()):
+def write_stadium(parts, images, collision, sun_textures, first=(), together=0):
     """images: name -> (picture, format, mipmaps). sun_textures: the block of another stadium file.
-    first: names of the pictures that come first in the file and share their colors."""
+    first: names of the pictures that come first in the file. As many of them as together says share their colors."""
     used = list(first)
     for part in parts:
         used += [k[0] for k in part.groups if k[0] not in used]
@@ -342,7 +345,7 @@ def write_stadium(parts, images, collision, sun_textures, first=()):
     layout, geometry = write_models([p for p in parts if not p.sky], ids)
     sky_layout, sky_geometry = write_models([p for p in parts if p.sky], ids)
     blocks = {0x00: layout, 0x04: sky_layout, 0x08: collision.write(), 0x0C: geometry, 0x10: sky_geometry,
-              0x14: write_textures([images[n] for n in used], len(first)), 0x28: sun_textures}
+              0x14: write_textures([images[n] for n in used], together), 0x28: sun_textures}
     out = bytearray(HEADER_SIZE)
     for at, block in blocks.items():
         struct.pack_into(">I", out, at, align(out))

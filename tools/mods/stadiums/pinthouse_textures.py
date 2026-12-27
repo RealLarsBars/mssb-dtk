@@ -199,25 +199,57 @@ def board(w, h, color, t):
     return img, d
 
 
+# The game writes on the scoreboard while it runs, with the digits and lamps under the picture. src/game/mods/pinthouse.c
+# has the same numbers.
+SCOREBOARD = (512, 128)
+SLATES = [148 + 27 * i + (9 if i > 8 else 0) for i in range(12)]  # the left edges
+SLATE_ROWS, SLATE = (32, 63), (23, 27)
+DIGIT, NARROW_DIGIT, DIGIT_HEIGHT = 14, 10, 24
+LAMP, LAMP_Y = 12, 98
+LAMPS = {"BALL": (150, 3), "STRIKE": (280, 2), "OUT": (400, 2)}  # where the first is, and how many
+SLATE_COLOR, TOTAL_COLOR, BOARD_COLOR = (255, 248, 226, 255), (255, 226, 120, 255), (16, 104, 74, 255)
+
+
 def scoreboard():
-    """The hand-run scoreboard, with a slate for every inning."""
-    img, d = board(512, 128, (16, 104, 74, 255), 13)
+    """The hand-run scoreboard, with a slate for every inning, and what the game writes on it."""
+    width, height = SCOREBOARD
+    img, d = board(width, height, BOARD_COLOR, 11)
     s = SCALE
-    xs = [168 + 25.5 * i + (10 if i > 8 else 0) for i in range(12)]
-    for i, (x, label) in enumerate(zip(xs, "123456789RHE")):
-        lettering(img, x, 27, label, 19, ((255, 220, 60, 255) if i < 9 else (255, 150, 60, 255),), 0, 0, 1.8)
-    for row, (name, runs, color) in enumerate((("GUEST", "021004", (110, 206, 255, 255)), ("PIANTA", "00301", (255, 130, 176, 255)))):
-        y = 56 + row * 38
-        lettering(img, 84, y, name, 28, (color,), 3, 0.03, 2.4)
-        for i, x in enumerate(xs):
-            box = [v * s for v in (x - 11.5, y - 16, x + 11.5, y + 16)]
-            d.rounded_rectangle(box, 5 * s, fill=INK)
-            d.rounded_rectangle([box[0] + 1.5 * s, box[1] + 1.5 * s, box[2] - 1.5 * s, box[3] - 1.5 * s], 4 * s,
-                                fill=(255, 226, 120, 255) if i > 8 else CREAM)
-            value = runs[i] if i < len(runs) else {9: str(sum(map(int, runs))), 10: "7", 11: "0"}.get(i, "")
-            if value:
-                d.text((x * s, y * s), value, font=font(26), fill=(206, 40, 30, 255) if i > 8 else (40, 48, 96, 255), anchor="mm")
-    return shrink(img)
+    for i, (x, label) in enumerate(zip(SLATES, "123456789RHE")):
+        lettering(img, x + SLATE[0] / 2, 22, label, 16, ((255, 220, 60, 255) if i < 9 else (255, 150, 60, 255),), 0, 0, 1.6)
+    for y, name, color in zip(SLATE_ROWS, ("GUEST", "HOME"), ((110, 206, 255, 255), (255, 130, 176, 255))):
+        lettering(img, 82, y + SLATE[1] / 2, name, 27, (color,), 3, 0.03, 2.2)
+        for i, x in enumerate(SLATES):
+            d.rounded_rectangle([v * s for v in (x, y, x + SLATE[0], y + SLATE[1])], 4 * s, fill=INK)
+            d.rounded_rectangle([v * s for v in (x + 1.2, y + 1.2, x + SLATE[0] - 1.2, y + SLATE[1] - 1.2)], 3 * s,
+                                fill=TOTAL_COLOR if i > 8 else SLATE_COLOR)
+    for label, (x, _) in LAMPS.items():
+        lettering(img, x - {"BALL": 32, "STRIKE": 40, "OUT": 28}[label], LAMP_Y + LAMP / 2, label, 15, (CREAM,), 0, 0, 1.4)
+
+    out = Image.new("RGBA", (width, height + DIGIT_HEIGHT), BOARD_COLOR)
+    out.paste(shrink(img), (0, 0))
+    x = 0
+    for size in (DIGIT, NARROW_DIGIT):
+        for ink, paper in (((40, 48, 96, 255), SLATE_COLOR), ((206, 40, 30, 255), TOTAL_COLOR)):
+            for digit in "0123456789":
+                cell, pen = canvas(20, DIGIT_HEIGHT, paper)
+                pen.text((10 * s, DIGIT_HEIGHT / 2 * s), digit, font=font(23), fill=ink, anchor="mm")
+                left = 10 - 7.5
+                cell = cell.crop((int(left * s), 0, int((left + 15) * s), DIGIT_HEIGHT * s))
+                out.paste(cell.resize((size, DIGIT_HEIGHT), Image.LANCZOS), (x, height))
+                x += size
+    for k, color in enumerate(((10, 58, 44, 255), (90, 232, 90, 255), (255, 214, 40, 255), (255, 70, 50, 255))):
+        cell, pen = canvas(LAMP, LAMP, BOARD_COLOR)
+        ellipse(pen, LAMP / 2, LAMP / 2, 4.6, 4.6, color, 1.3)
+        if k:
+            ellipse(pen, LAMP / 2 - 1.4, LAMP / 2 - 1.6, 1.3, 1.1, (255, 255, 255, 255))
+        out.paste(shrink(cell), (x + LAMP * (k % 2), height + LAMP * (k // 2)))
+    # As it looks before the first pitch.
+    off = out.crop((x, height, x + LAMP, height + LAMP))
+    for left, count in LAMPS.values():
+        for k in range(count):
+            out.paste(off, (left + (LAMP + 3) * k, LAMP_Y))
+    return out
 
 
 def mug(d, x, y, size, beer_color=(255, 176, 28, 255), face=False):
