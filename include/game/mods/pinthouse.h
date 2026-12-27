@@ -17,4 +17,11 @@ void pinthouse_moveFielders(void);
 // Whether a point is on the Green Monster, which is too high for a wall jump. Kongs can still climb it.
 BOOL pinthouse_isMonster(const Vec* point);
 
+// Asked in place of calling a home run, every frame until it is called. TRUE: one of the rowdy Piantas behind the
+// bullpens is about to catch the ball and throw it back.
+BOOL pinthouse_keepsHomeRun(BOOL hasLanded);
+
+// The Pianta with the ball waits for somebody to be on first base, and then throws it there. Every frame of the ball.
+void pinthouse_updateBall(void);
+
 #endif // !__GAME_MODS_PINTHOUSE_H_

@@ -1,5 +1,6 @@
 /* The out-of-line dolsqrtf2 copy is not emitted in the original; its
  * _half/_three local statics would otherwise sit at the head of .rodata. */
+#include "game/mods/pinthouse.h"
 #include "game/ball/ball_physics.h"
 #include "game/challenge/star_missions.h"
 #include "game/challenge/scout_state.h"
@@ -74,6 +75,7 @@ void ballPhysics(void) {
             if (g_Ball.ballState == BALL_STATE_HELD) {
                 updateFrameCountersAndBallPastCoordinatesWhenFielderHoldingBall();
             } else if (g_Ball.framesSinceHit >= 0) {
+                pinthouse_updateBall();
                 liveBallHitPhysics(LIVE_BALL_PHYSICS_FRAME);
             }
         }
@@ -2553,7 +2555,9 @@ void ballCollisionLogic(void) {
                     deadBallGroundRuleDouble();
                 }
             } else if ((collType & BALL_COLLISION_TYPE_FOUL) == 0) {
-                setDeadBall_homeRun();
+                if (!pinthouse_keepsHomeRun(TRUE)) {
+                    setDeadBall_homeRun();
+                }
             } else {
                 foulBall();
             }
@@ -2750,7 +2754,7 @@ void checkForBallDead(void) {
                 if (g_Ball.matchFramesAndBallAngle.ballOverWallFrames >= 5) {
                     if (isFoul != 0) {
                         deadBallFoul();
-                    } else {
+                    } else if (!pinthouse_keepsHomeRun(FALSE)) {
                         deadBallHomeRun();
                     }
                 }
