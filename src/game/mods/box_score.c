@@ -70,7 +70,6 @@ static const MenuTextStyle chosenTabText = { 0xFFFFFFFF, 0xFFFFFFFF, FALSE, TRUE
 static const MenuTextStyle nameText = { BOOK_INK, BOOK_INK, FALSE, FALSE };
 static const MenuTextStyle zeroText = { 0x788282FF, 0x788282FF, FALSE, FALSE };
 
-static const char* const positionNames[PLAYERS_PER_TEAM] = { "P", "C", "1B", "2B", "3B", "SS", "LF", "CF", "RF" };
 
 static int shownTeam; // side of the screen, as g_GameLogic has it
 static int shownPage;

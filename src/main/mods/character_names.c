@@ -11,3 +11,5 @@ const char* const characterNames[NUM_CHOOSABLE_CHARACTERS] = {
     "Red Koopa",      "Green Paratroopa", "Blue Shy Guy", "Yellow Shy Guy", "Green Shy Guy", "Black Shy Guy",
     "Gray Dry Bones", "Green Dry Bones", "Red Dry Bones", "Blue Dry Bones", "Fire Bro",    "Boomerang Bro",
 };
+
+const char* const positionNames[PLAYERS_PER_TEAM] = { "P", "C", "1B", "2B", "3B", "SS", "LF", "CF", "RF" };

@@ -1,3 +1,4 @@
+#include "game/mods/starting_lineups.h"
 #include "game/match_setup/match_scene.h"
 #include "game/match_setup/match_loading.h"
 #include "game/challenge/scout_state.h"
@@ -743,7 +744,11 @@ void animateMatchScene(void) {
             }
             if (g_GameLogic.gameStatus == GAME_STATUS_GAME_START_MOVIE) {
                 if (g_GameLogic.gameStatusStep == MATCH_HUD_STEP_START) {
-                    insertSceneTask(teamLogosHud_init, 2);
+                    if (startingLineups_isUsed()) {
+                        startingLineups_show();
+                    } else {
+                        insertSceneTask(teamLogosHud_init, 2);
+                    }
                 }
             } else if (g_GameLogic.gameStatus == GAME_STATUS_INNING_TRANSITION) {
                 if (g_GameLogic.gameStatusStep == MATCH_HUD_STEP_START) {
