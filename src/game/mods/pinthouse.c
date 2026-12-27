@@ -42,7 +42,7 @@
 #define ROWDY_CORNERS 3
 #define ROWDY_FIRST_ROW 3.6f
 #define ROWDY_RISE (8.0f / 13.2f)
-#define ROWDY_REACH 4.9f          // from a row's floor to their hands
+#define ROWDY_REACH 3.2f          // from a row's floor to their hands
 #define ROWDY_SHALLOW_DEPTH 9.0f // only the front rows throw the ball back
 // 1 for a build to test the rowdy Piantas: they throw every shallow home run back, and a hit with Z held goes to them.
 #define ROWDY_TEST 0
@@ -78,13 +78,14 @@ static const VecXZ rowdyFront[ROWDY_CORNERS] = {
     { 22.8f, 114.0f },
 };
 
-// Those who throw stand among the crowd, two or three of each color. Models of their own with a right arm that moves.
+// Those who throw stand among the crowd, two or three of each color: the game's own Piantas, with a right arm that moves.
+// The giant behind center field is one of them too, only larger.
 // tools/mods/stadiums/pinthouse.py builds them, and has the same sizes.
 #define ROWDY_COLORS 3
 #define ROWDY_MOST 10
-#define ROWDY_SHOULDER_SIDE 1.15f
-#define ROWDY_SHOULDER_HEIGHT 2.5f
-#define ROWDY_ARM 2.9f
+#define ROWDY_SHOULDER_SIDE 0.63f
+#define ROWDY_SHOULDER_HEIGHT 2.37f
+#define ROWDY_ARM 1.05f
 #define TO_DEGREES 57.29578f
 // How far the arm leans forward from straight up, in degrees.
 #define ARM_CATCH 0.0f
@@ -96,16 +97,20 @@ typedef struct _RowdyPianta {
     Control* body;
     Control* arm;
     Vec home; // y up, like the ball's place
+    f32 size; // times the size of the rowdy ones
 } RowdyPianta;
 
 static const char* const rowdyNames[ROWDY_COLORS][2] = {
     { "rowdy_blue", "rowdy_blue_arm" },
-    { "rowdy_pink", "rowdy_pink_arm" },
+    { "rowdy_red", "rowdy_red_arm" },
     { "rowdy_yellow", "rowdy_yellow_arm" },
 };
 
+static const char* const giantNames[2] = { "giant", "giant_arm" };
+
 static RowdyPianta rowdies[ROWDY_MOST];
 static u8 rowdyCount;
+static RowdyPianta giant;
 static s8 catcher;       // who of them has to do with the ball, or -1
 static s16 catcherTime;  // frames since they set off, or since they have thrown
 static s16 catcherLeap;  // frames that the ball needs to get to them
@@ -289,21 +294,23 @@ static void poseRowdy(const RowdyPianta* pianta, const Vec* place, f32 lookX, f3
     f32 z = place->z - lookZ;
     f32 distance = dolsqrtf2(x * x + z * z);
     f32 turn = game_atan2(z, x) * TO_DEGREES;
+    f32 side = ROWDY_SHOULDER_SIDE * pianta->size;
+    f32 shoulderY = place->y + ROWDY_SHOULDER_HEIGHT * pianta->size;
     f32 up, forward, shoulderX, shoulderZ;
 
     x /= distance;
     z /= distance;
     getComponentsFromRad(angle / TO_DEGREES, &up, &forward);
-    shoulderX = place->x + ROWDY_SHOULDER_SIDE * z;
-    shoulderZ = place->z - ROWDY_SHOULDER_SIDE * x;
+    shoulderX = place->x + side * z;
+    shoulderZ = place->z - side * x;
     // The models' y is down.
     CTRLSetTranslation(pianta->body, place->x, -place->y, place->z);
     CTRLSetRotation(pianta->body, 0.0f, turn, 0.0f);
-    CTRLSetTranslation(pianta->arm, shoulderX, -(place->y + ROWDY_SHOULDER_HEIGHT), shoulderZ);
+    CTRLSetTranslation(pianta->arm, shoulderX, -shoulderY, shoulderZ);
     CTRLSetRotation(pianta->arm, angle, turn, 0.0f);
     if (hand != NULL) {
         hand->x = shoulderX - ROWDY_ARM * forward * x;
-        hand->y = place->y + ROWDY_SHOULDER_HEIGHT + ROWDY_ARM * up;
+        hand->y = shoulderY + ROWDY_ARM * up;
         hand->z = shoulderZ - ROWDY_ARM * forward * z;
     }
 }
@@ -353,6 +360,8 @@ static void poseCatcher(void) {
 
 // They bounce with the crowd, and wave their arms while the ball is in play.
 static void moveRowdies(void) {
+    BOOL isLive = g_GameLogic.gameStatus == GAME_STATUS_LIVE_BALL || g_GameLogic.gameStatus == GAME_STATUS_HOMERUN_END ||
+                  g_GameLogic.gameStatus == GAME_STATUS_HOMERUN_LAP;
     int i;
 
     if (catcher >= 0) {
@@ -360,8 +369,6 @@ static void moveRowdies(void) {
     }
     for (i = 0; i < rowdyCount; i++) {
         int time = crowdTime + i * 23;
-        BOOL isLive = g_GameLogic.gameStatus == GAME_STATUS_LIVE_BALL || g_GameLogic.gameStatus == GAME_STATUS_HOMERUN_END ||
-                      g_GameLogic.gameStatus == GAME_STATUS_HOMERUN_LAP;
         Vec place = rowdies[i].home;
         f32 hop = wave(time);
 
@@ -372,6 +379,10 @@ static void moveRowdies(void) {
             place.y += (isLive ? 0.5f : 0.2f) * hop;
         }
         poseRowdy(&rowdies[i], &place, 0.0f, 0.0f, isLive ? 20.0f + 25.0f * wave(time * 2) : 110.0f + 15.0f * wave(time), NULL);
+    }
+    if (giant.body != NULL) {
+        // Slower, since he is large.
+        poseRowdy(&giant, &giant.home, 0.0f, 0.0f, (isLive ? 20.0f : 60.0f) + 20.0f * wave(crowdTime >> 1), NULL);
     }
 }
 
@@ -603,24 +614,29 @@ static void updateTextures(void) {
     updateBoard(textures[BOARD_TEXTURE].pixels);
 }
 
+static BOOL findPianta(RowdyPianta* pianta, const char* const* names, int copy) {
+    pianta->body = findModel(names[0], copy);
+    pianta->arm = findModel(names[1], copy);
+    if (pianta->body == NULL || pianta->arm == NULL) {
+        pianta->body = NULL;
+        return FALSE;
+    }
+    CTRLGetTranslation(pianta->body, &pianta->home.x, &pianta->home.y, &pianta->home.z);
+    pianta->home.y = -pianta->home.y;
+    pianta->size = pianta->body->controlParams.srt.s.x;
+    return TRUE;
+}
+
 static void findRowdies(void) {
     int color, copy;
 
     rowdyCount = 0;
     for (color = 0; color < ROWDY_COLORS; color++) {
-        for (copy = 0; rowdyCount < ROWDY_MOST; copy++) {
-            RowdyPianta* pianta = &rowdies[rowdyCount];
-
-            pianta->body = findModel(rowdyNames[color][0], copy);
-            pianta->arm = findModel(rowdyNames[color][1], copy);
-            if (pianta->body == NULL || pianta->arm == NULL) {
-                break;
-            }
-            CTRLGetTranslation(pianta->body, &pianta->home.x, &pianta->home.y, &pianta->home.z);
-            pianta->home.y = -pianta->home.y;
+        for (copy = 0; rowdyCount < ROWDY_MOST && findPianta(&rowdies[rowdyCount], rowdyNames[color], copy); copy++) {
             rowdyCount++;
         }
     }
+    findPianta(&giant, giantNames, 0);
 }
 
 static void findCrowd(void) {
