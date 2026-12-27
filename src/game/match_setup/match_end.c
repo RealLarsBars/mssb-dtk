@@ -3,6 +3,7 @@
 #include "game/match_setup/match_main.h"
 #include "main/mods/mod_save.h"
 #include "main/mods/rematch.h"
+#include "game/mods/box_score.h"
 #include "game/mods/game_awards.h"
 #include "game/mods/rematch_menu.h"
 #include "game/match_setup/match_flow.h"
@@ -266,15 +267,17 @@ void endOfGame_menuControl(void) {
             g_GameLogic.scoreBook_teamDisplayed ^= 1;
             sndFXStartEx(MENU_SFX_CURSOR,menuFxVolumes[0], SOUND_PAN_CENTER, 0);
         } else if (input->newButtonInput & INPUT_BUTTON_RIGHT) {
-            if (g_GameLogic.scoreBook_batter_pitcherStatsDisplayed == 0) {
-                g_GameLogic.scoreBook_batter_pitcherStatsDisplayed = 1;
+            if (g_GameLogic.scoreBook_batter_pitcherStatsDisplayed < boxScore_getLastPage()) {
+                g_GameLogic.scoreBook_batter_pitcherStatsDisplayed++;
                 sndFXStartEx(MENU_SFX_CURSOR,menuFxVolumes[0], SOUND_PAN_CENTER, 0);
             }
         } else if (input->newButtonInput & INPUT_BUTTON_LEFT) {
-            if (g_GameLogic.scoreBook_batter_pitcherStatsDisplayed == 1) {
-                g_GameLogic.scoreBook_batter_pitcherStatsDisplayed = 0;
+            if (g_GameLogic.scoreBook_batter_pitcherStatsDisplayed != 0) {
+                g_GameLogic.scoreBook_batter_pitcherStatsDisplayed--;
                 sndFXStartEx(MENU_SFX_CURSOR,menuFxVolumes[0], SOUND_PAN_CENTER, 0);
             }
+        } else if (boxScore_isUsed()) {
+            return; // it shows all nine players, so that there is nothing to scroll
         } else if (input->buttonInput & INPUT_BUTTON_UP) {
             if (g_GameLogic.scoreBook_scrollIndex != 0) {
                 g_GameLogic.scoreBook_scrollIndex--;

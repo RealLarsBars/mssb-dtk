@@ -2,7 +2,7 @@
 #include "game/hud/match_hud_state.h"
 #include "game/match_setup/game_logic_types.h"
 #include "game/match_setup/match_end.h"
-#include "game/match_setup/match_loading.h"
+#include "game/mods/book_draw.h"
 #include "game/mods/match_mods.h"
 #include "game/replay/replay_inputs.h"
 #include "main/mods/character_names.h"
@@ -17,15 +17,6 @@
 #define FEWEST_OUTS 3 // for the pitcher
 #define WORST_PITCHER_SCORE (-20) // giving up more than that is nothing to honor
 #define NO_SCORE (-1000)
-
-// Pictures of the stat book, which is loaded by now
-#define PICTURE_BAR 28 // black, with a light edge and round corners
-#define PICTURE_FACES 30
-#define PICTURE_CPU 91 // one per port, then one per player
-#define PICTURE_PLAYER 95
-#define BAR_WIDTH 145
-#define BAR_HEIGHT 23
-#define BAR_CORNER 8
 
 #define PICTURE_A 147 // of the glyph sheets
 
@@ -57,7 +48,7 @@ typedef struct AwardCard {
 
 static const char* const titles[AWARD_COUNT] = { "Best Hitter", "Best Pitcher", "Best Glove" };
 static const MenuTextStyle titleText = { 0xFFFFFFFF, 0xDCE0E4FF, FALSE, FALSE };
-static const MenuTextStyle nameText = { 0x1E2828FF, 0x1E2828FF, FALSE, FALSE };
+static const MenuTextStyle nameText = { BOOK_INK, BOOK_INK, FALSE, FALSE };
 static const MenuTextStyle statText = { 0x37413FFF, 0x37413FFF, FALSE, FALSE };
 
 static AwardCard cards[AWARD_COUNT];
@@ -218,50 +209,16 @@ static void makeCards(void) {
 
 // ---- The cards ----
 
-// The stat book's bar, stretched without its corners.
-static void drawFrame(f32 x, f32 y) {
-    static const u16 columns[4] = { 0, BAR_CORNER, BAR_WIDTH - BAR_CORNER, BAR_WIDTH };
-    static const u16 rows[4] = { 0, BAR_CORNER, BAR_HEIGHT - BAR_CORNER, BAR_HEIGHT };
-    f32 xs[4];
-    f32 ys[4];
-    int i;
-    int j;
-
-    xs[0] = x;
-    xs[1] = x + BAR_CORNER;
-    xs[2] = x + CARD_WIDTH - BAR_CORNER;
-    xs[3] = x + CARD_WIDTH;
-    ys[0] = y;
-    ys[1] = y + BAR_CORNER;
-    ys[2] = y + CARD_HEIGHT - BAR_CORNER;
-    ys[3] = y + CARD_HEIGHT;
-    for (i = 0; i < 3; i++) {
-        for (j = 0; j < 3; j++) {
-            PicturePart part;
-
-            part.left = columns[j];
-            part.top = rows[i];
-            part.right = columns[j + 1];
-            part.bottom = rows[i + 1];
-            screenDraw_picturePart(MATCH_UI_TAG_STAT_BOOK, PICTURE_BAR, &part, xs[j], ys[i], xs[j + 1] - xs[j],
-                                   ys[i + 1] - ys[i], COLOR_WHITE);
-        }
-    }
-}
-
 static void drawCard(int award, f32 x, f32 y) {
     const AwardCard* card = &cards[award];
-    int port = g_GameLogic.teamPort[card->team];
     f32 bodyY = y + TITLE_HEIGHT;
     f32 bodyHeight = CARD_HEIGHT - TITLE_HEIGHT - CARD_EDGE;
 
-    drawFrame(x, y);
-    screenDraw_rect(x + CARD_EDGE, bodyY, CARD_WIDTH - 2.0f * CARD_EDGE, bodyHeight, 0xB4B9B4FF);
+    bookDraw_frame(x, y, CARD_WIDTH, CARD_HEIGHT);
+    screenDraw_rect(x + CARD_EDGE, bodyY, CARD_WIDTH - 2.0f * CARD_EDGE, bodyHeight, BOOK_PAPER);
     menuDraw_text(titles[award], x + 11.0f, y + 14.0f, 10.5f, &titleText, MENU_TEXT_LEFT, 0.0f);
-    screenDraw_icon(MATCH_UI_TAG_STAT_BOOK, (g_GameLogic.teamIsCPU[card->team] ? PICTURE_CPU : PICTURE_PLAYER) + port,
-                    x + CARD_WIDTH - 28.0f, y + 14.0f, 17.0f, 0, COLOR_WHITE);
-    screenDraw_icon(MATCH_UI_TAG_STAT_BOOK, PICTURE_FACES + card->character, x + 34.0f, bodyY + 0.5f * bodyHeight,
-                    FACE_SIZE, 0, COLOR_WHITE);
+    bookDraw_port(card->team, x + CARD_WIDTH - 28.0f, y + 14.0f, 17.0f);
+    bookDraw_face(card->character, x + 34.0f, bodyY + 0.5f * bodyHeight, FACE_SIZE);
     menuDraw_text(characterNames[card->character], x + TEXT_LEFT, bodyY + 21.0f, 11.0f, &nameText, MENU_TEXT_LEFT,
                   TEXT_WIDTH);
     // Twice, for a line as bold as the numbers of the stat book.

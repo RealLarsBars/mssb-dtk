@@ -1,3 +1,4 @@
+#include "game/mods/box_score.h"
 #include "game/mods/rematch_menu.h"
 #include "game/stats/stat_book.h"
 #include "game/match_setup/match_end.h"
@@ -228,7 +229,11 @@ void animateMVP_GameEnd(void) {
                     insertSceneTask(mvpScoreboard_init, 2);
                     g_GameLogic.endGameScreenShown = 0;
                 } else if (g_GameLogic.endGameScreenShown != 1) {
-                    insertSceneTask(statBook_init, 2);
+                    if (boxScore_isUsed()) {
+                        boxScore_open();
+                    } else {
+                        insertSceneTask(statBook_init, 2);
+                    }
                     g_GameLogic.endGameScreenShown = 1;
                 }
             }
