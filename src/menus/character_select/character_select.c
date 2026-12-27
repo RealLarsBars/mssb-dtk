@@ -317,21 +317,11 @@ static void css_emptySlot(u8 team, s32 slot) {
     cursorPositions.roster.chemWCaptain[team][slot] = 0;
 }
 
-// A team that starts over has its captain again, unless the other team picked them meanwhile.
-static void css_returnCaptain(u8 team) {
-    s32 captain = Static_Stats_Tables.captainSelectedID[team];
-
-    if (!mods_isCaptainOptional() || mods_isCaptainSlot(team, 0)) {
-        return;
+// The captain's place, which stays filled when a team starts over unless the captain is optional.
+static void css_emptyCaptainSlot(u8 team) {
+    if (mods_isCaptainOptional()) {
+        css_emptySlot(team, 0);
     }
-    css_emptySlot(team, 0);
-    if (Static_Stats_Tables.charOnCharacterGridSelected[captain] && !mods_areDuplicatesAllowed()) {
-        return;
-    }
-    cursorPositions.roster.rosterCharID[team][0] = captain;
-    cursorPositions.roster.rosterSpotFilledInd[team][0] = TRUE;
-    Static_Stats_Tables.charOnCharacterGridSelected[captain] = TRUE;
-    css_setGridTeam(team, captain, TRUE);
 }
 
 // .text:0x000104FC size:0xBB4 mapped:0x8064F590
@@ -444,7 +434,7 @@ void characterSelectControls(u16 port) {
                 filled++;
             }
         }
-        if (filled == 1) {
+        if (filled == (mods_isCaptainOptional() ? 0 : 1)) {
             return;
         }
 #if VERSION >= VERSION_JP
@@ -465,7 +455,7 @@ void characterSelectControls(u16 port) {
                     cursorPositions.roster.chemWCaptain[team][i] = 0;
                 }
             }
-            css_returnCaptain(team);
+            css_emptyCaptainSlot(team);
             cssWork.rosterComplete[team] = FALSE;
             cssWork.onCharacterGrid[team] = FALSE;
             cssWork.variantChanged[team] = FALSE;
@@ -541,10 +531,6 @@ void cssRandomFillRoster(u8 port) {
         savedTeams_fillRoster(team); // someone the other team has is replaced at random
     } else if (mods_isCaptainOptional() && cssWork.rosterComplete[team] == 0) {
         isCaptainOut = TRUE;
-        if (mods_isCaptainSlot(team, 0)) {
-            css_emptySlot(team, 0);
-            isCaptainTaken = FALSE;
-        }
     }
     for (i = 0; i < PLAYERS_PER_TEAM; i++) {
         picked[i] = TRUE;
@@ -1241,7 +1227,7 @@ void characterSelectBPress(s32 port) {
     } else {
         captain = Static_Stats_Tables.captainSelectedID[port];
         for (index = 0; index < PLAYERS_PER_TEAM; index++) {
-            if (css_isSlotFilled(port, index) && !mods_isCaptainSlot(port, index)) {
+            if (css_isSlotFilled(port, index) && !mods_isLockedSlot(port, index)) {
                 filled++;
             }
         }
@@ -1258,7 +1244,6 @@ void characterSelectBPress(s32 port) {
         }
         cssWork.lineupCursorPrev[port] = cssWork.lineupCursor[port];
         if (filled == 0) {
-            css_returnCaptain(port);
             cssWork.rosterComplete[port] = FALSE;
             if (cssWork.lineupCursor[port] == CSS_LINEUP_CURSOR_DONE) {
                 cssWork.lineupCursor[port] = FIELDING_POSITION_PITCHER;
@@ -1442,7 +1427,7 @@ void characterSelectBPress(s32 port) {
                             cursorPositions.roster.rosterSpotFilledInd[index][i] = FALSE;
                             cursorPositions.roster.chemWCaptain[index][i] = 0;
                         }
-                        css_returnCaptain(index);
+                        css_emptyCaptainSlot(index);
                         cssWork.rosterComplete[index] = FALSE;
                         if (cssWork.lineupCursor[index] == CSS_LINEUP_CURSOR_DONE) {
                             cssWork.lineupCursor[index] = FIELDING_POSITION_PITCHER;
@@ -3540,7 +3525,7 @@ void css_randomFillOrClearRoster(u8 port) {
         return;
     }
     for (i = 0; i < PLAYERS_PER_TEAM; i++) {
-        if (!mods_isCaptainSlot(port, i)) {
+        if (!mods_isLockedSlot(port, i)) {
             Static_Stats_Tables.charOnCharacterGridSelected[cursorPositions.roster.rosterCharID[port][i]] = FALSE;
             charGrid_setSlotTeam(Static_Stats_Tables.playerNumberByPort[port], cursorPositions.roster.rosterCharID[port][i], FALSE);
             setVariantsSelected(port, cursorPositions.roster.rosterCharID[port][i], FALSE);

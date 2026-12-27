@@ -1,5 +1,6 @@
 #include "menus/captain_select/teamselect.h"
 #include "main/frontend/game_set_up_step.h"
+#include "main/mods/duplicates.h"
 #include "main/mods/saved_teams.h"
 #include "menus/mods_menu/saved_teams_menu.h"
 #include "main/challenge/unlocks.h"
@@ -411,7 +412,8 @@ void captainSelectScreen_manager(void) {
                 for (team = 0; team < TEAMS_PER_GAME; team++) {
                     for (player = 0; player < PLAYERS_PER_TEAM; player++) {
                         if (player == 0) {
-                            cursorPositions.roster.rosterCharID[team][player] = Static_Stats_Tables.captainSelectedID[team];
+                            cursorPositions.roster.rosterCharID[team][player] =
+                                mods_isCaptainOptional() ? CHAR_ID_NONE : Static_Stats_Tables.captainSelectedID[team];
                         } else {
                             cursorPositions.roster.rosterCharID[team][player] = CHAR_ID_NONE;
                         }

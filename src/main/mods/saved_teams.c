@@ -102,8 +102,13 @@ void savedTeams_fillRoster(int team) {
     isWaiting[team] = FALSE;
     if (saved->captain >= SAVED_TEAM_WITHOUT) {
         slot = 0;
-        Static_Stats_Tables.charOnCharacterGridSelected[captain] = FALSE;
-        cursorPositions.roster.rosterCharID[team][0] = CHAR_ID_NONE;
+        if (cursorPositions.roster.rosterCharID[team][0] == captain) {
+            Static_Stats_Tables.charOnCharacterGridSelected[captain] = FALSE;
+            cursorPositions.roster.rosterCharID[team][0] = CHAR_ID_NONE;
+        }
+    } else if (mods_areDuplicatesAllowed() || !Static_Stats_Tables.charOnCharacterGridSelected[captain]) {
+        cursorPositions.roster.rosterCharID[team][0] = captain; // isn't there yet if captains are optional
+        Static_Stats_Tables.charOnCharacterGridSelected[captain] = TRUE;
     }
     for (i = 0; i < PLAYERS_PER_TEAM; i++) {
         const SavedPlayer* player = &saved->players[i];
