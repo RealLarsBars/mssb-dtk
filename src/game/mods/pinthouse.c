@@ -7,6 +7,7 @@
 #include "HugeAnimStruct.h"
 #include "game/ball/ball_physics.h"
 #include "game/ball/ball_types.h"
+#include "game/batting/batter_types.h"
 #include "game/baserunning/runner.h"
 #include "game/baserunning/runner_types.h"
 #include "game/fielding/fielder_types.h"
@@ -20,6 +21,7 @@
 #include "game/stadium/sta_c0.h"
 #include "game/stadium/stadium_framework.h"
 #include "main/graphics/camera_projection.h"
+#include "main/mods/character_names.h"
 #include "main/mods/new_parks.h"
 #include "main/sound/sound_ids.h"
 #include "main/system/input_types.h"
@@ -65,6 +67,45 @@
 #define ROWDY_THROW_FRAMES 240
 #define ROWDY_THROW_HEIGHT 0.6f // of the height that the receiver reaches
 
+// The board with the batter's stats. Its texture has the digits and letters under the picture, and pinthouse_textures.py has
+// the same numbers.
+#define STATS_TEXTURE 5 // after the scoreboard
+#define STATS_WIDTH 256
+#define STATS_HEIGHT 192
+#define STATS_NAME_X 14 // the part of the dark panel that is written on
+#define STATS_NAME_Y 19
+#define STATS_NAME_WIDTH 228
+#define STATS_SLATE_EDGE 2
+#define STATS_DIGIT_WIDTH 22
+#define STATS_DIGIT_HEIGHT 36
+#define STATS_DOT_WIDTH 10
+#define STATS_CELL_WIDTH 21
+#define STATS_CELL_HEIGHT 26
+#define STATS_CELLS 12 // in a row
+#define STATS_LETTERS_Y (STATS_HEIGHT + STATS_DIGIT_HEIGHT)
+#define STATS_DOT_LETTER 26
+#define STATS_LETTER_GAP 1
+#define STATS_SPACE 8
+#define STATS_TEXT_LENGTH 6
+#define BLOCK_PIXEL(x, y) (((y) & ~3) * STATS_WIDTH + ((y) & 3) * 8 + ((x) & ~7) * 4 + ((x) & 7)) // blocks of 8 by 4
+
+typedef enum _BATTER_STAT {
+    BATTER_STAT_AT_BATS,
+    BATTER_STAT_HITS,
+    BATTER_STAT_AVERAGE,
+    BATTER_STAT_HOME_RUNS,
+    BATTER_STAT_RBI,
+    BATTER_STAT_WALKS,
+    BATTER_STAT_STEALS,
+    BATTER_STAT_COUNT
+} BATTER_STAT;
+
+typedef struct _StatSlate {
+    s16 x;
+    s16 y;
+    s16 width;
+} StatSlate;
+
 typedef enum _ROWDY_STATE {
     ROWDY_STATE_WATCH,
     ROWDY_STATE_LET_GO, // this one is a home run
@@ -72,6 +113,18 @@ typedef enum _ROWDY_STATE {
     ROWDY_STATE_HOLD,
     ROWDY_STATE_THROWN
 } ROWDY_STATE;
+
+static const StatSlate statSlates[BATTER_STAT_COUNT] = {
+    { 16, 71, 50 }, { 74, 71, 50 }, { 132, 71, 108 }, { 16, 133, 50 }, { 74, 133, 50 }, { 132, 133, 50 }, { 190, 133, 50 },
+};
+// A to Z, and the dot. 0: no name has this letter.
+static const u8 letterWidths[STATS_DOT_LETTER + 1] = {
+    17, 15, 15, 16, 13, 13, 16, 16, 8, 13, 17, 12, 20, 17, 17, 15, 0, 16, 15, 15, 16, 0, 21, 17, 17, 0, 7,
+};
+static const char* const nameColors[] = { "Red ", "Blue ", "Green ", "Yellow ", "Purple ", "Black ", "Gray " };
+
+static int shownCharacter;
+static s16 shownStats[BATTER_STAT_COUNT];
 
 static const VecXZ rowdyFront[ROWDY_CORNERS] = {
     { 54.5f, 90.5f }, // 2 m in, so that no throw goes through the seats around the foul pole
@@ -463,12 +516,183 @@ static void moveVendors(void) {
     }
 }
 
+static void copyOnStats(u8* board, int fromX, int fromY, int width, int height, int x, int y) {
+    int i, k;
+
+    for (k = 0; k < height; k++) {
+        for (i = 0; i < width; i++) {
+            board[BLOCK_PIXEL(x + i, y + k)] = board[BLOCK_PIXEL(fromX + i, fromY + k)];
+        }
+    }
+}
+
+static void wipeStats(u8* board, u8 color, int x, int y, int width, int height) {
+    int i, k;
+
+    for (k = 0; k < height; k++) {
+        for (i = 0; i < width; i++) {
+            board[BLOCK_PIXEL(x + i, y + k)] = color;
+        }
+    }
+}
+
+// The place of a letter in the sheet, or -1 if it has none.
+static int getLetter(char c) {
+    if (c >= 'a' && c <= 'z') {
+        c -= 'a' - 'A';
+    }
+    if (c >= 'A' && c <= 'Z') {
+        return letterWidths[c - 'A'] != 0 ? c - 'A' : -1;
+    }
+    return c == '.' ? STATS_DOT_LETTER : -1;
+}
+
+// Without the color that a name begins with, as the board has no room for it: "Paratroopa".
+static const char* getBoardName(int character) {
+    const char* name = characterNames[character];
+    int i;
+
+    for (i = 0; i < ARRAY_COUNT(nameColors); i++) {
+        int length = strlen(nameColors[i]);
+
+        if (strncmp(name, nameColors[i], length) == 0) {
+            return name + length;
+        }
+    }
+    return name;
+}
+
+static void writeStatsName(u8* board, const char* name) {
+    int width = 0;
+    int x, i;
+
+    for (i = 0; name[i] != '\0'; i++) {
+        int letter = getLetter(name[i]);
+
+        width += letter < 0 ? STATS_SPACE : letterWidths[letter] + STATS_LETTER_GAP;
+    }
+    // The corner of the panel has only its color.
+    wipeStats(board, board[BLOCK_PIXEL(STATS_NAME_X, STATS_NAME_Y)], STATS_NAME_X, STATS_NAME_Y, STATS_NAME_WIDTH, STATS_CELL_HEIGHT);
+    x = STATS_NAME_X + (STATS_NAME_WIDTH - width) / 2;
+    for (i = 0; name[i] != '\0'; i++) {
+        int letter = getLetter(name[i]);
+
+        if (letter < 0) {
+            x += STATS_SPACE;
+            continue;
+        }
+        copyOnStats(board, letter % STATS_CELLS * STATS_CELL_WIDTH, STATS_LETTERS_Y + letter / STATS_CELLS * STATS_CELL_HEIGHT,
+                    letterWidths[letter], STATS_CELL_HEIGHT, x, STATS_NAME_Y);
+        x += letterWidths[letter] + STATS_LETTER_GAP;
+    }
+}
+
+// text: digits and dots.
+static void writeStat(u8* board, const StatSlate* slate, const char* text) {
+    int width = 0;
+    int x, i;
+
+    for (i = 0; text[i] != '\0'; i++) {
+        width += text[i] == '.' ? STATS_DOT_WIDTH : STATS_DIGIT_WIDTH;
+    }
+    // The first line of the digits has only the color of the slates.
+    wipeStats(board, board[BLOCK_PIXEL(0, STATS_HEIGHT)], slate->x + STATS_SLATE_EDGE, slate->y + STATS_SLATE_EDGE,
+              slate->width - 2 * STATS_SLATE_EDGE, STATS_DIGIT_HEIGHT);
+    x = slate->x + (slate->width - width) / 2;
+    for (i = 0; text[i] != '\0'; i++) {
+        int from = text[i] == '.' ? 10 : text[i] - '0';
+        int digitWidth = text[i] == '.' ? STATS_DOT_WIDTH : STATS_DIGIT_WIDTH;
+
+        copyOnStats(board, from * STATS_DIGIT_WIDTH, STATS_HEIGHT, digitWidth, STATS_DIGIT_HEIGHT, x, slate->y + STATS_SLATE_EDGE);
+        x += digitWidth;
+    }
+}
+
+static void writeCount(char* text, int count) {
+    if (count > 99) {
+        count = 99;
+    }
+    if (count >= 10) {
+        *text++ = '0' + count / 10;
+    }
+    *text++ = '0' + count % 10;
+    *text = '\0';
+}
+
+// ".333", or "1.000".
+static void writeAverage(char* text, int hits, int atBats) {
+    int average = atBats > 0 ? (hits * 1000 + atBats / 2) / atBats : 0;
+
+    if (average >= 1000) {
+        *text++ = '1';
+        average = 0;
+    }
+    *text++ = '.';
+    *text++ = '0' + average / 100;
+    *text++ = '0' + average / 10 % 10;
+    *text++ = '0' + average % 10;
+    *text = '\0';
+}
+
+// Who is batting, and what they did in this game.
+static void updateStats(void) {
+    TextureBody* textures = (TextureBody*)g_StadiumDetails.textures;
+    int team = g_GameLogic.teamBatting;
+    int player = g_Batter.rosterID;
+    s16 values[BATTER_STAT_COUNT];
+    const StatisticsBatter* stats;
+    BOOL hasChanged = FALSE;
+    int character, i;
+    u8* board;
+
+    if (textures == NULL || team < 0 || team >= TEAMS_PER_GAME || player < 0 || player >= PLAYERS_PER_TEAM) {
+        return;
+    }
+    character = inMemRoster[team][player].stats.CharID;
+    if (character < 0 || character >= NUM_CHOOSABLE_CHARACTERS) {
+        return;
+    }
+    board = textures[STATS_TEXTURE].pixels;
+    stats = &BatterStats_P1_P2[team][player];
+    values[BATTER_STAT_AT_BATS] = stats->AtBats;
+    values[BATTER_STAT_HITS] = stats->Hits;
+    values[BATTER_STAT_AVERAGE] = stats->Hits * 100 + stats->AtBats; // changes with both
+    values[BATTER_STAT_HOME_RUNS] = stats->HomeRuns;
+    values[BATTER_STAT_RBI] = stats->RBI;
+    values[BATTER_STAT_WALKS] = stats->Walks_4Balls + stats->Walks_Hit;
+    values[BATTER_STAT_STEALS] = stats->BasesStolen;
+
+    if (character != shownCharacter) {
+        shownCharacter = character;
+        writeStatsName(board, getBoardName(character));
+        hasChanged = TRUE;
+    }
+    for (i = 0; i < BATTER_STAT_COUNT; i++) {
+        if (values[i] != shownStats[i]) {
+            char text[STATS_TEXT_LENGTH];
+
+            shownStats[i] = values[i];
+            if (i == BATTER_STAT_AVERAGE) {
+                writeAverage(text, stats->Hits, stats->AtBats);
+            } else {
+                writeCount(text, values[i]);
+            }
+            writeStat(board, &statSlates[i], text);
+            hasChanged = TRUE;
+        }
+    }
+    if (hasChanged) {
+        DCStoreRange(board, STATS_WIDTH * STATS_HEIGHT);
+    }
+}
+
 static void updateModels(StadiumObject* object) {
     parkTime++;
     turnCoasters();
     moveRowdies();
     moveSurroundings();
     moveVendors();
+    updateStats();
 }
 
 static BOOL findPianta(RowdyPianta* pianta, const char* const* names, int copy) {
@@ -534,6 +758,9 @@ void pinthouse_load(void) {
     findSurroundings();
     catcher = -1;
     rowdyState = ROWDY_STATE_LET_GO;
+    // The file has an empty board.
+    shownCharacter = -1;
+    memset(shownStats, -1, sizeof(shownStats));
     parkShow_start(updateModels);
 }
 

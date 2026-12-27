@@ -11,7 +11,7 @@ from shapely.ops import unary_union
 
 from character import Character, read_animation, turn_to
 from mesh import Builder, offset, resample
-from pinthouse_textures import DIGIT_HEIGHT, SCOREBOARD, own_textures
+from pinthouse_textures import DIGIT_HEIGHT, SCOREBOARD, STATS, STATS_SHEET, own_textures
 from rig import Rig
 from stadium_file import CI8, CMPR, DIRT, FOUL as FOUL_SIDE, FOUL_LINE, GRASS, STRUCTURE, UNCLIMBABLE, WALL, Collision
 
@@ -118,7 +118,7 @@ def crowd_textures(game):
 
 def textures(game):
     """game(stadium, number) gives one of the original textures."""
-    out = own_textures(game.icons)
+    out = own_textures()
     out.update(crowd_textures(game))
     for name, (stadium, number) in {
         "grass": ("mario_stadium", 12), "sand": ("mario_stadium", 115),
@@ -285,7 +285,7 @@ def build_walls(b):
         c = az + along * middle
         b.card(tex, (c[0] + facing[0] * out, y, c[1] + facing[1] * out), width, height, facing, uv, color=(255, 255, 255))
     board("scoreboard", 16.2, 1.6, 26.0, 6.5, uv=(0, 0, 1, SCOREBOARD[1] / (SCOREBOARD[1] + DIGIT_HEIGHT)))
-    board("beer_menu", 37.0, 0.7, 9.6, 9.6)
+    board("batter_stats", 37.9, 0.8, 13.2, 9.9, uv=(0, 0, 1, STATS[1] / (STATS[1] + STATS_SHEET)))
     # The ladder that Fenway has on its wall.
     for o in (-0.35, 0.35):
         c = az + along * (30.2 + o)
@@ -982,7 +982,7 @@ def build_collision():
     return c
 
 
-FORMATS = {name: (CI8, False) for name in ("scoreboard", "crowd0", "crowd1", "crowd2", "fans", "bunting", "awning",
+FORMATS = {name: (CI8, False) for name in ("scoreboard", "batter_stats", "crowd0", "crowd1", "crowd2", "fans", "bunting", "awning",
                                            "keg_head", "bulb", "glass", "sail_yellow", "sail_orange", "grass_edge", "palm_leaf",
                                            "foam_line", "plate", "hills")}  # the others are CMPR
 MIPMAPS = ("grass", "floor", "beer", "sand", "paving", "barrel_wall", "thatch", "timber", "monster", "waves")
@@ -991,7 +991,7 @@ MIPMAPS = ("grass", "floor", "beer", "sand", "paving", "barrel_wall", "thatch", 
 # The pictures that the game changes come first in the file. The fans are written anew from the sheet with the
 # fans, so those share their colors.
 CROWD = ("crowd0", "crowd1", "crowd2", "fans")
-FIRST = CROWD + ("scoreboard",)
+FIRST = CROWD + ("scoreboard", "batter_stats")
 
 
 def lay_ground(parts):
