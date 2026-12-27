@@ -12,6 +12,9 @@ void series_startGame(void);
 // Called when a game is over. `winner` is a team of the roster; anything else is a tie, which doesn't count.
 void series_endGame(int winner);
 
+// Goes on with a series that was broken off. Called before the match loads.
+void series_resume(int length, int wins0, int wins1);
+
 // The teams take turns batting first.
 void series_goOn(void);
 

@@ -15,10 +15,10 @@
 
 // The wind comes from this number and the inning, not from a random number for each inning, so that a replay always has
 // the wind that its play had.
-static u16 gameSeed;
+u16 windSeed;
 
 void mods_startWind(void) {
-    gameSeed = RandomInt_Game(0x7FFF);
+    windSeed = RandomInt_Game(0x7FFF);
 }
 
 void mods_getWind(Wind* wind) {
@@ -29,7 +29,7 @@ void mods_getWind(Wind* wind) {
         wind->mph = 0;
         return;
     }
-    number = (gameSeed + g_Scores.Inning * 40503) * 2654435761u >> 16;
+    number = (windSeed + g_Scores.Inning * 40503) * 2654435761u >> 16;
     wind->mph = MPH_STEP * (1 + number % SPEEDS);
     angle = shortAngleToRad(number / SPEEDS % DIRECTIONS * (SANG_ANG_360 / DIRECTIONS));
     wind->towardsX = COSF(angle);

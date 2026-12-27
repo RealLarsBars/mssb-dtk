@@ -28,7 +28,7 @@
 
 static s16 framesOnPitchClock;
 #define NO_PLACED_RUNNER -1
-static s8 placedRunner = NO_PLACED_RUNNER; // roster ID
+s8 placedRunner = NO_PLACED_RUNNER;
 
 BOOL mods_isMatch(void) {
     return !g_d_GameSettings.minigamesEnabled && g_d_GameSettings.GameModeSelected != GAME_TYPE_PRACTICE &&

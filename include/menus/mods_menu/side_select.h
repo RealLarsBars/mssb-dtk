@@ -10,4 +10,7 @@ void sideSelectScreen(void);
 // TRUE once after the players are done there, for the main menu to go on.
 BOOL sideSelect_takeResult(void);
 
+// The same if they go on with an unfinished game instead (resume_menu.h), which is all set up then.
+BOOL sideSelect_takeResume(void);
+
 #endif // !__MENUS_MODS_MENU_SIDE_SELECT_H_

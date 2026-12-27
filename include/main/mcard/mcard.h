@@ -77,6 +77,7 @@ typedef struct McardRequest {
 } McardRequest;
 
 void mcardInit(void);
+void* mcardGetWorkArea(void); // for CARDMountAsync
 void mcardStartProbe(void);
 void mcardStopProbe(void);
 void mcardCheckSpace(u8 chan, u8 async, s16 blocksNeeded, const char* fileName, u64 serialNo);

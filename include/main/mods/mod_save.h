@@ -15,6 +15,12 @@ void modSave_store(SaveImage* save);
 // Whether the setup or a preset is different from what is on the card.
 BOOL modSave_isNeeded(void);
 
+// Settings in the order of modsByAge, which stays the same in later versions. SAVED_MODS is the size of `choices`, and
+// `count` the MODS_EVER_MADE of the version that packed them.
+#define SAVED_MODS 96 // room for more
+void modSave_packChoices(u8* choices, const u8* settings);
+void modSave_unpackChoices(const u8* choices, int count, u8* settings);
+
 // Whether the game can save at all.
 BOOL modSave_isPossible(void);
 

@@ -19,14 +19,14 @@
 #define RIGHT_FOUL_LINE ANGLE4K(45)
 #define LEFT_FOUL_LINE ANGLE4K(135)
 
-static u8 hitsInARow[TEAMS_PER_GAME][PLAYERS_PER_TEAM];
+u8 hotStreakHits[TEAMS_PER_GAME][PLAYERS_PER_TEAM];
 
 void mods_resetHotStreaks(void) {
-    memset(hitsInARow, 0, sizeof(hitsInARow));
+    memset(hotStreakHits, 0, sizeof(hotStreakHits));
 }
 
 void mods_recordAtBat(int result) {
-    u8* hits = &hitsInARow[g_GameLogic.teamBatting][g_Batter.rosterID];
+    u8* hits = &hotStreakHits[g_GameLogic.teamBatting][g_Batter.rosterID];
 
     switch (result) {
     case AT_BAT_RESULT_SINGLE:
@@ -53,7 +53,7 @@ int mods_getHotLevel(void) {
     if (!MOD_ON(MOD_HOT_STREAKS) || !mods_isMatch()) {
         return 0;
     }
-    hits = hitsInARow[g_GameLogic.teamBatting][g_Batter.rosterID];
+    hits = hotStreakHits[g_GameLogic.teamBatting][g_Batter.rosterID];
     if (hits < HITS_TO_BE_HOT) {
         return 0;
     }
