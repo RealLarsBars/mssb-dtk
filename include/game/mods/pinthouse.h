@@ -10,8 +10,8 @@
 // What the load function of a stadium does.
 void pinthouse_load(void);
 
-// The coaster in center field turns. It makes a fielder who runs on it faster or slower, more so near its edge, and
-// leaves one who stands on it alone.
+// The two coasters in the outfield gaps turn while the ball is live, and carry the fielders on them along: who runs with
+// the turn is faster, who runs against it is slower, and the edge is faster than the middle.
 void pinthouse_moveFielders(void);
 
 // Whether a point is on the Green Monster, which is too high for a wall jump. Kongs can still climb it.

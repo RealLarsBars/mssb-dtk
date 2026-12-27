@@ -18,13 +18,14 @@
 #include "game/stadium/stadium_framework.h"
 #include "main/mods/new_parks.h"
 #include "main/sound/sound_ids.h"
+#include "main/system/main.h"
 #include "main/system/memory_stack.h"
+#include "main/system/sub.h"
 #include "string.h"
 
-#define COASTER_X -2.0f
-#define COASTER_Z 74.0f
-#define COASTER_RADIUS 9.0f
-#define COASTER_TURN 0.3f // degrees a frame: a turn takes 20 seconds
+#define COASTER_COUNT 2
+#define COASTER_RADIUS 7.5f
+#define COASTER_TURN 0.8f // degrees a frame. At the edge that is about as fast as a slow fielder
 #define COASTER_PUSH (COASTER_TURN * 0.0174532925f)
 
 #define MONSTER_END_X -29.0f
@@ -58,10 +59,85 @@ static const VecXZ rowdyFront[ROWDY_CORNERS] = {
     { 22.8f, 114.0f },
 };
 
+// The crowd: three pictures of a row, put together again and again from a sheet with four pictures of each fan.
+// tools/mods/stadiums/pinthouse.py puts these four textures first in the file.
+#define CROWD_ROW_COUNT 3
+#define CROWD_SHEET 3 // the texture after the rows
+#define FANS_PER_ROW 7
+#define CROWD_WIDTH 256
+#define FAN_HEIGHT 64
+#define FAN_POSES 6
+#define FAN_FLOOR 5    // how far down they stand, to have room for a hop
+#define HOP_LENGTH 32  // in crowdTime, as long as the rest between two hops
+#define HOP_HEIGHT(time, height) ((time) * (HOP_LENGTH - (time)) * (height) / (HOP_LENGTH * HOP_LENGTH / 4))
+// A picture with 256 colors is stored in blocks of 8 by 4.
+#define BLOCK_ROW(y) (((y) & ~3) * CROWD_WIDTH + ((y) & 3) * 8)
+#define BLOCK_COLUMN(x) (((x) & ~7) * 4 + ((x) & 7))
+
+typedef enum _FAN_KIND {
+    FAN_KIND_PINK_PIANTA,
+    FAN_KIND_BLUE_PIANTA,
+    FAN_KIND_YELLOW_PIANTA,
+    FAN_KIND_SHY_GUY,
+    FAN_KIND_RED_TOAD,
+    FAN_KIND_BLUE_TOAD,
+    FAN_KIND_NOKI,
+    FAN_KIND_COUNT
+} FAN_KIND;
+
+typedef struct _FanSprite {
+    s16 x;
+    s16 y;
+    s16 width; // of one of its four pictures, which are side by side. 0: nobody
+} FanSprite;
+
+typedef struct _Fan {
+    s16 x;
+    u8 kind;
+    u8 phase; // so that they don't all move at once
+} Fan;
+
+static const FanSprite fanSprites[FAN_KIND_COUNT] = {
+    { 0, 0, 64 }, { 0, 64, 64 }, { 0, 128, 64 }, { 0, 192, 32 }, { 128, 192, 32 }, { 0, 256, 32 }, { 128, 256, 32 },
+};
+
+static const Fan crowdRows[CROWD_ROW_COUNT][FANS_PER_ROW] = {
+    { { -11, FAN_KIND_PINK_PIANTA, 0 },
+      { 38, FAN_KIND_SHY_GUY, 40 },
+      { 68, FAN_KIND_BLUE_PIANTA, 21 },
+      { 113, FAN_KIND_YELLOW_PIANTA, 52 },
+      { 158, FAN_KIND_PINK_PIANTA, 33 },
+      { 199, FAN_KIND_BLUE_PIANTA, 9 },
+      { 0, FAN_KIND_COUNT, 0 } },
+    { { -9, FAN_KIND_BLUE_PIANTA, 44 },
+      { 30, FAN_KIND_PINK_PIANTA, 15 },
+      { 84, FAN_KIND_RED_TOAD, 3 },
+      { 111, FAN_KIND_YELLOW_PIANTA, 28 },
+      { 160, FAN_KIND_BLUE_PIANTA, 58 },
+      { 201, FAN_KIND_PINK_PIANTA, 36 },
+      { 0, FAN_KIND_COUNT, 0 } },
+    { { -6, FAN_KIND_YELLOW_PIANTA, 12 },
+      { 33, FAN_KIND_BLUE_PIANTA, 50 },
+      { 74, FAN_KIND_PINK_PIANTA, 25 },
+      { 128, FAN_KIND_BLUE_TOAD, 60 },
+      { 156, FAN_KIND_YELLOW_PIANTA, 41 },
+      { 204, FAN_KIND_NOKI, 18 },
+      { 218, FAN_KIND_BLUE_PIANTA, 5 } },
+};
+
+static const u8 fanPoses[FAN_POSES] = { 0, 1, 2, 3, 2, 1 };
+
+static int crowdTime;
+static u8 crowdRow;
+static u8 crowdLastBuffer;
+
 static u8 rowdyState;
 static s16 rowdyFrames;
 
-static Control* coaster;
+static const VecXZ coasterPlaces[COASTER_COUNT] = { { -19.0f, 76.0f }, { 19.0f, 76.0f } }; // the gaps in the outfield
+static const f32 coasterTurns[COASTER_COUNT] = { COASTER_TURN, -COASTER_TURN };
+static Control* coasters[COASTER_COUNT];
+static f32 coasterAngle;
 
 static Control* findModel(const char* name) {
     u8* file = (u8*)hugeAnimStruct.stadiumFileHeader;
@@ -77,12 +153,92 @@ static Control* findModel(const char* name) {
     return NULL;
 }
 
-static void turnCoaster(StadiumObject* object) {
-    f32 x, angle, z;
+static void turnCoasters(StadiumObject* object) {
+    int i;
 
-    CTRLGetRotation(coaster, &x, &angle, &z);
-    angle += COASTER_TURN;
-    CTRLSetRotation(coaster, 0.0f, angle >= 360.0f ? angle - 360.0f : angle, 0.0f);
+    coasterAngle += COASTER_TURN;
+    if (coasterAngle >= 360.0f) {
+        coasterAngle -= 360.0f;
+    }
+    for (i = 0; i < COASTER_COUNT; i++) {
+        if (coasters[i] != NULL) {
+            CTRLSetRotation(coasters[i], 0.0f, coasterTurns[i] > 0.0f ? coasterAngle : -coasterAngle, 0.0f);
+        }
+    }
+}
+
+// Puts one picture of a fan in a row. The row goes around: what sticks out on one side comes back on the other.
+static void drawFan(u8* row, const u8* sheet, int sheetX, int sheetY, int width, int x, int top) {
+    int y;
+
+    for (y = top < 0 ? -top : 0; y < FAN_HEIGHT && top + y < FAN_HEIGHT; y++) {
+        const u8* from = sheet + BLOCK_ROW(sheetY + y);
+        u8* to = row + BLOCK_ROW(top + y);
+        int i;
+
+        for (i = 0; i < width; i++) {
+            u8 color = from[BLOCK_COLUMN(sheetX + i)];
+
+            if (color != 0) {
+                int column = (x + i) & (CROWD_WIDTH - 1);
+
+                to[BLOCK_COLUMN(column)] = color;
+            }
+        }
+    }
+}
+
+// Redraws one of the three rows each frame.
+static void moveCrowd(void) {
+    TextureBody* textures;
+    const u8* sheet;
+    u8* row;
+    int speed, height, i;
+
+    // The game calls this more than once for some frames, and until the next park, also when this one is gone.
+    if (stadiumObjectCollision.objects == NULL || drawBufferIndex == crowdLastBuffer) {
+        return;
+    }
+    crowdLastBuffer = drawBufferIndex;
+
+    switch (g_GameLogic.gameStatus) {
+    case GAME_STATUS_HOMERUN_END:
+    case GAME_STATUS_HOMERUN_LAP:
+    case GAME_STATUS_BATTER_CELEBRATION:
+    case GAME_STATUS_CHAMPIONSHIP:
+        speed = 3;
+        height = 9;
+        break;
+    case GAME_STATUS_LIVE_BALL:
+        speed = 2;
+        height = 7;
+        break;
+    default:
+        speed = 1;
+        height = 4;
+        break;
+    }
+    crowdTime += speed;
+
+    textures = (TextureBody*)g_StadiumDetails.textures;
+    sheet = textures[CROWD_SHEET].pixels;
+    row = textures[crowdRow].pixels;
+    memset(row, 0, CROWD_WIDTH * FAN_HEIGHT);
+    for (i = 0; i < FANS_PER_ROW; i++) {
+        const Fan* fan = &crowdRows[crowdRow][i];
+
+        if (fan->kind != FAN_KIND_COUNT) {
+            const FanSprite* sprite = &fanSprites[fan->kind];
+            int time = crowdTime + fan->phase;
+            int hop = time & (2 * HOP_LENGTH - 1);
+            int top = FAN_FLOOR - (hop < HOP_LENGTH ? HOP_HEIGHT(hop, height) : 0);
+            int pose = fanPoses[(time >> 3) % FAN_POSES];
+
+            drawFan(row, sheet, sprite->x + pose * sprite->width, sprite->y, sprite->width, fan->x, top);
+        }
+    }
+    DCStoreRange(row, CROWD_WIDTH * FAN_HEIGHT);
+    crowdRow = (crowdRow + 1) % CROWD_ROW_COUNT;
 }
 
 void pinthouse_load(void) {
@@ -100,30 +256,35 @@ void pinthouse_load(void) {
     stadiumObjectCollision.preUpdateFunc = updateGameStatusFlag;
     marioStadium_startSounds();
 
-    coaster = findModel("coaster");
-    if (coaster != NULL) {
-        CTRLSetRotation(coaster, 0.0f, 0.0f, 0.0f);
-        object->update = turnCoaster;
-    }
+    coasters[0] = findModel("coaster0");
+    coasters[1] = findModel("coaster1");
+    coasterAngle = 0.0f;
+    object->update = turnCoasters;
+
+    crowdTime = 0;
+    crowdRow = 0;
+    setCrowdTextureSwapFunc((int)moveCrowd);
 }
 
 void pinthouse_moveFielders(void) {
-    int i;
+    int i, k;
 
     if (g_GameLogic.gameStatus != GAME_STATUS_LIVE_BALL || !newParks_isIn(STADIUM_PIANTA_PINTHOUSE)) {
         return;
     }
     for (i = 0; i < PLAYERS_PER_TEAM; i++) {
         InMemFielder* fielder = &g_Fielders[i];
-        f32 x = fielder->pos.x - COASTER_X;
-        f32 z = fielder->pos.z - COASTER_Z;
 
-        if (x * x + z * z < COASTER_RADIUS * COASTER_RADIUS) {
-            // The speed of the coaster under them, as far as it goes their way. Someone who stands still goes no way.
-            f32 push = COASTER_PUSH * (z * fielder->xMovementDir - x * fielder->zMovementDir);
+        for (k = 0; k < COASTER_COUNT; k++) {
+            f32 x = fielder->pos.x - coasterPlaces[k].x;
+            f32 z = fielder->pos.z - coasterPlaces[k].z;
 
-            fielder->pos.x += push * fielder->xMovementDir;
-            fielder->pos.z += push * fielder->zMovementDir;
+            if (x * x + z * z < COASTER_RADIUS * COASTER_RADIUS) {
+                f32 push = coasterTurns[k] > 0.0f ? COASTER_PUSH : -COASTER_PUSH;
+
+                fielder->pos.x += push * z;
+                fielder->pos.z -= push * x;
+            }
         }
     }
 }

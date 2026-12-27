@@ -112,8 +112,28 @@ def encode_ci8(img):
     return tiles, struct.pack(">%dH" % len(palette), *[int(v) for v in palette]), RGB565 if solid else RGB5A3, len(palette)
 
 
-def write_textures(images):
-    """images: a list of (picture, format, mipmaps)."""
+def encode_together(images):
+    """encode_ci8 for pictures of one width that share their colors."""
+    whole = Image.new("RGBA", (images[0].width, sum(img.height for img in images)))
+    y = 0
+    for img in images:
+        whole.paste(img, (0, y))
+        y += img.height
+    data, tlut, tlut_format, entries = encode_ci8(whole)
+    # pinthouse.c counts on this: color 0 is clear, and the others are not.
+    colors = struct.unpack(">%dH" % entries, tlut)
+    assert colors[0] >> 12 == 0 and all(v >> 15 for v in colors[1:])
+    out, at = [], 0
+    for img in images:
+        size = img.width * img.height
+        out.append((data[at:at + size], tlut, tlut_format, entries))
+        at += size
+    return out
+
+
+def write_textures(images, together=0):
+    """images: a list of (picture, format, mipmaps). The first ones, as many as together says, share their colors."""
+    shared = encode_together([img for img, _, _ in images[:together]]) if together else []
     out = bytearray(struct.pack(">HH", len(images), 0) + bytes(32 * len(images)))
     for i, (img, fmt, mipmaps) in enumerate(images):
         w, h = img.size
@@ -128,7 +148,7 @@ def write_textures(images):
                 img = img.resize((img.width // 2, img.height // 2), Image.BOX)
                 levels += 1
         else:
-            data, tlut, tlut_format, entries = encode_ci8(img)
+            data, tlut, tlut_format, entries = shared[i] if i < together else encode_ci8(img)
             out += data
             tlut_at = align(out)
             out += tlut
@@ -312,16 +332,17 @@ def touches(p, x, z):
     return True
 
 
-def write_stadium(parts, images, collision, sun_textures):
-    """images: name -> (picture, format, mipmaps). sun_textures: the block of another stadium file."""
-    used = []
+def write_stadium(parts, images, collision, sun_textures, first=()):
+    """images: name -> (picture, format, mipmaps). sun_textures: the block of another stadium file.
+    first: names of the pictures that come first in the file and share their colors."""
+    used = list(first)
     for part in parts:
         used += [k[0] for k in part.groups if k[0] not in used]
     ids = {name: i for i, name in enumerate(used)}
     layout, geometry = write_models([p for p in parts if not p.sky], ids)
     sky_layout, sky_geometry = write_models([p for p in parts if p.sky], ids)
     blocks = {0x00: layout, 0x04: sky_layout, 0x08: collision.write(), 0x0C: geometry, 0x10: sky_geometry,
-              0x14: write_textures([images[n] for n in used]), 0x28: sun_textures}
+              0x14: write_textures([images[n] for n in used], len(first)), 0x28: sun_textures}
     out = bytearray(HEADER_SIZE)
     for at, block in blocks.items():
         struct.pack_into(">I", out, at, align(out))
