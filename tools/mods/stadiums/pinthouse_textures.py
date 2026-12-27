@@ -125,7 +125,9 @@ def lettering(img, x, y, text, size, colors=(RED, BLUE, YELLOW, GREEN), tilt=5, 
         img.paste(Image.fromarray(fill.astype(np.uint8)), at, mask)
 
 
-AMBER, FOAM, EDGE = (240, 164, 38, 255), (255, 240, 200, 255), (58, 26, 12, 255)  # the paint on the park's signs
+AMBER, FOAM, EDGE = (240, 164, 38, 255), (255, 240, 200, 255), (58, 22, 12, 255)  # the paint on the park's signs
+WOOD = ((122, 70, 34), (106, 58, 28), (134, 80, 40), (114, 64, 30))
+RED_WOOD = ((176, 44, 30), (160, 38, 26), (186, 50, 34), (168, 40, 28))
 
 
 def paint_letters(img, shape, color, edge, drop, wear=0.0):
@@ -340,9 +342,9 @@ def brew(name, color, icons):
     return cut_out(img, 2.6)
 
 
-def old_planks(w, h, edges, seed, colors=((122, 70, 34), (106, 58, 28), (134, 80, 40), (114, 64, 30))):
+def old_planks(w, h, edges, seed, colors):
     """Boards nailed together by hand: none is as long as the next. edges: where one begins, from top to bottom, with how far in it
-    starts on the left and on the right."""
+    starts on the left and on the right. colors: of the boards, one after the other. The wood shows where red paint came off."""
     s = SCALE
     rng = np.random.default_rng(seed)
     img, _ = canvas(w, h)
@@ -354,11 +356,15 @@ def old_planks(w, h, edges, seed, colors=((122, 70, 34), (106, 58, 28), (134, 80
         ImageDraw.Draw(shape).polygon([(x * s, y * s) for x, y in points], fill=255)
         wood = Image.new("RGBA", img.size, colors[i % len(colors)] + (255,))
         rings = noise(img.width, img.height, 5, h // 3, seed + i) * 0.6 + noise(img.width, img.height, 14, h, seed + 9 + i) * 0.4
+        if colors[i % len(colors)] in RED_WOOD:
+            bare = np.clip((0.25 - rings) * 12, 0, 1)
+            wood.paste(WOOD[2] + (255,), (0, 0), Image.fromarray((bare * 255).astype(np.uint8)))
+            rings = 0.35 + 0.5 * rings
         wood = shade(wood, 0.72 + 0.5 * rings)
         img.paste(EDGE, (0, 0), grow(shape, 2.2 * s))
         img.paste(wood, (0, 0), shape)
         # Light on the upper edge, and dark under it.
-        img.paste((186, 122, 66, 255), (0, 0), ImageChops.subtract(shape, ImageChops.offset(shape, 0, int(1.4 * s))))
+        img.paste(tuple(min(255, v + 56) for v in colors[i % len(colors)]) + (255,), (0, 0), ImageChops.subtract(shape, ImageChops.offset(shape, 0, int(1.4 * s))))
         d = ImageDraw.Draw(img)
         for x in (left + 10, w - right - 10):
             ellipse(d, x, (y0 + y1) / 2, 2.6, 2.6, (60, 52, 50, 255), 0.8)
@@ -369,9 +375,9 @@ def old_planks(w, h, edges, seed, colors=((122, 70, 34), (106, 58, 28), (134, 80
 def beer_menu(icons):
     """What is on tap: food and drinks from the Paper Mario games."""
     s = SCALE
-    img = old_planks(256, 256, ((6, 10, 14), (64, 6, 6), (112, 12, 8), (160, 5, 13), (206, 11, 6), (250, 0, 0)), 3)
+    img = old_planks(256, 256, ((6, 10, 14), (64, 6, 6), (112, 12, 8), (160, 5, 13), (206, 11, 6), (250, 0, 0)), 3, (RED_WOOD[0],) + WOOD)
     shape, _ = cut_word(img.size, "ON TAP", 40, 216, lambda u: 19 - 6 * math.sin(math.pi * u), 58, s, 11, middle=True)
-    paint_letters(img, shape, AMBER, 3, 3, 0.2)
+    paint_letters(img, shape, FOAM, 3, 3, 0.2)
     for i, name in enumerate(("Koopa Tea", "Fire Pop", "Honey Syrup", "Tasty Tonic", "Whacka Bump")):
         y, width = 87 + i * 35, 33
         drink = brew(name, (255, 176, 28, 255), icons).resize((width * s,) * 2, Image.BICUBIC)
@@ -487,20 +493,20 @@ def palm(img, x, y, size):
 def sign():
     """The park's name on old boards. A Pianta's palm grows out of the first I, and there is a mug in the O."""
     s = SCALE
-    img = old_planks(512, 256, ((40, 74, 80), (92, 22, 30), (146, 10, 8), (198, 20, 14), (246, 0, 0)), 8)
+    img = old_planks(512, 256, ((40, 74, 80), (92, 22, 30), (146, 10, 8), (198, 20, 14), (246, 0, 0)), 8, RED_WOOD)
     upper, where = cut_word(img.size, "PIANTA", 74, 440, lambda u: 38 + 26 * abs(2 * u - 1.0) ** 1.6 * (0.75 if u < 0.5 else 1.2),
                             lambda u: 136 - 7 * math.sin(math.pi * u), s, 4, 0.05)
     lower, below = cut_word(img.size, "PINTHOUSE", 24, 484, lambda u: 146 - 7 * math.sin(math.pi * u), lambda u: 238 - 8 * math.sin(math.pi * u), s, 9, 0.05,
                         swap={5: WIDE_O})
-    paint_letters(img, ImageChops.lighter(upper, lower), AMBER, 5, 6, 0.24)
+    paint_letters(img, ImageChops.lighter(upper, lower), FOAM, 5, 6, 0.24)
     left, right = where[1]
     palm(img, (left + right) / 2, 42, 38)
     left, right = below[5]
     x, y, wide, d = left + 0.29 * (right - left), 167, 0.33 * (right - left), ImageDraw.Draw(img)
-    d.rounded_rectangle([v * s for v in (x + wide - 3, y + 12, x + wide + 11, y + 37)], 6 * s, outline=FOAM, width=int(4.5 * s))
-    d.polygon([(px * s, py * s) for px, py in ((x, y + 6), (x + wide, y + 5), (x + wide - 1.5, y + 45), (x + 1.5, y + 46))], fill=FOAM)
+    d.rounded_rectangle([v * s for v in (x + wide - 3, y + 12, x + wide + 11, y + 37)], 6 * s, outline=AMBER, width=int(4.5 * s))
+    d.polygon([(px * s, py * s) for px, py in ((x, y + 6), (x + wide, y + 5), (x + wide - 1.5, y + 45), (x + 1.5, y + 46))], fill=AMBER)
     for k in (0.27, 0.73):
-        d.line([(x + wide * k) * s, (y + 17) * s, (x + wide * k) * s, (y + 40) * s], fill=(214, 134, 30, 255), width=4 * s)
+        d.line([(x + wide * k) * s, (y + 17) * s, (x + wide * k) * s, (y + 40) * s], fill=(255, 206, 96, 255), width=4 * s)
     for k, size in ((0.08, 6), (0.5, 7.5), (0.92, 6)):
         ellipse(d, x + wide * k, y + 5, size, size, FOAM)
     out = np.asarray(shrink(img)).copy()
