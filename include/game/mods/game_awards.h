@@ -3,7 +3,7 @@
 
 #include "mssbTypes.h"
 
-// The awards of the game: its best hitter, pitcher and glove, on three cards under the MVP banner.
+// The awards of the game: its best hitter, pitcher and glove, on three cards over the MVP banner.
 
 // Call it every frame of the banner. `newButtons` are this frame's buttons. TRUE once the player has read them, or if
 // nobody earned any.

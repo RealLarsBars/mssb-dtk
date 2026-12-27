@@ -1,6 +1,5 @@
 #include "game/mods/replay_show.h"
 #include "game/camera/camera.h"
-#include "game/camera/camera_script.h"
 #include "game/hud/hud_scoreboard.h"
 #include "game/hud/match_hud_state.h"
 #include "game/baserunning/runner.h"
@@ -9,6 +8,7 @@
 #include "game/mods/hit_log.h"
 #include "game/mods/homer_distance.h"
 #include "game/mods/match_mods.h"
+#include "game/mods/replay_cameras.h"
 #include "game/replay/replay_inputs.h"
 #include "main/mods/menu_draw.h"
 #include "main/mods/screen_draw.h"
@@ -76,7 +76,7 @@ BOOL replayShow_startsSecondAngle(void) {
     }
     isSecondAngle = TRUE;
     replay_start(TRUE);
-    camera_switchScene(CAM_SCENE_REPLAY_SECOND_ANGLE);
+    replayCameras_startSecondAngle();
     return TRUE;
 }
 

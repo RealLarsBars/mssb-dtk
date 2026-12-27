@@ -238,7 +238,7 @@ enum CAM_SCENE {
     /* 107 */ CAM_SCENE_VS_SETUP1,
     /* 108 */ CAM_SCENE_UNUSED_SPLIT,
     /* 109 */ CAM_SCENE_UNUSED109,
-    CAM_SCENE_REPLAY_SECOND_ANGLE,
+    CAM_SCENE_REPLAY_DIRECTED, // the view comes from replay_cameras.c
     CAM_SCENE_COUNT,
 };
 
