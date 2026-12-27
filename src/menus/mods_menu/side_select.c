@@ -1,5 +1,6 @@
 #include "menus/mods_menu/side_select.h"
 #include "main/mods/doubles.h"
+#include "main/mods/profiles.h"
 #include "main/system/input_types.h"
 #include "main/system/scene_task_list.h"
 #include "main/ui/scene_transition.h"
@@ -91,6 +92,13 @@ static void leave(BOOL isGoingOn) {
     changeScene(SCENE_TRANSITION_FADE_OUT, MENU_SCENE_DURATION);
 }
 
+// All of them, and then playing as a guest
+static void pickNextProfile(int port) {
+    int next = profiles_getPicked(port) + 1;
+
+    profiles_pick(port, next < PROFILE_COUNT ? next : PROFILE_NONE);
+}
+
 static void updateInput(void) {
     int port;
 
@@ -110,6 +118,9 @@ static void updateInput(void) {
                 return;
             }
             sides[port] = countPlayers(SIDE_RIGHT) < countPlayers(SIDE_LEFT) ? SIDE_RIGHT : SIDE_LEFT;
+            playModsMenuSound(MENU_SFX_CURSOR);
+        } else if (pad->trg & INPUT_BUTTON_Y) {
+            pickNextProfile(port);
             playModsMenuSound(MENU_SFX_CURSOR);
         } else if ((pad->rep & INPUT_BUTTON_LEFT) && sides[port] > SIDE_LEFT) {
             sides[port]--;
@@ -142,11 +153,10 @@ static void startDoubles(void) {
 // ---- Drawing ----
 
 static void drawRow(int port, f32 y) {
-    static const char* const names[PAD_MAX_CONTROLLERS] = { "Controller 1", "Controller 2", "Controller 3", "Controller 4" };
     SIDE side = getSide(port);
 
     screenDraw_rect(PANEL_X + 10.0f, y - 0.5f * ROW_PITCH, 500.0f, 1.0f, 0x14285A59);
-    menuDraw_text(names[port], 72.0f, y, 11.5f, side == SIDE_NONE ? &titleText : &menuSelectedText, MENU_TEXT_LEFT, 118.0f);
+    menuDraw_text(profiles_getName(profiles_getPicked(port)), 72.0f, y, 12.5f, side == SIDE_NONE ? &titleText : &menuSelectedText, MENU_TEXT_LEFT, 118.0f);
     tagX[port] += (getSideX(side) - tagX[port]) * SLIDE_SPEED;
     if (side != SIDE_NONE) {
         menuDraw_orangePill(tagX[port] - 40.0f, y, 80.0f, 32.0f);
@@ -186,7 +196,7 @@ static void drawSidesHelp(void) {
 
 static void drawTask(void) {
     static const char* const sideNames[SIDE_COUNT] = { "LEFT TEAM", "NOT PLAYING", "RIGHT TEAM" };
-    static const FooterItem footer[] = { { FOOTER_ARROWS, "Move" }, { FOOTER_A, "Join or Start" }, { FOOTER_B, "Back" } };
+    static const FooterItem footer[] = { { FOOTER_ARROWS, "Move" }, { FOOTER_A, "Join or Start" }, { FOOTER_Y, "Change Profile" }, { FOOTER_B, "Back" } };
     f32 y = ROW_FIRST_Y;
     int rows = 0;
     int i;

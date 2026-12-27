@@ -58,6 +58,7 @@
 #include "menus/challenge/challenge_tables.h"
 #define REP_HEADER_DATA_FN getRepHeaderData_matchEnd
 #include "header_rep_data.h"
+#include "game/mods/achievement_game.h"
 #include "main/sound/sound_ids.h"
 #include "game/match_setup/gameplay_tables.h"
 #include "main/sound/sound_setup.h"
@@ -118,6 +119,7 @@ void matchEndGameScreenFunction(void) {
         break;
     case MVP_END_GAME_STEP_MVP_BANNER:
         if (gameAwards_show(input->newButtonInput) && g_GameLogic.framesInGameStatusStep > FRAMES(180)) {
+            achievementGame_show();
             g_GameLogic.framesInGameStatusStep = 0;
             if (g_GameLogic.humanMvpInd != 0 || modSave_isNeeded()) {
                 if (!g_d_GameSettings.exhibitionMatchInd) {

@@ -5,7 +5,6 @@
 #include "game/mods/match_mods.h"
 #include "game/pitching/pitcher_types.h"
 #include "game/replay/replay_inputs.h"
-#include "main/mods/career_stats.h"
 #include "main/mods/menu_draw.h"
 #include "main/mods/mod_settings.h"
 #include "main/team_management/roster_data.h"
@@ -69,38 +68,20 @@ static char* appendCount(char* end, const char* start, int count, const char* na
     return append(end, name);
 }
 
-// The game like 1-3, 2 RBI. Empty before the first time at bat.
-static void writeBattingLine(char* line) {
+// This game's hits and times at bat like 1-3, and what came of them like HR, 2 RBI. Empty before the first time up.
+static void writeBattingLines(char* hits, char* results) {
     const StatisticsBatter* stats = &BatterStats_P1_P2[g_GameLogic.teamBatting][g_Batter.rosterID];
-    char* end = line;
+    char* end = results;
 
-    line[0] = '\0';
-    if (stats->AtBats != 0) {
-        end = append(appendNumber(end, stats->Hits), "-");
-        end = appendNumber(end, stats->AtBats);
+    hits[0] = results[0] = '\0';
+    if (stats->plateAppearances == 0) {
+        return;
     }
-    end = appendCount(end, line, stats->HomeRuns, "HR");
-    end = appendCount(end, line, stats->RBI, "RBI");
-    if (stats->HomeRuns == 0 && stats->RBI == 0) {
-        appendCount(end, line, stats->Walks_4Balls, "BB");
-    }
-}
-
-// The lifetime average, with this match. Empty before the first time at bat.
-static void writeAverage(char* line) {
-    const StatisticsBatter* stats = &BatterStats_P1_P2[g_GameLogic.teamBatting][g_Batter.rosterID];
-    const CareerStats* career = &careerStats[g_Batter.charID];
-    int atBats = career->atBats;
-    int hits = career->hits;
-
-    line[0] = '\0';
-    if (!g_GameLogic.teamIsCPU[g_GameLogic.teamBatting]) {
-        atBats += stats->AtBats;
-        hits += stats->Hits;
-    }
-    if (atBats != 0) {
-        careerStats_writeAverage((2000 * hits + atBats) / (2 * atBats), append(line, "AVG "));
-    }
+    appendNumber(append(appendNumber(hits, stats->Hits), "-"), stats->AtBats);
+    end = appendCount(end, results, stats->HomeRuns, "HR");
+    end = appendCount(end, results, stats->RBI, "RBI");
+    end = appendCount(end, results, stats->Walks_4Balls, "BB");
+    appendCount(end, results, stats->BasesStolen, "SB");
 }
 
 static void writePitchingLines(char* pitches, char* results) {
@@ -167,7 +148,6 @@ void liveStats_draw(int alpha) {
     }
     writePitchingLines(first, second);
     drawLines(PITCHER_Y, first, second, alpha);
-    writeBattingLine(first);
-    writeAverage(second);
+    writeBattingLines(first, second);
     drawLines(BATTER_Y, first, second, alpha);
 }

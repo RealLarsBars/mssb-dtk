@@ -86,7 +86,7 @@ u32 checkSaveDataCrc(void* buffer, s32 size, u32 arg) {
 
 // Copies the loaded save image into the live globals. `mode` bits 0 and 2 load
 // the options, bit 1 the Challenge slot `slotIdx` (SAVE_SLOT_ALL loads
-// all three into the mirror without resuming one).
+// all of them into the mirror without resuming one).
 void applyLoadedSaveData(u8 mode, u8 slotIdx) {
     SaveImage* save = &g_SaveImage;
     SaveChallengeSlot* slot = save->challenge;
@@ -101,6 +101,7 @@ void applyLoadedSaveData(u8 mode, u8 slotIdx) {
         audioFileDescriptors.enableMusic = save->options.enableMusic;
         g_System.rumbleOn = save->options.rumble;
         memcpy(superstarUnlocked, save->options.superstarUnlocked, sizeof(save->options.superstarUnlocked));
+        superstarUnlocked[UNLOCK_CHALLENGE_FILE] = 0; // there is only one file now
         memcpy(g_MinigameRecords, save->options.minigameRecords, sizeof(save->options.minigameRecords));
         g_d_GameSettings.minigameUnlockLevel = save->options.minigameUnlockLevel;
         memcpy(g_d_GameSettings.minigameUnlockedDifficulty, save->options.minigameUnlockedDifficulty, sizeof(g_d_GameSettings.minigameUnlockedDifficulty));

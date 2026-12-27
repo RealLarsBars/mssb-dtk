@@ -1,12 +1,11 @@
 #include "main/mods/stat_edits.h"
 #include "main/mcard/mcard.h"
 #include "main/mods/mod_settings.h"
+#include "main/mods/save_layout.h"
 #include "main/team_management/roster_data.h"
 #include "string.h"
 
-// The part of SaveImage.padding after the tournament
 #define EDITS_MAGIC 'STAT'
-#define EDITS_OFFSET 0x2C00
 
 #define NOT_EDITED 0 // in place of a value plus 1
 
@@ -55,6 +54,8 @@ typedef struct EditsBlock {
     u16 spare;
     u8 edits[NUM_CHOOSABLE_CHARACTERS][SAVED_STATS]; // the value plus 1, or NOT_EDITED
 } EditsBlock;
+
+SAVE_CHECK_ROOM(EditsBlock, SAVE_STAT_EDITS_ROOM);
 
 static u8 edits[NUM_CHOOSABLE_CHARACTERS][SAVED_STATS];
 static StatTable normalStats[NUM_CHOOSABLE_CHARACTERS];
@@ -177,7 +178,7 @@ BOOL statEdits_isSaveNeeded(void) {
 }
 
 void statEdits_store(u8* padding) {
-    EditsBlock* block = (EditsBlock*)&padding[EDITS_OFFSET];
+    EditsBlock* block = (EditsBlock*)&padding[SAVE_STAT_EDITS_OFFSET];
 
     block->magic = EDITS_MAGIC;
     memcpy(block->edits, edits, sizeof(edits));
@@ -186,7 +187,7 @@ void statEdits_store(u8* padding) {
 }
 
 void statEdits_load(u8* padding) {
-    EditsBlock* block = (EditsBlock*)&padding[EDITS_OFFSET];
+    EditsBlock* block = (EditsBlock*)&padding[SAVE_STAT_EDITS_OFFSET];
 
     if (block->magic == EDITS_MAGIC && block->crc == getCrc(block)) {
         memcpy(edits, block->edits, sizeof(edits));

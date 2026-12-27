@@ -1,9 +1,10 @@
 #include "game/mods/career_game.h"
+#include "game/mods/achievement_game.h"
 #include "game/mods/hit_log.h"
 #include "game/mods/match_mods.h"
 #include "game/replay/replay_inputs.h"
 #include "game/stats/result_stats.h"
-#include "main/mods/career_stats.h"
+#include "main/mods/profiles.h"
 #include "main/team_management/roster_data.h"
 
 // A pitch covers a 240th of its speed in a frame. See hit_log.c for the rest.
@@ -60,7 +61,7 @@ static void addDetails(CareerDetails* career, const StatisticsBatter* batting, c
     raise(&career->topPitchSpeed, pitching->maxPitchSpeed * TENTHS_OF_MPH_PER_PITCH_SPEED);
 }
 
-static void addPlayer(int team, int player) {
+static void addPlayer(Profile* profile, int team, int player) {
     int character = inMemRoster[team][player].stats.CharID;
     const StatisticsBatter* batting = &BatterStats_P1_P2[team][player];
     const StatisticsPitcher* pitching = &PitcherStats_P1_P2[team][player];
@@ -70,7 +71,7 @@ static void addPlayer(int team, int player) {
     if (character < 0 || character >= NUM_CHOOSABLE_CHARACTERS) {
         return;
     }
-    career = &careerStats[character];
+    career = &profile->stats[character];
     add(&career->games, 1);
     add(&career->atBats, batting->AtBats);
     add(&career->hits, batting->Hits);
@@ -87,23 +88,57 @@ static void addPlayer(int team, int player) {
         add(&career->mvps, 1);
     }
     raise(&career->longestHomer, log->longestHomer);
-    addDetails(&careerDetails[character], batting, pitching, log);
+    addDetails(&profile->details[character], batting, pitching, log);
 }
 
+static void addResult(int profile, int opponent, int team) {
+    ProfileRecord* record = &profiles[profile].records[opponent];
+
+    if (StatsScreenScores.winnerSlot == team) {
+        add(&record->wins, 1);
+    } else if (StatsScreenScores.winnerSlot == !team) {
+        add(&record->losses, 1);
+    }
+    add(&record->runsFor, StatsScreenScores.scores[team].total);
+    add(&record->runsAgainst, StatsScreenScores.scores[!team].total);
+}
+
+static int getProfiles(int team, s8* found) {
+    return g_GameLogic.teamIsCPU[team] ? 0 : profiles_getForTeam(g_GameLogic.teamPort[team], found);
+}
+
+// Teammates in Doubles each get the whole team's game.
 void mods_addGameToCareers(void) {
+    s8 found[TEAMS_PER_GAME][PAD_MAX_CONTROLLERS];
+    int counts[TEAMS_PER_GAME];
     int team;
-    int player;
+    int i;
+    int j;
 
     if (!mods_isMatch()) {
         return;
     }
+    achievementGame_reset();
+    counts[0] = getProfiles(0, found[0]);
+    counts[1] = getProfiles(1, found[1]);
     for (team = 0; team < TEAMS_PER_GAME; team++) {
-        if (g_GameLogic.teamIsCPU[team]) {
-            continue;
+        for (i = 0; i < counts[team]; i++) {
+            int index = found[team][i];
+            Profile* profile = &profiles[index];
+
+            for (j = 0; j < PLAYERS_PER_TEAM; j++) {
+                addPlayer(profile, team, j);
+            }
+            add(&profile->wins, StatsScreenScores.winnerSlot == team);
+            add(&profile->losses, StatsScreenScores.winnerSlot == !team);
+            for (j = 0; j < counts[!team]; j++) {
+                addResult(index, found[!team][j], team);
+            }
+            if (counts[!team] == 0) {
+                addResult(index, index, team); // the computer or guests
+            }
+            achievementGame_add(index, team);
+            profiles_noteChange();
         }
-        for (player = 0; player < PLAYERS_PER_TEAM; player++) {
-            addPlayer(team, player);
-        }
-        careerStats_noteNewGame();
     }
 }

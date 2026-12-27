@@ -1,23 +1,16 @@
 #include "menus/mods_menu/lifetime_stats.h"
-#include "main/mods/career_stats.h"
 #include "main/mods/character_names.h"
+#include "main/mods/profiles.h"
 #include "main/system/input_types.h"
-#include "main/system/scene_task_list.h"
 #include "main/team_management/roster_data.h"
-#include "main/ui/scene_transition.h"
-#include "main/ui/spani_default.h"
 #include "menus/mods_menu/menu_frame.h"
 #include "menus/mods_menu/mods_menu.h"
-#include "menus/system/menu_screen.h"
-#include "menus/system/yd_step.h"
 
 #define GLYPHS UI_TAG_GLYPH_SHEETS
 #define LAST_FRAME 9999 // of a layout element: its final state
 
 // Pictures and layout elements of GLYPHS
 enum {
-    ICON_R = 149,
-    ICON_L = 150,
     ICON_FACES = 153, // + the character
     ICON_BATTING = 226,
     ICON_FIELDING = 227,
@@ -71,52 +64,47 @@ typedef struct StatPage {
     BOOL isPitching; // lists only the characters who have pitched
 } StatPage;
 
-typedef enum _LIFETIME_STEP {
-    LIFETIME_STEP_ENTER,
-    LIFETIME_STEP_OPEN,
-    LIFETIME_STEP_INPUT,
-    LIFETIME_STEP_LEAVE,
-} LIFETIME_STEP;
-
 static const MenuTextStyle titleText = { 0xECF0F8FF, 0x96A5BEFF, FALSE, TRUE };
 
 // ---- The stats ----
 
+static const Profile* shownProfile;
+
 // A stat that is only counted
 #define COUNTED_STAT(name, table, field) \
-    static int name(int character) { return table[character].field; }
+    static int name(int character) { return shownProfile->table[character].field; }
 
-COUNTED_STAT(getGames, careerStats, games)
-COUNTED_STAT(getHits, careerStats, hits)
-COUNTED_STAT(getHomeRuns, careerStats, homeRuns)
-COUNTED_STAT(getRunsBattedIn, careerStats, runsBattedIn)
-COUNTED_STAT(getRuns, careerStats, runs)
-COUNTED_STAT(getStolenBases, careerStats, stolenBases)
-COUNTED_STAT(getMvps, careerStats, mvps)
-COUNTED_STAT(getPlateAppearances, careerDetails, plateAppearances)
-COUNTED_STAT(getDoubles, careerDetails, doubles)
-COUNTED_STAT(getTriples, careerDetails, triples)
-COUNTED_STAT(getWalks, careerDetails, walks)
-COUNTED_STAT(getHitByPitch, careerDetails, hitByPitch)
-COUNTED_STAT(getStrikeouts, careerDetails, strikeouts)
-COUNTED_STAT(getDoublePlays, careerDetails, doublePlays)
-COUNTED_STAT(getStarHits, careerDetails, starHits)
-COUNTED_STAT(getWins, careerStats, pitchingWins)
-COUNTED_STAT(getLosses, careerDetails, losses)
-COUNTED_STAT(getSaves, careerDetails, saves)
-COUNTED_STAT(getCompleteGames, careerDetails, completeGames)
-COUNTED_STAT(getShutouts, careerDetails, shutouts)
-COUNTED_STAT(getPitcherStrikeouts, careerStats, strikeouts)
-COUNTED_STAT(getFieldingPlays, careerDetails, fieldingPlays)
-COUNTED_STAT(getBigPlays, careerStats, bigPlays)
-COUNTED_STAT(getErrors, careerDetails, errors)
+COUNTED_STAT(getGames, stats, games)
+COUNTED_STAT(getHits, stats, hits)
+COUNTED_STAT(getHomeRuns, stats, homeRuns)
+COUNTED_STAT(getRunsBattedIn, stats, runsBattedIn)
+COUNTED_STAT(getRuns, stats, runs)
+COUNTED_STAT(getStolenBases, stats, stolenBases)
+COUNTED_STAT(getMvps, stats, mvps)
+COUNTED_STAT(getPlateAppearances, details, plateAppearances)
+COUNTED_STAT(getDoubles, details, doubles)
+COUNTED_STAT(getTriples, details, triples)
+COUNTED_STAT(getWalks, details, walks)
+COUNTED_STAT(getHitByPitch, details, hitByPitch)
+COUNTED_STAT(getStrikeouts, details, strikeouts)
+COUNTED_STAT(getDoublePlays, details, doublePlays)
+COUNTED_STAT(getStarHits, details, starHits)
+COUNTED_STAT(getWins, stats, pitchingWins)
+COUNTED_STAT(getLosses, details, losses)
+COUNTED_STAT(getSaves, details, saves)
+COUNTED_STAT(getCompleteGames, details, completeGames)
+COUNTED_STAT(getShutouts, details, shutouts)
+COUNTED_STAT(getPitcherStrikeouts, stats, strikeouts)
+COUNTED_STAT(getFieldingPlays, details, fieldingPlays)
+COUNTED_STAT(getBigPlays, stats, bigPlays)
+COUNTED_STAT(getErrors, details, errors)
 
 static int orNoValue(int value) { return value != 0 ? value : NO_VALUE; }
 
-static int getLongestHomer(int character) { return orNoValue(careerStats[character].longestHomer); }
-static int getTopHitSpeed(int character) { return orNoValue(careerDetails[character].topHitSpeed); }
-static int getTopPitchSpeed(int character) { return orNoValue(careerDetails[character].topPitchSpeed); }
-static int getOutsPitched(int character) { return orNoValue(careerStats[character].outsPitched); }
+static int getLongestHomer(int character) { return orNoValue(shownProfile->stats[character].longestHomer); }
+static int getTopHitSpeed(int character) { return orNoValue(shownProfile->details[character].topHitSpeed); }
+static int getTopPitchSpeed(int character) { return orNoValue(shownProfile->details[character].topPitchSpeed); }
+static int getOutsPitched(int character) { return orNoValue(shownProfile->stats[character].outsPitched); }
 
 // `count` for each of `chances`, in 1/scale. Rounded, like an average in the newspaper.
 static int getRate(int count, int chances, int scale) {
@@ -124,20 +112,20 @@ static int getRate(int count, int chances, int scale) {
 }
 
 static int getTotalBases(int character) {
-    const CareerDetails* career = &careerDetails[character];
+    const CareerDetails* career = &shownProfile->details[character];
 
     return career->hits + career->doubles + 2 * career->triples + 3 * career->homeRuns;
 }
 
 static int getOnBase(int character) {
-    const CareerDetails* career = &careerDetails[character];
+    const CareerDetails* career = &shownProfile->details[character];
     int walks = career->walks + career->hitByPitch;
 
     return getRate(career->hits + walks, career->atBats + walks + career->sacFlies, 1000);
 }
 
 static int getSlugging(int character) {
-    return getRate(getTotalBases(character), careerDetails[character].atBats, 1000);
+    return getRate(getTotalBases(character), shownProfile->details[character].atBats, 1000);
 }
 
 static int getOnBasePlusSlugging(int character) {
@@ -147,63 +135,67 @@ static int getOnBasePlusSlugging(int character) {
 }
 
 static int getIsolatedPower(int character) {
-    const CareerDetails* career = &careerDetails[character];
+    const CareerDetails* career = &shownProfile->details[character];
 
     return getRate(getTotalBases(character) - career->hits, career->atBats, 1000);
 }
 
 static int getAverageInPlay(int character) {
-    const CareerDetails* career = &careerDetails[character];
+    const CareerDetails* career = &shownProfile->details[character];
 
     return getRate(career->hits - career->homeRuns,
                    career->atBats - career->strikeouts - career->homeRuns + career->sacFlies, 1000);
 }
 
 static int getAverageInScoringPosition(int character) {
-    const CareerDetails* career = &careerDetails[character];
+    const CareerDetails* career = &shownProfile->details[character];
 
     return getRate(career->hitsInScoringPosition, career->atBatsInScoringPosition, 1000);
 }
 
 static int getHitSpeed(int character) {
-    return getRate(careerDetails[character].totalHitSpeed, careerDetails[character].ballsInPlay, 1);
+    return getRate(shownProfile->details[character].totalHitSpeed, shownProfile->details[character].ballsInPlay, 1);
 }
 
 static int getHardHits(int character) {
-    return getRate(careerDetails[character].hardHits, careerDetails[character].ballsInPlay, 1000);
+    return getRate(shownProfile->details[character].hardHits, shownProfile->details[character].ballsInPlay, 1000);
+}
+
+static int getAverage(int character) {
+    return careerStats_getAverage(&shownProfile->stats[character]);
 }
 
 static int getEarnedRunAverage(int character) {
-    return getRate(careerStats[character].earnedRuns * OUTS_PER_GAME, careerStats[character].outsPitched, 100);
+    return careerStats_getEarnedRunAverage(&shownProfile->stats[character]);
 }
 
 static int getBaserunners(int character) {
-    const CareerDetails* career = &careerDetails[character];
+    const CareerDetails* career = &shownProfile->details[character];
 
     return getRate((career->walksAllowed + career->hitsAllowed) * 3, career->outsPitched, 100);
 }
 
 static int getStrikeoutsPerGame(int character) {
-    return getRate(careerDetails[character].pitcherStrikeouts * OUTS_PER_GAME, careerDetails[character].outsPitched, 100);
+    return getRate(shownProfile->details[character].pitcherStrikeouts * OUTS_PER_GAME, shownProfile->details[character].outsPitched, 100);
 }
 
 static int getWalksPerGame(int character) {
-    return getRate(careerDetails[character].walksAllowed * OUTS_PER_GAME, careerDetails[character].outsPitched, 100);
+    return getRate(shownProfile->details[character].walksAllowed * OUTS_PER_GAME, shownProfile->details[character].outsPitched, 100);
 }
 
 static int getHomersPerGame(int character) {
-    return getRate(careerDetails[character].homeRunsAllowed * OUTS_PER_GAME, careerDetails[character].outsPitched, 100);
+    return getRate(shownProfile->details[character].homeRunsAllowed * OUTS_PER_GAME, shownProfile->details[character].outsPitched, 100);
 }
 
 static int getOpponentAverage(int character) {
-    const CareerDetails* career = &careerDetails[character];
+    const CareerDetails* career = &shownProfile->details[character];
 
     return getRate(career->hitsAllowed, career->battersFaced - career->walksAllowed - career->battersHit, 1000);
 }
 
 // The usual weights, and the constant that puts it on the scale of an ERA.
 static int getFieldingIndependentPitching(int character) {
-    const CareerDetails* career = &careerDetails[character];
+    const CareerDetails* career = &shownProfile->details[character];
     int value;
 
     if (career->outsPitched == 0) {
@@ -223,7 +215,7 @@ static int getFieldingIndependentPitching(int character) {
 
 static const StatColumn battingColumns[] = {
     { "G", "Games", "Games played." MOST, getGames, STAT_FORMAT_NUMBER },
-    { "AVG", "Batting Average", "Hits divided by at bats." HIGHEST, careerStats_getAverage, STAT_FORMAT_AVERAGE },
+    { "AVG", "Batting Average", "Hits divided by at bats." HIGHEST, getAverage, STAT_FORMAT_AVERAGE },
     { "H", "Hits", "Every hit, home runs too." MOST, getHits, STAT_FORMAT_NUMBER },
     { "HR", "Home Runs", "Home runs hit." MOST, getHomeRuns, STAT_FORMAT_NUMBER },
     { "RBI", "Runs Batted In", "Runs that scored because of this batter." MOST, getRunsBattedIn, STAT_FORMAT_NUMBER },
@@ -313,8 +305,6 @@ static const StatPage pages[] = {
 
 // ---- What is shown ----
 
-static LIFETIME_STEP step;
-static BOOL isClosing; // tells the drawing tasks to end
 static int page;
 static int column;
 static int firstRow;
@@ -338,7 +328,7 @@ static void rank(void) {
         int value = pages[page].columns[column].getValue(character);
         int row;
 
-        if (careerStats[character].games == 0 || (pages[page].isPitching && careerStats[character].outsPitched == 0)) {
+        if (shownProfile->stats[character].games == 0 || (pages[page].isPitching && shownProfile->stats[character].outsPitched == 0)) {
             continue;
         }
         for (row = rowCount++; row > 0 && isBetter(value, pages[page].columns[column].getValue(ranking[row - 1])); row--) {
@@ -348,7 +338,12 @@ static void rank(void) {
     }
 }
 
-static void openPage(int newPage) {
+int lifetimeStats_getPageCount(void) {
+    return ARRAY_COUNT(pages);
+}
+
+void lifetimeStats_open(int profile, int newPage) {
+    shownProfile = &profiles[profile];
     page = newPage;
     column = pages[page].firstColumn;
     rank();
@@ -361,24 +356,16 @@ static void scroll(int rows) {
     }
 }
 
-static void updateInput(void) {
-    controllerInputStruct* input = &Static_Stats_Tables.controllerInputs[0];
+void lifetimeStats_update(u16 pressed) {
     int columns = pages[page].columnCount;
 
-    if (input->newInput & INPUT_BUTTON_B) {
-        playModsMenuSound(MENU_SFX_CANCEL);
-        changeScene(SCENE_TRANSITION_FADE_OUT, MENU_SCENE_DURATION);
-        step = LIFETIME_STEP_LEAVE;
-    } else if (input->newInput & (INPUT_TRIGGER_L | INPUT_TRIGGER_R)) {
-        openPage((page + (input->newInput & INPUT_TRIGGER_L ? ARRAY_COUNT(pages) - 1 : 1)) % ARRAY_COUNT(pages));
-        playModsMenuSound(MENU_SFX_CURSOR);
-    } else if (input->processedInput & (INPUT_BUTTON_LEFT | INPUT_BUTTON_RIGHT)) {
-        column = (column + (input->processedInput & INPUT_BUTTON_LEFT ? columns - 1 : 1)) % columns;
+    if (pressed & (INPUT_BUTTON_LEFT | INPUT_BUTTON_RIGHT)) {
+        column = (column + (pressed & INPUT_BUTTON_LEFT ? columns - 1 : 1)) % columns;
         rank();
         playModsMenuSound(MENU_SFX_CURSOR);
-    } else if (input->processedInput & INPUT_BUTTON_UP) {
+    } else if (pressed & INPUT_BUTTON_UP) {
         scroll(-1);
-    } else if (input->processedInput & INPUT_BUTTON_DOWN) {
+    } else if (pressed & INPUT_BUTTON_DOWN) {
         scroll(1);
     }
 }
@@ -408,10 +395,7 @@ static void writeValue(int value, STAT_FORMAT format, char* text) {
             careerStats_writeAverage(value, text);
             break;
         case STAT_FORMAT_HUNDREDTHS:
-            text = writeNumber(value / 100, text);
-            *text++ = '.';
-            text = writeNumber(value / 10 % 10, text);
-            writeNumber(value % 10, text);
+            careerStats_writeHundredths(value, text);
             break;
         case STAT_FORMAT_TENTHS:
             text = writeNumber(value / 10, text);
@@ -472,67 +456,19 @@ static void drawTable(void) {
     }
 }
 
-static void drawTask(void) {
-    static const FooterItem footer[] = { { FOOTER_ARROWS, "Sort by" }, { FOOTER_B, "Back" } };
+const char* lifetimeStats_getName(int shownPage) {
+    return pages[shownPage].name;
+}
 
-    if (isClosing) {
-        removeCurrentDrawingItem();
-        return;
-    }
-    screenDraw_begin(MENU_DRAW_LAYER);
-    menuFrame_drawHeader(pages[page].name, pages[page].icon);
-    screenDraw_icon(GLYPHS, ICON_L, 40.0f, 15.0f, 24.0f, 0, COLOR_WHITE);
-    screenDraw_icon(GLYPHS, ICON_R, 600.0f, 15.0f, 24.0f, 0, COLOR_WHITE);
+int lifetimeStats_getIcon(int shownPage) {
+    return pages[shownPage].icon;
+}
+
+void lifetimeStats_draw(void) {
     drawTable();
-    menuFrame_drawFooter(footer, ARRAY_COUNT(footer));
     if (rowCount != 0) {
         menuFrame_drawHelp(pages[page].columns[column].name, pages[page].columns[column].help, "");
     } else {
-        menuFrame_drawHelp("No Games Yet", "Finish a game, and your team's stats are added here.", "");
-    }
-}
-
-static void updateBackgroundTask(void) {
-    if (isClosing) {
-        removeGraphicsElementFromScene(currentDrawingItem);
-        removeCurrentDrawingItem();
-    }
-}
-
-static void openBackgroundTask(void) {
-    addGraphicsElementToScene(currentDrawingItem, menuFrame_background);
-    currentDrawingItem->func = updateBackgroundTask;
-}
-
-// ---- The screen ----
-
-void lifetimeStatsScreen(void) {
-    switch (step) {
-        case LIFETIME_STEP_ENTER:
-            if (sceneTransition.covered) {
-                step = LIFETIME_STEP_OPEN;
-            }
-            break;
-        case LIFETIME_STEP_OPEN:
-            isClosing = FALSE;
-            openPage(0);
-            menuDraw_init();
-            insertSceneTask(openBackgroundTask, 0x3000);
-            insertSceneTask(drawTask, SCREEN_DRAW_PRIORITY);
-            changeScene(SCENE_TRANSITION_FADE_IN, MENU_SCENE_DURATION);
-            step = LIFETIME_STEP_INPUT;
-            break;
-        case LIFETIME_STEP_INPUT:
-            if (sceneTransition.state == SCENE_TRANSITION_NONE) {
-                updateInput();
-            }
-            break;
-        case LIFETIME_STEP_LEAVE:
-            if (sceneTransition.covered) {
-                isClosing = TRUE;
-                step = LIFETIME_STEP_ENTER;
-                changeScreenVariables(MENU_SCREEN_RECORDS);
-            }
-            break;
+        menuFrame_drawHelp("No Games Yet", "Finish a game with this profile, and the stats of\nyour whole team are added here.", "");
     }
 }

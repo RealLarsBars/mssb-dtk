@@ -4,8 +4,9 @@
 #include "main/mcard/mcard.h"
 #include "main/mcard/mcard_message_box.h"
 #include "main/mods/always_on.h"
-#include "main/mods/career_stats.h"
 #include "main/mods/mod_settings.h"
+#include "main/mods/profiles.h"
+#include "main/mods/save_layout.h"
 #include "main/mods/saved_teams.h"
 #include "main/mods/stat_edits.h"
 #include "main/mods/tournament.h"
@@ -32,6 +33,8 @@ typedef struct ModSave {
     u16 modCount;
     SavedSetup setups[1 + SAVED_PRESETS]; // the current one, then the presets
 } ModSave;
+
+SAVE_CHECK_ROOM(ModSave, SAVE_SETUP_ROOM);
 
 typedef enum LOAD_STEP {
     LOAD_STEP_START,
@@ -109,22 +112,48 @@ static void unpackAll(ModSave* save) {
     mods_loadSettings(settings);
 }
 
+static BOOL loadSetups(const u8* place) {
+    memcpy(&onCard, place, sizeof(onCard));
+    if (onCard.magic != SAVE_MAGIC || onCard.crc != getCrc(&onCard)) {
+        return FALSE;
+    }
+    unpackAll(&onCard);
+    return TRUE;
+}
+
+// If the first Challenge file is empty, a used one of the two that are gone takes its place.
+static void keepOldChallengeFile(SaveImage* image) {
+    u8* isUsed = image->options.challengeSlotUsed;
+    int i;
+
+    for (i = 1; i < SAVE_CHALLENGE_SLOTS_IN_GAME; i++) {
+        if (isUsed[i] && !isUsed[0]) {
+            memcpy(&image->challenge[0].state, &image->challenge[i].state, sizeof(ChallengeState));
+            isUsed[0] = TRUE;
+        }
+        isUsed[i] = FALSE;
+    }
+}
+
+// Before applyLoadedSaveData, which takes the Challenge file.
 static void loadFrom(SaveImage* image) {
-    memcpy(&onCard, image->padding, sizeof(onCard));
-    if (onCard.magic == SAVE_MAGIC && onCard.crc == getCrc(&onCard)) {
-        unpackAll(&onCard);
+    if (loadSetups(&image->padding[SAVE_SETUP_OFFSET])) {
+        profiles_load(image->padding);
+        savedTeams_load(image->padding);
+        tournament_load(image->padding);
+        statEdits_load(image->padding);
+    } else { // of the game without mods, or of a version with three Challenge files
+        loadSetups(&image->padding[OLD_SAVE_MODS_OFFSET]);
+        profiles_loadOldTotals(image->padding);
+        keepOldChallengeFile(image);
     }
     packAll(&onCard);
-    careerStats_load(image);
-    savedTeams_load(image->padding);
-    tournament_load(image->padding);
-    statEdits_load(image->padding);
 }
 
 void modSave_store(SaveImage* save) {
     packAll(&onCard);
-    memcpy(save->padding, &onCard, sizeof(onCard));
-    careerStats_store(save);
+    memcpy(&save->padding[SAVE_SETUP_OFFSET], &onCard, sizeof(onCard));
+    profiles_store(save->padding);
     savedTeams_store(save->padding);
     tournament_store(save->padding);
     statEdits_store(save->padding);
@@ -139,7 +168,7 @@ BOOL modSave_isNeeded(void) {
     if (!modSave_isPossible()) {
         return FALSE;
     }
-    return careerStats_isSaveNeeded() || savedTeams_isSaveNeeded() || tournament_isSaveNeeded() ||
+    return profiles_isSaveNeeded() || savedTeams_isSaveNeeded() || tournament_isSaveNeeded() ||
            statEdits_isSaveNeeded() || memcmp(&current, &onCard, sizeof(current)) != 0;
 }
 
@@ -214,8 +243,8 @@ static void loadTask(void) {
             break;
         }
         if (mcardState.status == MCARD_STATUS_READY && areBlocksWhole(&g_SaveImage)) {
-            applyLoadedSaveData(SAVE_BLOCK_ALL, SAVE_SLOT_ALL);
             loadFrom(&g_SaveImage);
+            applyLoadedSaveData(SAVE_BLOCK_ALL, SAVE_SLOT_ALL);
             finishLoad(TRUE);
         } else {
             finishLoad(FALSE); // a save now would write over a file that may only have been read badly

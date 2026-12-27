@@ -602,6 +602,9 @@ void saveSelect_chooseFile(void) {
     buf[1] = Static_Stats_Tables.controllerInputs[0].newInput;
     buf[2] = Static_Stats_Tables.controllerInputs[0].processedInput;
 
+    if (SAVE_CHALLENGE_SLOTS == 1) { // nothing to move to
+        buf[1] &= ~(PAD_BUTTON_UP | PAD_BUTTON_DOWN);
+    }
     if (buf[1] & PAD_BUTTON_UP) {
         if (--idx < 0) {
             idx = DEMO_VALUE(0, SAVE_CHALLENGE_SLOTS - 1); // the demos stop at the ends of the list
@@ -740,7 +743,9 @@ void saveSelect_chooseFileOption(void) {
         buf[0] = 0;
     }
 
-    if (buf[1] & PAD_BUTTON_A) {
+    if (SAVE_CHALLENGE_SLOTS == 1 && state == FILE_OPTION_COPY && (buf[1] & PAD_BUTTON_A)) {
+        sndFXStartEx(MENU_SFX_DENIED, menuFxVolumes[2], SOUND_PAN_CENTER, 0); // there is no other file to copy to
+    } else if (buf[1] & PAD_BUTTON_A) {
         switch (state) {
         case FILE_OPTION_FIRST:
             saveSelectWork.anim = SAVE_SELECT_ANIM_CLOSE;

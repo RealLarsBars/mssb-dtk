@@ -243,8 +243,22 @@ void mapObject_setVisible(s32 slot, s32 flag) {
     mapObjectAnimsPtr->visible[slot] = flag;
 }
 
+// The scene has rows for the three files of the original game: these belong to the second and the third.
+static void hideMissingFiles(DrawingSceneStruct *node) {
+    static const u8 records[] = {
+        2, 3, 5, 6, 8, 9, 12, 13, 17, 18, 19, 20, 21, 22, 24, 25, 34, 35, 36, 37, 38, 39, 40, 41, 42,
+        43, 44, 45, 46, 47, 48, 49, 51, 52, 54, 55, 57, 58, 60, 61, 64, 65, 67, 68,
+    };
+    s32 i;
+
+    for (i = 0; SAVE_CHALLENGE_SLOTS == 1 && i < ARRAY_COUNT(records); i++) {
+        UI_RECORD_AT((MenuScene*)node, records[i], 0)->flags &= ~UI_FLAG_VISIBLE;
+    }
+}
+
 static inline void setupScene(DrawingSceneStruct *node) {
     addGraphicsElementToScene(node, saveSelectFileRecords);
+    hideMissingFiles(node);
     saveSelect_setFileRecords(node);
 }
 

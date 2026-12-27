@@ -2,12 +2,11 @@
 #include "main/frontend/mb_subfunc.h"
 #include "main/mcard/mcard.h"
 #include "main/mods/mod_settings.h"
+#include "main/mods/save_layout.h"
 #include "main/mods/series.h"
 #include "string.h"
 
-// The part of SaveImage.padding after the saved teams
 #define TOURNAMENT_MAGIC 'CUP1'
-#define TOURNAMENT_OFFSET 0x2800
 
 #define FEWEST_TEAMS 4
 #define MOST_SIMULATED_RUNS 6
@@ -18,6 +17,8 @@ typedef struct TournamentBlock {
     u16 spare;
     Tournament tournament;
 } TournamentBlock;
+
+SAVE_CHECK_ROOM(TournamentBlock, SAVE_TOURNAMENT_ROOM);
 
 Tournament tournament;
 static BOOL isPlaying;
@@ -168,7 +169,7 @@ BOOL tournament_isSaveNeeded(void) {
 }
 
 void tournament_store(u8* padding) {
-    TournamentBlock* block = (TournamentBlock*)&padding[TOURNAMENT_OFFSET];
+    TournamentBlock* block = (TournamentBlock*)&padding[SAVE_TOURNAMENT_OFFSET];
 
     block->magic = TOURNAMENT_MAGIC;
     block->tournament = tournament;
@@ -177,7 +178,7 @@ void tournament_store(u8* padding) {
 }
 
 void tournament_load(u8* padding) {
-    TournamentBlock* block = (TournamentBlock*)&padding[TOURNAMENT_OFFSET];
+    TournamentBlock* block = (TournamentBlock*)&padding[SAVE_TOURNAMENT_OFFSET];
 
     if (block->magic == TOURNAMENT_MAGIC && block->crc == getCrc(block)) {
         tournament = block->tournament;

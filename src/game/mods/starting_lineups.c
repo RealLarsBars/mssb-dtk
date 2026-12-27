@@ -6,12 +6,13 @@
 #include "game/mods/match_mods.h"
 #include "game/replay/replay_inputs.h"
 #include "main/team_management/character_tables.h"
-#include "main/mods/career_stats.h"
 #include "main/mods/character_names.h"
 #include "main/mods/menu_draw.h"
+#include "main/mods/profiles.h"
 #include "main/system/scene_task_list.h"
 #include "main/team_management/roster_data.h"
 #include "main/ui/scene_transition.h"
+#include "string.h"
 
 #define SLIDE_FRAMES 14
 #define SLIDE_DISTANCE 330.0f
@@ -37,6 +38,9 @@
 #define LONE_POSITION_X 262.0f // when nobody has an average yet
 #define AVERAGE_X 281.0f
 #define TEXT_SIZE 10.5f
+#define SMALL_TEXT_SIZE 8.5f
+#define RECORD_Y 82.0f
+#define RECORD_WIDTH 150.0f
 
 static const MenuTextStyle headerText = { 0xFFFFFFFF, 0xFFD27AFF, FALSE, FALSE };
 static const MenuTextStyle numberText = { 0xFFE9A0FF, 0xF2A02CFF, FALSE, TRUE };
@@ -59,15 +63,29 @@ static int getCharacter(int side, int slot) {
     return character < NUM_CHOOSABLE_CHARACTERS ? character : -1;
 }
 
+// The profile of a side's player, or PROFILE_NONE
+static int getProfile(int side) {
+    int team = side ^ g_GameLogic.team0IsHome;
+
+    return g_GameLogic.teamIsCPU[team] ? PROFILE_NONE : profiles_getShownForTeam(g_GameLogic.teamPort[team]);
+}
+
+// The profile's stats of a character, or NULL
+static const CareerStats* getCareer(int side, int character) {
+    int profile = getProfile(side);
+
+    return profile != PROFILE_NONE && character >= 0 ? &profiles[profile].stats[character] : NULL;
+}
+
 static BOOL hasAverages(void) {
     int side;
     int slot;
 
     for (side = 0; side < TEAMS_PER_GAME; side++) {
         for (slot = 1; slot <= PLAYERS_PER_TEAM; slot++) {
-            int character = getCharacter(side, slot);
+            const CareerStats* career = getCareer(side, getCharacter(side, slot));
 
-            if (character >= 0 && careerStats_getAverage(character) >= 0) {
+            if (career != NULL && careerStats_getAverage(career) >= 0) {
                 return TRUE;
             }
         }
@@ -78,7 +96,10 @@ static BOOL hasAverages(void) {
 static void drawPlayer(int side, int slot, f32 x, f32 y) {
     int character = getCharacter(side, slot);
     int position = g_GameLogic.battingOrderAndPositionMapping[side][slot][1];
-    char text[8];
+    const CareerStats* career = getCareer(side, character);
+    int earnedRunAverage = position == FIELDING_POSITION_PITCHER && career != NULL ? careerStats_getEarnedRunAverage(career) : -1;
+    f32 nameY = earnedRunAverage >= 0 ? y - 6.0f : y;
+    char text[16];
 
     if (character < 0) {
         return;
@@ -87,12 +108,17 @@ static void drawPlayer(int side, int slot, f32 x, f32 y) {
     text[1] = '\0';
     menuDraw_text(text, x + NUMBER_X, y, TEXT_SIZE + 1.0f, &numberText, MENU_TEXT_CENTER, 0.0f);
     screenDraw_icon(UI_TAG_GLYPH_SHEETS, PICTURE_FACES + character, x + FACE_X, y, FACE_SIZE, 0, COLOR_WHITE);
-    menuDraw_text(characterNames[character], x + NAME_X, y, TEXT_SIZE, &nameText, MENU_TEXT_LEFT, NAME_WIDTH);
+    menuDraw_text(characterNames[character], x + NAME_X, nameY, TEXT_SIZE, &nameText, MENU_TEXT_LEFT, NAME_WIDTH);
+    if (earnedRunAverage >= 0) {
+        strcpy(text, "ERA ");
+        careerStats_writeHundredths(earnedRunAverage, text + strlen(text));
+        menuDraw_text(text, x + NAME_X, y + 7.0f, SMALL_TEXT_SIZE, &quietText, MENU_TEXT_LEFT, 0.0f);
+    }
     if (position >= 0 && position < PLAYERS_PER_TEAM) {
         menuDraw_text(positionNames[position], x + (isAverageShown ? POSITION_X : LONE_POSITION_X), y, TEXT_SIZE, &numberText, MENU_TEXT_CENTER, 0.0f);
     }
-    if (careerStats_getAverage(character) >= 0) {
-        careerStats_writeAverage(careerStats_getAverage(character), text);
+    if (career != NULL && careerStats_getAverage(career) >= 0) {
+        careerStats_writeAverage(careerStats_getAverage(career), text);
         menuDraw_text(text, x + AVERAGE_X, y, TEXT_SIZE, &quietText, MENU_TEXT_RIGHT, 0.0f);
     }
 }
@@ -100,12 +126,19 @@ static void drawPlayer(int side, int slot, f32 x, f32 y) {
 static void drawSide(int side, f32 x) {
     const LogoInfoStruct* logo = &g_GameLogic.logo[side];
     f32 y = PANEL_Y + MENU_WINDOW_TOP;
+    int profile = getProfile(side);
+    char title[32];
     int slot;
 
+    strcpy(title, side == 0 ? "Visitors" : "Home Team");
+    if (profile != PROFILE_NONE) {
+        strcat(title, " - ");
+        strcat(title, profiles_getName(profile));
+    }
     screenDraw_element(side == 0 ? MATCH_UI_TAG_LOGO_TEAM_0 : MATCH_UI_TAG_LOGO_TEAM_1, teamLogoElements[logo->captain][0],
                        logo->variationID, x + 0.5f * PANEL_WIDTH, LOGO_Y, LOGO_SCALE, LOGO_SCALE, COLOR_WHITE);
     menuDraw_window(x, PANEL_Y, PANEL_WIDTH, PANEL_HEIGHT);
-    menuDraw_text(side == 0 ? "Visitors" : "Home Team", x + NUMBER_X - 5.0f, PANEL_Y + 15.0f, 11.0f, &headerText,
+    menuDraw_text(title, x + NUMBER_X - 5.0f, PANEL_Y + 15.0f, 11.0f, &headerText,
                   MENU_TEXT_LEFT, 0.0f);
     if (isAverageShown) {
         menuDraw_text("AVG", x + AVERAGE_X, PANEL_Y + 15.0f, 10.0f, &headerText, MENU_TEXT_RIGHT, 0.0f);
@@ -116,6 +149,46 @@ static void drawSide(int side, f32 x) {
         }
         drawPlayer(side, slot, x, y + 0.5f * ROW_HEIGHT);
     }
+}
+
+static char* writeNumber(char* text, int number) {
+    if (number >= 10) {
+        text = writeNumber(text, number / 10);
+    }
+    *text++ = '0' + number % 10;
+    *text = '\0';
+    return text;
+}
+
+// All games between the two profiles, like "ALEX leads 3-2". Nothing before the first one.
+static void drawHeadToHead(void) {
+    int visitor = getProfile(0);
+    int home = getProfile(1);
+    const ProfileRecord* record;
+    int most;
+    int fewest;
+    char text[48];
+    char* end;
+
+    if (visitor == PROFILE_NONE || home == PROFILE_NONE) {
+        return;
+    }
+    record = &profiles[visitor].records[home];
+    most = record->wins > record->losses ? record->wins : record->losses;
+    fewest = record->wins + record->losses - most;
+    if (most == 0) {
+        return;
+    }
+    if (most == fewest) {
+        strcpy(text, "All games ");
+    } else {
+        strcpy(text, profiles_getName(record->wins > record->losses ? visitor : home));
+        strcat(text, " leads ");
+    }
+    end = writeNumber(text + strlen(text), most);
+    *end++ = '-';
+    writeNumber(end, fewest);
+    menuDraw_text(text, 320.0f, RECORD_Y, TEXT_SIZE, &nameText, MENU_TEXT_CENTER, RECORD_WIDTH);
 }
 
 static void drawLineups(void) {
@@ -140,6 +213,7 @@ static void drawLineups(void) {
     drawSide(1, PANEL_X + PANEL_PITCH + away);
     if (shownFrames >= SLIDE_FRAMES) {
         screenDraw_icon(MATCH_UI_TAG_TEXT, PICTURE_VS, 320.0f, LOGO_Y, VS_HEIGHT, 0, COLOR_WHITE);
+        drawHeadToHead();
     }
 }
 

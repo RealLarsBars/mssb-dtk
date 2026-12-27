@@ -1,4 +1,4 @@
-#include "menus/mods_menu/lifetime_button.h"
+#include "menus/mods_menu/profiles_button.h"
 #include "main/mods/screen_draw.h"
 #include "main/system/scene_task_list.h"
 #include "main/text/text.h"
@@ -33,7 +33,6 @@ static const OptionList optionLists[] = { { 3, 6 }, { 13, 4 } };
 #define DOT_SIZE 12.0f
 #define NAME_CENTER_X 332.5f
 #define NAME_HEIGHT 24.0f
-#define WORD_SPACE 6
 
 enum {
     PICTURE_BAR = 6,
@@ -46,28 +45,24 @@ enum {
 
 // A piece of a name picture.
 typedef struct NamePiece {
-    u8 picture; // 0: the space between the words
+    u8 picture;
     PicturePart part;
     s8 advance; // to the next piece
+    s8 top;     // where it goes, if that isn't where it is in the picture
+    s8 height;
 } NamePiece;
 
-// "Lifetime Totals", in letters of the other options. There is no L and no f, so they are made from an E and a t.
+// "Profiles", in letters of the other options. There is no P, so it is made from an F and the right side of an o. The r is
+// the start of an n, and the f is a t upside down.
 static const NamePiece name[] = {
-    { PICTURE_EXHIBITION_GAME, { 0, 0, 5, 24 }, 5 },
-    { PICTURE_EXHIBITION_GAME, { 5, 16, 13, 24 }, 7 },
-    { PICTURE_EXHIBITION_GAME, { 37, 0, 42, 24 }, 5 },
-    { PICTURE_EXHIBITION_GAME, { 59, 22, 67, 2 }, 8 }, // upside down
-    { PICTURE_EXHIBITION_GAME, { 143, 0, 154, 24 }, 11 },
-    { PICTURE_EXHIBITION_GAME, { 59, 0, 67, 24 }, 8 },
-    { PICTURE_EXHIBITION_GAME, { 37, 0, 42, 24 }, 5 },
-    { PICTURE_EXHIBITION_GAME, { 127, 0, 143, 24 }, 16 },
-    { PICTURE_EXHIBITION_GAME, { 143, 0, 154, 24 }, 11 },
-    { 0, { 0, 0, 0, 0 }, WORD_SPACE },
-    { PICTURE_TOY_FIELD, { 31, 0, 45, 24 }, 13 },
+    { PICTURE_TOY_FIELD, { 76, 0, 84, 24 }, 8 },
+    { PICTURE_EXHIBITION_GAME, { 78, 9, 82, 18 }, 5, 5, 8 },
+    { PICTURE_EXHIBITION_GAME, { 82, 0, 90, 24 }, 8 },
     { PICTURE_EXHIBITION_GAME, { 71, 0, 83, 24 }, 12 },
-    { PICTURE_EXHIBITION_GAME, { 59, 0, 67, 24 }, 8 },
-    { PICTURE_CHALLENGE, { 55, 0, 67, 24 }, 12 },
+    { PICTURE_EXHIBITION_GAME, { 59, 22, 67, 2 }, 8 }, // upside down
+    { PICTURE_EXHIBITION_GAME, { 37, 0, 42, 24 }, 5 },
     { PICTURE_CHALLENGE, { 67, 0, 73, 24 }, 5 },
+    { PICTURE_EXHIBITION_GAME, { 143, 0, 154, 24 }, 11 },
     { PICTURE_MINIGAMES, { 119, 0, 132, 24 }, 12 },
 };
 
@@ -88,10 +83,12 @@ static void drawName(u32 color) {
         f32 top = isTurned ? part->bottom : part->top;
         f32 height = isTurned ? part->top - part->bottom : part->bottom - part->top;
 
-        if (piece->picture != 0) {
-            screenDraw_picturePart(RECORDS_PICTURES, piece->picture, part, x, BUTTON_Y - 0.5f * NAME_HEIGHT + top,
-                                   part->right - part->left, height, color);
+        if (piece->height != 0) {
+            top = piece->top;
+            height = piece->height;
         }
+        screenDraw_picturePart(RECORDS_PICTURES, piece->picture, part, x, BUTTON_Y - 0.5f * NAME_HEIGHT + top,
+                               part->right - part->left, height, color);
         x += piece->advance;
     }
 }
@@ -128,7 +125,7 @@ static void drawTask(void) {
     if (recordsTask->state == 0) {
         return;
     }
-    if (menuWork->listFirstEntry != RECORDS_OPTION_LIFETIME) {
+    if (menuWork->listFirstEntry != RECORDS_OPTION_PROFILES) {
         selectFrame -= selectFrame > 0;
     } else {
         selectFrame += selectFrame < SELECT_FRAMES;
@@ -138,12 +135,12 @@ static void drawTask(void) {
     }
 }
 
-void lifetimeButton_start(const MenuTableTask* records) {
+void profilesButton_start(const MenuTableTask* records) {
     recordsTask = records;
     selectFrame = 0;
     insertSceneTask(drawTask, SCREEN_DRAW_PRIORITY);
 }
 
-void lifetimeButton_stop(void) {
+void profilesButton_stop(void) {
     recordsTask = NULL;
 }

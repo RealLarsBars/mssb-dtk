@@ -1,9 +1,9 @@
 #ifndef __MODS_CAREER_STATS_H_
 #define __MODS_CAREER_STATS_H_
 
-#include "main/mcard/save.h"
+#include "main/team_management/roster_data.h"
 
-// What every character has done in all finished games, for the teams that people played. It is kept in the save file.
+// What a character has done in all finished games of a player profile (main/mods/profiles.h). It is kept in the save file.
 
 typedef struct CareerStats {
     u16 games;
@@ -63,22 +63,16 @@ typedef struct CareerDetails {
     u16 spare[6];
 } CareerDetails;
 
-extern CareerStats careerStats[NUM_CHOOSABLE_CHARACTERS];
-extern CareerDetails careerDetails[NUM_CHOOSABLE_CHARACTERS];
-
-// Call it after adding a game to the totals.
-void careerStats_noteNewGame(void);
-
-// Whether games were added that aren't in the save file yet.
-BOOL careerStats_isSaveNeeded(void);
-
 // Hits in 1000 at bats, or -1 before the first at bat.
-int careerStats_getAverage(int character);
+int careerStats_getAverage(const CareerStats* career);
+
+// Earned runs for every 9 innings, in hundredths, or -1 before the first out as the pitcher.
+int careerStats_getEarnedRunAverage(const CareerStats* career);
 
 // Writes thousandths like .312 or 1.000.
 void careerStats_writeAverage(int average, char* text);
 
-void careerStats_store(SaveImage* save);
-void careerStats_load(const SaveImage* save);
+// Writes hundredths like 2.45.
+void careerStats_writeHundredths(int value, char* text);
 
 #endif // !__MODS_CAREER_STATS_H_

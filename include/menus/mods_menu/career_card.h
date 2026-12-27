@@ -3,7 +3,8 @@
 
 #include "main/ui/ui_records.h"
 
-// The strip under a character's stat card in character select, with their lifetime batting average.
+// The strip under a character's stat card in character select, with their batting average and ERA in the games of the
+// team's profile.
 
 // The scene is the one of the team panels. The strips follow its stat cards.
 void careerCard_open(MenuScene* scene);

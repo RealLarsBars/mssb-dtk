@@ -50,11 +50,11 @@
 #include "menus/system/menu_camera.h"
 #include "static/menu_control.h"
 #include "menus/options/options_ui.h"
-#include "menus/mods_menu/lifetime_button.h"
+#include "menus/mods_menu/profiles_button.h"
 
 u8 recordsTrophyDebugDrawEnabled;
 u8 recordsMvpDebugDrawEnabled;
-static BOOL opensLifetimeStats; // the screen that comes after this one
+static BOOL opensProfiles; // the screen that comes after this one
 
 // menu_camera.c gives it a Mtx parameter, which no caller passes.
 void menuCamera_snapToPreset(void);
@@ -4362,10 +4362,10 @@ void recordsScreen(void) {
     case RECORDS_SCREEN_RESET:
         resetGameStadiumStateOnExit();
         memset(&menuWorkBuffer, 0, sizeof(menuWorkBuffer));
-        if (menuControlVariables->previousScreen == MENU_SCREEN_LIFETIME_STATS) {
-            menuWork->listFirstEntry = RECORDS_OPTION_LIFETIME;
+        if (menuControlVariables->previousScreen == MENU_SCREEN_PROFILES) {
+            menuWork->listFirstEntry = RECORDS_OPTION_PROFILES;
         }
-        opensLifetimeStats = FALSE;
+        opensProfiles = FALSE;
         menuTables_reset();
         menuControlVariables->currentState = RECORDS_SCREEN_LOAD;
         records_refreshTrophies();
@@ -4404,7 +4404,7 @@ void recordsScreen(void) {
         task = (MenuTableTask *)insertSceneTask(records_updateUITask, 0);
         task->state = 0;
         task->_1E = 0;
-        lifetimeButton_start(task);
+        profilesButton_start(task);
         largeMenuTable_addEntries(recordsLayout, RECORDS_LAYOUT_ROWS);
         largeMenuTable->flags[MENU_REQUEST_INIT][RECORDS_GROUP_ALWAYS] = TRUE;
         largeMenuTable->flags[MENU_REQUEST_INIT][RECORDS_GROUP_MENU] = TRUE;
@@ -4455,7 +4455,7 @@ void recordsScreen(void) {
     case RECORDS_SCREEN_RUN:
         if (item->state == 1) {
             menuNumber.closeRequest = 1;
-            lifetimeButton_stop();
+            profilesButton_stop();
             largeMenuTable->closeRequested = TRUE;
             smallMenuTable->closeRequested = TRUE;
             menuControlVariables->currentState = RECORDS_SCREEN_EXIT;
@@ -4473,7 +4473,7 @@ void recordsScreen(void) {
         }
         menuControlPtr->_34 = 0;
         menuControlVariables->currentState = RECORDS_SCREEN_RESET;
-        changeScreenVariables(opensLifetimeStats ? MENU_SCREEN_LIFETIME_STATS : MENU_SCREEN_MAIN_MENU);
+        changeScreenVariables(opensProfiles ? MENU_SCREEN_PROFILES : MENU_SCREEN_MAIN_MENU);
         menuControlPtr->sceneState = RECORDS_STEP_FIRST;
         break;
     }
@@ -4516,8 +4516,8 @@ void records_menuTask(void) {
         }
 
         if (RECORD_PAD.trg & INPUT_BUTTON_A) {
-            opensLifetimeStats = menuWork->listFirstEntry == RECORDS_OPTION_LIFETIME;
-            menuControlPtr->sceneState = opensLifetimeStats ? RECORDS_MENU_LEAVE : RECORDS_MENU_HIDE;
+            opensProfiles = menuWork->listFirstEntry == RECORDS_OPTION_PROFILES;
+            menuControlPtr->sceneState = opensProfiles ? RECORDS_MENU_LEAVE : RECORDS_MENU_HIDE;
             sndFXStartEx(MENU_SFX_CONFIRM, menuFxVolumes[1], SOUND_PAN_CENTER, 0);
         } else if (RECORD_PAD.trg & INPUT_BUTTON_B) {
             menuControlPtr->sceneState = RECORDS_MENU_LEAVE;
@@ -4743,8 +4743,8 @@ void records_trophyPageTask(void) {
         }
 
         if (RECORD_PAD.trg & INPUT_BUTTON_A) {
-            if (menuWork->listFirstEntry == RECORDS_OPTION_LIFETIME) {
-                opensLifetimeStats = TRUE;
+            if (menuWork->listFirstEntry == RECORDS_OPTION_PROFILES) {
+                opensProfiles = TRUE;
                 menuControlPtr->sceneState = RECORDS_TROPHIES_LEAVE;
             } else if (menuWork->listFirstEntry == RECORDS_OPTION_TROPHIES) {
                 menuControlPtr->sceneState = RECORDS_TROPHIES_CLOSE_POPUP;
@@ -4933,8 +4933,8 @@ void records_superstarPageTask(void) {
         }
 
         if (RECORD_PAD.trg & INPUT_BUTTON_A) {
-            if (menuWork->listFirstEntry == RECORDS_OPTION_LIFETIME) {
-                opensLifetimeStats = TRUE;
+            if (menuWork->listFirstEntry == RECORDS_OPTION_PROFILES) {
+                opensProfiles = TRUE;
                 menuControlPtr->sceneState = RECORDS_SUPERSTARS_LEAVE;
             } else if (menuWork->listFirstEntry == RECORDS_OPTION_TROPHIES) {
                 menuControlPtr->sceneState = RECORDS_SUPERSTARS_CLOSE_POPUP;
@@ -5058,8 +5058,8 @@ void records_toyFieldPageTask(void) {
         }
 
         if (RECORD_PAD.trg & INPUT_BUTTON_A) {
-            if (menuWork->listFirstEntry == RECORDS_OPTION_LIFETIME) {
-                opensLifetimeStats = TRUE;
+            if (menuWork->listFirstEntry == RECORDS_OPTION_PROFILES) {
+                opensProfiles = TRUE;
                 menuControlPtr->sceneState = RECORDS_TOY_FIELD_LEAVE;
             } else if (menuWork->listFirstEntry == RECORDS_OPTION_TOY_FIELD) {
                 menuControlPtr->sceneState = RECORDS_TOY_FIELD_CLOSE_POPUP;
@@ -5218,8 +5218,8 @@ void records_grandPrixMedalPageTask(void) {
         }
         buttons = RECORD_PAD.trg;
         if (buttons & INPUT_BUTTON_A) {
-            if (menuWork->listFirstEntry == RECORDS_OPTION_LIFETIME) {
-                opensLifetimeStats = TRUE;
+            if (menuWork->listFirstEntry == RECORDS_OPTION_PROFILES) {
+                opensProfiles = TRUE;
                 menuControlPtr->sceneState = RECORDS_GRAND_PRIX_LEAVE;
             } else if (menuWork->listFirstEntry == RECORDS_OPTION_MINIGAMES) {
                 menuControlPtr->sceneState = RECORDS_GRAND_PRIX_CLOSE_POPUP;
@@ -5405,8 +5405,8 @@ void records_minigamePageTask(void) {
         }
 
         if (RECORD_PAD.trg & INPUT_BUTTON_A) {
-            if (menuWork->listFirstEntry == RECORDS_OPTION_LIFETIME) {
-                opensLifetimeStats = TRUE;
+            if (menuWork->listFirstEntry == RECORDS_OPTION_PROFILES) {
+                opensProfiles = TRUE;
                 menuControlPtr->sceneState = RECORDS_MINIGAMES_LEAVE;
             } else if (menuWork->listFirstEntry == RECORDS_OPTION_MINIGAMES) {
                 menuControlPtr->sceneState = RECORDS_MINIGAMES_CLOSE_POPUP;
@@ -5592,8 +5592,8 @@ void records_mvpPageTask(void) {
         }
         buttons = RECORD_PAD.trg;
         if (buttons & INPUT_BUTTON_A) {
-            if (menuWork->listFirstEntry == RECORDS_OPTION_LIFETIME) {
-                opensLifetimeStats = TRUE;
+            if (menuWork->listFirstEntry == RECORDS_OPTION_PROFILES) {
+                opensProfiles = TRUE;
                 menuControlPtr->sceneState = RECORDS_MVPS_LEAVE;
             } else if (menuWork->listFirstEntry == RECORDS_OPTION_MVPS) {
                 menuControlPtr->sceneState = RECORDS_MVPS_CLOSE_POPUP;

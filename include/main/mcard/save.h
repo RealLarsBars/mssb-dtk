@@ -3,9 +3,10 @@
 
 #include "game/challenge/challenge_state.h"
 
-#define SAVE_CHALLENGE_SLOTS 3
+#define SAVE_CHALLENGE_SLOTS 1 // the game has 3; the mods save their own things in the place of the other two
+#define SAVE_CHALLENGE_SLOTS_IN_GAME 3 // the tables around the slots keep their places
 /* A slot index that means every Challenge slot, not one (applyLoadedSaveData, storeSaveSlots). */
-#define SAVE_SLOT_ALL SAVE_CHALLENGE_SLOTS
+#define SAVE_SLOT_ALL SAVE_CHALLENGE_SLOTS_IN_GAME
 #define SAVE_CHALLENGE_DIFFICULTIES 4 // rows of the flagsRequired table, and the difficulty values a valid slot can hold
 #define SAVE_MAX_COINS 1000           // the save check rejects coins above this
 /* blockMask bits of the card tasks and mode of applyLoadedSaveData. Value 2 is the Challenge slot block. */
@@ -28,7 +29,7 @@ typedef struct SaveBlockHeader {
 typedef struct SaveOptions {
     /* 0x000 */ E(u8, BOOL) wasMvp[NUM_CHOOSABLE_CHARACTERS]; // one byte per character tracker (characterStaticIndexes trackerIdx)
     /* 0x036 */ u8 practiceLevelCompleted[0x10];
-    /* 0x046 */ u8 challengeSlotUsed[SAVE_CHALLENGE_SLOTS];
+    /* 0x046 */ u8 challengeSlotUsed[SAVE_CHALLENGE_SLOTS_IN_GAME];
     /* 0x049 */ u8 _049[3];
     /* 0x04C */ u8 soundMode;
     /* 0x04D */ u8 enableMusic;
@@ -57,7 +58,7 @@ typedef struct SaveImage {
     /* 0x044 */ SaveBlockHeader header;
     /* 0x048 */ SaveOptions options;
     /* 0x5F8 */ SaveChallengeSlot challenge[SAVE_CHALLENGE_SLOTS];
-    /* 0xD51C */ u8 padding[SAVE_IMAGE_BYTES - 0xD51C];
+    /* 0x4B04 */ u8 padding[SAVE_IMAGE_BYTES - 0x4B04]; // of the mods: main/mods/save_layout.h
 #else // the demos put the Challenge slots before the options and have no block headers
     /* 0x0000 */ u8 _000[0x44];
     /* 0x0044 */ SaveChallengeSlot challenge[SAVE_CHALLENGE_SLOTS];
@@ -72,9 +73,10 @@ typedef struct SaveImage {
 // In-memory copy of the save's Challenge slots and option tables.
 typedef struct SaveMirror {
     /* 0x0000 */ ChallengeState challenge[SAVE_CHALLENGE_SLOTS];
+    /* 0x4508 */ u8 profileRoom[(SAVE_CHALLENGE_SLOTS_IN_GAME - SAVE_CHALLENGE_SLOTS) * sizeof(ChallengeState)]; // main/mods/profiles.h
     /* 0xCF18 */ E(u8, BOOL) wasMvp[NUM_CHOOSABLE_CHARACTERS]; // same bytes as SaveOptions.wasMvp
     /* 0xCF4E */ u8 practiceLevelCompleted[0x10];
-    /* 0xCF5E */ u8 challengeSlotUsed[SAVE_CHALLENGE_SLOTS];
+    /* 0xCF5E */ u8 challengeSlotUsed[SAVE_CHALLENGE_SLOTS_IN_GAME];
     /* 0xCF61 */ u8 _CF61[3];
 } SaveMirror; // size: 0xCF64
 

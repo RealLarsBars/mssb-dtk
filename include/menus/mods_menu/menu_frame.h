@@ -6,7 +6,7 @@
 
 // What every page of the Mods menu has around its rows: the background, the header, the help and the footer.
 
-typedef enum _FOOTER_ICON { FOOTER_ARROWS, FOOTER_A, FOOTER_B, FOOTER_Y, FOOTER_START } FOOTER_ICON;
+typedef enum _FOOTER_ICON { FOOTER_ARROWS, FOOTER_A, FOOTER_B, FOOTER_Y, FOOTER_X, FOOTER_START } FOOTER_ICON;
 
 typedef struct FooterItem {
     FOOTER_ICON icon;

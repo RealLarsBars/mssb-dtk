@@ -2,6 +2,7 @@
 #include "main/frontend/mb_subfunc.h"
 #include "main/mcard/mcard.h"
 #include "main/mods/duplicates.h"
+#include "main/mods/save_layout.h"
 #include "main/team_management/character_tables.h"
 #include "main/team_management/orderchange.h"
 #include "main/team_management/roster_data.h"
@@ -9,9 +10,7 @@
 #include "main/team_management/team_state.h"
 #include "string.h"
 
-// The part of SaveImage.padding after the career stats
 #define TEAMS_MAGIC 'TEAM'
-#define TEAMS_OFFSET 0x2000
 
 #define FEWEST_PLAYERS_LEFT 5 // of a saved team, to still use its batting order
 
@@ -21,6 +20,8 @@ typedef struct TeamsBlock {
     u16 count;
     SavedTeam teams[SAVED_TEAM_COUNT];
 } TeamsBlock;
+
+SAVE_CHECK_ROOM(TeamsBlock, SAVE_TEAMS_ROOM);
 
 SavedTeam savedTeams[SAVED_TEAM_COUNT];
 BOOL savedTeams_isMenuOpen;
@@ -201,7 +202,7 @@ BOOL savedTeams_isSaveNeeded(void) {
 }
 
 void savedTeams_store(u8* padding) {
-    TeamsBlock* block = (TeamsBlock*)&padding[TEAMS_OFFSET];
+    TeamsBlock* block = (TeamsBlock*)&padding[SAVE_TEAMS_OFFSET];
 
     block->magic = TEAMS_MAGIC;
     block->count = SAVED_TEAM_COUNT;
@@ -211,7 +212,7 @@ void savedTeams_store(u8* padding) {
 }
 
 void savedTeams_load(u8* padding) {
-    TeamsBlock* block = (TeamsBlock*)&padding[TEAMS_OFFSET];
+    TeamsBlock* block = (TeamsBlock*)&padding[SAVE_TEAMS_OFFSET];
 
     if (block->magic == TEAMS_MAGIC && block->crc == getCrc(block)) {
         memcpy(savedTeams, block->teams, sizeof(savedTeams));

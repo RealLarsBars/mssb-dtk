@@ -1,5 +1,5 @@
 #include "menus/system/yd_step.h"
-#include "menus/mods_menu/lifetime_stats.h"
+#include "menus/mods_menu/profiles_screen.h"
 #include "menus/mods_menu/mods_menu.h"
 #include "menus/mods_menu/saved_teams_menu.h"
 #include "menus/mods_menu/side_select.h"
@@ -43,7 +43,7 @@ void (*pCurrentScreenControlFunction[])(void) = {
     challengeSaveSelectScreen,
     challengeModeScreen,
     progressiveScanScreen,
-    lifetimeStatsScreen,
+    profilesScreen,
     tournamentScreen,
 };
 

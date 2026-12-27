@@ -1,5 +1,6 @@
 #include "game/mods/hit_log.h"
 #include "game/ball/ball_types.h"
+#include "game/baserunning/runner.h"
 #include "game/batting/batter_types.h"
 #include "game/match_setup/game_logic_types.h"
 #include "game/math/game_math.h"
@@ -12,6 +13,7 @@
 // From the ball's speed in a frame: 60 frames a second, 90 feet for 26.9 units, and 15 mph for 22 feet a second.
 #define TENTHS_OF_MPH (10.0f * 60.0f * (90.0f / 26.9f) * (15.0f / 22.0f))
 #define HARD_HIT_SPEED 950
+#define GRAND_SLAM_RUNS 4
 
 HitLog hitLog[TEAMS_PER_GAME][PLAYERS_PER_TEAM];
 static int lastSpeed;
@@ -42,6 +44,9 @@ void hitLog_endAtBat(int rosterID, int result) {
     if (!mods_isMatch() || g_Batter.isBunting || result == AT_BAT_RESULT_NONE || result == AT_BAT_RESULT_STRIKEOUT ||
         result == AT_BAT_RESULT_WALK || result == AT_BAT_RESULT_HIT_BY_PITCH || result == AT_BAT_RESULT_BUNT) {
         return;
+    }
+    if (result == AT_BAT_RESULT_HOME_RUN && storedInningInfo.rbisWaitingToBeAddedToScoreStored == GRAND_SLAM_RUNS) {
+        log->grandSlams++;
     }
     log->count++;
     log->totalSpeed += lastSpeed;

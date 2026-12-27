@@ -11,6 +11,7 @@ typedef struct HitLog {
     int totalSpeed;
     int topSpeed;
     int longestHomer;
+    int grandSlams;
 } HitLog;
 
 extern HitLog hitLog[TEAMS_PER_GAME][PLAYERS_PER_TEAM];
