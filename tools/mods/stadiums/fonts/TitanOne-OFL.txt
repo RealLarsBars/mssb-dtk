@@ -1,4 +1,6 @@
-Copyright (c) 2011, Rodrigo Fuenzalida (www.rfuenzalida.com|hello@rfuenzalida.com),
+Alfa Slab One: Copyright 2016 The Alfa Slab One Project Authors (http://www.jmsole.cl | info@jmsole.cl),
+with Reserved Font Name "Alfa Slab".
+Titan One: Copyright (c) 2011, Rodrigo Fuenzalida (www.rfuenzalida.com|hello@rfuenzalida.com),
 with Reserved Font Name Titan.
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
