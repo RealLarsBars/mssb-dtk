@@ -25,7 +25,7 @@ const ModPage modPages[MOD_PAGE_COUNT] = {
       MOD_MARIO_STADIUM - MOD_DUPLICATES },
     { "Stadiums", { "Night games, blocks,", "shaking ground and wind." }, BLUE_TITLE, 287, 34, MOD_PAGE_NO_CHARACTER, 0,
       MOD_MARIO_STADIUM, MOD_REPLAYS - MOD_MARIO_STADIUM },
-    { "Extras", { "Replays, intros, ball", "trails and homer distance." }, ORANGE_TITLE, 135, 26, 90, 0, MOD_REPLAYS, MOD_COUNT - MOD_REPLAYS },
+    { "Extras", { "Replays, intros, live", "stats and homer distance." }, ORANGE_TITLE, 135, 26, 90, 0, MOD_REPLAYS, MOD_COUNT - MOD_REPLAYS },
 };
 
 // In the order of MOD. A help text has one or two lines, and each line has to fit the help panel.
@@ -257,6 +257,14 @@ const ModText modTexts[MOD_COUNT] = {
       { "Home runs don't show how far they went.",
         "After a home run, the screen shows how many feet\n"
           "from home plate the ball lands." } },
+    { "Live Stats",
+      { "OFF", "NEW BATTER", "ALWAYS" },
+      { "The batter and the pitcher only have\n"
+          "their pictures on the screen.",
+        "Shows the batter's hits and average and the pitcher's\n"
+          "pitch count for 5 seconds when a new batter comes up.",
+        "Shows the batter's hits and average and the pitcher's\n"
+          "pitch count between all pitches." } },
     { "Intros",
       { "ON", "OFF" },
       { "A stadium tour plays before the game. In key moments,\n"

@@ -3,6 +3,7 @@
 #include "game/hud/match_hud_state.h"
 #include "game/match_setup/match_loading.h"
 #include "game/mods/hot_streaks.h"
+#include "game/mods/live_stats.h"
 #include "game/mods/wind.h"
 #include "game/replay/replay_inputs.h"
 #include "main/mods/screen_draw.h"
@@ -34,6 +35,7 @@
 #define ARROW_EDGE_COLOR 0x14100AFF
 
 static int hudFrame;
+static BOOL hasLiveStats;
 
 static void drawFlames(void) {
     f32 x = g_Batter.batterHand == BATTING_HAND_RIGHT ? HEAD_RIGHTY_X : HEAD_LEFTY_X;
@@ -120,13 +122,17 @@ static void drawHud(void) {
         screenDraw_setAlpha(getHudAlpha());
         drawWind(&wind);
     }
+    if (hasLiveStats) {
+        liveStats_draw(getHudAlpha());
+    }
 }
 
 void mods_showHud(void) {
     Wind wind;
 
     mods_getWind(&wind);
-    if (g_Batter.hotLevel != 0 || wind.mph != 0) {
+    hasLiveStats = liveStats_open();
+    if (g_Batter.hotLevel != 0 || wind.mph != 0 || hasLiveStats) {
         hudFrame = 0;
         insertSceneTask(drawHud, SCREEN_DRAW_PRIORITY);
     }

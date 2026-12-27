@@ -50,7 +50,7 @@ static const u8 choiceCounts[MOD_COUNT] = {
     4, 3, 3,                                                       // Fielding
     2, 7, 2, 2, 4, 2, 2, 2,                                        // Teams
     2, 5, 2, 2,                                                    // Stadiums
-    2, 2, 2, 2,                                                    // Extras
+    2, 2, 2, 3, 2,                                                 // Extras
 };
 
 // The choices that aren't here are 0.
@@ -66,7 +66,7 @@ const u8 modsByAge[MODS_EVER_MADE] = {
     MOD_RANDOM_STATS, MOD_CHEMISTRY, MOD_CAPTAIN_STARS, MOD_MONTY_SPEED, MOD_TOADS, MOD_MARIO_STADIUM,
     MOD_GARDEN_BLOCKS, MOD_CASTLE_SHAKE, MOD_REPLAYS, MOD_BALL_TRAIL,
     MOD_DUPLICATES, MOD_HOT_STREAKS, MOD_WIND, MOD_HOMER_DISTANCE, MOD_INTROS,
-    MOD_SERIES, MOD_TOURNAMENT, MOD_STATS,
+    MOD_SERIES, MOD_TOURNAMENT, MOD_STATS, MOD_LIVE_STATS,
 };
 
 static u8 competitiveSettings[MOD_COUNT];
