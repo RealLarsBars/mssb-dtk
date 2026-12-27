@@ -1,0 +1,45 @@
+#ifndef __GAME_MODS_PARK_SHOW_H_
+#define __GAME_MODS_PARK_SHOW_H_
+
+#include "C3/actor.h"
+#include "C3/control.h"
+#include "Dolphin/vec.h"
+#include "game/stadium/stadium_framework.h"
+#include "mssbTypes.h"
+
+// What the new parks (main/mods/new_parks.h) have in common: a crowd that turns to the camera, hops and does the wave, a
+// scoreboard with the real game, and models that the park moves.
+
+// 1 for a build to test the parks: a hit with Z held goes to where the park does something.
+#define PARK_TEST 0
+
+#define TO_DEGREES 57.29578f
+#define HIDDEN_Y 5000.0f // below the ground, out of every camera's sight
+
+// The place of a model in the park, or of its next copy. NULL: there are no more.
+ActorBone* parkShow_findBone(const char* name, int copy);
+Control* parkShow_findModel(const char* name, int copy);
+
+// From -1 to 1 and back, once in so many frames.
+f32 parkShow_sway(int time, int period);
+
+// Puts a character somewhere, y up, looking toward a point. The model of its throwing arm points straight up, and armAngle is
+// how far that leans forward, in degrees.
+void parkShow_poseFigure(Control* body, Control* arm, const Vec* place, f32 lookX, f32 lookZ, f32 shoulderSide, f32 shoulderHeight,
+                         f32 armAngle);
+
+// How much of its speed the ball keeps in a frame.
+f32 parkShow_getAirFactor(void);
+
+#if PARK_TEST
+// Sends the ball that was just hit to a place in so many frames, if the batter holds Z.
+void parkShow_aimTestHit(f32 x, f32 y, f32 z, int frames);
+#endif
+
+// Part of what the load function of a stadium does. moveModels: called every frame.
+void parkShow_start(void (*moveModels)(StadiumObject* object));
+
+// Goes on by one a frame, and faster while the crowd is excited.
+extern int parkShow_crowdTime;
+
+#endif // !__GAME_MODS_PARK_SHOW_H_

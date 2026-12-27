@@ -44,6 +44,7 @@
 #include "game/stadium/sta_c6.h"
 #include "game/stadium/sta_c2.h"
 #include "game/mods/pinthouse.h"
+#include "game/mods/toolshed.h"
 #include "main/mods/new_parks.h"
 #include "main/ui/ui_records.h"
 #include "HugeAnimStruct.h"
@@ -302,6 +303,8 @@ void setupStadium(int stadiumType, void* stadiumData) {
         stadiumObjectCollision.crowdAlt = NULL;
         if (stadiumType == newParks_getStadium()) {
             stadiumLoadFuncs[stadiumType]((void**)stadiumData);
+        } else if (newParks_isIn(STADIUM_HAMMER_TOOLSHED)) {
+            toolshed_load();
         } else {
             pinthouse_load();
         }

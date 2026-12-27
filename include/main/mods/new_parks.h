@@ -9,7 +9,8 @@
 
 // Go on from the STADIUM_IDs in the menus, and never go in g_d_GameSettings.StadiumID.
 #define STADIUM_PIANTA_PINTHOUSE (STADIUM_ID_TOY_FIELD + 1)
-#define NEW_PARK_COUNT 1
+#define STADIUM_HAMMER_TOOLSHED (STADIUM_ID_TOY_FIELD + 2)
+#define NEW_PARK_COUNT 2
 
 // Plays the next match in a STADIUM_ID or a new park. Mario Stadium is at night with MOD_MARIO_STADIUM.
 void newParks_choose(int stadium);

@@ -6,9 +6,11 @@
 #include "main/mods/mod_settings.h"
 #include "main/team_management/character_tables.h"
 
+// The parks are in the order of their numbers.
 typedef enum _OWN_FILE {
     OWN_FILE_MENU_PICTURES, // the game's own, with those of the new parks in place of the ones for a locked stadium
     OWN_FILE_PIANTA_PINTHOUSE,
+    OWN_FILE_HAMMER_TOOLSHED,
     OWN_FILE_COUNT
 } OWN_FILE;
 
@@ -17,6 +19,7 @@ typedef enum _OWN_FILE {
 static MatchFileDescriptor ownFiles[OWN_FILE_COUNT] = {
     { 0x0000040B, 0, OWN_FILE_MARK + OWN_FILE_MENU_PICTURES, 0 },
     { 0x0000040B, 0, OWN_FILE_MARK + OWN_FILE_PIANTA_PINTHOUSE, 0 },
+    { 0x0000040B, 0, OWN_FILE_MARK + OWN_FILE_HAMMER_TOOLSHED, 0 },
 };
 
 static const MatchFileDescriptor menuPictures = { ASSET_TEX_SKY_AND_STADIUM_BACKGROUND_PANORAMAS };
@@ -52,8 +55,8 @@ void* newParks_getFile(void* record) {
     if (((AssetLoadInstructions*)record)->diskLocation == ((AssetLoadInstructions*)&menuPictures)->diskLocation) {
         return &ownFiles[OWN_FILE_MENU_PICTURES];
     }
-    if (record == &StadiumFiles[STADIUM_ID_MARIO_STADIUM] && newParks_isIn(STADIUM_PIANTA_PINTHOUSE)) {
-        return &ownFiles[OWN_FILE_PIANTA_PINTHOUSE];
+    if (record == &StadiumFiles[STADIUM_ID_MARIO_STADIUM] && newParks_getStadium() > STADIUM_ID_TOY_FIELD) {
+        return &ownFiles[OWN_FILE_PIANTA_PINTHOUSE + newParks_getStadium() - STADIUM_PIANTA_PINTHOUSE];
     }
     return record;
 }
