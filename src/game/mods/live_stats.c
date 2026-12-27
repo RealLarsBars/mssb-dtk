@@ -18,7 +18,7 @@
 #define FADE_IN_FRAMES 40
 #define FADE_OUT_FRAMES 30
 #define SHOWN_FRAMES 340 // for each batter, with MOD_LIVE_STATS_START
-#define MOST_ALPHA 240
+#define MOST_ALPHA 255
 
 // Under the wind in the top right corner, where the scoreboard and the count are on the left: over
 // the stands, and away from the batter, the pitch and the pictures of the players.
