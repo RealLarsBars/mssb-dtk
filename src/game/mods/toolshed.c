@@ -12,7 +12,7 @@
 #include "string.h"
 
 // The arches, from the pole toward center field. toolshed.py has them as arches().
-#define ARCH_COUNT 8
+#define ARCH_COUNT 12
 #define FIRST_SIDE_ARCHES 5 // the wall has a bend after these
 #define ARCH_HALF 1.27f     // of the opening
 #define ARCH_HEIGHT 2.7f
@@ -41,10 +41,14 @@ typedef enum _TRICK_STATE {
 static const VecXZ arches[ARCH_COUNT] = {
     { 55.28f, 62.21f }, { 54.40f, 65.95f }, { 53.51f, 69.68f }, { 52.63f, 73.42f },
     { 51.74f, 77.15f }, { 50.23f, 80.37f }, { 48.09f, 83.08f }, { 45.95f, 85.79f },
+    { 41.52f, 91.41f }, { 39.06f, 94.53f }, { 36.60f, 97.65f }, { 34.13f, 100.78f },
 };
 
 // From the wall to the field, for the two sides.
 static const VecXZ archWays[2] = { { -0.97305f, -0.23061f }, { -0.78488f, -0.61964f } };
+
+// Where the ball gets around the bend, TRICK_BEHIND behind the wall.
+static const VecXZ archBend = { 52.50f, 79.60f };
 
 static u8 trickState;
 static s16 trickFrames;
@@ -504,6 +508,28 @@ static void leaveArch(void) {
     playSoundEffectAtPosition(SFX_WALL_HIT, g_Ball.ballPosition.x, g_Ball.ballPosition.y, g_Ball.ballPosition.z);
 }
 
+// The ball's place on the way behind the wall. share: 0.0 to 1.0. Between arches of both sides it goes around the bend,
+// because the straight way there leads through the field.
+static void moveBehindWall(Vec* ball, f32 fromX, f32 fromZ, f32 toX, f32 toZ, f32 share) {
+    if ((trickIn < FIRST_SIDE_ARCHES) != (trickOut < FIRST_SIDE_ARCHES)) {
+        f32 before = dolsqrtf2((archBend.x - fromX) * (archBend.x - fromX) + (archBend.z - fromZ) * (archBend.z - fromZ));
+        f32 after = dolsqrtf2((toX - archBend.x) * (toX - archBend.x) + (toZ - archBend.z) * (toZ - archBend.z));
+        f32 way = share * (before + after);
+
+        if (way < before) {
+            toX = archBend.x;
+            toZ = archBend.z;
+            share = way / before;
+        } else {
+            fromX = archBend.x;
+            fromZ = archBend.z;
+            share = (way - before) / after;
+        }
+    }
+    ball->x = fromX + (toX - fromX) * share;
+    ball->z = fromZ + (toZ - fromZ) * share;
+}
+
 // Rolls the ball along behind the wall.
 static void moveInside(void) {
     const VecXZ* wayIn = &archWays[trickIn < FIRST_SIDE_ARCHES ? 0 : 1];
@@ -518,13 +544,10 @@ static void moveInside(void) {
         ball->y = trickStart.y + (TRICK_BALL_HEIGHT - trickStart.y) * share;
         ball->z = trickStart.z + (arches[trickIn].z - TRICK_BEHIND * wayIn->z - trickStart.z) * share;
     } else if (trickFrames <= TRICK_FRAMES - TRICK_ROLL_OUT) {
-        f32 fromX = arches[trickIn].x - TRICK_BEHIND * wayIn->x;
-        f32 fromZ = arches[trickIn].z - TRICK_BEHIND * wayIn->z;
-
         share = (f32)(trickFrames - TRICK_LAMP) / (f32)(TRICK_FRAMES - TRICK_ROLL_OUT - TRICK_LAMP);
-        ball->x = fromX + (arches[trickOut].x - TRICK_BEHIND * wayOut->x - fromX) * share;
         ball->y = TRICK_BALL_HEIGHT;
-        ball->z = fromZ + (arches[trickOut].z - TRICK_BEHIND * wayOut->z - fromZ) * share;
+        moveBehindWall(ball, arches[trickIn].x - TRICK_BEHIND * wayIn->x, arches[trickIn].z - TRICK_BEHIND * wayIn->z,
+                       arches[trickOut].x - TRICK_BEHIND * wayOut->x, arches[trickOut].z - TRICK_BEHIND * wayOut->z, share);
     } else {
         f32 out = -TRICK_BEHIND + (TRICK_BEHIND + TRICK_IN_FRONT) * (f32)(trickFrames - TRICK_FRAMES + TRICK_ROLL_OUT) / (f32)TRICK_ROLL_OUT;
 
@@ -609,18 +632,20 @@ void toolshed_updateBall(void) {
 }
 
 #if PARK_TEST
-#define TRICK_TEST_FRAMES 75
+#define TRICK_TEST_FRAMES 80
 #define SPLASH_TEST_FRAMES 190
 
-// Into an arch, into the bay, and so on.
+// Into an arch in right field, into the bay, into an arch in right center, and so on.
 void toolshed_aimTestHit(void) {
     static int count;
 
     if (newParks_isIn(STADIUM_HAMMER_TOOLSHED)) {
+        const VecXZ* arch = &arches[count & 2 ? 9 : 3];
+
         if (count++ & 1) {
             parkShow_aimTestHit(74.0f, 0.0f, 92.0f, SPLASH_TEST_FRAMES);
         } else {
-            parkShow_aimTestHit(arches[3].x, 1.4f, arches[3].z, TRICK_TEST_FRAMES);
+            parkShow_aimTestHit(arch->x, 1.4f, arch->z, TRICK_TEST_FRAMES);
         }
     }
 }

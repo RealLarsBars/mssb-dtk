@@ -38,7 +38,7 @@ LUMBER_TOP = 20 * 0.3048
 BRICK_TOP = 24 * 0.3048
 FOUL_TOP = 1.5
 BRICK = [RIGHT_POLE, RIGHT, BRICK_END]
-LUMBER = [BRICK_END, DEEP, CENTER]
+LUMBER = [BRICK_END, DEEP, CENTER]  # lower, and with a deeper walk on it. Its first side is of bricks too, as at the real park
 PEGBOARD = [CENTER, LEFT_CENTER, LEFT, LEFT_POLE]
 
 # The foul side of the field from the left field pole around home plate to the right field pole.
@@ -47,9 +47,10 @@ FOUL = FOUL_LEFT + [(-x, z) for x, z in reversed(FOUL_LEFT[2:])] + [(51.0, 42.0)
 FENCE = [LEFT_POLE, LEFT, LEFT_CENTER, CENTER, DEEP, BRICK_END, RIGHT, RIGHT_POLE]
 FIELD = Polygon(FOUL + FENCE[-2:0:-1])
 
-# The trick arches, as in src/game/mods/toolshed.c: in the bottom row of the brick wall, in some of its columns.
-COLUMNS = (6, 4)  # of the two sides of the brick wall, from the pole
-ARCH_COLUMNS = ((1, 2, 3, 4, 5), (0, 1, 2))
+# The trick arches, as in src/game/mods/toolshed.c: in the bottom row of the bricks, in some of their columns.
+COLUMNS = (6, 4, 4)  # of the three sides with bricks, from the pole to the corner in right center
+BRICK_SIDES = [(RIGHT_POLE, RIGHT, BRICK_TOP), (RIGHT, BRICK_END, BRICK_TOP), (BRICK_END, DEEP, LUMBER_TOP)]
+ARCH_COLUMNS = ((1, 2, 3, 4, 5), (0, 1, 2), (0, 1, 2, 3))
 ARCH_ROW = BRICK_TOP / 2
 ARCH_DEPTH = 2.2
 
@@ -93,7 +94,7 @@ def block_rows():
 def arches():
     """(middle, the way out, the direction along the wall) of every trick arch, from the pole."""
     out = []
-    for (a, c), columns, picked in zip(zip(BRICK, BRICK[1:]), COLUMNS, ARCH_COLUMNS):
+    for (a, c, _), columns, picked in zip(BRICK_SIDES, COLUMNS, ARCH_COLUMNS):
         a, c = np.array(a), np.array(c)
         along = (c - a) / np.linalg.norm(c - a)
         for k in picked:
@@ -434,9 +435,9 @@ def jet_places():
 def build_walls(b):
     b.part("walls", shadow=True)
     # Everything is laid from right to left, so the field is on the path's left.
-    for (a, c), columns, picked in zip(zip(BRICK, BRICK[1:]), COLUMNS, ARCH_COLUMNS):
+    for (a, c, top), columns, picked in zip(BRICK_SIDES, COLUMNS, ARCH_COLUMNS):
         spots = [tuple(np.array(a) + (np.array(c) - a) * k / columns) for k in range(columns + 1)]
-        b.strip("bricks", (a, c), ARCH_ROW, BRICK_TOP, math.dist(a, c) / columns, dark=(0.94, 1.08), color=WARM)
+        b.strip("bricks", (a, c), ARCH_ROW, top, math.dist(a, c) / columns, dark=(0.94, 1.08), color=WARM)
         for k in range(columns):
             b.strip("arch" if k in picked else "bricks", spots[k:k + 2], 0, ARCH_ROW, math.dist(a, c) / columns, dark=(0.76, 0.94), color=WARM)
     column = math.dist(*BRICK[:2]) / COLUMNS[0]
@@ -468,8 +469,10 @@ def build_walls(b):
     for p in rail:
         b.box("bright_iron", (p[0], BRICK_TOP, p[1]), (0.12, 1.05, 0.12), tile=2)
 
-    # The side of a boiler, with a walk of planks on it.
-    b.strip("plates", LUMBER, 0, LUMBER_TOP, 2 * LUMBER_TOP, dark=(0.8, 1.06), color=WARM)
+    # The side of a boiler beside the lower bricks, with a walk of planks on both.
+    b.strip("plates", LUMBER[1:], 0, LUMBER_TOP, 2 * LUMBER_TOP, dark=(0.8, 1.06), color=WARM)
+    b.strip("rail", offset(LUMBER[:2], -0.07), LUMBER_TOP - 0.5, LUMBER_TOP, 1.7, wrap=(1, 0), dark=(0.95, 1))
+    b.band("iron", offset(LUMBER[:2], -0.07), offset(LUMBER[:2], 0.4), LUMBER_TOP + 0.01, LUMBER_TOP + 0.01, 3)
     b.band("bench", LUMBER, offset(LUMBER, 6.0), LUMBER_TOP, LUMBER_TOP, 4.0, WOOD)
     b.strip("bricks", offset(LUMBER, 6.0)[::-1], 0, LUMBER_TOP, 5.0, dark=(0.6, 0.9))
     for end, back, turn in ((LUMBER[0], offset(LUMBER, 6.0)[0], -1), (LUMBER[-1], offset(LUMBER, 6.0)[-1], 1)):
