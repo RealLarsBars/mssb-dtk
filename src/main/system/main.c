@@ -14,6 +14,7 @@
 #include "main/effects/particle_effects.h"
 #include "main/system/progressive_mode.h"
 #include "main/system/scene_task_run.h"
+#include "main/mods/resume_game.h"
 #include "main/system/controller_init.h"
 #include "main/sound/sound_setup.h"
 #include "main/sound/sound.h"
@@ -377,6 +378,7 @@ void main(void) {
         wakeDrawThread(0);
         drawBufferIndex ^= 1;
         readControllers();
+        resumeGame_update();
         initDrawCallbackList((DrawCallbackNode *)(drawCallbackLists + (drawBufferIndex << 6)), 0x10);
 
 #if VERSION < VERSION_JP // only the demos end after a time

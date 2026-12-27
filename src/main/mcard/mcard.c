@@ -1,4 +1,5 @@
 #include "main/mcard/mcard.h"
+#include "main/mods/card_sector.h"
 #include "main/system/scene_task_list.h"
 #include "Dolphin/os.h"
 #include "Dolphin/card.h"
@@ -285,6 +286,9 @@ static inline McardChannel* mcardChannelAt(s32 offset) {
 }
 
 static inline int mcardProbe(s32 chan) {
+    if (cardSector_isBusy()) {
+        return MCARD_CHECK_BUSY;
+    }
     mcardSetResult(CARDUnmount(chan));
     /* From here on chan holds the byte offset of the channel's entry. */
     mcardSetResult(mcardChannelAt(chan *= sizeof(McardChannel))->probeResult);
@@ -1900,6 +1904,10 @@ void mcardStartProbe(void) {
 
 void mcardInit(void) {
     CARDInit();
+}
+
+void* mcardGetWorkArea(void) {
+    return mcardWorkArea;
 }
 
 void mcardSetResult(s32 result) {

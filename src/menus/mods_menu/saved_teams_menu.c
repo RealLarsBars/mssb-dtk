@@ -32,14 +32,12 @@
 
 #define GLYPHS UI_TAG_GLYPH_SHEETS
 #define PAGE_LAYER 3 // in front of both screens, and behind the memory card's messages
-#define FADE_STEP 32
+#define HINT_FADE_STEP 32
 
 // Pictures and layout elements of GLYPHS
 enum {
     ICON_TEAMS = 30,
     PICTURE_FACES = 153, // + CHAR_ID
-    ELEMENT_BACKGROUND = 301,
-    ELEMENT_BACKGROUND_EDGE = 302,
 };
 
 #define WINDOW_Y 44.0f
@@ -98,7 +96,7 @@ typedef struct SavedTeamsMenu {
     int port;
     int team;
     int row;
-    int alpha;
+    PageFade fade;
     int pickFrames;
     const char* note; // below the help, in orange
 } SavedTeamsMenu;
@@ -122,9 +120,9 @@ static int getEditedTeam(void) {
     return g_TeamManagement.onePlayerEditingTeam != 0;
 }
 
-// Not while saving: this page, the screen behind it and the memory card's messages are too much for the game to draw at once.
 static BOOL isPageShown(void) {
-    return menu.step == TEAMS_STEP_LIST || menu.step == TEAMS_STEP_KEYBOARD;
+    return menu.step == TEAMS_STEP_LIST || menu.step == TEAMS_STEP_KEYBOARD || menu.step == TEAMS_STEP_SAVE ||
+           menu.step == TEAMS_STEP_WAIT_SAVE;
 }
 
 // ---- Drawing ----
@@ -150,7 +148,7 @@ static void drawHints(void) {
     for (team = 0; team < (isLineup ? TEAMS_PER_GAME : 1); team++) {
         BOOL isShown = isHeaderReady && (!isLineup || getPortCount() == TEAMS_PER_GAME || team == getEditedTeam());
 
-        hintAlpha[team] += isShown ? FADE_STEP : -FADE_STEP;
+        hintAlpha[team] += isShown ? HINT_FADE_STEP : -HINT_FADE_STEP;
         hintAlpha[team] = hintAlpha[team] < 0 ? 0 : hintAlpha[team] > 255 ? 255 : hintAlpha[team];
         if (hintAlpha[team] == 0) {
             continue;
@@ -276,15 +274,11 @@ static void drawPage(void) {
     };
     static const FooterItem keyboardFooter[] = { { FOOTER_A, "Type" }, { FOOTER_B, "Delete" }, { FOOTER_START, "Done" } };
 
-    screenDraw_setAlpha(menu.alpha);
-    screenDraw_rect(0.0f, 0.0f, 640.0f, 448.0f, 0x0C1430FF);
-    screenDraw_element(GLYPHS, ELEMENT_BACKGROUND, 0, 0.0f, 0.0f, 1.0f, 1.0f, COLOR_WHITE);
-    screenDraw_element(GLYPHS, ELEMENT_BACKGROUND_EDGE, 0, 0.0f, 0.0f, 1.0f, 1.0f, COLOR_WHITE);
     if (menu.step == TEAMS_STEP_KEYBOARD) {
         menuFrame_drawHeader("Name Your Team", ICON_TEAMS);
         menuKeyboard_draw();
         menuFrame_drawFooter(keyboardFooter, ARRAY_COUNT(keyboardFooter));
-        menuFrame_drawHelp("Name", "Your team is saved under this name.", "");
+        menuFrame_drawHelp("Name", "Your team is saved under this name.\nWithout one, it is called TEAM and its number.", "");
     } else {
         menuFrame_drawHeader(menu.isSaving ? "Save Team" : "Saved Teams", ICON_TEAMS);
         drawList();
@@ -304,9 +298,7 @@ static void drawTask(void) {
     }
     screenDraw_begin(PAGE_LAYER);
     drawHints();
-    menu.alpha += isPageShown() ? FADE_STEP : -FADE_STEP;
-    menu.alpha = menu.alpha < 0 ? 0 : menu.alpha > 255 ? 255 : menu.alpha;
-    if (menu.alpha != 0) {
+    if (menuFrame_drawPage(&menu.fade, isPageShown(), PAGE_LAYER)) {
         drawPage();
     }
 }
@@ -495,10 +487,8 @@ static BOOL updatePage(void) {
         updateName();
         break;
     case TEAMS_STEP_SAVE:
-        if (menu.alpha == 0) {
-            startCardSave();
-            menu.step = TEAMS_STEP_WAIT_SAVE;
-        }
+        startCardSave();
+        menu.step = TEAMS_STEP_WAIT_SAVE;
         break;
     case TEAMS_STEP_WAIT_SAVE:
         updateCardSave();

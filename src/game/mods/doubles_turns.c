@@ -9,12 +9,7 @@
 
 #define NO_BATTER -1
 
-typedef struct BattingTurn {
-    int batterCount; // of the team so far, without the one who is up
-    int batter;      // who is up, or was last: roster ID
-} BattingTurn;
-
-static BattingTurn battingTurns[TEAMS_PER_GAME];
+BattingTurn doublesBattingTurns[TEAMS_PER_GAME];
 static BOOL isBallInOutfield; // the fielder in control is an outfielder
 
 // The jobs in the field of a team with three players or more, in the order that a player gets them.
@@ -24,14 +19,14 @@ void doubles_resetTurns(void) {
     int team;
 
     for (team = 0; team < TEAMS_PER_GAME; team++) {
-        battingTurns[team].batterCount = -1; // the first batter makes it 0
-        battingTurns[team].batter = NO_BATTER;
+        doublesBattingTurns[team].batterCount = -1; // the first batter makes it 0
+        doublesBattingTurns[team].batter = NO_BATTER;
     }
     isBallInOutfield = FALSE;
 }
 
 void doubles_countBatter(void) {
-    BattingTurn* turn = &battingTurns[g_GameLogic.teamBatting];
+    BattingTurn* turn = &doublesBattingTurns[g_GameLogic.teamBatting];
 
     // A batter who is still up after the third out bats first in the next inning. It stays the same player's turn.
     if (g_Stats.replayInd == 0 && turn->batter != g_Batter.rosterID) {
@@ -41,7 +36,7 @@ void doubles_countBatter(void) {
 }
 
 static int getBattingPlayer(int playerCount) {
-    int count = battingTurns[g_GameLogic.teamBatting].batterCount;
+    int count = doublesBattingTurns[g_GameLogic.teamBatting].batterCount;
 
     return count > 0 ? count % playerCount : 0;
 }

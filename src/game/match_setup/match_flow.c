@@ -16,6 +16,7 @@
 #include "main/system/input_types.h"
 #include "main/team_management/character_tables.h"
 #include "main/team_management/roster_data.h"
+#include "main/mods/start_point.h"
 #include "game/match_setup/inning_phase.h"
 #include "game/animation/animation_dispatch.h"
 #include "game/animation/scene_effects.h"
@@ -71,6 +72,7 @@
 #include "game/mods/doubles_turns.h"
 #include "game/mods/hot_streaks.h"
 #include "game/mods/match_mods.h"
+#include "game/mods/match_resume.h"
 #include "game/mods/match_start.h"
 #include "game/mods/walk_off.h"
 #include "game/mods/wind.h"
@@ -248,6 +250,7 @@ void initializeGame(void) {
     series_startGame();
     initRosterForMatch();
     mods_changeRosterStats();
+    matchResume_setStats();
     g_GameLogic.currentBatterPerTeam[0] = 1;
     g_GameLogic.currentBatterPerTeam[1] = 1;
     g_GameLogic.TeamStars[0] = Static_Stats_Tables.startingChemStars[0];
@@ -363,8 +366,11 @@ void gameStartMovie_update(void) {
             startChallengeModeMatch();
         }
         matchStart_setInning();
+        matchResume_setInning();
+        startPoint_fieldingTeam = g_GameLogic.teamFielding;
         initNewInning();
         matchStart_setBases();
+        matchResume_setPlay();
         g_GameLogic.framesInGameStatusStep = 0;
         g_GameLogic.gameStatusStep = GAME_START_MOVIE_STEP_LOAD_LINEUP_MODELS;
         changeScene(US_JP_DEMO(SCENE_TRANSITION_LOADING_IN, SCENE_TRANSITION_LOADING_IN, SCENE_TRANSITION_FADE_IN), 6);
@@ -653,6 +659,7 @@ void newPitch(void) {
         sound_crowd_EffectsStruct.musicFadeState = 2;
         sound_crowd_EffectsStruct.musicFadeFrames = 0x78;
     }
+    matchResume_keep();
 }
 
 // .text:0x0005EFEC size:0x168 mapped:0x8069E080
@@ -1161,6 +1168,7 @@ void settingGameStatus(void) {
                 }
             }
         }
+        matchResume_end();
         endOfGameStats_MVP();
         mods_addGameToCareers();
         series_endGame(StatsScreenScores.winnerSlot);

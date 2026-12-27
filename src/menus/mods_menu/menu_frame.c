@@ -20,7 +20,11 @@ enum {
     ELEMENT_HEADER_BAR = 0xE8,
     ELEMENT_FOOTER = 0xEA,
     ELEMENT_RULES_PANEL = 0x10D,
+    ELEMENT_BACKGROUND = 301,
+    ELEMENT_BACKGROUND_EDGE = 302,
 };
+
+#define PAGE_FADE_STEP 64
 
 #define PANEL_X 60.0f
 #define PANEL_ELEMENT_HEIGHT 130.0f
@@ -46,6 +50,30 @@ UIRecordDescriptor menuFrame_background[] = {
     UI_DESC(302, UI_DESC_PLAYING, 21, UI_NO_PARENT, UI_TAG_GLYPH_SHEETS, 0),
     { UI_DESC_END },
 };
+
+BOOL menuFrame_drawPage(PageFade* fade, BOOL isOpen, int layer) {
+    if (fade->isCovering) {
+        uncoverSprites();
+        fade->contents += isOpen ? PAGE_FADE_STEP : -PAGE_FADE_STEP;
+        fade->contents = fade->contents < 0 ? 0 : fade->contents > 255 ? 255 : fade->contents;
+    } else {
+        fade->background += isOpen ? PAGE_FADE_STEP : -PAGE_FADE_STEP;
+        fade->background = fade->background < 0 ? 0 : fade->background > 255 ? 255 : fade->background;
+    }
+    fade->isCovering = fade->background == 255 && (isOpen || fade->contents != 0);
+    if (fade->isCovering) {
+        coverNextSprites(layer);
+    }
+    if (fade->background == 0) {
+        return FALSE;
+    }
+    screenDraw_setAlpha(fade->background);
+    screenDraw_rect(0.0f, 0.0f, 640.0f, 448.0f, 0x0C1430FF);
+    screenDraw_element(GLYPHS, ELEMENT_BACKGROUND, 0, 0.0f, 0.0f, 1.0f, 1.0f, COLOR_WHITE);
+    screenDraw_element(GLYPHS, ELEMENT_BACKGROUND_EDGE, 0, 0.0f, 0.0f, 1.0f, 1.0f, COLOR_WHITE);
+    screenDraw_setAlpha(fade->contents);
+    return fade->contents != 0;
+}
 
 char* menuFrame_append(char* end, const char* text) {
     while (*text != '\0') {

@@ -1,3 +1,4 @@
+#include "main/mods/start_point.h"
 #include "main/model/model.h"
 #include "main/ui/ui_records.h"
 #include "Dolphin/os.h"
@@ -3901,7 +3902,7 @@ void lineupModelLoadTask(void) {
         node->step = LINEUP_MODEL_LOAD_CHARACTERS;
         break;
     case LINEUP_MODEL_LOAD_CHARACTERS:
-        if (loadLineupCharacters(g_d_GameSettings.home_AwaySetting ^ 1) != FALSE) {
+        if (loadLineupCharacters(startPoint_fieldingTeam) != FALSE) {
             node->step = LINEUP_MODEL_LOAD_START_BALLS;
         }
         break;

@@ -9,6 +9,8 @@ typedef struct Wind {
     f32 towardsZ;
 } Wind;
 
+extern u16 windSeed; // all of the game's wind comes from it
+
 // Picks new wind for the game. Each inning of it has its own.
 void mods_startWind(void);
 

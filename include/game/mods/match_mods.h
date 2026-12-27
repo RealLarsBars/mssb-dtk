@@ -18,6 +18,7 @@ void mods_setStartingStars(void);
 void mods_placeExtraInningRunner(void);
 
 // Whether this player is on base only because the rule put them there. They have no chemistry with the batter.
+extern s8 placedRunner; // the roster ID of the extra innings' runner, or -1
 BOOL mods_isPlacedRunner(int rosterID);
 
 // Called when the next batter is up. A placed runner who bats is a normal player again.

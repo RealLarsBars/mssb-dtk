@@ -100,6 +100,39 @@ SpriteVertex spriteFullScreenQuad[4] = {
 
 /* ---- helpers ---- */
 
+// ---- For the pages of the mods, which cover a whole screen of the game ----
+
+#define NO_SPRITE_COVER SPRITE_LAYER_COUNT
+#define SPRITE_STATE_SIZE 256 // more than all the state changes in front of one sprite take
+static s32 spriteCover = NO_SPRITE_COVER; // layers from here on stay out of this frame
+static s32 nextSpriteCover = NO_SPRITE_COVER;
+
+void coverNextSprites(s32 layer) {
+    nextSpriteCover = layer;
+}
+
+void uncoverSprites(void) {
+    spriteCover = NO_SPRITE_COVER;
+}
+
+// A sprite that doesn't fit in the buffer any more is left out. The original game stops with "SPRITE BUFFER OVERFLOW".
+static BOOL hasRoomForSprite(s32 count) {
+    s32 size = count * sizeof(SpriteVertex) + SPRITE_STATE_SIZE;
+    s32 room = 0;
+    s32 i;
+
+    if (currentSpriteList->end - currentSpriteList->pDisplayListData >= size) {
+        return TRUE;
+    }
+    for (i = 0; i < spriteLayerCount; i++) {
+        if (i != currentSpriteLayer) {
+            room += activeSpriteLists[i].length - ((activeSpriteLists[i].pDisplayListData - activeSpriteLists[i].begin + 31) & ~31);
+        }
+    }
+    // AllocateSprite takes at least spriteReallocGranularity at a time: once for the state and once for the corners.
+    return room >= size + 2 * spriteReallocGranularity;
+}
+
 /* The BP command that sets the z mode. */
 #define Z_MODE_REG(compareEnable, func, updateEnable) \
     ((compareEnable) | ((func) << 1) | ((updateEnable) << 4) | (GX_BP_REG_ZMODE << 24))
@@ -204,6 +237,8 @@ void flushSpriteLayers(void) {
     s32 i;
     u32 len;
 
+    spriteCover = nextSpriteCover;
+    nextSpriteCover = NO_SPRITE_COVER;
     if (currentSpriteList != NULL) {
         currentSpriteList = activeSpriteLists;
         for (i = 0; i < spriteLayerCount; i++) {
@@ -553,6 +588,9 @@ void DrawSprite(u32 prim, void* verts, s32 count, void* tex, u32 width, u32 heig
     u16 n;
     s32 size;
 
+    if (currentSpriteLayer >= spriteCover || !hasRoomForSprite(count)) {
+        return;
+    }
     dirty = FALSE;
     if (tex != NULL) {
         __GDCurrentDL = currentSpriteList;
