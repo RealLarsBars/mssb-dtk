@@ -24,7 +24,7 @@ from build_menu_font import ABOVE, CAPITAL_HEIGHT, CHARACTERS, GAP, MARGIN, Pict
 from stadium_file import CMPR, encode_cmpr  # noqa: E402
 
 NAME = "Pianta Pinthouse"
-DESCRIPTION = ["A beachside beer hall with", "a giant spinning coaster."]
+DESCRIPTION = ["A beachside beer hall with", "two spinning coasters."]
 
 THUMBNAIL, TITLE, TEXT, VIEW, VIEW_NAME = 116, 117, 118, 119, 121  # the locked ones
 SPACE = 6  # in the menu font

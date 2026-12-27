@@ -98,9 +98,12 @@ def encode_ci8(img):
         for v in share:
             mask = levels == v
             n = 1 if (v == 0 and not solid) else 12 if v in edge else budget
-            q = Image.fromarray(rgb[mask][None]).quantize(n, Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
+            # Each color counts by the root of its pixels, so that small things such as lamps keep theirs.
+            found, where, counts = np.unique(rgb[mask], axis=0, return_inverse=True, return_counts=True)
+            shares = np.ceil(np.sqrt(counts)).astype(int)
+            q = Image.fromarray(np.repeat(found, shares, axis=0)[None]).quantize(n, Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
             colors = np.array(q.getpalette()).reshape(-1, 3)[:n]
-            index[mask] = np.asarray(q)[0] + len(palette)
+            index[mask] = np.asarray(q)[0][np.cumsum(shares) - 1][where.ravel()] + len(palette)
             if solid:
                 palette += rgb565(colors).tolist()
             elif v == 7:
@@ -112,8 +115,28 @@ def encode_ci8(img):
     return tiles, struct.pack(">%dH" % len(palette), *[int(v) for v in palette]), RGB565 if solid else RGB5A3, len(palette)
 
 
-def write_textures(images):
-    """images: a list of (picture, format, mipmaps)."""
+def encode_together(images):
+    """encode_ci8 for pictures of one width that share their colors."""
+    whole = Image.new("RGBA", (images[0].width, sum(img.height for img in images)))
+    y = 0
+    for img in images:
+        whole.paste(img, (0, y))
+        y += img.height
+    data, tlut, tlut_format, entries = encode_ci8(whole)
+    # pinthouse.c counts on this: color 0 is clear, and the others are not.
+    colors = struct.unpack(">%dH" % entries, tlut)
+    assert colors[0] >> 12 == 0 and all(v >> 15 for v in colors[1:])
+    out, at = [], 0
+    for img in images:
+        size = img.width * img.height
+        out.append((data[at:at + size], tlut, tlut_format, entries))
+        at += size
+    return out
+
+
+def write_textures(images, together=0):
+    """images: a list of (picture, format, mipmaps). The first ones, as many as together says, share their colors."""
+    shared = encode_together([img for img, _, _ in images[:together]]) if together else []
     out = bytearray(struct.pack(">HH", len(images), 0) + bytes(32 * len(images)))
     for i, (img, fmt, mipmaps) in enumerate(images):
         w, h = img.size
@@ -128,7 +151,7 @@ def write_textures(images):
                 img = img.resize((img.width // 2, img.height // 2), Image.BOX)
                 levels += 1
         else:
-            data, tlut, tlut_format, entries = encode_ci8(img)
+            data, tlut, tlut_format, entries = shared[i] if i < together else encode_ci8(img)
             out += data
             tlut_at = align(out)
             out += tlut
@@ -144,8 +167,10 @@ def write_textures(images):
 def write_layout(part, texture_ids):
     """One model, and where its middle is."""
     vertices = [v for group in part.groups.values() for v in group]
+    if part.turning:
+        vertices = [((x + turn, y, z + turn), None, None) for (x, y, z), _, _ in vertices for turn in (-part.turning, part.turning)]
     points = np.array([v[0] for v in vertices], float) * (1, -1, 1)
-    middle = np.round((points.min(0) + points.max(0)) / 2, 3)
+    middle = np.round((points.min(0) + points.max(0)) / 2, 3) if part.origin is None else np.array(part.origin, float) * (1, -1, 1)
     reach = np.abs(points - middle).max(0)
     frac = min(12, int(math.floor(math.log2(32767 / max(reach.max(), 0.01)))))
     tables = [{}, {}, {}]
@@ -155,8 +180,17 @@ def write_layout(part, texture_ids):
     lists = []
     for (tex, wrap_s, wrap_t), group in part.groups.items():
         corners = []
-        for p, uv, c in group:
-            q = tuple(int(round((v - m) * (1 << frac))) for v, m in zip((p[0], -p[1], p[2]), middle))
+        places = [tuple(int(round((v - m) * (1 << frac))) for v, m in zip((p[0], -p[1], p[2]), middle)) for p, _, _ in group]
+        for i, (q, (_, uv, c)) in enumerate(zip(places, group)):
+            if part.turning:
+                # The game moves these: four of their own for each shape, first the two on the left.
+                q = (i // 6, q)
+                if i % 6 == 0:
+                    four = sorted({(i // 6, p) for p in places[i:i + 6]}, key=lambda v: v[1][0])
+                    assert len(four) == 4 and four[0][1][0] == four[1][1][0] < four[2][1][0] == four[3][1][0]
+                    for v in four:
+                        index(0, (tex, *v))
+                q = (tex, *q)
             corners.append((index(0, q), index(1, c), index(2, (round(float(uv[0]), 5), round(float(uv[1]), 5)))))
         quads, triangles, i = [], [], 0
         while i < len(corners):
@@ -171,16 +205,19 @@ def write_layout(part, texture_ids):
             else:
                 triangles += t
                 i += 3
-        commands = bytearray()
+        commands = []
         for op, run, size in ((0x80, quads, 4), (0x90, triangles, 3)):
             most = 65535 // size * size
-            for k in range(0, len(run), most):
-                piece = run[k:k + most]
-                commands += struct.pack(">BH", op, len(piece)) + b"".join(struct.pack(">3H", *v) for v in piece)
-        align(commands)
-        lists.append((wrap_s << 16 | wrap_t << 20, texture_ids[tex], bytes(commands)))
+            commands += [(op, run[k:k + most]) for k in range(0, len(run), most)]
+        lists.append((wrap_s << 16 | wrap_t << 20, texture_ids[tex], commands))
     positions, colors, uvs = (list(t) for t in tables)
+    if part.turning:
+        positions = [p[2] for p in positions]
     assert max(map(len, tables)) < 65536
+    # Short tables get along with one byte for each number.
+    small = [len(t) <= 256 for t in tables[1:]]
+    corner = struct.Struct(">H" + "".join("B" if s else "H" for s in small))
+    kinds = 3 << 2 | (2 if small[0] else 3) << 6 | (2 if small[1] else 3) << 10
     out = bytearray(0x34)
 
     def block(header_size):
@@ -209,12 +246,14 @@ def write_layout(part, texture_ids):
     states = []
     for k, (wrap, tex, commands) in enumerate(lists):
         at = align(out)
-        out += commands
+        for op, run in commands:
+            out += struct.pack(">BH", op, len(run)) + b"".join(corner.pack(*v) for v in run)
+        size = align(out) - at
         texture = 0x11 << 24 | wrap | tex  # 0x11: linear filters
         if k == 0:
-            states += [(1, texture, 0, 0), (3, 1, 0, 0), (2, 0xCCC, at, len(commands))]
+            states += [(1, texture, 0, 0), (3, 1, 0, 0), (2, kinds, at, size)]
         else:
-            states.append((1, texture, at, len(commands)))
+            states.append((1, texture, at, size))
     for k, (kind, setting, at, size) in enumerate(states):
         struct.pack_into(">BBBBIII", out, states_at + 16 * k, kind, 0, 0, 0, setting, at, size)
     struct.pack_into(">IIH", out, display_at, first, states_at, len(states))
@@ -225,7 +264,7 @@ def write_layout(part, texture_ids):
 
 
 def write_models(parts, texture_ids):
-    """A layout with one bone for each model, and the palette with the models."""
+    """A layout with one bone for each place where a model stands, and the palette with the models."""
     layouts = [write_layout(p, texture_ids) for p in parts]
     geometry = bytearray(0x14 + 8 * len(parts))
     struct.pack_into(">5I", geometry, 0, 0x005BBC61, 0, 0, len(parts), 0x14)
@@ -238,16 +277,18 @@ def write_models(parts, texture_ids):
         geometry += part.name.encode() + b"\0"
     align(geometry)
 
-    bones = len(parts)
+    places = [(i, np.array(p, float) * (1, -1, 1)) for i, part in enumerate(parts) for p in part.copies]
+    places = [(i, middle) for i, (part, (_, middle)) in enumerate(zip(parts, layouts)) if not part.copies] + places
+    bones = len(places)
     controls = 0x20 + 28 * bones
     layout = bytearray(controls + 0x34 * bones)
     struct.pack_into(">IHHIIIHHII", layout, 0, 0x007B7960, 0, bones, 0, 0x20, 0, 0xFFFF, 0, 0, 0)
-    for i, (part, (_, middle)) in enumerate(zip(parts, layouts)):
+    for i, (model, place) in enumerate(places):
         at = controls + 0x34 * i
         # The bones are a plain list of siblings: previous, next, parent, children.
         links = (0x20 + 28 * (i - 1) if i else 0, 0x20 + 28 * (i + 1) if i + 1 < bones else 0, 0, 0)
-        struct.pack_into(">I4IHHBBH", layout, 0x20 + 28 * i, at, *links, i, i, 1, 0, 8 if part.shadow else 0)
-        struct.pack_into(">B3x3f4f3f", layout, at, 8, 1, 1, 1, 0, 0, 0, 0, *middle)
+        struct.pack_into(">I4IHHBBH", layout, 0x20 + 28 * i, at, *links, model, i, 1, 0, 8 if parts[model].shadow else 0)
+        struct.pack_into(">B3x3f4f3f", layout, at, 8, 1, 1, 1, 0, 0, 0, 0, *place)
     align(layout)
     return bytes(layout), bytes(geometry)
 
@@ -312,16 +353,17 @@ def touches(p, x, z):
     return True
 
 
-def write_stadium(parts, images, collision, sun_textures):
-    """images: name -> (picture, format, mipmaps). sun_textures: the block of another stadium file."""
-    used = []
+def write_stadium(parts, images, collision, sun_textures, first=(), together=0):
+    """images: name -> (picture, format, mipmaps). sun_textures: the block of another stadium file.
+    first: names of the pictures that come first in the file. As many of them as together says share their colors."""
+    used = list(first)
     for part in parts:
         used += [k[0] for k in part.groups if k[0] not in used]
     ids = {name: i for i, name in enumerate(used)}
     layout, geometry = write_models([p for p in parts if not p.sky], ids)
     sky_layout, sky_geometry = write_models([p for p in parts if p.sky], ids)
     blocks = {0x00: layout, 0x04: sky_layout, 0x08: collision.write(), 0x0C: geometry, 0x10: sky_geometry,
-              0x14: write_textures([images[n] for n in used]), 0x28: sun_textures}
+              0x14: write_textures([images[n] for n in used], together), 0x28: sun_textures}
     out = bytearray(HEADER_SIZE)
     for at, block in blocks.items():
         struct.pack_into(">I", out, at, align(out))

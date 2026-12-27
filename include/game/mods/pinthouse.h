@@ -10,8 +10,8 @@
 // What the load function of a stadium does.
 void pinthouse_load(void);
 
-// The coaster in center field turns. It makes a fielder who runs on it faster or slower, more so near its edge, and
-// leaves one who stands on it alone.
+// The two coasters in the outfield gaps turn while the ball is live, and carry the fielders on them along: who runs with
+// the turn is faster, who runs against it is slower, and the edge is faster than the middle.
 void pinthouse_moveFielders(void);
 
 // Whether a point is on the Green Monster, which is too high for a wall jump. Kongs can still climb it.
@@ -21,7 +21,11 @@ BOOL pinthouse_isMonster(const Vec* point);
 // bullpens is about to catch the ball and throw it back.
 BOOL pinthouse_keepsHomeRun(BOOL hasLanded);
 
-// The Pianta with the ball waits for somebody to be on first base, and then throws it there. Every frame of the ball.
+// Called when the bat has hit the ball. Does something only in a build with ROWDY_TEST.
+void pinthouse_aimTestHit(void);
+
+// The Pianta with the ball waits for somebody to be on first base, and then throws it there. The coasters turn a ball that
+// rolls or bounces on them. Every frame of the ball.
 void pinthouse_updateBall(void);
 
 #endif // !__GAME_MODS_PINTHOUSE_H_

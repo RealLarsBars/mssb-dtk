@@ -10,7 +10,7 @@ from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import unary_union
 
 from mesh import Builder, offset, resample
-from pinthouse_textures import own_textures
+from pinthouse_textures import DIGIT_HEIGHT, SCOREBOARD, own_textures
 from stadium_file import CI8, CMPR, DIRT, FOUL as FOUL_SIDE, FOUL_LINE, GRASS, STRUCTURE, UNCLIMBABLE, WALL, Collision
 
 FT = 0.3048 * 0.85  # one foot of the real park
@@ -47,8 +47,14 @@ MUG = (-7.0, 122.0)
 PIANTA = (-32.0, 116.0)
 
 BASE = 19.4  # x and z of first base
-COASTER = (-2.0, 74.0)
-COASTER_RADIUS = 9.0
+COASTERS = [(-19.0, 76.0), (19.0, 76.0)]  # in the gaps between the outfielders
+COASTER_RADIUS, COASTER_TOP = 11.0, 0.05
+MOUND_RADIUS = 2.75
+MOUND = [(MOUND_RADIUS, 0.0), (2.0, 0.15), (1.3, 0.22), (0.0, 0.22)]  # radius and height, as in the original parks
+SINK = 0.02  # how far the field is drawn under the floor that players stand on, so that no foot goes through it
+
+HOME_RADIUS, CORNER_RADIUS = 4.0, 3.6
+BASES = [(0.0, 0.0), (BASE, BASE), (0.0, 2 * BASE), (-BASE, BASE)]
 
 FOAM = (330, 318, 290)  # over 255, so that foam stays bright in the shade
 WOOD, AMBER, PLASTER = (255, 226, 190), (255, 214, 160), (318, 298, 262)
@@ -61,20 +67,30 @@ def corner_paths():
     return [FOUL[-2], RIGHT_POLE, RIGHT, end], [LEFT_POLE, FOUL[1]]
 
 
-def crowd_textures(game):
-    """Rows of cheering Piantas with their mugs, put together from the game's own crowd pictures."""
-    sheet = game("mario_stadium", 2)
-    pink = sheet.crop((0, 64, 58, 126)), sheet.crop((194, 192, 256, 254))
-    blue = sheet.crop((134, 62, 186, 126)), sheet.crop((62, 192, 128, 254))
-    small = [sheet.crop(b) for b in ((0, 0, 32, 64), (128, 0, 160, 64), (96, 0, 128, 64), (66, 64, 94, 126))]
+FAN_SHEET = (256, 320)
+# Who stands where in the three pictures of fans, as in crowdRows in src/game/mods/pinthouse.c: (left edge, kind).
+# Each picture has four places: three Piantas, and two small fans together.
+PINK, BLUE, YELLOW, SMALL = 0, 1, 2, 3  # the small ones are 3 to 6
+CROWD_ROWS = [
+    [(0, PINK), (64, BLUE), (128, YELLOW), (192, SMALL), (224, SMALL + 1)],
+    [(0, PINK), (64, BLUE), (128, YELLOW), (192, SMALL + 2), (224, SMALL + 3)],
+    [(0, PINK), (64, BLUE), (128, YELLOW), (192, SMALL + 1), (224, SMALL)],
+]
+CROWD_PLACES = 4
+FAN_SPACING = 0.62  # of their height
 
-    def recolor(img, order, gain):
+
+def crowd_textures(game):
+    """The Piantas and others with their mugs: four pictures of each, which the game puts together into moving fans.
+    They come from the game's own crowd. Gives the pictures of the fans as they are at first, and the sheet with all of them."""
+    source = game("mario_stadium", 3)
+
+    def yellow(img):
         a = np.asarray(img).astype(float)
         skirt = (a[..., 1] > a[..., 0] * 1.15) & (a[..., 1] > a[..., 2] * 1.15)
-        b = np.clip(a[..., order] * gain, 0, 255)
-        b[skirt] = a[skirt][:, :3]
-        return Image.fromarray(np.dstack([b, a[..., 3]]).astype(np.uint8))
-    yellow = [recolor(i, [0, 0, 1], (1.2, 1.04, 0.42)) for i in pink]
+        out = np.clip(a[..., [0, 0, 1]] * (1.2, 1.04, 0.42), 0, 255)
+        out[skirt] = a[skirt][:, :3]
+        return Image.fromarray(np.dstack([out, a[..., 3]]).astype(np.uint8))
     beer = Image.new("RGBA", (13, 15))
     px = beer.load()
     for y in range(15):
@@ -85,22 +101,34 @@ def crowd_textures(game):
                 px[x, y] = (255, 252, 240, 255)
             elif x >= 9 and y in (6, 11) and x < 12 or x == 12 and 6 < y < 11:
                 px[x, y] = (110, 60, 16, 255)
+
+    def with_beer(img):
+        """Puts a mug in the hand on the right, which is the highest thing at that side."""
+        a = np.asarray(img)
+        side = a[:, 50:, 3] > 128
+        rows = np.flatnonzero(side.any(1))
+        top = int(rows[0]) if len(rows) else 20
+        img.alpha_composite(beer, (min(51, 50 + int(np.flatnonzero(side[top]).mean()) - 5), max(0, top - 7)))
+        return img
+    sheet = Image.new("RGBA", FAN_SHEET)
+    for frame in range(4):
+        cells = [source.crop((x, 256 + 64 * frame, x + 64, 320 + 64 * frame)) for x in (0, 128)]
+        for kind, fan in ((PINK, cells[0]), (BLUE, cells[1]), (YELLOW, yellow(cells[0]))):
+            sheet.paste(with_beer(fan.copy()), (64 * frame, 64 * kind))
+        # A Shy Guy, two Toads and a Noki.
+        for i, (column, row) in enumerate(((0, 0), (3, 0), (6, 0), (2, 4))):
+            fan = source.crop((32 * column, 64 * (row + frame), 32 * column + 32, 64 * (row + frame) + 64))
+            sheet.paste(fan, (128 * (i % 2) + 32 * frame, 192 + 64 * (i // 2)))
     out = {}
-    lines = (("p", "s", "b", "y", "p", "b"), ("b", "p", "s", "y", "b", "p"), ("y", "b", "p", "s", "p", "b"))
-    for n, line in enumerate(lines):
-        rng = random.Random(n)
+    for n, row in enumerate(CROWD_ROWS):
         img = Image.new("RGBA", (256, 64))
-        for i, kind in enumerate(line):
-            fan = {"p": pink, "b": blue, "y": yellow}.get(kind)
-            fan = rng.choice(fan) if fan else rng.choice(small)
-            x, y = i * 43 - 8 + rng.randint(-3, 3), 64 - fan.height + rng.randint(-1, 3)
-            for wrap in (0, 256, -256):
-                layer = Image.new("RGBA", img.size)
-                layer.paste(fan, (x + wrap, y))
-                if kind != "s":
-                    layer.paste(beer, (x + wrap + (0 if i % 2 else fan.width - 14), y + 2 + rng.randint(0, 0)), beer)
-                img.alpha_composite(layer)
+        for x, kind in row:
+            wide = kind < SMALL
+            at = (0, 64 * kind) if wide else (128 * ((kind - SMALL) % 2), 192 + 64 * ((kind - SMALL) // 2))
+            fan = sheet.crop((*at, at[0] + (64 if wide else 32), at[1] + 64))
+            img.paste(fan.crop((0, 0, fan.width, 59)), (x, 5))
         out[f"crowd{n}"] = img
+    out["fans"] = sheet
     return out
 
 
@@ -109,7 +137,7 @@ def textures(game):
     out = own_textures()
     out.update(crowd_textures(game))
     for name, (stadium, number) in {
-        "grass": ("mario_stadium", 12), "dirt": ("mario_stadium", 11), "sand": ("mario_stadium", 115),
+        "grass": ("mario_stadium", 12), "sand": ("mario_stadium", 115),
         "chalk": ("mario_stadium", 20), "plate": ("mario_stadium", 21), "base": ("mario_stadium", 22),
         "clouds": ("yoshi_park", 1), "sea": ("mario_stadium", 116),
         "waves": ("mario_stadium", 127), "palm_leaf": ("mario_stadium", 70), "palm_trunk": ("mario_stadium", 71),
@@ -124,14 +152,14 @@ def rect(x0, z0, x1, z1):
 
 
 def field_areas():
-    """The dirt, the turf inside the bases and the warning track."""
-    home = Point(0, 0).buffer(4.0, 24)
+    """The infield, the turf inside the bases and the warning track."""
+    home = Point(0, 0).buffer(HOME_RADIUS, 24)
     infield = Point(0, 18.4).buffer(29.0, 48).intersection(
         Polygon([(0, -3), (60, 57), (60, 80), (-60, 80), (-60, 57)]))
     inner = 1.3
     diamond = Polygon([(0, inner), (BASE - inner, BASE), (0, 2 * BASE - inner), (-(BASE - inner), BASE)])
-    corners = unary_union([Point(p).buffer(3.6, 20) for p in ((0, 0), (BASE, BASE), (0, 2 * BASE), (-BASE, BASE))])
-    mound = Point(0, 18.4).buffer(2.75, 24)
+    corners = unary_union([Point(p).buffer(CORNER_RADIUS, 20) for p in BASES])
+    mound = Point(0, 18.4).buffer(MOUND_RADIUS, 24)
     turf = diamond.difference(corners).difference(mound)
     lanes = unary_union([LineString([(0, 0), (s * BASE, BASE)]).buffer(1.6) for s in (1, -1)])
     dirt = unary_union([infield, home, lanes]).difference(turf)
@@ -139,15 +167,37 @@ def field_areas():
     return dirt, turf, track
 
 
-def build_field(b, shadows):
-    b.part("field", shadow=True)
-    dirt, turf, track = field_areas()
-    lawn = FIELD.difference(track).difference(dirt)
-    stripes = [(rect(-70 + 14 * i, -30, -63 + 14 * i, 115), 0.84) for i in range(11)]
-    b.ground([(dirt, "dirt", 5.0, (255, 236, 220), 0), (track, "dirt", 5.0, (244, 220, 200), 0), (lawn, "grass", 5.0, (255, 255, 235), 0)],
-             shadows, stripes)
+def painted_mug(x, z, size):
+    """A mug as painters put logos on real outfields: (outline, beer, foam)."""
+    def at(points):
+        return Polygon([(x + px * size, z + pz * size) for px, pz in points])
 
-    # Grass blades that lap over the edges of the dirt.
+    def puff(px, pz, r):
+        return Point(x + px * size, z + pz * size).buffer(r * size, 5)
+    beer = at([(-0.5, -1), (0.5, -1), (0.58, 0.45), (-0.58, 0.45)])
+    foam = unary_union([puff(*p) for p in ((-0.5, 0.55, 0.26), (-0.16, 0.68, 0.32), (0.22, 0.66, 0.3), (0.52, 0.52, 0.24))] +
+                       [at([(-0.6, 0.35), (0.6, 0.35), (0.6, 0.6), (-0.6, 0.6)]), puff(-0.36, 0.3, 0.12), puff(0.1, 0.24, 0.14)])
+    handle = at([(0.5, -0.65), (0.98, -0.55), (0.98, 0.2), (0.54, 0.3), (0.54, 0.08), (0.78, 0.02), (0.78, -0.38), (0.51, -0.44)])
+    outline = unary_union([beer, foam, handle]).buffer(0.07 * size, 3)
+    return outline, unary_union([beer, handle]).difference(foam), foam
+
+
+def build_field(b, shadows):
+    """A beer garden: a wooden floor for the infield, barrel lids around the bases, a checkered lawn like a tablecloth
+    with a painted mug, and a warning track of beer."""
+    b.part("field", shadow=True)
+    infield, turf, track = field_areas()
+    lawn = FIELD.difference(track).difference(infield)
+    checks = [(rect(-70 + 14 * i, -30, -63 + 14 * i, 115), 0.82) for i in range(11)]
+    checks += [(rect(-75, -23 + 14 * i, 75, -16 + 14 * i), 0.82) for i in range(10)]
+    white = (255, 255, 255)
+    lids = [(Point(p).buffer(r, 20), "lid", (*p, r), white, 0) for p, r in zip(BASES, (HOME_RADIUS, *(CORNER_RADIUS,) * 3))]
+    outline, beer, foam = painted_mug(0.0, 88.0, 7.5)
+    b.ground([*lids, (infield, "floor", 6.0, white, 0), (track, "beer", 7.0, white, 0), (foam, "foam", 6.0, FOAM, 0),
+              (beer, "beer", 7.0, white, 0), (outline, "dark_wood", 4.0, (150, 130, 120), 0), (lawn, "grass", 5.0, (255, 255, 235), 0)],
+             shadows, checks)
+
+    # Grass blades that lap over the edges of the floor, and foam along the beer.
     b.part("field_edges", shadow=True)
     for area in (lawn, turf):
         for g in getattr(area, "geoms", [area]):
@@ -161,13 +211,15 @@ def build_field(b, shadows):
                     length = math.dist(p, q)
                     if length < 0.02:
                         continue
+                    middle = Point((p[0] + q[0]) / 2, (p[1] + q[1]) / 2)
+                    foamy = track.distance(middle) < 0.05
+                    tex, w, tile, y = ("foam_drip", 1.3, 6.0, 0.018) if foamy else ("grass_edge", 0.5, 2.6, 0.015)
                     nx, nz = (q[1] - p[1]) / length * outward, -(q[0] - p[0]) / length * outward
-                    u2, w = u + length / 2.6, 0.5
-                    level = 0.6 if shadows.covers(Point((p[0] + q[0]) / 2, (p[1] + q[1]) / 2)) else 1.0
-                    color = tuple(np.array((255, 255, 235)) * level * 0.96)
-                    y = 0.015
-                    b.quad("grass_edge", (p[0] + nx * w, y, p[1] + nz * w), (q[0] + nx * w, y, q[1] + nz * w),
-                           (q[0], y, q[1]), (p[0], y, p[1]), (u, 0.04, u2, 0.95), color, wrap=(1, 0), normal=(0, 1, 0))
+                    level = 0.6 if shadows.covers(middle) else 1.0
+                    color = (255 * level,) * 3 if foamy else tuple(np.array((255, 255, 235)) * level * 0.96)
+                    u2 = u + length / tile
+                    b.quad(tex, (p[0] + nx * w, y, p[1] + nz * w), (q[0] + nx * w, y, q[1] + nz * w),
+                           (q[0], y, q[1]), (p[0], y, p[1]), (u, 0.04, u2, 0.95), color, lit=not foamy, wrap=(1, 0), normal=(0, 1, 0))
                     u = u2
 
     b.part("field_lines", shadow=True)
@@ -194,9 +246,9 @@ def build_field(b, shadows):
         tri = [corners[0], corners[i], corners[i + 1]]
         b.triangle("plate", [(x, 0.03, z) for x, z in tri], [((x + 0.58) / 1.16, (1.17 - z) / 1.15) for x, z in tri], (c, c, c), (0, 0), (0, 1, 0))
 
-    # The mound and the bases.
-    b.lathe("dirt", (0, 0, 18.4), [(2.75, 0), (1.9, 0.14), (0.9, 0.25), (0, 0.25)], 20, (6, 1), (255, 232, 214))
-    b.box("base", (0, 0.24, 18.4), (0.7, 0.05, 0.2), tile=1)
+    # The mound, a giant bottle cap, and the bases.
+    b.dome("bottle_cap", (0, 0, 18.4), MOUND, 24)
+    b.box("base", (0, 0.21, 18.4), (0.7, 0.05, 0.2), tile=1)
     for x, z in ((BASE - 0.35, BASE), (0, 2 * BASE), (-BASE + 0.35, BASE)):
         b.box("base", (x, 0, z), (0.55, 0.14, 0.55), math.pi / 4, tile=0.55)
 
@@ -250,10 +302,10 @@ def build_walls(b):
     along = (ax - az) / length  # from the pole toward center, to the right for the batter
     facing = (along[1], -along[0])
 
-    def board(tex, middle, y, width, height, out=0.12):
+    def board(tex, middle, y, width, height, out=0.12, uv=(0, 0, 1, 1)):
         c = az + along * middle
-        b.card(tex, (c[0] + facing[0] * out, y, c[1] + facing[1] * out), width, height, facing, color=(255, 255, 255))
-    board("scoreboard", 16.2, 1.6, 26.0, 6.5)
+        b.card(tex, (c[0] + facing[0] * out, y, c[1] + facing[1] * out), width, height, facing, uv, color=(255, 255, 255))
+    board("scoreboard", 16.2, 1.6, 26.0, 6.5, uv=(0, 0, 1, SCOREBOARD[1] / (SCOREBOARD[1] + DIGIT_HEIGHT)))
     board("beer_menu", 37.0, 0.7, 9.6, 9.6)
     # The ladder that Fenway has on its wall.
     for o in (-0.35, 0.35):
@@ -285,6 +337,30 @@ def slanted(path, distance, slant):
     return out
 
 
+def add_fans(b, path, y, size, bright, rng):
+    """A row of fans, each a picture of its own that the game turns toward the camera."""
+    stands = b.current
+    name = f"crowd_{size}"
+    b.current = next((p for p in b.parts if p.name == name), None) or b.part(name, turning=size)
+    before = None
+    for p, q in zip(path, path[1:]):
+        length = math.dist(p, q)
+        count = max(1, round(length / (size * FAN_SPACING)))
+        for i in range(count):
+            t = (i + 0.5 + rng.uniform(-0.12, 0.12)) / count
+            back = 0.09 * size * (-1) ** i
+            x = p[0] + (q[0] - p[0]) * t + (q[1] - p[1]) / length * back
+            z = p[1] + (q[1] - p[1]) * t - (q[0] - p[0]) / length * back
+            place = rng.choice([k for k in (0, 0, 1, 1, 2, 2, 3) if k != before])
+            before = place
+            u0, u1 = (place + 0.01) / CROWD_PLACES, (place + 0.99) / CROWD_PLACES
+            if rng.random() < 0.5:
+                u0, u1 = u1, u0
+            b.quad(f"crowd{rng.randrange(3)}", (x - size / 2, y, z), (x + size / 2, y, z), (x + size / 2, y + size, z), (x - size / 2, y + size, z),
+                   (u0, 0, u1, 1), (bright,) * 3, (0.8, 1.0), lit=False, wrap=(0, 0), normal=(0, 0, -1))
+    b.current = stands
+
+
 def stand(b, path, rows, low, rise, run, setback, crowd_height, seed, extra_dark=1.0, slant=0.0):
     """Rows of long beer hall benches with a crowd. Returns the path and height of the top row's back."""
     rng = random.Random(seed)
@@ -296,12 +372,7 @@ def stand(b, path, rows, low, rise, run, setback, crowd_height, seed, extra_dark
         b.strip("bench", front, y - rise, y, 4.0, color=tint, dark=(0.6, 0.95))
         b.band("bench", front, back, y, y, 4.0, tint)
         bright = int(250 * level)
-        # Each stretch of a row gets another picture, so that no pattern shows.
-        seats = resample(slanted(path, d + run * 0.55, slant), crowd_height * 4)
-        for p, q in zip(seats, seats[1:]):
-            tile = math.dist(p, q)
-            b.strip(f"crowd{rng.randrange(3)}", [p, q], y - 0.05, y + crowd_height, tile, color=(bright,) * 3, lit=False,
-                    start=rng.random(), wrap=(1, 0), dark=(0.8, 1.0))
+        add_fans(b, slanted(path, d + run * 0.55, slant), y - 0.05, crowd_height, bright, rng)
         y += rise
         d += run
     return slanted(path, d, slant), y - rise
@@ -494,6 +565,48 @@ def big_pianta(b, x, z):
                    wrap=(0, 0), normal=(0, 0.92, -0.38), both_sides=True)
 
 
+# The rowdy Piantas, as in src/game/mods/pinthouse.c.
+ROWDY_SHOULDER = (1.15, 2.5)  # of the arm that throws, to the right for who looks at them, and up
+ROWDY_ARM = 2.9
+ROWDY_SKINS = (("blue", "skin", "nose", (255, 255, 255)), ("pink", "white", "white", (250, 130, 190)), ("yellow", "white", "white", (255, 214, 70)))
+
+
+def build_rowdies(b):
+    """The Piantas who throw home runs back, two of each color, looking toward -z. The game moves them and their right arms."""
+    path = rowdy_path()
+    seats = []
+    for i, p in enumerate(resample([np.add(path[0], (-1.6, 1.2)), path[1], np.add(path[2], (1.6, -0.6))], 6.0)):
+        row = 2 if i % 2 else 0
+        out = np.array(p) / np.linalg.norm(p) * (1.0 + 2.2 * row)
+        seats.append((p[0] + out[0], 3.4 + 1.6 * row, p[1] + out[1]))
+    print(len(seats), "rowdy Piantas")
+    f, up = np.array((0, 0, -1.0)), np.array((0, 1.0, 0))
+    for n, (name, skin, nose, color) in enumerate(ROWDY_SKINS):
+        places = seats[n::len(ROWDY_SKINS)]
+        b.part(f"rowdy_{name}", origin=(0, 0, 0), copies=places)
+        b.lathe(skin, (0, 0, 0), [(1.4, 0.7), (1.45, 1.9), (1.15, 2.6), (1.2, 3.6), (0.9, 4.4), (0, 4.85)], 9, (2, 2), color)
+        b.lathe("skirt", (0, 0, 0), [(1.95, 0.1), (1.5, 1.65)], 10, (3, 1))
+        b.lathe("cap_yellow", (0, 0, 0), [(1.6, 1.6), (1.5, 1.95)], 10, (4, 0.3))
+        ball(b, nose, f * 1.35 + up * 3.4, 0.46, 1.2, 7, 4, axis=f, color=tuple(min(255, v + 30) for v in color))
+        b.card("pianta_face", (0, 2.35, -1.3), 2.1, 2.1, (0, -1))
+        # The other arm holds a mug.
+        elbow, hand = np.array((-1.95, 1.75, -0.35)), np.array((-1.75, 2.5, -1.35))
+        for p, q in ((np.array((-1.0, 2.35, 0)), elbow), (elbow, hand)):
+            b.lathe(skin, p, [(0.36, 0), (0.3, np.linalg.norm(q - p))], 6, color=color, axis=q - p)
+        b.lathe("beer", hand + (0, -0.1, -0.25), [(0.4, 0), (0.44, 0.85)], 8, lit=False)
+        b.lathe("foam", hand + (0, 0.7, -0.25), [(0.46, 0), (0.5, 0.25), (0, 0.5)], 7, color=FOAM)
+        for k in range(6):
+            t = 2 * math.pi * (k + 0.5) / 6
+            out, across = np.array((math.cos(t), 0, math.sin(t))), np.array((-math.sin(t), 0, math.cos(t))) * 0.46
+            p, q, r = (np.array((0, 4.8, 0)) + out * d + up * h for d, h in ((0, 0), (0.95, 0.55), (1.7, -0.1)))
+            for a, c, v0, v1 in ((p, q, 0.5, 1), (q, r, 0, 0.5)):
+                b.quad("palm_leaf", a - across, a + across, c + across, c - across, (0, v0, 1, v1), (245, 255, 200), wrap=(0, 0), normal=(0, 0.92, -0.38), both_sides=True)
+        x, y = ROWDY_SHOULDER
+        b.part(f"rowdy_{name}_arm", origin=(0, 0, 0), copies=[(px + x, py + y, pz) for px, py, pz in places])
+        b.lathe(skin, (0, -0.2, 0), [(0.3, 0), (0.42, 0.25), (0.3, ROWDY_ARM - 0.3)], 7, color=color)
+        ball(b, skin, (0, ROWDY_ARM - 0.25, 0), 0.5, sides=8, rings=4, color=color)
+
+
 def build_landmarks(b, sign_ends, sign_y):
     b.part("landmarks")
     # The giant tap that fills a mug behind center field.
@@ -549,8 +662,7 @@ def build_landmarks(b, sign_ends, sign_y):
         cap = [(2.2, 0.25), (2.5, 0.6), (2.3, 1.3), (1.4, 2.0), (0, 2.3)]
         b.lathe(("cap_red", "cap_green", "cap_yellow", "cap_blue")[i % 4], (p[0], deck + 2.7, p[1]), cap, 12, (2, 1))
     line = offset(monster, 1.3)
-    for p, q in zip(resample(line, 9.2), resample(line, 9.2)[1:]):
-        b.strip(f"crowd{rng.randrange(3)}", [p, q], deck, deck + 2.4, 9.2, lit=False, wrap=(1, 0), start=rng.random())
+    add_fans(b, line, deck, 2.3, 255, rng)
     for i, p in enumerate(resample(offset(monster, 11.0), 8.0)):
         palm(b, p[0] + rng.uniform(-1.5, 1.5), p[1] + rng.uniform(-1.5, 1.5), rng.uniform(17, 22), i)
     for i, (px, pz) in enumerate(((16, 131), (24, 134), (-52, 116), (-46, 128), (84, 94), (90, 80), (88, 66), (92, 58), (-86, 70), (-78, 84), (76, 108))):
@@ -564,11 +676,13 @@ def build_landmarks(b, sign_ends, sign_y):
         b.box("dark_wood", (post[0], 0, post[2]), (0.5, sign_y + 9, 0.5), tile=2)
 
 
-def build_coaster(b):
-    """Its own model, so the game can spin it. The rim is flat enough to run over."""
-    b.part("coaster")
-    b.lathe("dark_wood", (COASTER[0], 0, COASTER[1]), [(COASTER_RADIUS + 0.25, 0.0), (COASTER_RADIUS, 0.05)], 40, (20, 0.2))
-    b.disc("coaster", (COASTER[0], 0.05, COASTER[1]), COASTER_RADIUS, (0, 1, 0), 40, (255, 250, 240))
+def build_coasters(b):
+    """Models of their own, so the game can spin them. The rim is flat enough to run over."""
+    for i, (x, z) in enumerate(COASTERS):
+        b.part(f"coaster{i}")
+        top = COASTER_TOP - 0.01
+        b.lathe("dark_wood", (x, -SINK, z), [(COASTER_RADIUS + 0.3, 0.0), (COASTER_RADIUS, top + SINK)], 40, (20, 0.2))
+        b.dome("coaster", (x, top, z), [(COASTER_RADIUS, 0.0), (0.0, 0.0)], 40, mirrored=i == 1)
 
 
 def build_surroundings(b, shadows):
@@ -639,7 +753,19 @@ def build_collision():
     fair = Polygon([(0, 0), (400, 400), (-400, 400)])
     dirt, _, track = field_areas()
     dirt = unary_union([dirt, track])
-    for area, kind in ((dirt, DIRT), (FIELD.difference(dirt), GRASS)):
+    # What stands up from the flat field: the mound and the coasters.
+    raised = [((0, 18.4), MOUND, DIRT, 16)]
+    raised += [(p, [(COASTER_RADIUS + 0.6, 0.0), (COASTER_RADIUS, COASTER_TOP), (0.0, COASTER_TOP)], GRASS, 24) for p in COASTERS]
+    for (x, z), profile, kind, sides in raised:
+        rings = [[(x + r * math.sin(2 * math.pi * k / sides), y, z + r * math.cos(2 * math.pi * k / sides)) for k in range(sides + 1)]
+                 for r, y in profile]
+        for low, high in zip(rings, rings[1:]):
+            for k in range(sides):
+                c.quad(low[k], low[k + 1], high[k + 1], high[k], kind, up)
+    flat = FIELD.difference(unary_union([Polygon([(px, pz) for px, _, pz in ring[:-1]]) for ring in (
+        [(x + profile[0][0] * math.sin(2 * math.pi * k / sides), 0, z + profile[0][0] * math.cos(2 * math.pi * k / sides)) for k in range(sides + 1)]
+        for (x, z), profile, _, sides in raised)]))
+    for area, kind in ((dirt.intersection(flat), DIRT), (flat.difference(dirt), GRASS)):
         ground(area.intersection(fair), kind)
         ground(area.difference(fair), kind | FOUL_SIDE)
     outside = rect(-170, -110, 170, 300).difference(FIELD)
@@ -699,10 +825,27 @@ def build_collision():
     return c
 
 
-FORMATS = {name: (CI8, False) for name in ("scoreboard", "beer_menu", "coaster", "crowd0", "crowd1", "crowd2", "foam_drip", "bunting", "awning", "pianta_face", "mug_face",
-                                           "keg_head", "bulb", "glass", "sail_yellow", "sail_orange", "grass_edge", "palm_leaf", "clouds",
-                                           "chalk", "plate", "hills", "beer")}
-MIPMAPS = ("grass", "dirt", "sand", "paving", "barrel_wall", "thatch", "timber", "monster", "waves")
+FORMATS = {name: (CI8, False) for name in ("scoreboard", "crowd0", "crowd1", "crowd2", "fans", "foam_drip", "bunting", "awning", "pianta_face", "mug_face",
+                                           "keg_head", "bulb", "glass", "sail_yellow", "sail_orange", "grass_edge", "palm_leaf",
+                                           "chalk", "plate", "hills")}
+MIPMAPS = ("grass", "floor", "beer", "sand", "paving", "barrel_wall", "thatch", "timber", "monster", "waves")
+
+
+# The pictures that the game changes come first in the file. The fans are written anew from the sheet with the
+# fans, so those share their colors.
+CROWD = ("crowd0", "crowd1", "crowd2", "fans")
+FIRST = CROWD + ("scoreboard",)
+
+
+def lay_ground(parts):
+    """Lowers the field a little, and what stands on it with it."""
+    for part in parts:
+        for corners in part.groups.values():
+            for i, ((x, y, z), uv, color) in enumerate(corners):
+                if part.name.startswith("field"):
+                    corners[i] = ((x, y - SINK, z), uv, color)
+                elif part.name in ("walls", "stands", "bleachers", "landmarks") and abs(y) < 1e-6:
+                    corners[i] = ((x, -0.06, z), uv, color)
 
 
 def rowdy_path():
@@ -728,10 +871,12 @@ def build(game):
     build_sky(b)
     build_surroundings(b, shadows)
     build_field(b, shadows)
-    build_coaster(b)
+    build_coasters(b)
     build_walls(b)
     ends, y = build_stands(b)
     build_landmarks(b, ends, y)
+    build_rowdies(b)
+    lay_ground(b.parts)
     images = textures(game)
     images["white"] = Image.new("RGBA", (8, 8), (255, 255, 255, 255))
     return b, {name: (img, *FORMATS.get(name, (CMPR, name in MIPMAPS))) for name, img in images.items()}
