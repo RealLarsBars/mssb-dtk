@@ -16,6 +16,7 @@
 #include "game/math/game_math.h"
 #include "game/math/vec_math.h"
 #include "game/replay/replay_inputs.h"
+#include "game/mods/match_mods.h"
 #include "game/mods/park_show.h"
 #include "game/sound/m_sound.h"
 #include "game/stadium/sta_c0.h"
@@ -23,6 +24,7 @@
 #include "main/graphics/camera_projection.h"
 #include "main/mods/character_names.h"
 #include "main/mods/new_parks.h"
+#include "main/mods/profiles.h"
 #include "main/sound/sound_ids.h"
 #include "main/system/input_types.h"
 #include "main/system/main.h"
@@ -123,7 +125,11 @@ static const u8 letterWidths[STATS_DOT_LETTER + 1] = {
 };
 static const char* const nameColors[] = { "Red ", "Blue ", "Green ", "Yellow ", "Purple ", "Black ", "Gray " };
 
+static int shownTeam;
+static int shownPlayer;
 static int shownCharacter;
+static int careerAtBats; // of the batter
+static int careerHits;
 static s16 shownStats[BATTER_STAT_COUNT];
 
 static const VecXZ rowdyFront[ROWDY_CORNERS] = {
@@ -619,22 +625,39 @@ static void writeCount(char* text, int count) {
     *text = '\0';
 }
 
-// ".333", or "1.000".
-static void writeAverage(char* text, int hits, int atBats) {
-    int average = atBats > 0 ? (hits * 1000 + atBats / 2) / atBats : 0;
+// The batter's hits and at bats in the profile's earlier games. They are read once for each batter, as the profile gets
+// this game's stats before the park is gone.
+static void readCareer(int team, int character) {
+    int profile = PROFILE_NONE;
 
-    if (average >= 1000) {
-        *text++ = '1';
-        average = 0;
+    if (mods_isMatch() && !g_GameLogic.teamIsCPU[team]) {
+        profile = profiles_getShownForTeam(g_GameLogic.teamPort[team]);
     }
-    *text++ = '.';
-    *text++ = '0' + average / 100;
-    *text++ = '0' + average / 10 % 10;
-    *text++ = '0' + average % 10;
-    *text = '\0';
+    careerAtBats = 0;
+    careerHits = 0;
+    if (profile != PROFILE_NONE) {
+        careerAtBats = profiles[profile].stats[character].atBats;
+        careerHits = profiles[profile].stats[character].hits;
+    }
 }
 
-// Who is batting, and what they did in this game.
+// Over all games of the profile and this one up to now, in thousandths. Without a profile, only this game's.
+static int getAverage(int team, int character) {
+    int atBats = careerAtBats;
+    int hits = careerHits;
+    int i;
+
+    // Profiles don't tell copies of a character apart.
+    for (i = 0; i < PLAYERS_PER_TEAM; i++) {
+        if (inMemRoster[team][i].stats.CharID == character) {
+            atBats += BatterStats_P1_P2[team][i].AtBats;
+            hits += BatterStats_P1_P2[team][i].Hits;
+        }
+    }
+    return atBats > 0 ? (hits * 1000 + atBats / 2) / atBats : 0;
+}
+
+// Who is batting, what they did in this game, and their average.
 static void updateStats(void) {
     TextureBody* textures = (TextureBody*)g_StadiumDetails.textures;
     int team = g_GameLogic.teamBatting;
@@ -652,11 +675,16 @@ static void updateStats(void) {
     if (character < 0 || character >= NUM_CHOOSABLE_CHARACTERS) {
         return;
     }
+    if (team != shownTeam || player != shownPlayer) {
+        shownTeam = team;
+        shownPlayer = player;
+        readCareer(team, character);
+    }
     board = textures[STATS_TEXTURE].pixels;
     stats = &BatterStats_P1_P2[team][player];
     values[BATTER_STAT_AT_BATS] = stats->AtBats;
     values[BATTER_STAT_HITS] = stats->Hits;
-    values[BATTER_STAT_AVERAGE] = stats->Hits * 100 + stats->AtBats; // changes with both
+    values[BATTER_STAT_AVERAGE] = getAverage(team, character);
     values[BATTER_STAT_HOME_RUNS] = stats->HomeRuns;
     values[BATTER_STAT_RBI] = stats->RBI;
     values[BATTER_STAT_WALKS] = stats->Walks_4Balls + stats->Walks_Hit;
@@ -673,7 +701,7 @@ static void updateStats(void) {
 
             shownStats[i] = values[i];
             if (i == BATTER_STAT_AVERAGE) {
-                writeAverage(text, stats->Hits, stats->AtBats);
+                careerStats_writeAverage(values[i], text);
             } else {
                 writeCount(text, values[i]);
             }
@@ -759,6 +787,7 @@ void pinthouse_load(void) {
     catcher = -1;
     rowdyState = ROWDY_STATE_LET_GO;
     // The file has an empty board.
+    shownPlayer = -1;
     shownCharacter = -1;
     memset(shownStats, -1, sizeof(shownStats));
     parkShow_start(updateModels);
