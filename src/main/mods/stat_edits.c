@@ -134,7 +134,7 @@ void statEdits_apply(void) {
         return;
     }
     for (i = 0; i < NUM_CHOOSABLE_CHARACTERS; i++) {
-        if (MOD_ON(MOD_STATS)) {
+        if (MOD_IS(MOD_STATS, MOD_STATS_EDITED)) {
             statEdits_getTable(i, getGameStats(i));
         } else {
             *getGameStats(i) = normalStats[i];
@@ -155,8 +155,8 @@ void statEdits_onTableLoaded(void) {
 void statEdits_set(int character, STAT stat, int value) {
     edits[character][stat] = value == statEdits_getNormal(character, stat) ? NOT_EDITED : value + 1;
     hasChanged = TRUE;
-    if (!MOD_ON(MOD_STATS)) {
-        mods_set(MOD_STATS, TRUE);
+    if (!MOD_IS(MOD_STATS, MOD_STATS_EDITED)) {
+        mods_set(MOD_STATS, MOD_STATS_EDITED);
     }
     statEdits_apply();
 }

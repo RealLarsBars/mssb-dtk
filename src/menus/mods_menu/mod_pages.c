@@ -122,6 +122,12 @@ const ModText modTexts[MOD_COUNT] = {
           "After that, charge pitches slow down and curves are gone.",
         "Pitchers never get tired, no matter how many\n"
           "star pitches they throw or runs they give up." } },
+    { "Star Fatigue",
+      { "ON", "OFF" },
+      { "Each star pitch tires the pitcher as much as\n"
+          "giving up a run does.",
+        "Star pitches don't tire the pitcher.\n"
+          "Only giving up runs does." } },
     { "Pitch Clock",
       { "OFF", "ON" },
       { "There is no time limit to pitch.",
@@ -163,8 +169,13 @@ const ModText modTexts[MOD_COUNT] = {
       { "OFF", "ON" },
       { "Once a character is picked, nobody can pick\n"
           "that character again, not even in another color.",
-        "Any character any number of times, and both teams\n"
-          "can have the same captain. Not in Challenge." } },
+        "Pick characters more than once, even captains. Copies\n"
+          "have good chemistry together. Not in Challenge." } },
+    { "Captains",
+      { "ON TEAM", "OPTIONAL" },
+      { "The captain you choose always plays on the team.",
+        "The captain can be replaced or taken off the team,\n"
+          "and random teams leave them out. Not in Challenge." } },
     { "Starting Stars",
       { "AUTO", "0", "1", "2", "3", "4", "5" },
       { "Each team starts with the stars shown at team select.\n"
@@ -176,14 +187,11 @@ const ModText modTexts[MOD_COUNT] = {
         "Both teams start the game with 4 stars.",
         "Both teams start the game with 5 stars." } },
     { "Character Stats",
-      { "NORMAL", "EDITED" },
+      { "NORMAL", "EDITED", "RANDOM" },
       { "Every character has their usual stats.\n"
           "Press Y to change them.",
         "Characters have the stats that you gave them,\n"
-          "in every mode. Press Y to change them." } },
-    { "Random Stats",
-      { "OFF", "ON" },
-      { "Every character has their usual stats.",
+          "in every mode. Press Y to change them.",
         "Batting, bunting, speed, throwing and pitching stats\n"
           "are random and new every game. Not in Challenge." } },
     { "Chemistry",

@@ -103,6 +103,8 @@ static const u16* getLetter(char character, BOOL isSlanted, f32* scale) {
     return menuFontLetters[index];
 }
 
+#define NARROWEST_LETTERS 0.93f
+
 static f32 getTextPixels(const char* text, BOOL isSlanted) {
     f32 pixels = 0.0f;
 
@@ -163,7 +165,13 @@ f32 menuDraw_text(const char* text, f32 x, f32 centerY, f32 size, const MenuText
     f32 width = menuDraw_textWidth(text, size, style);
 
     if (maxWidth > 0.0f && width > maxWidth) {
-        scaleX *= maxWidth / width;
+        // The letters only get this much narrower before they get smaller too, so that they keep their shape.
+        f32 fit = maxWidth / width;
+
+        scaleX *= fit;
+        if (fit < NARROWEST_LETTERS) {
+            scaleY *= fit / NARROWEST_LETTERS;
+        }
         width = maxWidth;
     }
     if (align == MENU_TEXT_CENTER) {

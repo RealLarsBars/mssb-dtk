@@ -1,4 +1,5 @@
 #include "main/mods/mod_settings.h"
+#include "main/frontend/game_settings_types.h"
 #include "main/mods/stat_edits.h"
 #include "main/team_management/character_tables.h"
 #include "main/team_management/roster_data.h"
@@ -25,6 +26,9 @@ static const ModConflict conflicts[] = {
     { MOD_STAR_SKILLS, MOD_STAR_SKILLS_OFF, MOD_STAR_SWING, ANY_CHANGE },
     { MOD_STAR_SKILLS, MOD_STAR_SKILLS_OFF, MOD_STAR_PITCH, ANY_CHANGE },
     { MOD_STAR_SKILLS, MOD_STAR_SKILLS_OFF, MOD_CAPTAIN_STARS, ANY_CHANGE },
+    { MOD_STAR_SKILLS, MOD_STAR_SKILLS_OFF, MOD_STAR_FATIGUE, ANY_CHANGE },
+    // Endless stamina covers star pitches too.
+    { MOD_STAMINA, MOD_STAMINA_ENDLESS, MOD_STAR_FATIGUE, ANY_CHANGE },
     // With unlimited stars the count is always full.
     { MOD_STAR_SKILLS, MOD_STAR_SKILLS_UNLIMITED, MOD_STARTING_STARS, ANY_CHANGE },
     { MOD_STAR_SKILLS, MOD_STAR_SKILLS_UNLIMITED, MOD_CAPTAIN_COST, ANY_CHANGE },
@@ -34,10 +38,7 @@ static const ModConflict conflicts[] = {
     { MOD_STAR_PITCH, ANY_CHANGE, MOD_CAPTAIN_STARS, ANY_CHANGE },
     // Nobody throws badly when everyone gets along.
     { MOD_CHEMISTRY, MOD_CHEMISTRY_ALL_GOOD, MOD_BAD_THROWS, ANY_CHANGE },
-    // Random stats replace every speed.
-    { MOD_RANDOM_STATS, ANY_CHANGE, MOD_MONTY_SPEED, ANY_CHANGE },
-    { MOD_RANDOM_STATS, ANY_CHANGE, MOD_STATS, ANY_CHANGE },
-    // The players choose Monty's speed themselves.
+    // Edited and random stats replace Monty's speed.
     { MOD_STATS, ANY_CHANGE, MOD_MONTY_SPEED, ANY_CHANGE },
 };
 
@@ -46,9 +47,9 @@ static const ModConflict conflicts[] = {
 static const u8 choiceCounts[MOD_COUNT] = {
     MODS_MOST_INNINGS, MODS_MOST_MERCY_RUNS + 1, 3, 4, 3, 3, 2, 2, // Rules
     3, 2, 2, 2, 3,                                                 // Batting
-    2, 3, 2, 2,                                                    // Pitching
+    2, 3, 2, 2, 2,                                                 // Pitching
     4, 3, 3,                                                       // Fielding
-    2, 7, 2, 2, 4, 2, 2, 2,                                        // Teams
+    2, 2, 7, 3, 4, 2, 2, 2,                                        // Teams
     2, 5, 2, 2,                                                    // Stadiums
     2, 2, 2, 3, 2,                                                 // Extras
 };
@@ -63,10 +64,10 @@ const u8 modsByAge[MODS_EVER_MADE] = {
     MOD_INNINGS, MOD_MERCY, MOD_EXTRA_INNINGS, MOD_STAR_SKILLS, MOD_STARTING_STARS, MOD_CAPTAIN_COST,
     MOD_STAR_CHANCES, MOD_BATTER_PAUSING, MOD_BATS, MOD_BUILT_IN /* slice hits */, MOD_BUNTING, MOD_STAR_SWING, MOD_STAR_PITCH,
     MOD_STAMINA, MOD_PITCH_CLOCK, MOD_EEPHUS, MOD_BOBBLES, MOD_BAD_THROWS, MOD_BUILT_IN /* bunt defense */, MOD_DROP_SPOT,
-    MOD_RANDOM_STATS, MOD_CHEMISTRY, MOD_CAPTAIN_STARS, MOD_MONTY_SPEED, MOD_TOADS, MOD_MARIO_STADIUM,
+    MOD_BUILT_IN /* random stats, in MOD_STATS now */, MOD_CHEMISTRY, MOD_CAPTAIN_STARS, MOD_MONTY_SPEED, MOD_TOADS, MOD_MARIO_STADIUM,
     MOD_GARDEN_BLOCKS, MOD_CASTLE_SHAKE, MOD_REPLAYS, MOD_BALL_TRAIL,
     MOD_DUPLICATES, MOD_HOT_STREAKS, MOD_WIND, MOD_HOMER_DISTANCE, MOD_INTROS,
-    MOD_SERIES, MOD_TOURNAMENT, MOD_STATS, MOD_LIVE_STATS,
+    MOD_SERIES, MOD_TOURNAMENT, MOD_STATS, MOD_LIVE_STATS, MOD_CAPTAINS, MOD_STAR_FATIGUE,
 };
 
 static u8 competitiveSettings[MOD_COUNT];
@@ -75,12 +76,15 @@ u8 modSettings[MOD_COUNT] = {
     NORMAL_INNINGS, 0, MOD_EXTRA_INNINGS_NORMAL, 0, 0, MOD_STAR_SKILLS_NORMAL,
 };
 
-// The usual rules of Project Rio's competitive games without superstars.
+// Project Rio's rules for ranked games without superstars, as of December 2025.
 static void initCompetitiveSettings(void) {
     memcpy(competitiveSettings, normalSettings, sizeof(competitiveSettings));
     competitiveSettings[MOD_INNINGS] = 9 - 1;
     competitiveSettings[MOD_MERCY] = 10;
-    competitiveSettings[MOD_DROP_SPOT] = MOD_DROP_SPOT_OFF;
+    competitiveSettings[MOD_BATTER_PAUSING] = MOD_BATTER_PAUSING_LIMITED;
+    competitiveSettings[MOD_STAR_FATIGUE] = TRUE;
+    competitiveSettings[MOD_PITCH_CLOCK] = TRUE;
+    competitiveSettings[MOD_TOADS] = TRUE;
 }
 
 typedef struct SavedPreset {
@@ -224,4 +228,17 @@ BOOL mods_areStarSkillsOn(void) {
 
 BOOL mods_isDropSpotOn(void) {
     return !MOD_IS(MOD_DROP_SPOT, MOD_DROP_SPOT_OFF);
+}
+
+int mods_getStartingStars(int fromChemistry) {
+    if (g_d_GameSettings.GameModeSelected == GAME_TYPE_CHALLENGE) {
+        return fromChemistry;
+    }
+    if (MOD_IS(MOD_STAR_SKILLS, MOD_STAR_SKILLS_OFF)) {
+        return 0;
+    }
+    if (MOD_IS(MOD_STAR_SKILLS, MOD_STAR_SKILLS_UNLIMITED)) {
+        return 5;
+    }
+    return MOD_ON(MOD_STARTING_STARS) ? modSettings[MOD_STARTING_STARS] - 1 : fromChemistry;
 }

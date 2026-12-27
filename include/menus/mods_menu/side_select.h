@@ -3,13 +3,11 @@
 
 #include "mssbTypes.h"
 
-// Whether Exhibition starts with the side select screen: it does when more than one controller is plugged in.
-BOOL sideSelect_isNeeded(void);
-
-// The screen between the main menu and captain select, where every controller picks a team.
+// The screen between the main menu and captain select or the tournament, where every controller picks its profile, and
+// its team if there is more than one.
 void sideSelectScreen(void);
 
-// TRUE once after the players picked their sides, for the main menu to go on to captain select.
+// TRUE once after the players are done there, for the main menu to go on.
 BOOL sideSelect_takeResult(void);
 
 #endif // !__MENUS_MODS_MENU_SIDE_SELECT_H_

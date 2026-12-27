@@ -593,6 +593,10 @@ void mainMenu_update(void) {
         }
         tournament_stopGame();
         if (sideSelect_takeResult()) {
+            if (tournament_getWantedTeams() != 0) {
+                menuControlVariables->currentState = MAIN_MENU_OPEN_TOURNAMENT;
+                break;
+            }
             assignPlayerPorts();
             fn_80021AC8();
             startTeamPanelTasks();
@@ -652,17 +656,7 @@ void mainMenu_update(void) {
         switch (Static_Stats_Tables.mainMenuOptionSelectedIndex) {
         case MAIN_MENU_OPTION_EXHIBITION:
             changeScene(SCENE_TRANSITION_FADE_OUT, MENU_SCENE_DURATION);
-            if (tournament_getWantedTeams() != 0) {
-                menuControlVariables->currentState = MAIN_MENU_OPEN_TOURNAMENT;
-                break;
-            }
-            if (sideSelect_isNeeded()) {
-                menuControlVariables->currentState = MAIN_MENU_OPEN_SIDES;
-                break;
-            }
-            fn_80021AC8();
-            startTeamPanelTasks();
-            menuControlVariables->currentState = MAIN_MENU_CHANGE_SCREEN;
+            menuControlVariables->currentState = MAIN_MENU_OPEN_SIDES;
             break;
         case MAIN_MENU_OPTION_TOY_FIELD:
         case MAIN_MENU_OPTION_MINIGAMES:

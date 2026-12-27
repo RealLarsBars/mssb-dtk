@@ -1,6 +1,8 @@
 #define REP_HEADER_DATA_FN getRepHeaderData_menus_team_select_ui
 #include "menus/character_select/team_select_ui.h"
 #include "main/challenge/unlocks.h"
+#include "main/mods/duplicates.h"
+#include "main/mods/mod_settings.h"
 #include "main/mods/smart_random_teams.h"
 #include "main/frontend/character_select.h"
 #include "main/frontend/game_settings_types.h"
@@ -1303,7 +1305,7 @@ void css_endReadyAnim(MenuScene *scene, s32 channel) {
 
 // .text:0x0007E380 size:0x4E0 mapped:0x806BD414
 void css_startUnreadyAnim(MenuScene *scene, s32 channel) {
-    s32 captainPosition;
+    s32 captainPosition = FIELDING_POSITION_NONE; // stays that when the captain isn't on the team
     s32 i;
 
     if (isStepClear(gameSetUpStep.stepFlags[TEAM_PANEL_STEP_ROW][channel])) {
@@ -1337,7 +1339,7 @@ void css_startUnreadyAnim(MenuScene *scene, s32 channel) {
                 if (channel == 0) {
                     if (i != (s8)captainPosition) {
                         CHANNEL_RECORD(scene, i, 0x4F)->flags &= ~UI_FLAG_VISIBLE;
-                    } else {
+                    } else { // never without a captain
                         CHANNEL_RECORD(scene, (s8)captainPosition, 0x3D)->playMode = UI_PLAY_FORWARD;
 #if VERSION >= VERSION_US
                         CHANNEL_RECORD(scene, (s8)captainPosition, 0x4F)->playMode = UI_PLAY_BACKWARD;
@@ -1364,7 +1366,7 @@ void css_endUnreadyAnim(MenuScene *scene, s32 channel) {
     if (isStepActive(gameSetUpStep.stepFlags[TEAM_PANEL_STEP_ROW][channel])) {
         s32 ready;
         s32 expected = 2;
-        E(s8, FIELDING_POSITION) captainPosition;
+        E(s8, FIELDING_POSITION) captainPosition = FIELDING_POSITION_NONE;
         s32 i;
 
         ready = isAnimationDone(scene, channel + 0x1C, 10);
@@ -1377,8 +1379,10 @@ void css_endUnreadyAnim(MenuScene *scene, s32 channel) {
                     captainPosition = *(s8 *)&cursorPositions.roster.positionSwapMapping[1][i];
                 }
             }
-            expected++;
-            ready += isAnimationDone(scene, captainPosition + 0x3D, 20);
+            if (captainPosition != FIELDING_POSITION_NONE) {
+                expected++;
+                ready += isAnimationDone(scene, captainPosition + 0x3D, 20);
+            }
         }
         if (ready == expected) {
             makeCursorMovable(channel);
@@ -1532,7 +1536,7 @@ void css_endCursorMoveAnim(MenuScene *scene, s32 channel) {
 void css_updateLoadAnim(MenuScene *scene, s32 channel) {
     s32 i;
     s32 cpuPort;
-    E(u8, FIELDING_POSITION) captainPosition;
+    E(s8, FIELDING_POSITION) captainPosition = FIELDING_POSITION_NONE;
     E(u8, FIELDING_POSITION) position;
     s32 doneFrame;
     s32 doneCursorFrame;
@@ -1825,7 +1829,7 @@ void css_updateLoadAnim(MenuScene *scene, s32 channel) {
 // .text:0x0007AE3C size:0x11BC mapped:0x806B9ED0
 void css_startLoadFromCaptainSelectAnim(MenuScene *scene, s32 channel) {
     s32 i;
-    E(s8, FIELDING_POSITION) captainPosition;
+    E(s8, FIELDING_POSITION) captainPosition = FIELDING_POSITION_NONE;
     E(s8, FIELDING_POSITION) position;
     s32 cpuPort;
 
@@ -2741,7 +2745,7 @@ void css_startStepWithoutAnim(int unused, int channel) {
 void css_updateRosterClearAndZMenu(MenuScene *scene, s32 port) {
     s32 channel = gameSetUpStep.portCaptainSlot[port];
     u16 buttons = Static_Stats_Tables.controllerInputs[port].newInput;
-    E(u8, FIELDING_POSITION) captainPosition;
+    E(s8, FIELDING_POSITION) captainPosition = FIELDING_POSITION_NONE;
     s32 ready;
     s32 i;
 
@@ -2777,7 +2781,19 @@ void css_updateRosterClearAndZMenu(MenuScene *scene, s32 port) {
                 ROSTER_RECORD(scene, REC_ROSTER_SLOT, i, channel)->playMode = UI_PLAY_BACKWARD;
             }
         }
-        ROSTER_RECORD(scene, REC_ROSTER_SLOT, (s8)captainPosition, channel)->playMode = UI_PLAY_FORWARD;
+        if (captainPosition != FIELDING_POSITION_NONE) {
+            UIRecord* portrait = ROSTER_RECORD(scene, 0x58, captainPosition, channel);
+            UIRecord* slot = ROSTER_RECORD(scene, REC_ROSTER_SLOT, captainPosition, channel);
+            u32 captainFrame = UI_FRAME(Static_Stats_Tables.captainSelectedID[channel]);
+
+            if (portrait->frame != captainFrame || !(slot->flags & UI_FLAG_VISIBLE)) {
+                // The captain is back on a team that played without them.
+                portrait->frame = captainFrame;
+                slot->flags |= UI_FLAG_VISIBLE;
+                slot->frame = 0;
+            }
+            slot->playMode = UI_PLAY_FORWARD;
+        }
         teamSelectionSetChemStars(scene, channel);
         CHANNEL_RECORD(scene, channel, 0x91)->playMode = UI_PLAY_FORWARD;
         if (cssWork.lineupCursorPrev[channel] == CSS_LINEUP_CURSOR_DONE) {
@@ -2821,7 +2837,8 @@ void css_updateRosterClearAndZMenu(MenuScene *scene, s32 port) {
                 break;
             }
         }
-        if (isAnimationDone(scene, REC_ROSTER_SLOT + (s8)captainPosition + channel * PLAYERS_PER_TEAM, 20) == TRUE) {
+        if (captainPosition == FIELDING_POSITION_NONE ||
+            isAnimationDone(scene, REC_ROSTER_SLOT + captainPosition + channel * PLAYERS_PER_TEAM, 20) == TRUE) {
             cssWork.rosterClearAnimating[channel] = 0;
             cssWork.rosterClearPending[channel] = 0;
         }
@@ -3051,7 +3068,8 @@ void css_updateZMenuStarMovesPage(MenuScene *scene, u8 channel) {
         CHANNEL_RECORD(scene, channel, 0xE4)->frame = 0;
         CHANNEL_RECORD(scene, channel, 0xEC)->frame = UI_FRAME(character);
 #endif
-        if (starType == CAPTAIN_STAR_TYPE_NONE) {
+        if (starType == CAPTAIN_STAR_TYPE_NONE ||
+            (MOD_ON(MOD_CAPTAIN_STARS) && g_d_GameSettings.GameModeSelected != GAME_TYPE_CHALLENGE)) {
             swing = regularStarIconIndex(Static_Stats_Tables.characterStats[(s8)(character / CHAR_STATS_PER_ROW)][(s8)(character % CHAR_STATS_PER_ROW)].stats.NonCaptainStarSwing);
             pitch = regularStarIconIndex(Static_Stats_Tables.characterStats[(s8)(character / CHAR_STATS_PER_ROW)][(s8)(character % CHAR_STATS_PER_ROW)].stats.NonCaptainStarPitch);
         } else if (g_d_GameSettings.GameModeSelected != GAME_TYPE_CHALLENGE) {
@@ -3243,7 +3261,7 @@ void teamSelectionSetChemStars(MenuScene *scene, s32 channel) {
 
     level = 0;
     for (i = 0; i < PLAYERS_PER_TEAM; i++) {
-        if (cursorPositions.roster.chemWCaptain[channel][i] != 0 && cursorPositions.roster.rosterCharID[channel][i] != Static_Stats_Tables.captainSelectedID[channel]) {
+        if (cursorPositions.roster.chemWCaptain[channel][i] != 0 && !mods_isCaptainSlot(channel, i)) {
             sum += cursorPositions.roster.chemWCaptain[channel][i];
             count++;
         }
@@ -3262,6 +3280,7 @@ void teamSelectionSetChemStars(MenuScene *scene, s32 channel) {
     } else if (average <= 14 && average > 0) {
         level = 1;
     }
+    level = mods_getStartingStars(level);
     Static_Stats_Tables.startingChemStars[channel] = level;
     for (i = 0; i < MAX_TEAM_STARS; i++) {
         if (UI_FRAME_NUMBER(STAR_RECORD(scene, 0x6E, i, channel)->frame) == 30) {
@@ -3369,6 +3388,14 @@ void css_setStatBar(MenuScene *scene, s32 channel, s32 rating, u8 bar) {
     CHANNEL_RECORD(scene, channel, 0x97)->flags |= UI_FLAG_VISIBLE;
     CHANNEL_RECORD(scene, channel, 0x97)->frame = 0;
     CHANNEL_RECORD(scene, channel, 0x97)->playMode = UI_PLAY_FORWARD;
+    if (MOD_IS(MOD_STATS, MOD_STATS_RANDOM) && g_d_GameSettings.GameModeSelected != GAME_TYPE_CHALLENGE) {
+        // Nobody knows them before the game.
+        STAT_RECORD(scene, 0x9B, bar, channel)->flags &= ~UI_FLAG_VISIBLE;
+        STAT_RECORD(scene, 0xA3, bar, channel)->flags &= ~UI_FLAG_VISIBLE;
+        return;
+    }
+    STAT_RECORD(scene, 0x9B, bar, channel)->flags |= UI_FLAG_VISIBLE;
+    STAT_RECORD(scene, 0xA3, bar, channel)->flags |= UI_FLAG_VISIBLE;
     STAT_RECORD(scene, 0x9B, bar, channel)->frame = UI_FRAME(rating - 1);
     rgba = getUIPartColor(scene, 0xAB, 0, (rating + 1) / 2 - 1);
     STAT_RECORD(scene, 0xA3, bar, channel)->frame = UI_FRAME(rating - 1);

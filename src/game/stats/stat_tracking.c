@@ -29,6 +29,7 @@
 #include "game/math/game_math.h"
 #include "game/mods/hit_log.h"
 #include "game/mods/hot_streaks.h"
+#include "game/mods/match_mods.h"
 
 // .text:0x0007BC0C size:0x14 mapped:0x806BACA0
 void stats_requestReplay(void) {
@@ -481,7 +482,9 @@ void postPitchStatUpdating(int liveBallInd) {
 #endif
     {
         if (g_Pitcher.starPitchType != CAPTAIN_STAR_TYPE_NONE || g_Pitcher.nonCaptainStarPitchTriggeredType != 0) {
-            getAdjustedPitcherStamina(g_GameLogic.teamFielding, g_Pitcher.rosterID, pitcherStaminaChangesAndPenalties[1]);
+            if (!MOD_ON(MOD_STAR_FATIGUE) || !mods_isMatch()) {
+                getAdjustedPitcherStamina(g_GameLogic.teamFielding, g_Pitcher.rosterID, pitcherStaminaChangesAndPenalties[1]);
+            }
             if (PitcherStats_P1_P2[g_GameLogic.teamFielding]
                                   [g_GameLogic.battingOrderAndPositionMapping[g_GameLogic.fieldingTeamIsHome][0][0]]
                                       .starPitchesThrown < 0xFE) {

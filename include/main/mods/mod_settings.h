@@ -24,6 +24,7 @@ typedef enum _MOD {
     // Pitching
     MOD_STAR_PITCH,  // 0: normal, 1: random
     MOD_STAMINA,     // MOD_STAMINA_*
+    MOD_STAR_FATIGUE, // whether star pitches tire the pitcher. 0: yes, 1: no
     MOD_PITCH_CLOCK, // on or off
     MOD_EEPHUS,      // on or off
     // Fielding
@@ -32,9 +33,9 @@ typedef enum _MOD {
     MOD_DROP_SPOT,    // MOD_DROP_SPOT_*
     // Teams
     MOD_DUPLICATES,    // on or off
+    MOD_CAPTAINS,      // 0: on the team, 1: a team can play without its captain
     MOD_STARTING_STARS, // 0: from chemistry, else the number of stars plus 1
-    MOD_STATS,         // 0: the game's, 1: the players' own (main/mods/stat_edits.h)
-    MOD_RANDOM_STATS,  // on or off
+    MOD_STATS,         // MOD_STATS_*
     MOD_CHEMISTRY,     // MOD_CHEMISTRY_*
     MOD_CAPTAIN_STARS, // 0: captain star skills, 1: regular ones
     MOD_MONTY_SPEED,   // Monty Mole's speed. 0: 60, 1: 70
@@ -64,6 +65,7 @@ enum { MOD_BAD_THROWS_NORMAL, MOD_BAD_THROWS_HALF, MOD_BAD_THROWS_ALWAYS };
 enum { MOD_DROP_SPOT_LANDING, MOD_DROP_SPOT_SHADOW, MOD_DROP_SPOT_OFF };
 enum { MOD_LIVE_STATS_OFF, MOD_LIVE_STATS_START, MOD_LIVE_STATS_ALWAYS };
 enum { MOD_CHEMISTRY_NORMAL, MOD_CHEMISTRY_VARIANTS, MOD_CHEMISTRY_ALL_GOOD, MOD_CHEMISTRY_ALL_BAD };
+enum { MOD_STATS_NORMAL, MOD_STATS_EDITED, MOD_STATS_RANDOM }; // EDITED: the players' own (main/mods/stat_edits.h)
 enum { MOD_GARDEN_BLOCKS_NORMAL, MOD_GARDEN_BLOCKS_BRICK, MOD_GARDEN_BLOCKS_METAL, MOD_GARDEN_BLOCKS_NOTE, MOD_GARDEN_BLOCKS_MYSTERY };
 
 typedef enum _MOD_PRESET {
@@ -80,7 +82,7 @@ extern u8 modSettings[MOD_COUNT];
 
 // The mods in the order they were made. The save file and the share codes go by it, so both stay good when MOD changes.
 // MOD_BUILT_IN has the place of one that is always on now.
-#define MODS_EVER_MADE (MOD_COUNT + 2)
+#define MODS_EVER_MADE (MOD_COUNT + 3)
 #define MOD_BUILT_IN 0xFF
 extern const u8 modsByAge[MODS_EVER_MADE];
 
@@ -129,5 +131,8 @@ u8 mods_getMercyRuns(void);
 BOOL mods_isMercyOn(void);
 BOOL mods_areStarSkillsOn(void);
 BOOL mods_isDropSpotOn(void);
+
+// The stars that a team starts a game with, which character select shows. `fromChemistry` is the original rule's number.
+int mods_getStartingStars(int fromChemistry);
 
 #endif // !__MODS_MOD_SETTINGS_H_

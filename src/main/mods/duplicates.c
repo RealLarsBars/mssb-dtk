@@ -39,3 +39,28 @@ BOOL mods_isCaptainSlot(u8 team, s32 slot) {
     }
     return cursorPositions.roster.rosterCharID[team][slot] == Static_Stats_Tables.captainSelectedID[team];
 }
+
+BOOL mods_isCaptainOptional(void) {
+    return MOD_ON(MOD_CAPTAINS) && g_d_GameSettings.GameModeSelected != GAME_TYPE_CHALLENGE;
+}
+
+BOOL mods_isLockedSlot(u8 team, s32 slot) {
+    return !mods_isCaptainOptional() && mods_isCaptainSlot(team, slot);
+}
+
+s32 mods_findStandIn(s32 team) {
+    s32 i;
+    s32 j;
+
+    for (i = 0; i < PLAYERS_PER_TEAM; i++) {
+        for (j = 0; j < NUM_CAPTAINS; j++) {
+            if (inMemRoster[team][i].stats.CharID == captainIDOrderedOnCapSS[j]) {
+                break;
+            }
+        }
+        if (j == NUM_CAPTAINS) {
+            return i;
+        }
+    }
+    return 0;
+}

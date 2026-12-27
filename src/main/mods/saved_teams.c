@@ -41,6 +41,7 @@ void savedTeams_copyFromLineup(SavedTeam* saved, int team, const char* name) {
     int i;
 
     memset(saved, 0, sizeof(*saved));
+    saved->captain = SAVED_TEAM_WITHOUT + Static_Stats_Tables.captainSelectedID[team];
     for (i = 0; i < SAVED_TEAM_NAME_LENGTH && name[i] != '\0'; i++) {
         saved->name[i] = name[i];
     }
@@ -99,6 +100,11 @@ void savedTeams_fillRoster(int team) {
     int i;
 
     isWaiting[team] = FALSE;
+    if (saved->captain >= SAVED_TEAM_WITHOUT) {
+        slot = 0;
+        Static_Stats_Tables.charOnCharacterGridSelected[captain] = FALSE;
+        cursorPositions.roster.rosterCharID[team][0] = CHAR_ID_NONE;
+    }
     for (i = 0; i < PLAYERS_PER_TEAM; i++) {
         const SavedPlayer* player = &saved->players[i];
         int id = player->character;

@@ -19,12 +19,14 @@ typedef struct SavedPlayer {
 
 typedef struct SavedTeam {
     char name[SAVED_TEAM_NAME_LENGTH + 1]; // empty: nothing is saved here
-    u8 captain;                            // his place in players
+    u8 captain;                            // their place in players, or SAVED_TEAM_WITHOUT plus the CHAR_ID
     u8 spare[2];
     SavedPlayer players[PLAYERS_PER_TEAM]; // in batting order
 } SavedTeam;
 
-#define SAVED_TEAM_CAPTAIN(team) ((team)->players[(team)->captain].character)
+#define SAVED_TEAM_WITHOUT PLAYERS_PER_TEAM // from here on the captain doesn't play
+#define SAVED_TEAM_CAPTAIN(team) \
+    ((team)->captain < SAVED_TEAM_WITHOUT ? (team)->players[(team)->captain].character : (team)->captain - SAVED_TEAM_WITHOUT)
 
 extern SavedTeam savedTeams[SAVED_TEAM_COUNT];
 extern BOOL savedTeams_isMenuOpen; // Select Batting Order waits for it

@@ -7,7 +7,13 @@
 // The best score that counts as good chemistry everywhere: some of the game's lists leave 100 out.
 #define VARIANT_CHEMISTRY 99
 
-static BOOL isChanged;
+typedef enum _VARIANT_CHEMISTRY_KIND {
+    VARIANT_CHEMISTRY_USUAL,
+    VARIANT_CHEMISTRY_COPIES, // a character and itself
+    VARIANT_CHEMISTRY_ALL,    // and its other colors
+} VARIANT_CHEMISTRY_KIND;
+
+static VARIANT_CHEMISTRY_KIND current;
 static u8 usualChemistry[NUM_CHOOSABLE_CHARACTERS][CSS_VARIANTS_PER_GROUP]; // with each character of getRelative
 
 // The characters of an ID's color group, itself included, or only itself if it has no variants.
@@ -25,12 +31,19 @@ static s32 getRelative(s32 charID, s32 i) {
     return i == 0 ? charID : CHAR_ID_NONE;
 }
 
+static VARIANT_CHEMISTRY_KIND getWanted(void) {
+    if (MOD_IS(MOD_CHEMISTRY, MOD_CHEMISTRY_VARIANTS)) {
+        return VARIANT_CHEMISTRY_ALL;
+    }
+    return MOD_ON(MOD_DUPLICATES) ? VARIANT_CHEMISTRY_COPIES : VARIANT_CHEMISTRY_USUAL;
+}
+
 void mods_updateVariantChemistry(void) {
-    BOOL isWanted = MOD_IS(MOD_CHEMISTRY, MOD_CHEMISTRY_VARIANTS);
+    VARIANT_CHEMISTRY_KIND wanted = getWanted();
     s32 charID;
     s32 i;
 
-    if (isWanted == isChanged) {
+    if (wanted == current) {
         return;
     }
     for (charID = 0; charID < NUM_CHOOSABLE_CHARACTERS; charID++) {
@@ -43,13 +56,15 @@ void mods_updateVariantChemistry(void) {
             if (relative == CHAR_ID_NONE) {
                 continue;
             }
-            if (isWanted) {
+            if (current == VARIANT_CHEMISTRY_USUAL) {
                 usualChemistry[charID][i] = chemistry[relative];
+            }
+            if (wanted == VARIANT_CHEMISTRY_ALL || (wanted == VARIANT_CHEMISTRY_COPIES && relative == charID)) {
                 chemistry[relative] = VARIANT_CHEMISTRY;
             } else {
                 chemistry[relative] = usualChemistry[charID][i];
             }
         }
     }
-    isChanged = isWanted;
+    current = wanted;
 }

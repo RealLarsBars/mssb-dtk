@@ -1348,6 +1348,15 @@ void captainGrid_initValues(s32 cursor0, s32 cursor1, s32 cursor2, s32 cursor3, 
     }
 }
 
+static void holdRecordAt(UIRecord* record, int frame) {
+    if (UI_FRAME_NUMBER(record->frame) < frame) {
+        record->playMode = UI_PLAY_FORWARD;
+    } else {
+        record->playMode = UI_PLAY_STOP;
+        record->frame = UI_FRAME(frame);
+    }
+}
+
 void captainGrid_update(void) {
     DrawingSceneStruct *item;
     s32 i;
@@ -1421,18 +1430,11 @@ void captainGrid_update(void) {
                     CSS_CAPTAIN_RECORD(recIcon)->playMode = UI_PLAY_STOP;
                 }
             } else if (charSelectStruct.slotTeam[i] >= 0) {
-                CSS_CAPTAIN_RECORD(recIcon)->playMode = UI_PLAY_FORWARD;
-                CSS_CAPTAIN_RECORD(recHighlight)->playMode = UI_PLAY_FORWARD;
+                // The game darkens it and fades the mark out. Here both stay the way they are under a cursor.
+                holdRecordAt(CSS_CAPTAIN_RECORD(recIcon), 15);
+                holdRecordAt(CSS_CAPTAIN_RECORD(recHighlight), 10);
                 CSS_CAPTAIN_RECORD(recTeamMark)->flags |= UI_FLAG_VISIBLE;
-                if (UI_FRAME_NUMBER(CSS_CAPTAIN_RECORD(recTeamMark)->frame) <= 12) {
-                    CSS_CAPTAIN_RECORD(recTeamMark)->frame = UI_FRAME(12);
-                    CSS_CAPTAIN_RECORD(recTeamMark)->playMode = UI_PLAY_FORWARD;
-                    for (k = 0; k < PAD_MAX_CONTROLLERS; k++) {
-                        if (charSelectStruct.cursorTimer[k] != 0 && charSelectStruct.cursorPos[k] == i) {
-                            UI_RECORD_AT((MenuScene*)item, k, REC_CAPTAIN_PORT_CURSOR)->frame = 0;
-                        }
-                    }
-                }
+                holdRecordAt(CSS_CAPTAIN_RECORD(recTeamMark), 12);
                 if (charSelectStruct.markerVariant[charSelectStruct.slotTeam[i]] != 0) {
                     overrideUIPartTexture(item, recTeamMark, 1, 0x1A, (s8)charSelectStruct.slotTeam[i] + 4);
                 } else {

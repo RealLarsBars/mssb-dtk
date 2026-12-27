@@ -1,5 +1,6 @@
 #include "menus/mods_menu/rematch_teams.h"
 #include "main/frontend/mb_subfunc.h"
+#include "main/mods/duplicates.h"
 #include "main/mods/rematch.h"
 #include "main/mods/saved_teams.h"
 #include "main/mods/series.h"
@@ -28,19 +29,39 @@ static void clearTeams(void) {
     memset(Static_Stats_Tables.charIsStarred, 0, sizeof(Static_Stats_Tables.charIsStarred));
 }
 
+// The game's draft always takes the captain.
+static void replaceCaptain(int team) {
+    int captain = Static_Stats_Tables.captainSelectedID[team];
+    int id;
+
+    do {
+        id = randRangeInclusive(CHAR_ID_MIN, CHAR_ID_MAX);
+    } while (Static_Stats_Tables.charOnCharacterGridSelected[id]);
+    Static_Stats_Tables.charOnCharacterGridSelected[id] = TRUE;
+    if (setVariantsSelected(team, id, TRUE)) {
+        id = getCharacterVariant(id, 0);
+    }
+    cursorPositions.roster.rosterCharID[team][0] = id;
+    cursorPositions.roster.chemWCaptain[team][0] =
+        Static_Stats_Tables.characterStats[id / CHAR_STATS_PER_ROW][id % CHAR_STATS_PER_ROW].chemistryByCharacter[captain];
+}
+
 void matchTeams_draft(void) {
     u8 picked[PLAYERS_PER_TEAM];
     int team;
 
     clearTeams();
     memset(picked, FALSE, sizeof(picked));
-    picked[0] = TRUE; // the captain keeps its color
+    picked[0] = !mods_isCaptainOptional();
     for (team = 0; team < TEAMS_PER_GAME; team++) {
         Static_Stats_Tables.charOnCharacterGridSelected[Static_Stats_Tables.captainSelectedID[team]] = TRUE;
     }
     for (team = 0; team < TEAMS_PER_GAME; team++) {
         mods_resetBattingSides(team);
         draftRandomDemoTeam(team);
+        if (mods_isCaptainOptional()) {
+            replaceCaptain(team);
+        }
         teamLogoDetermination(team);
         mods_arrangeRandomTeam(team, picked);
         calcStartingChemStars(team);

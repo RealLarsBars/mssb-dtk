@@ -17,6 +17,7 @@
 #include "main/team_management/team_management.h"
 #include "main/frontend/character_select.h"
 #include "main/model/model.h"
+#include "main/mods/duplicates.h"
 #include "main/team_management/character_tables.h"
 
 // Chemistry is 0-100. High-chemistry teammates start at CHEM_HIGH_MIN, and CHEM_PERFECT is left out of the list.
@@ -306,6 +307,7 @@ void setCaptainLocInRoster(void) {
     int i;
 
     for (team = 0; team < TEAMS_PER_GAME; team++) {
+        Static_Stats_Tables.capLocationInOrder[team] = mods_findStandIn(team);
         for (i = 0; i < PLAYERS_PER_TEAM; i++) {
             if (Static_Stats_Tables.captainSelectedID[team] == inMemRoster[team][i].stats.CharID) {
                 Static_Stats_Tables.capLocationInOrder[team] = i;
@@ -1139,8 +1141,7 @@ void calcStartingChemStars(u8 team) {
     u8 stars = 0;
 
     for (i = 0; i < PLAYERS_PER_TEAM; i++) {
-        if (cursorPositions.roster.chemWCaptain[team][i] != 0 &&
-            cursorPositions.roster.rosterCharID[team][i] != Static_Stats_Tables.captainSelectedID[team]) {
+        if (cursorPositions.roster.chemWCaptain[team][i] != 0 && !mods_isCaptainSlot(team, i)) {
             sum += cursorPositions.roster.chemWCaptain[team][i];
             count++;
         }

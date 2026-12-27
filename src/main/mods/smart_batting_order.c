@@ -60,7 +60,7 @@ static f32 rateOrder(const u8* order) {
 
             if (before < 0) {
                 before += PLAYERS_PER_TEAM;
-                chance *= 0.6f; // nobody is on base when the game starts
+                chance *= 0.2f; // nobody is on base when the game starts, and those rounds are what the first batters are for
             }
             chance *= hitters[order[before]].onBase;
             runners += chance;
@@ -77,7 +77,7 @@ static f32 rateOrder(const u8* order) {
                 value -= 0.05f; // and they are better spread out
             }
         }
-        total += value * (1.0f - 0.03f * slot); // the first batters get the most turns
+        total += value * (1.0f - 0.08f * slot); // the first batters get the most turns
     }
     return total;
 }

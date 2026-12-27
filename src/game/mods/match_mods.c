@@ -142,7 +142,7 @@ void mods_changeRosterStats(void) {
     if (MOD_ON(MOD_MONTY_SPEED)) {
         speedUpMonty();
     }
-    if (MOD_ON(MOD_RANDOM_STATS) && g_d_GameSettings.GameModeSelected != GAME_TYPE_CHALLENGE) {
+    if (MOD_IS(MOD_STATS, MOD_STATS_RANDOM) && g_d_GameSettings.GameModeSelected != GAME_TYPE_CHALLENGE) {
         randomizeStats();
     }
 }

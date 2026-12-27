@@ -93,6 +93,15 @@ SLANTED = [
 ]
 FAVORITE_PICTURE = 61  # of PANORAMA: its third word is the only one with an f and a v
 
+# The words come in three weights. The letters of one set are brought to the weight of its own words: their width, and how
+# much thinner their upright and level strokes get, in pixels of the finished letter (less than 0 is thicker).
+WIDE_TO_PLAIN = (0.76, 0.6, 1.2)
+CO_TO_PLAIN = (0.84, 0.0, 0.3)  # C and O come from words with thinner strokes
+VALUE_TO_PLAIN = (0.82, 0.2, 0.5)
+WIDE_TO_SLANTED = (0.86, 0.0, 0.0)
+PLAIN_TO_SLANTED = (1.08, -1.0, -0.3)
+FAVORITE_TO_PLAIN = (0.80, 0.5, 0.5)
+
 LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghiklmnoprstuvwxy"
 CHARACTERS = LETTERS + "0123456789.,'-"  # the slanted set has only the letters
 
@@ -224,6 +233,27 @@ def fit(image: np.ndarray, top: float, bottom: float) -> np.ndarray:
     return out[:, max(lit[0] - 1, 0) : lit[-1] + 2]
 
 
+def reweigh(image: np.ndarray, width: float, upright: float, level: float) -> np.ndarray:
+    """Changes the width of a finished letter, and how thick its strokes are."""
+    detail = 8
+    large = ndimage.zoom(image, (detail, detail * width), order=1, grid_mode=True, mode="grid-constant")
+    for axis, amount in ((1, upright), (0, level)):
+        size = round(abs(amount) * detail)
+        if size:
+            shape = [1, 1]
+            shape[axis] = size + 1
+            large = (ndimage.grey_erosion if amount > 0 else ndimage.grey_dilation)(large, size=shape)
+    if level > 0:  # back to the full height
+        rows = np.flatnonzero(large.max(1) > 0.5)
+        middle, scale = (rows[0] + rows[-1]) / 2, (len(rows) + level * detail) / len(rows)
+        places = middle + (np.arange(large.shape[0]) - middle) / scale
+        large = ndimage.map_coordinates(large, np.meshgrid(places, np.arange(large.shape[1]), indexing="ij"), order=1)
+    large = np.pad(large, ((0, 0), (0, -large.shape[1] % detail)))
+    small = large.reshape(image.shape[0], detail, -1, detail).mean((1, 3))
+    lit = np.flatnonzero(small.max(0) > 0.25)
+    return small[:, max(lit[0] - 1, 0) : lit[-1] + 2]
+
+
 def build_letters(sheets: Pictures, panorama: Pictures, slanted: bool) -> list[np.ndarray]:
     low, high = (20, 40, 70, 100, 130), (150, 180, 210, 230)
     sets = [Letters(sheets, PLAIN, low), Letters(sheets, CAPITALS, low), Letters(sheets, VALUES, high)]
@@ -231,6 +261,12 @@ def build_letters(sheets: Pictures, panorama: Pictures, slanted: bool) -> list[n
         sets.insert(0, Letters(sheets, SLANTED, low, SLANT))
     favorite = favorite_letters(panorama)
     values = sets[-1]
+    # Of VALUES, CAPITALS, PLAIN and SLANTED
+    weights = (
+        (WIDE_TO_SLANTED, WIDE_TO_SLANTED, PLAIN_TO_SLANTED, None)
+        if slanted
+        else (VALUE_TO_PLAIN, WIDE_TO_PLAIN, None)
+    )
 
     def get(character: str) -> np.ndarray:
         if character in favorite:
@@ -238,7 +274,8 @@ def build_letters(sheets: Pictures, panorama: Pictures, slanted: bool) -> list[n
             top, bottom = rows_of(image)
             if character == "v":
                 top = bottom - (bottom - top) * 1.35
-            return fit(image, top, bottom)
+            letter = fit(image, top, bottom)
+            return letter if slanted or character != "v" else reweigh(letter, *FAVORITE_TO_PLAIN)
         for letters in sets:
             if character in letters.found and character.isalnum():
                 image = letters.found[character]
@@ -247,7 +284,11 @@ def build_letters(sheets: Pictures, panorama: Pictures, slanted: bool) -> list[n
                     top, bottom = rows_of(image)
                     if character == "Q":  # its tail hangs below the line
                         bottom = top + (bottom - top) * 0.85
-                return fit(image, top, bottom)
+                letter = fit(image, top, bottom)
+                change = weights[len(sets) - 1 - next(i for i, other in enumerate(sets) if other is letters)]
+                if change is WIDE_TO_PLAIN and character in "CO":
+                    change = CO_TO_PLAIN
+                return reweigh(letter, *change) if change else letter
         if character == "Z":  # an N on its side
             turned = np.rot90(get("N")[ABOVE : ABOVE + CAPITAL_HEIGHT], -1)
             lit = np.flatnonzero(turned.max(1) > 0.25)

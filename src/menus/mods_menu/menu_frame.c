@@ -134,8 +134,15 @@ void menuFrame_drawFooter(const FooterItem* items, int count) {
     screenDraw_element(GLYPHS, ELEMENT_FOOTER, LAST_FRAME, 0.0f, 0.0f, 1.0f, 1.0f, COLOR_WHITE);
     for (i = 0; i < count; i++) {
         if (items[i].icon == FOOTER_ARROWS) {
+            if (i != 0) {
+                x += 14.0f;
+            }
             screenDraw_icon(GLYPHS, ICON_ARROW_UP, x - 24.0f, 425.0f, 16.0f, 3, COLOR_WHITE);
             screenDraw_icon(GLYPHS, ICON_ARROW_UP, x - 9.0f, 425.0f, 16.0f, 1, COLOR_WHITE);
+            x += 5.0f;
+        } else if (items[i].icon == FOOTER_UP_DOWN) {
+            screenDraw_icon(GLYPHS, ICON_ARROW_UP, x - 7.0f, 419.0f, 14.0f, 0, COLOR_WHITE);
+            screenDraw_icon(GLYPHS, ICON_ARROW_UP, x - 7.0f, 431.0f, 14.0f, 2, COLOR_WHITE);
             x += 5.0f;
         } else if (items[i].icon == FOOTER_START) {
             x += menuDraw_text("START", x - 8.0f, 425.0f, 9.0f, &menuSelectedText, MENU_TEXT_LEFT, 0.0f);

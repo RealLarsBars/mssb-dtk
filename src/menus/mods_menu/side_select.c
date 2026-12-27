@@ -1,11 +1,16 @@
 #include "menus/mods_menu/side_select.h"
+#include "main/mods/achievements.h"
 #include "main/mods/doubles.h"
 #include "main/mods/profiles.h"
+#include "main/mods/tournament.h"
 #include "main/system/input_types.h"
 #include "main/system/scene_task_list.h"
+#include "main/team_management/roster_data.h"
 #include "main/ui/scene_transition.h"
 #include "main/ui/spani_default.h"
+#include "menus/main_menu/main_menu.h"
 #include "menus/mods_menu/menu_frame.h"
+#include "menus/mods_menu/menu_keyboard.h"
 #include "menus/mods_menu/mods_menu.h"
 #include "menus/system/menu_screen.h"
 #include "menus/system/yd_step.h"
@@ -27,6 +32,12 @@ enum {
 #define TITLES_Y 73.0f
 #define ROW_FIRST_Y 112.0f
 #define ROW_PITCH 45.0f
+#define ARROWS_X 74.0f
+#define NAME_X 89.0f
+#define NAME_WIDTH 104.0f
+#define PLAYER_X 236.0f // without sides
+#define RECORD_X 376.0f
+#define COUNT_X 494.0f
 #define FIRST_SIDE_X 255.0f
 #define SIDE_WIDTH 115.0f
 #define SLIDE_SPEED 0.2f // how much of the way a player's tag goes each frame
@@ -37,6 +48,7 @@ typedef enum _SIDE_SELECT_STEP {
     SIDE_SELECT_STEP_ENTER,
     SIDE_SELECT_STEP_OPEN,
     SIDE_SELECT_STEP_INPUT,
+    SIDE_SELECT_STEP_NAME,
     SIDE_SELECT_STEP_LEAVE,
 } SIDE_SELECT_STEP;
 
@@ -44,7 +56,8 @@ static const MenuTextStyle titleText = { 0xECF0F8FF, 0x96A5BEFF, FALSE, TRUE };
 
 static SIDE_SELECT_STEP step;
 static BOOL isClosing; // tells the drawing tasks to end
-static BOOL isDone;    // the players picked their sides, and didn't go back
+static BOOL isDone;    // the players picked everything, and didn't go back
+static int namingPort; // the controller whose profile gets a name
 static f32 tagX[PAD_MAX_CONTROLLERS];
 
 // Kept for the next game.
@@ -71,14 +84,24 @@ static int countPlayers(SIDE side) {
     return count;
 }
 
-BOOL sideSelect_isNeeded(void) {
+// Only the first two controllers can play in a tournament, each with its own team.
+static BOOL isShown(int port) {
+    return isPluggedIn(port) && (tournament_getWantedTeams() == 0 || port < 2);
+}
+
+static int countShown(void) {
     int count = 0;
     int port;
 
     for (port = 0; port < PAD_MAX_CONTROLLERS; port++) {
-        count += isPluggedIn(port);
+        count += isShown(port);
     }
-    return count > 1;
+    return count;
+}
+
+// Without them, the players only pick their profiles.
+static BOOL hasSides(void) {
+    return tournament_getWantedTeams() == 0 && countShown() > 1;
 }
 
 static f32 getSideX(SIDE side) {
@@ -92,11 +115,54 @@ static void leave(BOOL isGoingOn) {
     changeScene(SCENE_TRANSITION_FADE_OUT, MENU_SCENE_DURATION);
 }
 
-// All of them, and then playing as a guest
-static void pickNextProfile(int port) {
-    int next = profiles_getPicked(port) + 1;
+// Goes round all of them and GUEST.
+static void moveProfile(int port, int by) {
+    int count = PROFILE_COUNT + 1;
+    int next = (profiles_getPicked(port) - PROFILE_NONE + by + count) % count;
 
-    profiles_pick(port, next < PROFILE_COUNT ? next : PROFILE_NONE);
+    profiles_pick(port, next + PROFILE_NONE);
+    playModsMenuSound(MENU_SFX_CURSOR);
+}
+
+static void openName(int port) {
+    if (profiles_getPicked(port) == PROFILE_NONE) {
+        playModsMenuSound(MENU_SFX_DENIED);
+        return;
+    }
+    assignPlayerPorts(); // for a controller that was plugged in since
+    namingPort = port;
+    menuKeyboard_open(MENU_KEYBOARD_NAME, profiles[profiles_getPicked(port)].name);
+    step = SIDE_SELECT_STEP_NAME;
+    playModsMenuSound(MENU_SFX_OPEN);
+}
+
+static void updateName(void) {
+    int player;
+
+    // The keyboard reads the players' input, who aren't numbered like their controllers.
+    for (player = 0; player < PAD_MAX_CONTROLLERS - 1; player++) {
+        if (Static_Stats_Tables.playerNumberByPort[player] == namingPort) {
+            break;
+        }
+    }
+    switch (isPluggedIn(namingPort) ? menuKeyboard_update(player) : MENU_KEYBOARD_CANCELLED) {
+    case MENU_KEYBOARD_OPEN:
+        break;
+    case MENU_KEYBOARD_DONE:
+        profiles_rename(profiles_getPicked(namingPort), menuKeyboard_getText());
+        playModsMenuSound(MENU_SFX_CONFIRM);
+        /* fall through */
+    case MENU_KEYBOARD_CANCELLED:
+        step = SIDE_SELECT_STEP_INPUT;
+        break;
+    }
+}
+
+static void moveSide(int port, int by) {
+    if (sides[port] + by >= SIDE_LEFT && sides[port] + by <= SIDE_RIGHT) {
+        sides[port] += by;
+        playModsMenuSound(MENU_SFX_CURSOR);
+    }
 }
 
 static void updateInput(void) {
@@ -105,7 +171,7 @@ static void updateInput(void) {
     for (port = 0; port < PAD_MAX_CONTROLLERS; port++) {
         const PadInput* pad = &g_RealPads[port];
 
-        if (!isPluggedIn(port)) {
+        if (!isShown(port)) {
             continue;
         }
         if (pad->trg & INPUT_BUTTON_B) {
@@ -113,21 +179,24 @@ static void updateInput(void) {
             return;
         }
         if (pad->trg & (INPUT_BUTTON_A | INPUT_BUTTON_START)) {
-            if (sides[port] != SIDE_NONE) {
+            if (!hasSides() && tournament_getWantedTeams() == 0) {
+                sides[port] = SIDE_LEFT;
+            }
+            if (!hasSides() || sides[port] != SIDE_NONE) {
                 leave(TRUE);
                 return;
             }
             sides[port] = countPlayers(SIDE_RIGHT) < countPlayers(SIDE_LEFT) ? SIDE_RIGHT : SIDE_LEFT;
             playModsMenuSound(MENU_SFX_CURSOR);
         } else if (pad->trg & INPUT_BUTTON_Y) {
-            pickNextProfile(port);
-            playModsMenuSound(MENU_SFX_CURSOR);
-        } else if ((pad->rep & INPUT_BUTTON_LEFT) && sides[port] > SIDE_LEFT) {
-            sides[port]--;
-            playModsMenuSound(MENU_SFX_CURSOR);
-        } else if ((pad->rep & INPUT_BUTTON_RIGHT) && sides[port] < SIDE_RIGHT) {
-            sides[port]++;
-            playModsMenuSound(MENU_SFX_CURSOR);
+            openName(port);
+            return;
+        } else if (pad->rep & INPUT_BUTTON_UP) {
+            moveProfile(port, -1);
+        } else if (pad->rep & INPUT_BUTTON_DOWN) {
+            moveProfile(port, 1);
+        } else if (hasSides() && (pad->rep & (INPUT_BUTTON_LEFT | INPUT_BUTTON_RIGHT))) {
+            moveSide(port, (pad->rep & INPUT_BUTTON_LEFT) ? -1 : 1);
         }
     }
 }
@@ -152,11 +221,9 @@ static void startDoubles(void) {
 
 // ---- Drawing ----
 
-static void drawRow(int port, f32 y) {
+static void drawSide(int port, f32 y) {
     SIDE side = getSide(port);
 
-    screenDraw_rect(PANEL_X + 10.0f, y - 0.5f * ROW_PITCH, 500.0f, 1.0f, 0x14285A59);
-    menuDraw_text(profiles_getName(profiles_getPicked(port)), 72.0f, y, 12.5f, side == SIDE_NONE ? &titleText : &menuSelectedText, MENU_TEXT_LEFT, 118.0f);
     tagX[port] += (getSideX(side) - tagX[port]) * SLIDE_SPEED;
     if (side != SIDE_NONE) {
         menuDraw_orangePill(tagX[port] - 40.0f, y, 80.0f, 32.0f);
@@ -170,6 +237,51 @@ static void drawRow(int port, f32 y) {
     if (side != SIDE_RIGHT) {
         screenDraw_icon(GLYPHS, ICON_ARROW_UP, tagX[port] + 51.0f, y, 14.0f, 1, COLOR_WHITE);
     }
+}
+
+static void drawRecord(int port, f32 y) {
+    int profile = profiles_getPicked(port);
+    char text[32];
+
+    screenDraw_icon(GLYPHS, ICON_PLAYER_1 + port, PLAYER_X, y, 24.0f, 0, COLOR_WHITE);
+    if (profile == PROFILE_NONE) {
+        return;
+    }
+    menuFrame_writeNumber(menuFrame_append(menuFrame_writeNumber(text, profiles[profile].wins), "-"),
+                          profiles[profile].losses);
+    menuDraw_text(text, RECORD_X, y, 12.0f, &menuValueText, MENU_TEXT_CENTER, 0.0f);
+    menuFrame_writeNumber(menuFrame_append(menuFrame_writeNumber(text, achievements_count(profile)), " of "),
+                          ACHIEVEMENT_COUNT);
+    menuDraw_text(text, COUNT_X, y, 12.0f, &menuValueText, MENU_TEXT_CENTER, 0.0f);
+}
+
+static void drawRow(int port, f32 y, BOOL isFirst) {
+    if (!isFirst) {
+        screenDraw_rect(PANEL_X + 10.0f, y - 0.5f * ROW_PITCH, 500.0f, 1.0f, 0x14285A59);
+    }
+    screenDraw_icon(GLYPHS, ICON_ARROW_UP, ARROWS_X, y - 8.0f, 14.0f, 0, COLOR_WHITE);
+    screenDraw_icon(GLYPHS, ICON_ARROW_UP, ARROWS_X, y + 8.0f, 14.0f, 2, COLOR_WHITE);
+    menuDraw_text(profiles_getName(profiles_getPicked(port)), NAME_X, y, 12.5f,
+                  hasSides() && getSide(port) == SIDE_NONE ? &titleText : &menuSelectedText, MENU_TEXT_LEFT, NAME_WIDTH);
+    if (hasSides()) {
+        drawSide(port, y);
+    } else {
+        drawRecord(port, y);
+    }
+}
+
+static void drawProfilesHelp(void) {
+    menuFrame_drawHelp("Pick a Profile",
+                       "Your stats, wins and achievements are saved to your profile.\nNothing is saved for a guest.", "");
+}
+
+static void drawKeyboard(void) {
+    static const FooterItem footer[] = { { FOOTER_A, "Type" }, { FOOTER_B, "Delete" }, { FOOTER_START, "Done" } };
+
+    menuFrame_drawHeader("Name This Profile", ICON_TEAMS);
+    menuKeyboard_draw();
+    menuFrame_drawFooter(footer, ARRAY_COUNT(footer));
+    menuFrame_drawHelp("Name", "Your stats, records and achievements are kept under\nthis name.", "");
 }
 
 static void drawSidesHelp(void) {
@@ -196,33 +308,49 @@ static void drawSidesHelp(void) {
 
 static void drawTask(void) {
     static const char* const sideNames[SIDE_COUNT] = { "LEFT TEAM", "NOT PLAYING", "RIGHT TEAM" };
-    static const FooterItem footer[] = { { FOOTER_ARROWS, "Move" }, { FOOTER_A, "Join or Start" }, { FOOTER_Y, "Change Profile" }, { FOOTER_B, "Back" } };
+    static const FooterItem sidesFooter[] = {
+        { FOOTER_UP_DOWN, "Profile" }, { FOOTER_ARROWS, "Team" }, { FOOTER_A, "Join or Start" }, { FOOTER_Y, "Rename" }, { FOOTER_B, "Back" },
+    };
+    static const FooterItem profilesFooter[] = {
+        { FOOTER_UP_DOWN, "Profile" }, { FOOTER_A, "Start" }, { FOOTER_Y, "Rename" }, { FOOTER_B, "Back" },
+    };
     f32 y = ROW_FIRST_Y;
-    int rows = 0;
     int i;
 
     if (isClosing) {
         removeCurrentDrawingItem();
         return;
     }
-    for (i = 0; i < PAD_MAX_CONTROLLERS; i++) {
-        rows += isPluggedIn(i);
-    }
     screenDraw_begin(MENU_DRAW_LAYER);
-    menuFrame_drawHeader("Pick Your Sides", ICON_TEAMS);
+    if (step == SIDE_SELECT_STEP_NAME) {
+        drawKeyboard();
+        return;
+    }
+    menuFrame_drawHeader(hasSides() ? "Profiles and Teams" : "Pick Your Profile", ICON_TEAMS);
     screenDraw_element(GLYPHS, ELEMENT_RULES_PANEL, LAST_FRAME, PANEL_X, PANEL_Y, 1.0f,
-                       (ROW_FIRST_Y + ROW_PITCH * (rows - 0.5f) + 8.0f - PANEL_Y) / PANEL_ELEMENT_HEIGHT, COLOR_WHITE);
-    for (i = 0; i < SIDE_COUNT; i++) {
-        menuDraw_text(sideNames[i], getSideX((SIDE)i), TITLES_Y, 9.0f, &titleText, MENU_TEXT_CENTER, SIDE_WIDTH - 12.0f);
+                       (ROW_FIRST_Y + ROW_PITCH * (countShown() - 0.5f) + 8.0f - PANEL_Y) / PANEL_ELEMENT_HEIGHT, COLOR_WHITE);
+    menuDraw_text("PROFILE", NAME_X, TITLES_Y, 9.0f, &titleText, MENU_TEXT_LEFT, 0.0f);
+    if (hasSides()) {
+        for (i = 0; i < SIDE_COUNT; i++) {
+            menuDraw_text(sideNames[i], getSideX((SIDE)i), TITLES_Y, 9.0f, &titleText, MENU_TEXT_CENTER, SIDE_WIDTH - 12.0f);
+        }
+    } else {
+        menuDraw_text("WON-LOST", RECORD_X, TITLES_Y, 9.0f, &titleText, MENU_TEXT_CENTER, 0.0f);
+        menuDraw_text("ACHIEVED", COUNT_X, TITLES_Y, 9.0f, &titleText, MENU_TEXT_CENTER, 0.0f);
     }
     for (i = 0; i < PAD_MAX_CONTROLLERS; i++) {
-        if (isPluggedIn(i)) {
-            drawRow(i, y);
+        if (isShown(i)) {
+            drawRow(i, y, y == ROW_FIRST_Y);
             y += ROW_PITCH;
         }
     }
-    menuFrame_drawFooter(footer, ARRAY_COUNT(footer));
-    drawSidesHelp();
+    if (hasSides()) {
+        menuFrame_drawFooter(sidesFooter, ARRAY_COUNT(sidesFooter));
+        drawSidesHelp();
+    } else {
+        menuFrame_drawFooter(profilesFooter, ARRAY_COUNT(profilesFooter));
+        drawProfilesHelp();
+    }
 }
 
 static void updateBackgroundTask(void) {
@@ -264,12 +392,17 @@ void sideSelectScreen(void) {
             updateInput();
         }
         break;
+    case SIDE_SELECT_STEP_NAME:
+        updateName();
+        break;
     case SIDE_SELECT_STEP_LEAVE:
         if (sceneTransition.covered) {
-            // Everyone who was on a side may have been unplugged since.
-            isDone = isDone && countPlayers(SIDE_NONE) != PAD_MAX_CONTROLLERS;
-            if (isDone) {
-                startDoubles();
+            if (isDone && tournament_getWantedTeams() == 0) {
+                // Everyone who was on a side may have been unplugged since.
+                isDone = countPlayers(SIDE_NONE) != PAD_MAX_CONTROLLERS;
+                if (isDone) {
+                    startDoubles();
+                }
             }
             isClosing = TRUE;
             step = SIDE_SELECT_STEP_ENTER;
