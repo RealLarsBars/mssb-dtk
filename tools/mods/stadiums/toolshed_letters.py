@@ -1,8 +1,6 @@
 """The Hammer Bros. Toolshed's letters: an alphabet of its own, as if cut from iron plate with a torch. There are no curves, the
 stems are wedges that stand on wide feet, and no two copies of a letter are quite the same."""
 
-import math
-
 import numpy as np
 import shapely
 from shapely.geometry import Polygon
@@ -41,15 +39,6 @@ LETTERS = {
 }
 
 
-def saw():
-    """An O that is a round saw blade."""
-    points = []
-    for k in range(12):
-        t = 2 * math.pi * k / 12 + 0.12
-        points += [(46 + r * math.cos(t + dt), 50 + r * 1.02 * math.sin(t + dt)) for dt, r in ((0.0, 52), (0.34, 43))]
-    return 92, points, [[(46 + 17 * math.cos(math.pi * (k + 0.5) / 3), 50 + 17 * math.sin(math.pi * (k + 0.5) / 3)) for k in range(6)]]
-
-
 # A T that is a hammer: its head, and its handle.
 HAMMER_WIDTH = 92
 HAMMER_HEAD = [(0, -7), (17, -7), (22, -1), (71, -1), (76, -7), (93, -7), (93, 39), (76, 39), (71, 32), (22, 32), (17, 39), (0, 39)]
@@ -58,7 +47,7 @@ HAMMER_HANDLE = [(35, 28), (57, 28), (63, 104), (30, 104)]
 
 def cut(text, x, y, width, height, seed, bend=0.0, swell=0.0, gap=7, loose=1.6):
     """The letters of a word as (name, shape), side by side in a box around x, y. bend: how far its middle is above its ends.
-    swell: how much higher the letters in the middle are. A small o is a saw blade, and a small t a hammer in two parts."""
+    swell: how much higher the letters in the middle are. A small t is a hammer in two parts."""
     rng = np.random.default_rng(seed)
     shapes, at = [], 0.0
     for char in text:
@@ -68,8 +57,8 @@ def cut(text, x, y, width, height, seed, bend=0.0, swell=0.0, gap=7, loose=1.6):
         if char == "t":
             wide, parts = HAMMER_WIDTH, [("head", HAMMER_HEAD, []), ("handle", HAMMER_HANDLE, [])]
         else:
-            wide, outline, holes = saw() if char == "o" else LETTERS[char]
-            parts = [("saw" if char == "o" else "letter", outline, holes)]
+            wide, outline, holes = LETTERS[char]
+            parts = [("letter", outline, holes)]
         lean, drop = rng.uniform(-0.022, 0.022), rng.uniform(-loose, loose)
         for name, outline, holes in parts:
             def moved(points):

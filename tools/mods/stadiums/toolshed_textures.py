@@ -603,7 +603,7 @@ def log_end():
 
 
 PAINT, CREAM_PAINT, EDGE, OUTLINE = (246, 176, 66), (238, 222, 186), (150, 54, 28), (30, 24, 24)
-LETTER_COLORS = {"letter": PAINT, "saw": (186, 188, 192), "head": (186, 188, 192), "handle": (196, 142, 84)}
+LETTER_COLORS = {"letter": PAINT, "head": (186, 188, 192), "handle": (196, 142, 84)}
 
 
 def signwriting(s, letters, seed, paint=None, outline=3.4, depth=(2.6, 4.2)):
@@ -626,7 +626,7 @@ def signwriting(s, letters, seed, paint=None, outline=3.4, depth=(2.6, 4.2)):
 
 
 def big_sign():
-    """The park's name on black iron. The T is a hammer, and one of the Os is a saw blade."""
+    """The park's name on black iron. The T is a hammer."""
     w, h = 512, 256
     s = Sheet(w, h)
 
@@ -639,7 +639,7 @@ def big_sign():
     forged(s, plate(12), 155, (56, 50, 50), 0, 1.6, 1)
     rivets(s, [(a, b) for a in (44, 150, 256, 362, 468) for b in (28, h - 8)] + [(a, b) for a in (8, w - 8) for b in (84, 138, 192)], 3.6, (140, 138, 142))
     signwriting(s, cut("HAMMER BROS.", w / 2 - 1, 77, 372, 47, 157, 7, 0.1), 161, CREAM_PAINT, 3.4, (2.2, 3.6))
-    signwriting(s, cut("tOoLSHED", w / 2 - 2, 170, 436, 86, 158, 9, 0.16), 164, None, 4.4, (3.4, 5.6))
+    signwriting(s, cut("tOOLSHED", w / 2 - 2, 170, 436, 86, 158, 9, 0.16), 164, None, 4.4, (3.4, 5.6))
     return clear(s.done(0.8, wrap=False), (62, 56, 56))
 
 
@@ -883,7 +883,7 @@ def own_textures():
         "tread_plate": tread_plate(), "sawdust": sawdust(), "saw_blade": saw_blade(), "mound": mound(), "ruler": ruler(),
         "siding": siding(), "roof_iron": roof_iron(), "saw_edge": saw_edge(), "shop_front": shop_front(), "shed_wall": shed_wall(),
         "shingles": shingles(), "leather": leather().resize((64, 64), Image.LANCZOS), "cuff": cuff(), "brick_block": brick_block(), "question_block": question_block(),
-        "bark": bark(), "log_end": log_end(), "big_sign": big_sign(), "back_boards": back_boards(), "scoreboard": scoreboard(), "glow": glow(),
+        "bark": bark(), "log_end": log_end(), "big_sign": big_sign(), "back_boards": back_boards().resize((256, 64), Image.LANCZOS), "scoreboard": scoreboard(), "glow": glow(),
         "houses": houses(), "grass_edge": grass_edge(),
         "bright_iron": iron(BRIGHT_IRON, 211), "iron": iron(IRON, 214), "brass": iron(BRASS, 217, 0.5), "lamp": plain((255, 226, 160), 220, 0.05), "chalk_white": plain((238, 226, 200), 222, 0.12),
         "seat": wood(128, 128, 4, [SEAT_GREEN, (64, 92, 72)], 165).done(1.0), "bench": wood(128, 128, 4, [(168, 122, 80), (156, 112, 74)], 161).done(1.0), "post": wood(64, 64, 2, [TIMBER], 162, True).done(1.0),
