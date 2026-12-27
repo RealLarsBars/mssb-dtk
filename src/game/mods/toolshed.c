@@ -167,7 +167,7 @@ static u8 hasSwapped[BRO_PAIRS];
 #define CRANE_ROOM 9.5f
 #define CHASE_FRAMES 720
 #define LANDING_FRAMES 60 // how long they still wait when a ball doesn't come down there after all
-#define ARRIVED 1.5f
+#define WAVE_REACH 6.0f
 #define STROKE_FRAMES 96 // one on each side
 #define WAVE_EVERY 1100  // of those who are not on the way to a ball
 #define WAVE_FRAMES 170
@@ -566,7 +566,7 @@ static void moveKayaks(void) {
         z -= kayak->place.z;
         distance = dolsqrtf2(x * x + z * z);
         if (chaseTime > 0) {
-            waving = distance < ARRIVED;
+            waving = distance < WAVE_REACH && chaseTime > LANDING_FRAMES; // once it has fallen in
         }
         if (distance > KAYAK_CLOSE) {
             // Each stroke gives a push.
