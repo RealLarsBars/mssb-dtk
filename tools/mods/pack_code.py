@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
 """Pack a modded build into the two disc files that hold the game's code.
 
-    python tools/mods/pack_code.py OUTPUT_DIR [--version GYQE01]
+    python tools/mods/pack_code.py OUTPUT_DIR MENU_PICTURES PINTHOUSE [--version GYQE01]
 
 Reads main.dol and the RELs from build/<VERSION>, compresses each REL the way the game expects, and writes main.dol and
 aaaa.dat to OUTPUT_DIR. A REL that equals the original keeps its original compressed data. Then put both files in a
 disc image with patch_iso.py.
+
+The mods' own files go at the end of aaaa.dat: MENU_PICTURES from tools/mods/stadiums/menu_pictures.py and PINTHOUSE from
+tools/mods/stadiums/build_stadium.py. Their records are in src/main/mods/new_parks.c.
 """
 
 import argparse
@@ -31,6 +34,8 @@ MIN_MATCH = 2
 MAX_MATCH = MIN_MATCH + (1 << REPETITION_BITS) - 1
 WINDOW = 1 << LOOKBACK_BITS
 MAX_CANDIDATES = 64
+OWN_FILE_MARK = 0x4E500000
+PRELOAD_SIZE = 0xF0000 - 0x2BC0  # of the ARAM that a compressed stadium is loaded into before a match
 
 
 class BitWriter:
@@ -110,9 +115,26 @@ def descriptor_offset(dol: bytes, rels: list[tuple[int, int, int]]) -> int:
     return dol.index(rows)
 
 
+def compress_checked(name: str, data: bytes) -> bytes:
+    stored = compress(data)
+    if ArchiveDecompressor(stored, LOOKBACK_BITS, REPETITION_BITS, len(data)).decompress()[: len(data)] != data:
+        raise ValueError(f"{name} did not survive compression")
+    return stored
+
+
+def own_file_record(dol: bytes, number: int) -> int:
+    """Where main.dol has the record that newParks_getFile gives for the mods' own file."""
+    row = DESCRIPTOR.pack(REPETITION_BITS << 8 | LOOKBACK_BITS, 0, OWN_FILE_MARK + number, 0)
+    if dol.count(row) != 1:
+        raise ValueError(f"the record of own file {number} is not in main.dol exactly once")
+    return dol.index(row)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("output", type=Path)
+    parser.add_argument("menu_pictures", type=Path)
+    parser.add_argument("pinthouse", type=Path)
     parser.add_argument("--version", default="GYQE01")
     args = parser.parse_args()
 
@@ -129,9 +151,7 @@ def main() -> None:
         if new == (orig / "files" / name).read_bytes():
             stored = aaaa[offset : offset + compressed]
         else:
-            stored = compress(new)
-            if ArchiveDecompressor(stored, LOOKBACK_BITS, REPETITION_BITS, len(new)).decompress()[: len(new)] != new:
-                raise ValueError(f"{name} did not survive compression")
+            stored = compress_checked(name, new)
         DESCRIPTOR.pack_into(
             dol,
             table + i * DESCRIPTOR.size,
@@ -141,6 +161,23 @@ def main() -> None:
             len(stored),
         )
         print(f"{name}: {len(new)} bytes, {len(stored)} compressed")
+        packed += stored
+        packed += bytes(-len(packed) % SECTOR)
+
+    for number, path in enumerate((args.menu_pictures, args.pinthouse)):
+        new = path.read_bytes()
+        stored = compress_checked(path.name, new)
+        if path == args.pinthouse and len(stored) > PRELOAD_SIZE:
+            raise ValueError(f"{path.name} is {len(stored)} bytes compressed, more than the {PRELOAD_SIZE} for a stadium")
+        DESCRIPTOR.pack_into(
+            dol,
+            own_file_record(bytes(dol), number),
+            REPETITION_BITS << 8 | LOOKBACK_BITS,
+            COMPRESSION_FLAG << 28 | len(new),
+            len(packed),
+            len(stored),
+        )
+        print(f"{path.name}: {len(new)} bytes, {len(stored)} compressed")
         packed += stored
         packed += bytes(-len(packed) % SECTOR)
 

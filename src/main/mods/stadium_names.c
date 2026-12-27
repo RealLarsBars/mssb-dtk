@@ -1,4 +1,5 @@
 #include "main/mods/stadium_names.h"
+#include "main/mods/new_parks.h"
 
 typedef struct StadiumName {
     s8 stadium;
@@ -13,6 +14,7 @@ static const StadiumName stadiums[] = {
     { STADIUM_ID_YOHSI_PARK, "Yoshi Park" },
     { STADIUM_ID_DK_JUNGLE, "DK Jungle" },
     { STADIUM_ID_BOWSERS_CASTLE, "Bowser's Castle" },
+    { STADIUM_PIANTA_PINTHOUSE, "Pianta Pinthouse" },
 };
 
 static int find(int stadium) {

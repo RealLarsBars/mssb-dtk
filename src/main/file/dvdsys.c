@@ -11,6 +11,8 @@
 #include "main/graphics/graphic_state.h"
 #include "main/file/convert_path.h"
 #include "main/file/dvd_init.h"
+#include "main/mods/new_parks.h"
+#include "main/system/main.h"
 #include "Dolphin/os.h"
 
 enum {
@@ -33,6 +35,11 @@ void ignoreDriveStatus(void);
 void diskReadCallback(s32 result, DVDFileInfo* fileInfo);
 void* diskChunkThread(void* param);
 void diskStreamReadCallback(s32 result, DVDFileInfo* fileInfo);
+
+// Mod: the files of the new parks are in aaaa.dat, next to the code.
+static s32 getEntryNum(void) {
+    return newParks_isOwnFile(g_DiskLoader.instr) ? s32ProgId : g_DiskLoader.entryNum;
+}
 
 static inline void cancelPendingRead(void) {
     DVDCBCallback callback;
@@ -91,7 +98,7 @@ void manageFileReadingProcess(void) {
                     g_DiskLoader.timeout = g_DiskLoader.timeoutReset;
                 }
 #endif
-                DVDFastOpen(g_DiskLoader.entryNum, g_DiskLoader.fileInfo);
+                DVDFastOpen(getEntryNum(), g_DiskLoader.fileInfo);
                 if (g_DiskLoader.loadType == DISK_LOAD_DECOMPRESS) {
                     SetReadParameters(g_DiskLoader.instr, g_DiskLoader.pendingBlock, g_DiskLoader.bufEnd, 1);
                 } else if (g_DiskLoader.loadType == DISK_LOAD_ARAM_DECOMPRESS) {
@@ -214,7 +221,7 @@ void startDiskStream(AssetLoadInstructions* instr, u8* buf, s32 size) {
     g_DiskLoader.bufEnd = buf + size;
     while ((s32)g_DiskLoader.loadStatus.flags[1] != DISK_LOAD_NONE_RUNNING) {
     }
-    DVDFastOpen(g_DiskLoader.entryNum, g_DiskLoader.fileInfo);
+    DVDFastOpen(getEntryNum(), g_DiskLoader.fileInfo);
     g_DiskLoader.loadStatus.word = DVD_READ_STREAM << 8;
     readNextChunk();
 }
@@ -253,6 +260,7 @@ void* ARAMTransfer(void* file, s32 destination, s32 mode, s32 aram) {
     s32 size;
     s32 chunk;
 
+    file = newParks_getFile(file);
     cancelPendingRead();
     g_DiskLoader.compressionConstants = ((AssetLoadInstructions*)file)->compressionConstants;
     g_DiskLoader.readOffset = 0;
@@ -264,7 +272,7 @@ void* ARAMTransfer(void* file, s32 destination, s32 mode, s32 aram) {
     g_DiskLoader.loadType = mode;
     while ((s32)g_DiskLoader.loadStatus.flags[1] != DISK_LOAD_NONE_RUNNING) {
     }
-    DVDFastOpen(g_DiskLoader.entryNum, g_DiskLoader.fileInfo);
+    DVDFastOpen(getEntryNum(), g_DiskLoader.fileInfo);
     size = ALIGN_NEXT(((AssetLoadInstructions*)file)->compressedSize, ARQ_DMA_ALIGNMENT);
     if ((void*)destination == NULL) {
         if (g_DiskLoader.loadType == DISK_LOAD_DECOMPRESS || g_DiskLoader.loadType == DISK_LOAD_ARAM_DECOMPRESS) {

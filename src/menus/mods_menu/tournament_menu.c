@@ -4,6 +4,7 @@
 #include "main/frontend/mb_subfunc.h"
 #include "main/frontend/start_game.h"
 #include "main/mods/character_names.h"
+#include "main/mods/new_parks.h"
 #include "main/mods/saved_teams.h"
 #include "main/mods/stadium_names.h"
 #include "main/mods/tournament.h"
@@ -163,11 +164,10 @@ static void prepareMatch(void) {
         inningSetting.aiDifficulty = cpuLevels[second->player];
     }
     setPortOfEachPlayer();
-    g_d_GameSettings.miniGameStadiumIndicator = 0;
     if (stadium == STADIUM_RANDOM) {
         selectRandomStadium();
     } else {
-        g_d_GameSettings.StadiumID = stadium;
+        newParks_choose(stadium);
     }
     // The rules of the Mods menu
     Static_Stats_Tables.gameSettingsInitialized = FALSE;

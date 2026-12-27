@@ -16,7 +16,7 @@ typedef enum _REMATCH {
 // Asks for a rematch once the match has closed.
 void rematch_request(REMATCH kind);
 
-// Where the next game of a series is played: a STADIUM_ID or STADIUM_RANDOM (stadium_names.h).
+// Where the next game of a series is played: a STADIUM_ID, a new park or STADIUM_RANDOM (stadium_names.h).
 void rematch_setStadium(int stadium);
 int rematch_getStadium(void);
 

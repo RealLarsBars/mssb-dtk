@@ -43,6 +43,8 @@
 #include "game/stadium/sta_c5.h"
 #include "game/stadium/sta_c6.h"
 #include "game/stadium/sta_c2.h"
+#include "game/mods/pinthouse.h"
+#include "main/mods/new_parks.h"
 #include "main/ui/ui_records.h"
 #include "HugeAnimStruct.h"
 #include "main/file/assets.h"
@@ -298,7 +300,11 @@ void setupStadium(int stadiumType, void* stadiumData) {
         stadiumObjectCollision.stadiumData = stadiumData;
         stadiumObjectCollision.crowd = NULL;
         stadiumObjectCollision.crowdAlt = NULL;
-        stadiumLoadFuncs[stadiumType]((void**)stadiumData);
+        if (stadiumType == newParks_getStadium()) {
+            stadiumLoadFuncs[stadiumType]((void**)stadiumData);
+        } else {
+            pinthouse_load();
+        }
         stadiumObjectCollision.drawOrder = _OSAllocFromHeap(4, stadiumObjectCollision.objectCount * sizeof(StadiumDrawOrder));
         setExtraShadowCallback(drawStadiumObjectShadows);
 #if VERSION >= VERSION_EU

@@ -7,6 +7,7 @@
 #include "game/mods/series_card.h"
 #include "main/frontend/game_settings_types.h"
 #include "main/mods/menu_draw.h"
+#include "main/mods/new_parks.h"
 #include "main/mods/rematch.h"
 #include "main/mods/series.h"
 #include "main/mods/stadium_names.h"
@@ -193,7 +194,7 @@ BOOL rematchMenu_control(u32 newButtons) {
             return TRUE;
         }
         isRandomChosen = FALSE;
-        stadium = g_d_GameSettings.StadiumID;
+        stadium = newParks_getStadium();
         setOpen(TRUE);
     } else if (isOpen) {
         if (newButtons & INPUT_BUTTON_B) {

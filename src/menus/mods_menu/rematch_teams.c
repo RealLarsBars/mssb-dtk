@@ -1,5 +1,6 @@
 #include "menus/mods_menu/rematch_teams.h"
 #include "main/frontend/mb_subfunc.h"
+#include "main/mods/new_parks.h"
 #include "main/mods/rematch.h"
 #include "main/mods/saved_teams.h"
 #include "main/mods/series.h"
@@ -93,7 +94,7 @@ BOOL rematch_prepareTeams(void) {
         if (rematch_getStadium() == STADIUM_RANDOM) {
             selectRandomStadium();
         } else {
-            g_d_GameSettings.StadiumID = rematch_getStadium();
+            newParks_choose(rematch_getStadium());
         }
         return TRUE;
     case REMATCH_RANDOM_TEAMS:

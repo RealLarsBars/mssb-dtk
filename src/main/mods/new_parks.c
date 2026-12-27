@@ -1,0 +1,63 @@
+#include "main/mods/new_parks.h"
+#include "game/match_setup/match_loading.h"
+#include "main/file/assets.h"
+#include "main/file/character_files.h"
+#include "main/file/disk_read.h"
+#include "main/mods/mod_settings.h"
+#include "main/team_management/character_tables.h"
+
+typedef enum _OWN_FILE {
+    OWN_FILE_MENU_PICTURES, // the game's own, with those of the new parks in place of the ones for a locked stadium
+    OWN_FILE_PIANTA_PINTHOUSE,
+    OWN_FILE_COUNT
+} OWN_FILE;
+
+// tools/mods/pack_code.py finds these by their third word, and fills in the sizes and the places on the disc.
+#define OWN_FILE_MARK 0x4E500000
+static MatchFileDescriptor ownFiles[OWN_FILE_COUNT] = {
+    { 0x0000040B, 0, OWN_FILE_MARK + OWN_FILE_MENU_PICTURES, 0 },
+    { 0x0000040B, 0, OWN_FILE_MARK + OWN_FILE_PIANTA_PINTHOUSE, 0 },
+};
+
+static const MatchFileDescriptor menuPictures = { ASSET_TEX_SKY_AND_STADIUM_BACKGROUND_PANORAMAS };
+
+static int chosenPark; // 0: none
+
+void newParks_choose(int stadium) {
+    if (stadium > STADIUM_ID_TOY_FIELD) {
+        chosenPark = stadium;
+        g_d_GameSettings.StadiumID = STADIUM_ID_MARIO_STADIUM;
+    } else {
+        chosenPark = 0;
+        g_d_GameSettings.StadiumID = stadium;
+    }
+    // The night version is the one that Bob-omb Derby uses.
+    g_d_GameSettings.miniGameStadiumIndicator = stadium == STADIUM_ID_MARIO_STADIUM && MOD_ON(MOD_MARIO_STADIUM);
+}
+
+// The other modes set Mario Stadium themselves.
+int newParks_getStadium(void) {
+    if (chosenPark != 0 && g_d_GameSettings.GameModeSelected == GAME_TYPE_EXHIBITION_GAME &&
+        g_d_GameSettings.StadiumID == STADIUM_ID_MARIO_STADIUM && g_d_GameSettings.miniGameStadiumIndicator == 0) {
+        return chosenPark;
+    }
+    return g_d_GameSettings.StadiumID;
+}
+
+BOOL newParks_isIn(int park) {
+    return newParks_getStadium() == park;
+}
+
+void* newParks_getFile(void* record) {
+    if (((AssetLoadInstructions*)record)->diskLocation == ((AssetLoadInstructions*)&menuPictures)->diskLocation) {
+        return &ownFiles[OWN_FILE_MENU_PICTURES];
+    }
+    if (record == &StadiumFiles[STADIUM_ID_MARIO_STADIUM] && newParks_isIn(STADIUM_PIANTA_PINTHOUSE)) {
+        return &ownFiles[OWN_FILE_PIANTA_PINTHOUSE];
+    }
+    return record;
+}
+
+BOOL newParks_isOwnFile(const void* record) {
+    return record >= ownFiles && record < ownFiles + OWN_FILE_COUNT;
+}

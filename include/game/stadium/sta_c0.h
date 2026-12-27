@@ -5,6 +5,7 @@
 
 struct _StadiumObject;
 
+void marioStadium_startSounds(void);
 void marioStadium_updateSoundEmitters(void);
 void marioStadium_updateCrowdForCamera(void);
 void marioStadium_updatePalmTree(struct _StadiumObject* obj);
