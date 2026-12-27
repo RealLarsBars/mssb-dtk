@@ -73,7 +73,7 @@ enum {
 // Select Batting Order: below the team's name, as the top has no room
 #define SAVE_HINT_X 160.0f // the middle
 #define SAVE_HINT_TEAM_WIDTH 315.0f
-#define SAVE_HINT_Y 76.0f
+#define SAVE_HINT_Y 72.5f
 
 #define MOST_PICK_FRAMES 300 // the captain's model takes a moment to load
 
