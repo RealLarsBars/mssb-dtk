@@ -166,20 +166,52 @@ static u8 hasSwapped[BRO_PAIRS];
 #define CRANE_Z 72.0f
 #define CRANE_ROOM 9.5f
 #define CHASE_FRAMES 720
-#define PADDLE_AHEAD 1.25f
-#define PADDLE_HEIGHT 1.55f
+#define ARRIVED 1.5f
+#define STROKE_FRAMES 96 // one on each side
+#define WAVE_EVERY 1100  // of those who are not on the way to a ball
+#define WAVE_FRAMES 170
+#define HEAD_TURN 65.0f
+
+// The Magikoopas in meters, from the waist: ahead, down, to the left.
+#define KOOPA_SIZE 1.25f
+#define SEAT_HEIGHT 0.42f
+#define NECK_HEIGHT (0.69f * KOOPA_SIZE)
+#define SHOULDER_HEIGHT (0.58f * KOOPA_SIZE)
+#define SHOULDER_SIDE (0.33f * KOOPA_SIZE)
+#define GRIP_AHEAD (0.44f * KOOPA_SIZE)
+#define GRIP_HEIGHT (0.34f * KOOPA_SIZE)
+#define GRIP_SIDE (0.36f * KOOPA_SIZE)
+
+enum { ARM_LEFT, ARM_RIGHT, ARM_COUNT };
+
+typedef struct _Frame {
+    Quaternion turn;
+    Vec place;
+} Frame;
 
 typedef struct _Kayak {
     Control* boat;
+    Control* body;
+    Control* head;
+    Control* arms[ARM_COUNT];
     Control* paddle;
     VecXZ home;
     VecXZ place;
     f32 height;  // y down
     f32 heading; // degrees
     f32 stroke;  // how far along it is with paddling, in frames
+    f32 effort;  // 0 to 1, how hard it paddles
+    f32 wave;    // 0 to 1, how far the right arm is up
+    f32 lookTurn; // of the head on the body, degrees
+    f32 lean;    // of the boat into its turns, degrees
 } Kayak;
 
-static const char* const kayakNames[KAYAK_COLORS] = { "kayak_blue", "kayak_red", "kayak_green", "kayak_yellow" };
+static const char* const kayakNames[KAYAK_COLORS][5] = {
+    { "kayak_blue", "koopa_body_blue", "koopa_head_blue", "koopa_left_blue", "koopa_right_blue" },
+    { "kayak_red", "koopa_body_red", "koopa_head_red", "koopa_left_red", "koopa_right_red" },
+    { "kayak_green", "koopa_body_green", "koopa_head_green", "koopa_left_green", "koopa_right_green" },
+    { "kayak_yellow", "koopa_body_yellow", "koopa_head_yellow", "koopa_left_yellow", "koopa_right_yellow" },
+};
 
 // Where they stop around the ball. All of these are on the side of it that is away from the walkway.
 static const VecXZ kayakGoals[KAYAKS_MOST] = { { 5.5f, 2.5f }, { 10.0f, -5.0f }, { 1.0f, 8.0f }, { 12.5f, 5.0f }, { 7.0f, 12.0f } };
@@ -365,6 +397,147 @@ static void showSplashHits(void) {
     }
 }
 
+static void multiplyTurns(const Quaternion* a, const Quaternion* b, Quaternion* out) {
+    Quaternion q;
+
+    q.x = a->w * b->x + a->x * b->w + a->y * b->z - a->z * b->y;
+    q.y = a->w * b->y - a->x * b->z + a->y * b->w + a->z * b->x;
+    q.z = a->w * b->z + a->x * b->y - a->y * b->x + a->z * b->w;
+    q.w = a->w * b->w - a->x * b->x - a->y * b->y - a->z * b->z;
+    *out = q;
+}
+
+// What turning around x (the left side up), then z (the front down), then y (to the right) makes, in degrees.
+static void makeTurn(f32 roll, f32 pitch, f32 yaw, Quaternion* out) {
+    Quaternion x = { 0.0f, 0.0f, 0.0f, 1.0f };
+    Quaternion y = { 0.0f, 0.0f, 0.0f, 1.0f };
+    Quaternion z = { 0.0f, 0.0f, 0.0f, 1.0f };
+
+    getComponentsFromRad(0.5f * roll / TO_DEGREES, &x.w, &x.x);
+    getComponentsFromRad(0.5f * yaw / TO_DEGREES, &y.w, &y.y);
+    getComponentsFromRad(0.5f * pitch / TO_DEGREES, &z.w, &z.z);
+    multiplyTurns(&z, &x, &x);
+    multiplyTurns(&y, &x, out);
+}
+
+// The turn that brings the arm from where it is in the model to a direction.
+static void aimArm(const Vec* rest, const Vec* aim, Quaternion* out) {
+    f32 size;
+
+    out->x = rest->y * aim->z - rest->z * aim->y;
+    out->y = rest->z * aim->x - rest->x * aim->z;
+    out->z = rest->x * aim->y - rest->y * aim->x;
+    out->w = rest->x * aim->x + rest->y * aim->y + rest->z * aim->z;
+    out->w += dolsqrtf2((rest->x * rest->x + rest->y * rest->y + rest->z * rest->z) * (aim->x * aim->x + aim->y * aim->y + aim->z * aim->z));
+    size = dolsqrtf2(out->x * out->x + out->y * out->y + out->z * out->z + out->w * out->w);
+    if (size < 0.0001f) {
+        out->w = 1.0f;
+        return;
+    }
+    out->x /= size;
+    out->y /= size;
+    out->z /= size;
+    out->w /= size;
+}
+
+// Puts a model on another one, at a place and with a turn that are as seen from that one.
+static void hang(Control* model, const Frame* parent, f32 x, f32 y, f32 z, const Quaternion* turn, Frame* out) {
+    const Quaternion* q = &parent->turn;
+    f32 a = 2.0f * (q->y * z - q->z * y);
+    f32 b = 2.0f * (q->z * x - q->x * z);
+    f32 c = 2.0f * (q->x * y - q->y * x);
+    Frame frame;
+
+    frame.place.x = parent->place.x + x + q->w * a + q->y * c - q->z * b;
+    frame.place.y = parent->place.y + y + q->w * b + q->z * a - q->x * c;
+    frame.place.z = parent->place.z + z + q->w * c + q->x * b - q->y * a;
+    multiplyTurns(q, turn, &frame.turn);
+    CTRLSetTranslation(model, frame.place.x, frame.place.y, frame.place.z);
+    CTRLSetQuat(model, frame.turn.x, frame.turn.y, frame.turn.z, frame.turn.w);
+    if (out != NULL) {
+        *out = frame;
+    }
+}
+
+static f32 keepAngle(f32 angle) {
+    if (angle > 180.0f) {
+        return angle - 360.0f;
+    }
+    if (angle < -180.0f) {
+        return angle + 360.0f;
+    }
+    return angle;
+}
+
+static f32 keepWithin(f32 value, f32 most) {
+    if (value > most) {
+        return most;
+    }
+    return value < -most ? -most : value;
+}
+
+// The whole body goes with each stroke: the shoulders turn, the arms follow the paddle, and the head stays on what it looks at.
+static void poseKayaker(Kayak* kayak, int time) {
+    static const Vec rests[ARM_COUNT] = {
+        { GRIP_AHEAD, SHOULDER_HEIGHT - GRIP_HEIGHT, GRIP_SIDE - SHOULDER_SIDE },
+        { GRIP_AHEAD, SHOULDER_HEIGHT - GRIP_HEIGHT, SHOULDER_SIDE - GRIP_SIDE },
+    };
+    f32 pull = 0.35f + 0.65f * kayak->effort;
+    f32 wave = kayak->wave;
+    f32 paddling = pull * (1.0f - wave);
+    f32 up, ahead, paddleTurn, paddleRoll, holdAhead, holdDown, holdSide, holdWidth;
+    f32 bounce = wave * parkShow_sway(time, 34);
+    Frame boat, body;
+    Quaternion turn;
+    Vec aim;
+    int i;
+
+    getComponentsFromRad(kayak->stroke / (f32)STROKE_FRAMES * 360.0f / TO_DEGREES, &ahead, &up);
+
+    boat.turn.x = boat.turn.y = boat.turn.z = 0.0f;
+    boat.turn.w = 1.0f;
+    boat.place.x = boat.place.y = boat.place.z = 0.0f;
+    makeTurn(3.0f * parkShow_sway(time, 210) + 4.0f * paddling * up + kayak->lean + 3.0f * bounce,
+             1.5f * parkShow_sway(time, 170) - 3.0f * kayak->effort, kayak->heading, &turn);
+    hang(kayak->boat, &boat, kayak->place.x, kayak->height + 0.06f * parkShow_sway(time, 170), kayak->place.z, &turn, &boat);
+
+    makeTurn(-5.0f * paddling * up - kayak->lean, 3.0f + 11.0f * kayak->effort - 8.0f * wave, -20.0f * paddling * ahead, &turn);
+    hang(kayak->body, &boat, 0.0f, -SEAT_HEIGHT + 0.03f * bounce, 0.0f, &turn, &body);
+
+    // The head turns back what the body turns.
+    makeTurn(5.0f * parkShow_sway(time, 130) + 7.0f * bounce, -8.0f * kayak->effort + 3.0f * parkShow_sway(time, STROKE_FRAMES / 2),
+             kayak->lookTurn + 20.0f * paddling * ahead, &turn);
+    hang(kayak->head, &body, 0.0f, -NECK_HEIGHT, 0.0f, &turn, NULL);
+
+    // To wave, the left hand takes the paddle in the middle and holds it upright.
+    paddleTurn = -18.0f * paddling * ahead;
+    paddleRoll = 28.0f * paddling * up + 62.0f * wave;
+    holdAhead = GRIP_AHEAD;
+    holdDown = -GRIP_HEIGHT - 0.05f * paddling * up * up;
+    holdSide = wave * (GRIP_SIDE + 0.08f);
+    holdWidth = GRIP_SIDE * (1.0f - wave);
+    makeTurn(paddleRoll, 0.0f, paddleTurn, &turn);
+    hang(kayak->paddle, &body, holdAhead, holdDown, holdSide, &turn, NULL);
+
+    for (i = 0; i < ARM_COUNT; i++) {
+        f32 side = i == ARM_LEFT ? 1.0f : -1.0f;
+        f32 cosTurn, sinTurn, cosRoll, sinRoll;
+
+        getComponentsFromRad(paddleTurn / TO_DEGREES, &cosTurn, &sinTurn);
+        getComponentsFromRad(paddleRoll / TO_DEGREES, &cosRoll, &sinRoll);
+        aim.x = holdAhead + side * holdWidth * cosRoll * sinTurn;
+        aim.y = holdDown - side * holdWidth * sinRoll + SHOULDER_HEIGHT;
+        aim.z = holdSide + side * holdWidth * cosRoll * cosTurn - side * SHOULDER_SIDE;
+        if (i == ARM_RIGHT) {
+            aim.x += wave * (0.15f - aim.x);
+            aim.y += wave * (-0.55f - aim.y);
+            aim.z += wave * (-0.42f + 0.3f * parkShow_sway(time, 34) - aim.z);
+        }
+        aimArm(&rests[i], &aim, &turn);
+        hang(kayak->arms[i], &body, 0.0f, -SHOULDER_HEIGHT, side * SHOULDER_SIDE, &turn, NULL);
+    }
+}
+
 static void moveKayaks(void) {
     int i;
 
@@ -373,9 +546,12 @@ static void moveKayaks(void) {
     }
     for (i = 0; i < kayakCount; i++) {
         Kayak* kayak = &kayaks[i];
-        int time = parkTime + i * 130;
-        f32 x, z, distance, turn, c, s, craneX, craneZ;
+        int time = parkTime + i * 230;
+        BOOL waving = time % WAVE_EVERY < WAVE_FRAMES;
+        f32 x, z, distance, craneX, craneZ, ahead, up;
         f32 speed = 0.0f;
+        f32 turn = 0.0f;
+        f32 look = 25.0f * parkShow_sway(time, 430);
 
         if (chaseTime > 0) {
             x = chasePlace.x + kayakGoals[i].x;
@@ -388,11 +564,17 @@ static void moveKayaks(void) {
         x -= kayak->place.x;
         z -= kayak->place.z;
         distance = dolsqrtf2(x * x + z * z);
+        if (chaseTime > 0) {
+            waving = distance < ARRIVED;
+        }
         if (distance > KAYAK_CLOSE) {
+            // Each stroke gives a push.
+            getComponentsFromRad(kayak->stroke / (f32)STROKE_FRAMES * 720.0f / TO_DEGREES, &ahead, &up);
             speed = 0.03f * distance;
             if (speed > KAYAK_SPEED) {
                 speed = KAYAK_SPEED;
             }
+            speed *= 1.0f - 0.3f * ahead;
             kayak->place.x += speed * x / distance;
             kayak->place.z += speed * z / distance;
             craneX = kayak->place.x - CRANE_X;
@@ -403,33 +585,24 @@ static void moveKayaks(void) {
                 kayak->place.z = CRANE_Z + CRANE_ROOM * craneZ / distance;
             }
             // The model looks toward x.
-            turn = game_atan2(x, -z) * TO_DEGREES - kayak->heading;
-            if (turn > 180.0f) {
-                turn -= 360.0f;
-            } else if (turn < -180.0f) {
-                turn += 360.0f;
-            }
-            if (turn > KAYAK_TURN) {
-                turn = KAYAK_TURN;
-            } else if (turn < -KAYAK_TURN) {
-                turn = -KAYAK_TURN;
-            }
-            kayak->heading += turn;
-            if (kayak->heading > 180.0f) {
-                kayak->heading -= 360.0f;
-            } else if (kayak->heading < -180.0f) {
-                kayak->heading += 360.0f;
-            }
+            turn = keepWithin(keepAngle(game_atan2(x, -z) * TO_DEGREES - kayak->heading), KAYAK_TURN);
+            kayak->heading = keepAngle(kayak->heading + turn);
         }
-        kayak->stroke += 0.35f + 8.0f * speed;
-        if (kayak->stroke >= 1000.0f) {
-            kayak->stroke -= 1000.0f;
+        if (chaseTime > 0 || waving) {
+            // At the ball, or at the batter.
+            x = (chaseTime > 0 ? chasePlace.x : 0.0f) - kayak->place.x;
+            z = (chaseTime > 0 ? chasePlace.z : 0.0f) - kayak->place.z;
+            look = keepWithin(keepAngle(game_atan2(x, -z) * TO_DEGREES - kayak->heading), HEAD_TURN);
         }
-        CTRLSetTranslation(kayak->boat, kayak->place.x, kayak->height + 0.1f * parkShow_sway(time, 170), kayak->place.z);
-        CTRLSetRotation(kayak->boat, 4.0f * parkShow_sway(time, 210), kayak->heading, 0.0f);
-        getComponentsFromRad(kayak->heading / TO_DEGREES, &c, &s);
-        CTRLSetTranslation(kayak->paddle, kayak->place.x + PADDLE_AHEAD * c, kayak->height - PADDLE_HEIGHT, kayak->place.z - PADDLE_AHEAD * s);
-        CTRLSetRotation(kayak->paddle, 24.0f * parkShow_sway((int)kayak->stroke, 100), kayak->heading, 0.0f);
+        kayak->lookTurn += 0.08f * (look - kayak->lookTurn);
+        kayak->lean += 0.06f * (3.0f * turn - kayak->lean);
+        kayak->effort += 0.05f * (speed / KAYAK_SPEED - kayak->effort);
+        kayak->wave += 0.09f * ((waving ? 1.0f : 0.0f) - kayak->wave);
+        kayak->stroke += 0.6f + 1.0f * kayak->effort;
+        if (kayak->stroke >= (f32)STROKE_FRAMES) {
+            kayak->stroke -= (f32)STROKE_FRAMES;
+        }
+        poseKayaker(kayak, time);
     }
 }
 
@@ -508,15 +681,21 @@ static void findKayaks(void) {
         for (copy = 0; kayakCount < KAYAKS_MOST; copy++) {
             Kayak* kayak = &kayaks[kayakCount];
 
-            kayak->boat = parkShow_findModel(kayakNames[color], copy);
+            kayak->boat = parkShow_findModel(kayakNames[color][0], copy);
+            kayak->body = parkShow_findModel(kayakNames[color][1], copy);
+            kayak->head = parkShow_findModel(kayakNames[color][2], copy);
+            kayak->arms[ARM_LEFT] = parkShow_findModel(kayakNames[color][3], copy);
+            kayak->arms[ARM_RIGHT] = parkShow_findModel(kayakNames[color][4], copy);
             kayak->paddle = parkShow_findModel("paddle", kayakCount);
-            if (kayak->boat == NULL || kayak->paddle == NULL) {
+            if (kayak->boat == NULL || kayak->body == NULL || kayak->head == NULL || kayak->arms[ARM_LEFT] == NULL ||
+                kayak->arms[ARM_RIGHT] == NULL || kayak->paddle == NULL) {
                 break;
             }
             CTRLGetTranslation(kayak->boat, &kayak->home.x, &kayak->height, &kayak->home.z);
             kayak->place = kayak->home;
             kayak->heading = 150.0f - 40.0f * (f32)kayakCount;
             kayak->stroke = 20.0f * (f32)kayakCount;
+            kayak->effort = kayak->wave = kayak->lookTurn = kayak->lean = 0.0f;
             kayakCount++;
         }
     }

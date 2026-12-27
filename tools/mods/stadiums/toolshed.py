@@ -58,7 +58,7 @@ BASE = 19.4  # x and z of first base
 MOUND_RADIUS = 2.75
 MOUND = [(MOUND_RADIUS, 0.0), (2.0, 0.15), (1.3, 0.22), (0.0, 0.22)]  # radius and height, as in the original parks
 SINK = 0.02  # how far the field is drawn under the floor that players stand on, so that no foot goes through it
-HOME_RADIUS, CORNER_RADIUS = 4.2, 3.6  # of the saw blades
+HOME_RADIUS, CORNER_RADIUS = 4.2, 3.6  # of the clay at home plate and of the saw blades at the other bases
 GAP = 1.3  # of sawdust around them, before the grass begins
 BASES = [(0.0, 0.0), (BASE, BASE), (0.0, 2 * BASE), (-BASE, BASE)]
 
@@ -299,7 +299,7 @@ CREST_Z, CREST_WIDTH, CREST_LENGTH = 73.0, 22.0, 28.0
 
 
 def build_field(b, shadows):
-    """Sawdust for the infield with saw blades around the bases, foul lines that are rulers, and a warning track of cinders."""
+    """Sawdust for the infield with saw blades around the bases but home plate, where the batters stand, foul lines that are rulers, and a warning track of cinders."""
     b.part("field", shadow=True)
     infield, turf, track = field_areas()
     lawn = FIELD.difference(track).difference(infield).difference(turf)
@@ -336,7 +336,8 @@ def build_field(b, shadows):
                     b.quad(tex, (p[0] + nx * w, y, p[1] + nz * w), (q[0] + nx * w, y, q[1] + nz * w), (q[0] - nx * 0.1, y, q[1] - nz * 0.1), (p[0] - nx * 0.1, y, p[1] - nz * 0.1),
                            (u, 0.04, u2, 0.95), color, wrap=(1, 0), normal=(0, 1, 0))
                     u = u2
-    for i, ((x, z), r) in enumerate(zip(BASES, (HOME_RADIUS, *(CORNER_RADIUS,) * 3))):
+    for i, (x, z) in enumerate(BASES[1:], 1):
+        r = CORNER_RADIUS
         level = 0.6 if shadows.covers(Point(x, z)) else 1.0
         c = tuple(np.array((226, 228, 232)) * level * b.light((0, 1, 0)))
         t = 0.4 * i
@@ -891,14 +892,20 @@ def build_moving(b):
 # paddles, and wait for balls that fall into the water, like the boats at the real park.
 KAYAKS = {"blue": [(76.0, 92.0), (80.0, 74.0)], "red": [(67.0, 104.0)], "green": [(90.0, 88.0)], "yellow": [(79.0, 110.0)]}
 KAYAK_HULLS = {"blue": (226, 112, 52), "red": (240, 196, 84), "green": (214, 92, 70), "yellow": (92, 160, 156)}
-KAYAK_SIZE, KAYAK_SINK = 2.1, 0.3
-PADDLE_AHEAD, PADDLE_HEIGHT = 1.25, 1.55
-KOOPA_ARMS = {17: turn_to((1, 0, 0), (0.55, 0.55, -0.75)), 23: turn_to((-1, 0, 0), (-0.55, 0.55, -0.75))}
-KOOPA_WAIST, KOOPA_TRIANGLES = 0.42, 420
+KOOPA_SIZE, KAYAK_SIZE, KAYAK_SINK = 1.25, 0.66, 0.2
+KOOPA_WAIST, KOOPA_NECK, KOOPA_TRIANGLES = 0.42, 0.69, 350
+KOOPA_SEAT = 0.42  # the waist over the water
+# All that moves is a model of its own: the boat, the body on its waist, and the head, the arms and the paddle, which hang on the
+# body. The arms are made as they are in the middle of a stroke. These are from the waist, for a size of 1: ahead, up, to the left.
+KOOPA_SHOULDER = np.array((0.0, 0.58, 0.33))
+KOOPA_GRIP = np.array((0.44, 0.34, 0.36))
+KOOPA_ARM_BONES = {"left": (17, 18), "right": (23, 24)}
+KOOPA_HEAD_BONE = 70
 
 
 def build_kayaks(b, koopa):
-    points, normals, _ = koopa.pose(KOOPA_ARMS)
+    ahead, up, left = KOOPA_GRIP - KOOPA_SHOULDER
+    points, normals, _ = koopa.pose({17: turn_to((1, 0, 0), (left, -up, -ahead)), 23: turn_to((-1, 0, 0), (-left, -up, -ahead))})
     # What is under the waist sits in the boat.
     koopa.triangles = [t for t in koopa.triangles if -points[t[1], 1].mean() > KOOPA_WAIST]
     glasses = [t for t in koopa.triangles if t[0][0] == GLASSES]  # these would fall apart
@@ -906,25 +913,47 @@ def build_kayaks(b, koopa):
     koopa.simplify(KOOPA_TRIANGLES)
     koopa.triangles += glasses
     forward = np.array(((0, 0, -1), (0, -1, 0), (1, 0, 0)), float)  # from y down and toward -z
-    places, normals = points @ forward.T, normals @ forward.T
-    copies = {name: [(x, WATER, z) for x, z in spots] for name, spots in KAYAKS.items()}
+    places, normals = points @ forward.T - (0, KOOPA_WAIST, 0), normals @ forward.T
+    shares = {side: koopa.share(bones) for side, bones in KOOPA_ARM_BONES.items()}
+    shares["head"] = koopa.share((KOOPA_HEAD_BONE,))
     numbers = sorted({t[0][0] for t in koopa.triangles})
-    for name in KAYAKS:
-        if name != "blue":
-            b.part(f"kayak_{name}", origin=(0, 0, 0), copies=copies[name], like="kayak_blue",
-                   swap={"hull_blue": f"hull_{name}", **{f"koopa{t}": f"koopa{t}_{name}" for t in numbers if t in ROBES}})
-            continue
-        b.part("kayak_blue", origin=(0, 0, 0), copies=copies[name])
+    sides = {"left": np.array((1, 1, 1)), "right": np.array((1, 1, -1))}
+    origins = {"body": np.zeros(3), "head": np.array((0, KOOPA_NECK, 0)), **{side: KOOPA_SHOULDER * m for side, m in sides.items()}}
+
+    def shapes(piece):
         for (texture, wrap_s, wrap_t), corners, uvs in koopa.triangles:
-            at = [(places[k] - (0, KOOPA_WAIST, 0)) * KAYAK_SIZE + (0, 0.6, 0) for k in corners]
+            if piece == "body":  # also has the first part of the sleeves, so that no gap opens when the arms move
+                inside = max(shares["head"][corners]) < 0.5 and all(min(shares[side][corners]) < 0.5 for side in sides)
+            else:
+                inside = max(shares[piece][corners]) > 0.5
+            if not inside:
+                continue
+            at = [(places[k] - origins[piece]) * KOOPA_SIZE for k in corners]
             colors = [np.full(3, 236.0) * np.minimum(1.12, b.light(normals[k])) for k in corners]
             b.triangle(f"koopa{texture}", at, uvs, colors, (wrap_s, wrap_t), np.cross(at[1] - at[0], at[2] - at[0]))
-        b.lathe("hull_blue", (-4.6, 0.1 - KAYAK_SINK, 0), [(0, 0), (0.42, 0.9), (0.86, 2.6), (1.02, 4.6), (0.86, 6.6), (0.42, 8.3), (0, 9.2)], 8, axis=(1, 0, 0))
-        b.lathe("dark_wood", (0, 0.62, 0), [(1.02, 0), (1.12, 0.24), (0.84, 0.3)], 10, color=(150, 120, 104))
-    b.part("paddle", origin=(0, 0, 0), copies=[(x + PADDLE_AHEAD, PADDLE_HEIGHT, z) for spots in copies.values() for x, _, z in spots])
-    b.beam("post", (0, 0, -2.7), (0, 0, 2.7), 0.15)
+
+    for name, spots in KAYAKS.items():
+        def part(kind, height, swap):
+            copies = [(x, WATER + height, z) for x, z in spots]
+            b.part(f"{kind}_{name}", origin=(0, 0, 0), copies=copies, **({} if name == "blue" else {"like": f"{kind}_blue", "swap": swap}))
+            return name == "blue"
+
+        robe = {f"koopa{t}": f"koopa{t}_{name}" for t in numbers if t in ROBES}
+        if part("kayak", 0, {"hull_blue": f"hull_{name}"}):
+            f = KAYAK_SIZE
+            b.lathe("hull_blue", (-4.6 * f, 0.1 * f - KAYAK_SINK, 0), [(r * f, x * f) for r, x in ((0, 0), (0.42, 0.9), (0.86, 2.6), (1.02, 4.6), (0.86, 6.6), (0.42, 8.3), (0, 9.2))], 8, axis=(1, 0, 0))
+            b.lathe("dark_wood", (0, 0.62 * f - 0.08, 0), [(1.02 * f, 0), (1.12 * f, 0.24 * f), (0.84 * f, 0.3 * f)], 10, color=(150, 120, 104))
+        for piece in ("body", "head", "left", "right"):
+            if part(f"koopa_{piece}", KOOPA_SEAT + origins[piece][1] * KOOPA_SIZE, robe):
+                shapes(piece)
+                if piece in sides:  # the hand
+                    hand = (KOOPA_GRIP * sides[piece] - origins[piece]) * KOOPA_SIZE
+                    r = 0.105 * KOOPA_SIZE
+                    b.lathe("hull_red", hand - (0, 0, r), [(0, 0), (r * 0.9, r * 0.45), (r * 0.9, r * 1.55), (0, 2 * r)], 6, axis=(0, 0, 1), color=(250, 214, 120))
+    b.part("paddle", origin=(0, 0, 0), copies=[(x, WATER + KOOPA_SEAT + KOOPA_GRIP[1] * KOOPA_SIZE, z) for spots in KAYAKS.values() for x, z in spots])
+    b.beam("post", (0, 0, -1.7), (0, 0, 1.7), 0.09)
     for side in (-1, 1):
-        b.box("hull_yellow", (0, -0.34, side * 3.1), (0.12, 0.68, 1.3), tile=2, color=(255, 246, 226))
+        b.box("hull_yellow", (0, -0.2, side * 1.98), (0.08, 0.4, 0.8), tile=2, color=(255, 246, 226))
 
 
 ROBES, GLASSES = (3, 9, 12), 5  # textures: those with the color of the robe, and the glasses
