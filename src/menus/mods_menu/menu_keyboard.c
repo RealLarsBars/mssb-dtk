@@ -117,8 +117,8 @@ static void moveCursor(u16 pressed) {
     playModsMenuSound(MENU_SFX_CURSOR);
 }
 
-MENU_KEYBOARD_RESULT menuKeyboard_update(void) {
-    controllerInputStruct* input = &Static_Stats_Tables.controllerInputs[0];
+MENU_KEYBOARD_RESULT menuKeyboard_update(int port) {
+    controllerInputStruct* input = &Static_Stats_Tables.controllerInputs[port];
     BOOL isDone = FALSE;
 
     keyboard.frame++;

@@ -7,6 +7,16 @@
 
 #include "mods/menu_font.inc" // made by tools/mods/build_menu_font.py
 
+// The pieces of the pause menu's window, in the glyph sheets
+#define PICTURE_WINDOW_SIDE 84
+#define PICTURE_WINDOW_BOTTOM_CORNER 85
+#define PICTURE_WINDOW_TOP_CORNER 86
+#define PICTURE_WINDOW_BOTTOM 87
+#define PICTURE_WINDOW_TOP 88
+#define WINDOW_PIECE_WIDTH 20
+#define WINDOW_PIECE_HEIGHT 30
+#define WINDOW_GLASS_COLOR 0x04060CC8
+
 #define OUTLINE_COLOR 0x14161EFF
 #define SPACE_WIDTH 8
 
@@ -171,4 +181,34 @@ f32 menuDraw_text(const char* text, f32 x, f32 centerY, f32 size, const MenuText
     drawLetters(text, x, centerY, scaleX, scaleY, style->isSlanted, &faceFont, getRowColor(style, 0),
                 getRowColor(style, MENU_FONT_LINE));
     return width;
+}
+
+// ---- Windows ----
+
+static void drawWindowPiece(int picture, BOOL isMirrored, f32 x, f32 y, f32 width, f32 height) {
+    PicturePart part;
+
+    part.left = isMirrored ? WINDOW_PIECE_WIDTH : 0;
+    part.right = isMirrored ? 0 : WINDOW_PIECE_WIDTH;
+    part.top = 0;
+    part.bottom = WINDOW_PIECE_HEIGHT;
+    screenDraw_picturePart(UI_TAG_GLYPH_SHEETS, picture, &part, x, y, width, height, COLOR_WHITE);
+}
+
+void menuDraw_window(f32 x, f32 y, f32 width, f32 height) {
+    f32 right = x + width - WINDOW_PIECE_WIDTH;
+    f32 bottom = y + height - WINDOW_PIECE_HEIGHT;
+    f32 middleWidth = width - 2.0f * WINDOW_PIECE_WIDTH;
+    f32 sideHeight = height - 2.0f * WINDOW_PIECE_HEIGHT;
+
+    screenDraw_rect(x + MENU_WINDOW_SIDE, y + MENU_WINDOW_TOP - 3.0f, width - 2.0f * MENU_WINDOW_SIDE,
+                    height - MENU_WINDOW_TOP - MENU_WINDOW_BOTTOM + 6.0f, WINDOW_GLASS_COLOR);
+    drawWindowPiece(PICTURE_WINDOW_TOP_CORNER, FALSE, x, y, WINDOW_PIECE_WIDTH, WINDOW_PIECE_HEIGHT);
+    drawWindowPiece(PICTURE_WINDOW_TOP, FALSE, x + WINDOW_PIECE_WIDTH, y, middleWidth, WINDOW_PIECE_HEIGHT);
+    drawWindowPiece(PICTURE_WINDOW_TOP_CORNER, TRUE, right, y, WINDOW_PIECE_WIDTH, WINDOW_PIECE_HEIGHT);
+    drawWindowPiece(PICTURE_WINDOW_SIDE, FALSE, x, y + WINDOW_PIECE_HEIGHT, WINDOW_PIECE_WIDTH, sideHeight);
+    drawWindowPiece(PICTURE_WINDOW_SIDE, TRUE, right, y + WINDOW_PIECE_HEIGHT, WINDOW_PIECE_WIDTH, sideHeight);
+    drawWindowPiece(PICTURE_WINDOW_BOTTOM_CORNER, FALSE, x, bottom, WINDOW_PIECE_WIDTH, WINDOW_PIECE_HEIGHT);
+    drawWindowPiece(PICTURE_WINDOW_BOTTOM, FALSE, x + WINDOW_PIECE_WIDTH, bottom, middleWidth, WINDOW_PIECE_HEIGHT);
+    drawWindowPiece(PICTURE_WINDOW_BOTTOM_CORNER, TRUE, right, bottom, WINDOW_PIECE_WIDTH, WINDOW_PIECE_HEIGHT);
 }

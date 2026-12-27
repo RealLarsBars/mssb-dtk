@@ -1,6 +1,7 @@
 #include "menus/system/yd_step.h"
 #include "menus/mods_menu/lifetime_stats.h"
 #include "menus/mods_menu/mods_menu.h"
+#include "menus/mods_menu/saved_teams_menu.h"
 #include "menus/mods_menu/side_select.h"
 #include "header_rep_data.h"
 #include "main/system/scene_task_list.h"
@@ -12,7 +13,6 @@
 #include "menus/records/records_screen.h"
 #include "menus/captain_select/teamselect.h"
 #include "menus/character_select/character_select.h"
-#include "main/team_management/create_team_management_pregame.h"
 #include "menus/stadium_select/stadium_select.h"
 #include "main/frontend/game_settings_screen.h"
 #include "menus/system/after_match.h"
@@ -35,7 +35,7 @@ void (*pCurrentScreenControlFunction[])(void) = {
     recordsScreen,
     captainSelectScreen_manager,
     teamSelectScreenMain,
-    createTeamManagementScreen_preGame,
+    savedTeamsMenu_lineupScreen,
     selectStadiumScreen,
     gameSettingsScreen,
     afterMatchScreen,

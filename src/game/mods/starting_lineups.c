@@ -16,19 +16,6 @@
 #define SLIDE_FRAMES 14
 #define SLIDE_DISTANCE 330.0f
 
-// The window of the pause menu, of the glyph sheets
-#define PICTURE_SIDE 84
-#define PICTURE_BOTTOM_CORNER 85
-#define PICTURE_TOP_CORNER 86
-#define PICTURE_BOTTOM 87
-#define PICTURE_TOP 88
-#define CORNER_WIDTH 20
-#define CORNER_HEIGHT 30
-#define SIDE_WIDTH 12.0f // of the 20 pixels of its picture
-#define BOTTOM_HEIGHT 20.0f
-#define GLASS_COLOR 0x04060CC8
-#define STRIPE_COLOR 0xFFFFFF14
-
 #define PICTURE_FACES 153
 #define PICTURE_VS 171 // of the HUD's text
 
@@ -40,7 +27,7 @@
 #define PANEL_WIDTH 300.0f
 #define PANEL_PITCH 312.0f
 #define PANEL_HEIGHT 336.0f
-#define ROW_HEIGHT ((PANEL_HEIGHT - CORNER_HEIGHT - BOTTOM_HEIGHT) / PLAYERS_PER_TEAM)
+#define ROW_HEIGHT ((PANEL_HEIGHT - MENU_WINDOW_TOP - MENU_WINDOW_BOTTOM) / PLAYERS_PER_TEAM)
 #define FACE_SIZE 27.0f
 #define NUMBER_X 27.0f
 #define FACE_X 55.0f
@@ -88,34 +75,6 @@ static BOOL hasAverages(void) {
     return FALSE;
 }
 
-static void drawPiece(int picture, BOOL isMirrored, f32 x, f32 y, f32 width, f32 height) {
-    PicturePart part;
-
-    part.left = isMirrored ? CORNER_WIDTH : 0;
-    part.right = isMirrored ? 0 : CORNER_WIDTH;
-    part.top = 0;
-    part.bottom = CORNER_HEIGHT;
-    screenDraw_picturePart(UI_TAG_GLYPH_SHEETS, picture, &part, x, y, width, height, COLOR_WHITE);
-}
-
-static void drawWindow(f32 x, f32 y) {
-    f32 right = x + PANEL_WIDTH;
-    f32 middleWidth = PANEL_WIDTH - 2.0f * CORNER_WIDTH;
-    f32 bottom = y + PANEL_HEIGHT - CORNER_HEIGHT;
-    f32 sideHeight = bottom - y - CORNER_HEIGHT;
-
-    screenDraw_rect(x + SIDE_WIDTH, y + CORNER_HEIGHT - 3.0f, PANEL_WIDTH - 2.0f * SIDE_WIDTH,
-                    PANEL_HEIGHT - CORNER_HEIGHT - BOTTOM_HEIGHT + 6.0f, GLASS_COLOR);
-    drawPiece(PICTURE_TOP_CORNER, FALSE, x, y, CORNER_WIDTH, CORNER_HEIGHT);
-    drawPiece(PICTURE_TOP, FALSE, x + CORNER_WIDTH, y, middleWidth, CORNER_HEIGHT);
-    drawPiece(PICTURE_TOP_CORNER, TRUE, right - CORNER_WIDTH, y, CORNER_WIDTH, CORNER_HEIGHT);
-    drawPiece(PICTURE_SIDE, FALSE, x, y + CORNER_HEIGHT, CORNER_WIDTH, sideHeight);
-    drawPiece(PICTURE_SIDE, TRUE, right - CORNER_WIDTH, y + CORNER_HEIGHT, CORNER_WIDTH, sideHeight);
-    drawPiece(PICTURE_BOTTOM_CORNER, FALSE, x, bottom, CORNER_WIDTH, CORNER_HEIGHT);
-    drawPiece(PICTURE_BOTTOM, FALSE, x + CORNER_WIDTH, bottom, middleWidth, CORNER_HEIGHT);
-    drawPiece(PICTURE_BOTTOM_CORNER, TRUE, right - CORNER_WIDTH, bottom, CORNER_WIDTH, CORNER_HEIGHT);
-}
-
 static void drawPlayer(int side, int slot, f32 x, f32 y) {
     int character = getCharacter(side, slot);
     int position = g_GameLogic.battingOrderAndPositionMapping[side][slot][1];
@@ -140,12 +99,12 @@ static void drawPlayer(int side, int slot, f32 x, f32 y) {
 
 static void drawSide(int side, f32 x) {
     const LogoInfoStruct* logo = &g_GameLogic.logo[side];
-    f32 y = PANEL_Y + CORNER_HEIGHT;
+    f32 y = PANEL_Y + MENU_WINDOW_TOP;
     int slot;
 
     screenDraw_element(side == 0 ? MATCH_UI_TAG_LOGO_TEAM_0 : MATCH_UI_TAG_LOGO_TEAM_1, teamLogoElements[logo->captain][0],
                        logo->variationID, x + 0.5f * PANEL_WIDTH, LOGO_Y, LOGO_SCALE, LOGO_SCALE, COLOR_WHITE);
-    drawWindow(x, PANEL_Y);
+    menuDraw_window(x, PANEL_Y, PANEL_WIDTH, PANEL_HEIGHT);
     menuDraw_text(side == 0 ? "Visitors" : "Home Team", x + NUMBER_X - 5.0f, PANEL_Y + 15.0f, 11.0f, &headerText,
                   MENU_TEXT_LEFT, 0.0f);
     if (isAverageShown) {
@@ -153,7 +112,7 @@ static void drawSide(int side, f32 x) {
     }
     for (slot = 1; slot <= PLAYERS_PER_TEAM; slot++, y += ROW_HEIGHT) {
         if (slot & 1) {
-            screenDraw_rect(x + SIDE_WIDTH, y, PANEL_WIDTH - 2.0f * SIDE_WIDTH, ROW_HEIGHT, STRIPE_COLOR);
+            screenDraw_rect(x + MENU_WINDOW_SIDE, y, PANEL_WIDTH - 2.0f * MENU_WINDOW_SIDE, ROW_HEIGHT, MENU_WINDOW_STRIPE);
         }
         drawPlayer(side, slot, x, y + 0.5f * ROW_HEIGHT);
     }

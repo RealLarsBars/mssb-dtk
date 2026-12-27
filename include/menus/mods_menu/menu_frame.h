@@ -22,5 +22,6 @@ void menuFrame_drawFooter(const FooterItem* items, int count);
 
 // The help has one or two lines. The orange note below it can be empty; if it isn't, it moves them up.
 void menuFrame_drawHelp(const char* title, const char* help, const char* note);
+void menuFrame_drawHelpLines(const char* help, const char* note); // without the title
 
 #endif // !__MENUS_MODS_MENU_MENU_FRAME_H_

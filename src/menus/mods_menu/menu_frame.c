@@ -58,7 +58,7 @@ void menuFrame_drawFooter(const FooterItem* items, int count) {
     }
 }
 
-void menuFrame_drawHelp(const char* title, const char* help, const char* note) {
+void menuFrame_drawHelpLines(const char* help, const char* note) {
     char line[HELP_LENGTH];
     int lines = 1;
     int i;
@@ -70,8 +70,6 @@ void menuFrame_drawHelp(const char* title, const char* help, const char* note) {
         }
     }
     y = (note[0] != '\0' ? 366.0f : 374.0f) - 0.5f * HELP_LINE_PITCH * (lines - 1);
-    screenDraw_rect(193.0f, 316.0f, 250.0f, 30.0f, 0x969BB980);
-    menuDraw_text(title, 320.0f, 331.0f, 12.0f, &helpTitleText, MENU_TEXT_CENTER, 230.0f);
     for (; lines > 0; lines--) {
         for (i = 0; *help != '\0' && *help != '\n'; i++) {
             line[i] = *help++;
@@ -84,4 +82,10 @@ void menuFrame_drawHelp(const char* title, const char* help, const char* note) {
     if (note[0] != '\0') {
         menuDraw_text(note, 320.0f, 391.0f, 10.0f, &menuSelectedText, MENU_TEXT_CENTER, HELP_WIDTH);
     }
+}
+
+void menuFrame_drawHelp(const char* title, const char* help, const char* note) {
+    screenDraw_rect(193.0f, 316.0f, 250.0f, 30.0f, 0x969BB980);
+    menuDraw_text(title, 320.0f, 331.0f, 12.0f, &helpTitleText, MENU_TEXT_CENTER, 230.0f);
+    menuFrame_drawHelpLines(help, note);
 }

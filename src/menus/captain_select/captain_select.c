@@ -28,6 +28,7 @@
 #include "main/frontend/cursor_lock.h"
 #include "main/frontend/game_set_up_step.h"
 #include "main/frontend/mb_subfunc.h"
+#include "main/mods/saved_teams.h"
 #include "main/mods/doubles.h"
 #include "main/mods/duplicates.h"
 #include "main/graphics/look_at.h"
@@ -539,6 +540,7 @@ void captainSelect_APress(u8 port) {
     }
 
     Static_Stats_Tables.captainSelectedID[port] = mapCaptainCursorPositionToCharID[menuCursors[MENU_CURSOR_CAPTAIN + (u8)port]];
+    savedTeams_pick(port, SAVED_TEAM_NONE);
 
     if (g_d_GameSettings.p2_CPU_match_code == P2_CPU_CODE_1_PLAYER_GAME && port != 0) {
         if (Static_Stats_Tables.playerNumberByPort[0] == 0) {

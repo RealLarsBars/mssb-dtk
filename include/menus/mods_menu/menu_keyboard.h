@@ -16,8 +16,8 @@ typedef enum _MENU_KEYBOARD_RESULT {
 
 void menuKeyboard_open(MENU_KEYBOARD type, const char* text);
 
-// Handles player 1's input for a frame.
-MENU_KEYBOARD_RESULT menuKeyboard_update(void);
+// Handles a player's input for a frame. `port` is the one of controllerInputs.
+MENU_KEYBOARD_RESULT menuKeyboard_update(int port);
 void menuKeyboard_draw(void);
 const char* menuKeyboard_getText(void);
 

@@ -1,6 +1,7 @@
 #define REP_HEADER_DATA_FN getRepHeaderData_menus_character_select
 #include "menus/character_select/character_select.h"
 #include "main/mods/duplicates.h"
+#include "main/mods/saved_teams.h"
 #include "main/mods/smart_random_teams.h"
 #include "main/sound/sound_ids.h"
 #include "game/match_setup/match_loading.h"
@@ -321,6 +322,13 @@ void characterSelectControls(u16 port) {
         input[1] = Static_Stats_Tables.controllerInputs[port].newInput;
         input[2] = Static_Stats_Tables.controllerInputs[port].processedInput;
     }
+    if (savedTeams_isRosterWaiting(team)) {
+        if (gameSetUpStep.preventCursorMovement[team] == 0 && gameSetUpStep.currentCharacterSelectProcess[team] == 0) {
+            cssRandomFillRoster(team);
+            cssWork.lineupCursor[team] = CSS_LINEUP_CURSOR_DONE;
+        }
+        return;
+    }
     if (input[1] & PAD_BUTTON_START) {
         return;
     }
@@ -479,7 +487,11 @@ void cssRandomFillRoster(u8 port) {
     s32 empty = 0;
     s32 team = port;
     E(u8, BOOL) picked[PLAYERS_PER_TEAM]; // chosen by the player, so its colour stays
+    BOOL isSavedTeam = savedTeams_isRosterWaiting(team);
 
+    if (isSavedTeam) {
+        savedTeams_fillRoster(team); // someone the other team has is replaced at random
+    }
     for (i = 0; i < PLAYERS_PER_TEAM; i++) {
         picked[i] = TRUE;
         if (cursorPositions.roster.rosterCharID[team][i] == CHAR_ID_NONE || cursorPositions.roster.rosterCharID[team][i] == NUM_CHOOSABLE_CHARACTERS) {
@@ -492,7 +504,17 @@ void cssRandomFillRoster(u8 port) {
         Static_Stats_Tables.charOnCharacterGridSelected[menuCursors.grid[(u32)port ^ 1]] = TRUE;
         cssWork.reservedOtherGridChar[team] = TRUE;
     }
-    if (empty != 0) {
+    if (isSavedTeam) {
+        for (i = 0; i < PLAYERS_PER_TEAM; i++) {
+            if (picked[i]) {
+                css_takeSlotCharacter(i, team);
+            }
+        }
+        css_randomFillAny(port);
+        teamLogoDetermination(port);
+        updateCharacterSelectProcessCode(port, CHAR_SELECT_PROCESS_CSS_RANDOM_FILL);
+        cssWork.rosterComplete[team] = TRUE;
+    } else if (empty != 0) {
         do {
             mbSubfuncWork.randomFillMode = randRangeInclusive(0, 2);
         } while (mbSubfuncWork.prevRandomFillMode == mbSubfuncWork.randomFillMode);
@@ -2723,6 +2745,7 @@ void cssResetRosterStruct(void) {
     } else {
         for (team = 0; team < TEAMS_PER_GAME; team++) {
             mods_resetBattingSides(team);
+            savedTeams_startRoster(team);
             for (i = 0; i < PLAYERS_PER_TEAM; i++) {
                 cursorPositions.roster.signedPositionSwapMapping[team][i] = i;
                 cursorPositions.roster.rosterSpotFilledInd[team][i] = FALSE;

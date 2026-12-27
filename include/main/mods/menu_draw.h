@@ -23,6 +23,13 @@ void menuDraw_init(void);
 void menuDraw_orangePill(f32 x, f32 centerY, f32 width, f32 height);
 void menuDraw_pill(f32 x, f32 centerY, f32 width, f32 height, u32 rgba);
 
+// The window of the pause menu, with room for a title at the top. What goes in it stays clear of its frame by these.
+#define MENU_WINDOW_TOP 30.0f
+#define MENU_WINDOW_BOTTOM 20.0f
+#define MENU_WINDOW_SIDE 12.0f
+#define MENU_WINDOW_STRIPE 0xFFFFFF14 // behind every other row
+void menuDraw_window(f32 x, f32 y, f32 width, f32 height);
+
 // Text around the line centerY. `size` is the height of its capitals. Text wider than maxWidth is squeezed; 0 is no
 // limit. Returns the width.
 f32 menuDraw_text(const char* text, f32 x, f32 centerY, f32 size, const MenuTextStyle* style, MENU_TEXT_ALIGN align,

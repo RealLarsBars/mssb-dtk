@@ -1,5 +1,7 @@
 #include "menus/captain_select/teamselect.h"
 #include "main/frontend/game_set_up_step.h"
+#include "main/mods/saved_teams.h"
+#include "menus/mods_menu/saved_teams_menu.h"
 #include "main/challenge/unlocks.h"
 #include "menus/system/yd_step.h"
 #include "game/challenge/challenge_state.h"
@@ -315,6 +317,9 @@ void captainSelectScreen_manager(void) {
 #endif
         break;
     case CAPTAIN_SELECT_STATE_INPUT:
+        if (savedTeamsMenu_updateCaptainSelect()) {
+            break;
+        }
         captainSelect_updateCursors();
         checkForNewPlayer();
 #if VERSION >= VERSION_JP // the demos check this in captainSelect_updateCursors
@@ -695,6 +700,8 @@ void captainSelect_initState(void) {
             g_MatchInfo.player2Ind2 = 0;
             break;
         }
+        savedTeams_pick(0, SAVED_TEAM_NONE);
+        savedTeams_pick(1, SAVED_TEAM_NONE);
         memset(&capSelectState, 0, sizeof(CapSelectState));
         cursorPositions.cursor[1] = 0;
         cursorPositions.cursor[0] = 0;

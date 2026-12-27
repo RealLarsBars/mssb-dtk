@@ -387,7 +387,7 @@ static void updateKeyboard(u16 pressed) {
     if (pressed != 0) {
         clearMessage();
     }
-    result = menuKeyboard_update();
+    result = menuKeyboard_update(0);
     if (result == MENU_KEYBOARD_CANCELLED) {
         menu.view = MODS_VIEW_PAGE;
     } else if (result == MENU_KEYBOARD_DONE) {
