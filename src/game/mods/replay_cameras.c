@@ -17,11 +17,12 @@
 #include "math.h"
 
 // Positions are in meters from home plate: z to center field, x to right field, y up.
+// Every shot looks along or down on the field: no wall may be right behind what it shows.
 
 typedef enum SHOT {
     // The windup
     SHOT_PITCHER,      // low, in front of the pitcher
-    SHOT_BATTER,       // low, in front of the batter
+    SHOT_BATTER,       // low, from behind the batter's free side, with the field behind them
     SHOT_SHOULDER,     // over the pitcher's shoulder
     // The pitch
     SHOT_RIDE,         // behind the ball, all the way to the plate
@@ -29,15 +30,16 @@ typedef enum SHOT {
     SHOT_PITCH_SIDE,   // along with the ball, from the side
     // The swing
     SHOT_SWING_ORBIT,  // the play stops at contact, and the camera goes around the batter
-    SHOT_SWING_LOW,    // from the grass in front of the plate
+    SHOT_SWING_LOW,    // from the ground beside the plate, up past the batter
     SHOT_SWING_BEHIND, // from behind the plate, then up to follow the ball
     // The ball's flight
     SHOT_OUTFIELD,     // from the outfield grass, with the infield behind the ball
-    SHOT_CHASE,        // behind and over the ball, with the outfield under it
     SHOT_AHEAD,        // in front of the ball, with the field behind it
+    SHOT_CHASE,        // behind and over the ball, with the outfield under it
     SHOT_DRONE,        // beside the ball, high up
+    SHOT_PRESS_BOX,    // from high behind home plate, over the whole field
+    SHOT_OUTFIELDER,   // over the outfielder who watches it go
     // How it ends
-    SHOT_OUTFIELDER,   // behind the outfielder who watches it go
     SHOT_FIELDER,      // behind the fielder who picks it up, toward the infield
     SHOT_CATCH,        // around the fielder who catches it
     SHOT_RUNNER,       // in front of the runner who scores
@@ -63,11 +65,12 @@ static const ShotStyle shotStyles[SHOT_COUNT] = {
     { 50.0f, 0.50f, 0.50f }, // SHOT_SWING_ORBIT
     { 52.0f, 0.20f, 0.20f }, // SHOT_SWING_LOW
     { 58.0f, 0.15f, 0.30f }, // SHOT_SWING_BEHIND
-    { 58.0f, 0.20f, 0.25f }, // SHOT_OUTFIELD
-    { 54.0f, 0.18f, 0.35f }, // SHOT_CHASE
-    { 54.0f, 0.30f, 0.45f }, // SHOT_AHEAD
-    { 48.0f, 0.18f, 0.35f }, // SHOT_DRONE
-    { 58.0f, 0.10f, 0.25f }, // SHOT_OUTFIELDER
+    { 62.0f, 0.20f, 0.25f }, // SHOT_OUTFIELD
+    { 58.0f, 0.30f, 0.45f }, // SHOT_AHEAD
+    { 62.0f, 0.12f, 0.35f }, // SHOT_CHASE
+    { 62.0f, 0.12f, 0.35f }, // SHOT_DRONE
+    { 46.0f, 0.20f, 0.20f }, // SHOT_PRESS_BOX
+    { 60.0f, 0.10f, 0.25f }, // SHOT_OUTFIELDER
     { 50.0f, 0.12f, 0.20f }, // SHOT_FIELDER
     { 46.0f, 0.20f, 0.25f }, // SHOT_CATCH
     { 48.0f, 0.15f, 0.25f }, // SHOT_RUNNER
@@ -88,14 +91,16 @@ typedef struct Cut {
 #define ORBIT_FREEZE_FRAMES 55
 #define CATCH_FREEZE_FRAMES 40
 #define RELEASE_LEAD 8
-#define LANDING_LEAD 45
+#define LANDING_LEAD 70
 #define TROT_DELAY 40
 #define SHOW_AFTER_RUN 100
 #define SHOW_AFTER_CATCH 130
 #define LEAST_LEFT_TO_SKIP 20 // of the recording, when the replay ends early
 
 #define FIRST_OUTFIELDER 6
-#define OUTFIELD_DISTANCE 54.0f // from home plate; the walls begin at 63
+#define OUTFIELD_DISTANCE 54.0f // from home plate; the walls of the outfield begin at 73
+#define OUTFIELDER_AIM_PART 0.2f
+#define FARTHEST_EYE 32.0f      // from home plate, or a wall could fill the picture
 #define HOLD_NONE 0
 
 #define QUARTER_TURN 1.5707964f
@@ -105,7 +110,25 @@ typedef struct Cut {
 #define CAMERA_LOWEST 0.4f
 #define CLEAR_STEP 2.0f // a blocked camera goes up by this much at a time
 #define CLEAR_STEPS 4
-#define AIM_UP_PART 0.4f
+
+// Of the way from the middle of the picture to its top or bottom edge
+#define BALL_PLACE 0.65f      // the ball is this far up
+#define HIGHEST_HORIZON 0.15f // and the horizon at least this far down, so that the field stays in the picture
+#define PICTURE_HEIGHT 0.72f // for a width of 1
+
+#define OPEN_DEPTH 15.0f // no wall may be closer than this behind a person
+#define VIEW_ANGLES 11
+#define VIEW_ANGLE_STEP 0.45f
+#define VIEW_HEIGHTS 3
+#define VIEW_HEIGHT_STEP 1.8f
+#define VIEW_CHECK_FRAMES 6
+#define VIEW_SEARCH_FRAMES 24 // before looking at all the angles again
+#define VIEW_TURN_PART 0.08f
+
+#define WALL_STEPS 5
+#define WALL_STEP_PART 0.18f
+#define WALL_STEP_UP 0.35f
+#define WALL_MARGIN 0.25f
 
 #define SCRIPT (&g_pCamera->scripts[0])
 
@@ -129,6 +152,11 @@ static VecXZ ballWay;    // the direction of the ball over the ground, length 1
 static VecXZ runnerWay;
 static VecXYZ runnerBefore;
 static int watchedFielder;
+static f32 viewAngle; // of the camera around a person
+static f32 viewHeight;
+static f32 wantedViewAngle;
+static f32 wantedViewHeight;
+static int nextViewCheck; // in frames of the shot
 
 // ---- The plan ----
 
@@ -179,11 +207,11 @@ static void planFlight(int start, int end) {
         return;
     }
     if (end - start < 110) {
-        addCut(start, choose(SHOT_OUTFIELD, 4));
+        addCut(start, choose(SHOT_CHASE, 3));
         return;
     }
-    addCut(start, SHOT_OUTFIELD);
-    addCut(middle, choose(SHOT_CHASE, 3));
+    addCut(start, choose(SHOT_OUTFIELD, 2));
+    addCut(middle, choose(SHOT_CHASE, 2));
 }
 
 static void planHomeRun(BOOL isSecond) {
@@ -191,7 +219,6 @@ static void planHomeRun(BOOL isSecond) {
     int gone = SCRIPT->deadBallFrame != 0 ? SCRIPT->deadBallFrame : g_Stats.recordedFrames;
     SHOT swing = isSecond ? (SHOT)(SHOT_SWING_LOW + getRandom(2)) : SHOT_SWING_ORBIT;
     int flight = contact + (swing == SHOT_SWING_BEHIND ? 40 : 20);
-    SHOT landing;
 
     planPitch();
     addCut(contact - SWING_LEAD, swing);
@@ -200,14 +227,7 @@ static void planHomeRun(BOOL isSecond) {
         freezeLength = ORBIT_FREEZE_FRAMES;
     }
     planFlight(flight, gone - LANDING_LEAD);
-    if (!isSecond) {
-        landing = SHOT_OUTFIELDER;
-    } else if (cuts[cutCount - 1].shot == SHOT_AHEAD) {
-        landing = SHOT_CHASE;
-    } else {
-        landing = SHOT_AHEAD;
-    }
-    addCut(gone - LANDING_LEAD, landing);
+    addCut(gone - LANDING_LEAD, choose(SHOT_PRESS_BOX, 2));
     if (gone + TROT_DELAY + SHORTEST_SHOT < g_Stats.recordedFrames) {
         addCut(gone + TROT_DELAY, SHOT_TROT);
     }
@@ -401,8 +421,9 @@ static void startShot(void) {
         ballWay.x = COSF(hit);
         ballWay.z = SINF(hit);
     }
-    // The catcher and home plate share the view with the batter.
-    cutscene_setActorDisplayState(FIELDING_POSITION_CATCHER, shot != SHOT_SWING_ORBIT && shot != SHOT_SWING_BEHIND);
+    // The catcher would be right in front of these cameras.
+    cutscene_setActorDisplayState(FIELDING_POSITION_CATCHER,
+                                  shot != SHOT_BATTER && (shot < SHOT_SWING_ORBIT || shot > SHOT_SWING_BEHIND));
     VEC_COPY(&shotStart, &g_Ball.ballPosition);
     if (shot == SHOT_OUTFIELDER) {
         watchedFielder = findOutfielder();
@@ -447,7 +468,7 @@ static void takePitchShot(SHOT shot, f32 side) {
             wantedAim = pitcher;
             break;
         case SHOT_BATTER:
-            orbit(&batter, open * (0.95f - 0.006f * shotFrame), 3.6f - 0.004f * shotFrame, 0.55f);
+            orbit(&batter, open * (2.2f + 0.003f * shotFrame), 3.8f - 0.004f * shotFrame, 1.4f);
             wantedAim = batter;
             break;
         case SHOT_SHOULDER:
@@ -469,7 +490,7 @@ static void takePitchShot(SHOT shot, f32 side) {
             break;
         default:
             // The batter comes into the picture before the ball gets there.
-            setVec(&wantedEye, open * 6.0f, 0.7f, 0.45f * ball->z + 1.5f);
+            setVec(&wantedEye, open * 6.0f, 1.5f, 0.45f * ball->z + 1.5f);
             setVec(&wantedAim, ball->x, 1.0f, 0.75f * ball->z);
             break;
     }
@@ -485,14 +506,14 @@ static void takeSwingShot(SHOT shot) {
     getBatter(&batter);
     switch (shot) {
         case SHOT_SWING_ORBIT:
-            // From behind the free side, across the front, to the batter's back.
+            // From the free side, across the back, to the batter's side: the field is always behind them.
             done = ease((f32)shotFrame / (SWING_LEAD + ORBIT_FREEZE_FRAMES + 12));
-            orbit(&batter, open * (1.95f - 3.3f * done), 3.5f, 0.5f + 1.3f * done);
+            orbit(&batter, open * (1.75f + 2.6f * done), 3.6f, 0.5f + 1.1f * done);
             wantedAim = batter;
             wantedAim.x *= 0.6f;
             break;
         case SHOT_SWING_LOW:
-            orbit(&batter, open * (0.85f - 0.01f * shotFrame), 3.3f, 0.4f);
+            orbit(&batter, open * (2.1f + 0.005f * shotFrame), 3.5f, 1.0f);
             wantedAim = batter;
             wantedAim.y += 0.2f;
             break;
@@ -504,8 +525,29 @@ static void takeSwingShot(SHOT shot) {
     }
 }
 
+// The outfielders share the picture with the ball.
+static void aimTowardOutfielder(void) {
+    VecXYZ outfielder;
+
+    getFielder(findOutfielder(), &outfielder);
+    wantedAim.x += OUTFIELDER_AIM_PART * (outfielder.x - wantedAim.x);
+    wantedAim.z += OUTFIELDER_AIM_PART * (outfielder.z - wantedAim.z);
+}
+
+// Keeps the camera over the field when the ball goes to the wall and past it.
+static void stayOverField(f32 farthest) {
+    f32 distance = getLength(wantedEye.x, wantedEye.z);
+
+    if (distance > farthest) {
+        wantedEye.x *= farthest / distance;
+        wantedEye.z *= farthest / distance;
+    }
+}
+
 static void takeFlightShot(SHOT shot, f32 side) {
     const VecXYZ* ball = &g_Ball.ballPosition;
+    VecXYZ outfielder;
+    VecXZ way; // from home plate
 
     wantedAim = *ball;
     switch (shot) {
@@ -513,32 +555,157 @@ static void takeFlightShot(SHOT shot, f32 side) {
             if (shotFrame == 0) {
                 VecXYZ home = { 0.0f, 0.0f, 0.0f };
 
-                place(&home, &ballWay, OUTFIELD_DISTANCE, side * 5.0f, 2.0f);
+                place(&home, &ballWay, OUTFIELD_DISTANCE, side * 7.0f, 4.0f);
                 shotStart = wantedEye;
             }
             wantedEye = shotStart;
             break;
-        case SHOT_CHASE:
-            place(ball, &ballWay, -6.5f, 0.6f * side, ball->y + 3.0f);
-            wantedAim.x += 4.0f * ballWay.x;
-            wantedAim.z += 4.0f * ballWay.z;
-            break;
         case SHOT_AHEAD:
-            place(ball, &ballWay, 6.5f, 1.5f * side, ball->y + 2.8f);
+            place(ball, &ballWay, 7.5f, 2.0f * side, ball->y + 3.0f);
+            break;
+        case SHOT_CHASE:
+            place(ball, &ballWay, -9.0f, 1.5f * side, ball->y + 3.5f);
+            stayOverField(FARTHEST_EYE);
+            aimTowardOutfielder();
+            break;
+        case SHOT_DRONE:
+            place(ball, &ballWay, -6.0f, 9.0f * side, ball->y + 5.0f);
+            stayOverField(FARTHEST_EYE);
+            aimTowardOutfielder();
+            break;
+        case SHOT_PRESS_BOX:
+            setVec(&wantedEye, 5.0f * side, 9.0f, -4.0f + 0.03f * shotFrame);
             break;
         default:
-            place(ball, &ballWay, -4.0f + 0.04f * shotFrame, 10.0f * side, ball->y + 6.0f);
+            getFielder(watchedFielder, &outfielder);
+            way.x = 0.0f;
+            way.z = 1.0f;
+            turnWay(&way, outfielder.x, outfielder.z, 1.0f);
+            place(&outfielder, &way, -9.0f, 2.5f * side, 4.0f);
+            stayOverField(FARTHEST_EYE);
+            aimTowardOutfielder();
             break;
     }
 }
 
+static BALL_COLLISION_TYPE findSurface(const VecXYZ* from, const VecXYZ* to) {
+    VecSrcDst line;
+    CollisionStruct hit;
+
+    // The stadium's own y points down.
+    line.src.x = from->x;
+    line.src.y = -from->y;
+    line.src.z = from->z;
+    line.dst.x = to->x;
+    line.dst.y = -to->y;
+    line.dst.z = to->z;
+    return (BALL_COLLISION_TYPE)(checkCollision(&line, &hit, COLLISION_CHECK_BOUNDING_BOXES, FALSE) & ~BALL_COLLISION_TYPE_FOUL);
+}
+
+static BOOL isBlocked(const VecXYZ* from, const VecXYZ* to) {
+    return findSurface(from, to) != BALL_COLLISION_TYPE_NONE;
+}
+
+static BOOL isGround(BALL_COLLISION_TYPE surface) {
+    switch (surface) {
+        case BALL_COLLISION_TYPE_NONE:
+        case BALL_COLLISION_TYPE_GRASS:
+        case BALL_COLLISION_TYPE_FOUL_LINE:
+        case BALL_COLLISION_TYPE_DIRT:
+        case BALL_COLLISION_TYPE_ROUGH_TERRAIN:
+        case BALL_COLLISION_TYPE_WATER:
+            return TRUE;
+        default:
+            return FALSE;
+    }
+}
+
+// Whether the camera sees the person, and field instead of a wall behind them.
+static BOOL isOpenView(const VecXYZ* person, const VecXYZ* from) {
+    f32 x = person->x - from->x;
+    f32 z = person->z - from->z;
+    f32 distance = getLength(x, z);
+    f32 far = 1.0f + OPEN_DEPTH / distance;
+    VecXYZ end;
+    int i;
+
+    if (isBlocked(person, from)) {
+        return FALSE;
+    }
+    // Through the middle of the picture and both of its sides
+    for (i = -1; i <= 1; i++) {
+        f32 turn = 0.3f * i;
+
+        setVec(&end, from->x + far * (x + turn * z), from->y + far * (person->y - from->y), from->z + far * (z - turn * x));
+        if (!isGround(findSurface(from, &end))) {
+            return FALSE;
+        }
+    }
+    return TRUE;
+}
+
+static void placeAround(const VecXYZ* person, const VecXZ* front, f32 angle, f32 distance, f32 height) {
+    place(person, front, distance * COSF(angle), distance * SINF(angle), height);
+}
+
+// Puts the camera near an angle around a person, or the closest one with an open view. Angle 0 is in front.
+static void viewPerson(const VecXYZ* person, const VecXZ* front, f32 angle, f32 distance, f32 height) {
+    BOOL isStart = shotFrame == 0;
+    int i;
+
+    if (isStart) {
+        wantedViewAngle = angle;
+        wantedViewHeight = height;
+    }
+    if (isStart || shotFrame >= nextViewCheck) {
+        nextViewCheck = shotFrame + VIEW_CHECK_FRAMES;
+        placeAround(person, front, wantedViewAngle, distance, wantedViewHeight);
+        if (!isOpenView(person, &wantedEye)) {
+            nextViewCheck = shotFrame + VIEW_SEARCH_FRAMES;
+            for (i = 0; i < VIEW_ANGLES * VIEW_HEIGHTS; i++) {
+                int turns = i % VIEW_ANGLES;
+                f32 tryAngle = angle + VIEW_ANGLE_STEP * (turns % 2 == 0 ? turns / 2 : -(turns / 2 + 1));
+                f32 tryHeight = height + VIEW_HEIGHT_STEP * (i / VIEW_ANGLES);
+
+                placeAround(person, front, tryAngle, distance, tryHeight);
+                if (isOpenView(person, &wantedEye)) {
+                    wantedViewAngle = tryAngle;
+                    wantedViewHeight = tryHeight;
+                    break;
+                }
+            }
+        }
+    }
+    if (isStart) {
+        viewAngle = wantedViewAngle;
+        viewHeight = wantedViewHeight;
+    }
+    viewAngle += (wantedViewAngle - viewAngle) * VIEW_TURN_PART;
+    viewHeight += (wantedViewHeight - viewHeight) * VIEW_TURN_PART;
+    placeAround(person, front, viewAngle, distance, viewHeight);
+    // While the camera still turns to an open view, it stays on the person's side of the wall.
+    for (i = 0; i < WALL_STEPS; i++) {
+        VecXYZ behind;
+
+        behind.x = wantedEye.x + WALL_MARGIN * (wantedEye.x - person->x);
+        behind.y = wantedEye.y;
+        behind.z = wantedEye.z + WALL_MARGIN * (wantedEye.z - person->z);
+        if (!isBlocked(person, &behind)) {
+            break;
+        }
+        wantedEye.x -= WALL_STEP_PART * (wantedEye.x - person->x);
+        wantedEye.y += WALL_STEP_UP;
+        wantedEye.z -= WALL_STEP_PART * (wantedEye.z - person->z);
+    }
+    wantedAim = *person;
+}
+
 static void takePersonShot(SHOT shot, f32 side) {
-    const VecXYZ* ball = &g_Ball.ballPosition;
     VecXYZ person;
     VecXZ out; // from home plate
     f32 distance;
 
-    if (shot == SHOT_OUTFIELDER || shot == SHOT_FIELDER || shot == SHOT_CATCH) {
+    if (shot == SHOT_FIELDER || shot == SHOT_CATCH) {
         getFielder(watchedFielder, &person);
         out.x = 0.0f;
         out.z = 1.0f;
@@ -551,28 +718,21 @@ static void takePersonShot(SHOT shot, f32 side) {
         VEC_COPY(&runnerBefore, &g_Runners[runner].position);
     }
     switch (shot) {
-        case SHOT_OUTFIELDER:
-            place(&person, &out, -5.5f, 1.8f * side, 1.4f);
-            wantedAim = *ball;
-            break;
         case SHOT_FIELDER:
-            place(&person, &out, 4.4f, 1.5f * side, 1.5f + person.y);
-            setVec(&wantedAim, person.x - 2.5f * out.x, person.y, person.z - 2.5f * out.z);
+            viewPerson(&person, &out, 0.35f * side, 4.6f, 1.5f + person.y);
             break;
         case SHOT_CATCH:
-            distance = 5.2f - 0.02f * shotFrame;
-            if (distance < 3.6f) {
-                distance = 3.6f;
+            distance = 5.4f - 0.02f * shotFrame;
+            if (distance < 3.8f) {
+                distance = 3.8f;
             }
-            place(&person, &out, -distance * COSF(0.012f * shotFrame), -distance * side * SINF(0.012f * shotFrame), 0.7f + 0.5f * person.y);
-            wantedAim = person;
+            viewPerson(&person, &out, 0.8f * side, distance, 0.7f + 0.8f * person.y);
             break;
         case SHOT_RUNNER:
-            place(&person, &runnerWay, 4.0f, 1.8f * side, 0.8f);
-            wantedAim = person;
+            viewPerson(&person, &runnerWay, 0.42f * side, 4.6f, 1.4f);
             break;
         case SHOT_HOME_PLATE:
-            setVec(&wantedEye, 2.6f, 0.6f, -3.4f);
+            setVec(&wantedEye, 2.6f, 1.3f, -3.8f);
             wantedAim = person;
             // A runner who has scored goes on to the dugout.
             if (g_Stats.playFrameCounter > SCRIPT->runnerScoredFrame + 25 && getLength(person.x, person.z) > 6.0f) {
@@ -580,27 +740,12 @@ static void takePersonShot(SHOT shot, f32 side) {
             }
             break;
         default:
-            place(&person, &runnerWay, 4.2f - 0.004f * shotFrame, side * (2.2f - 0.02f * shotFrame), 0.7f);
-            wantedAim = person;
+            viewPerson(&person, &runnerWay, 0.48f * side, 4.9f - 0.005f * shotFrame, 1.5f);
             break;
     }
 }
 
 // ---- Each frame ----
-
-static BOOL isBlocked(const VecXYZ* from, const VecXYZ* to) {
-    VecSrcDst line;
-    CollisionStruct hit;
-
-    // The stadium's own y points down.
-    line.src.x = from->x;
-    line.src.y = -from->y;
-    line.src.z = from->z;
-    line.dst.x = to->x;
-    line.dst.y = -to->y;
-    line.dst.z = to->z;
-    return checkCollision(&line, &hit, COLLISION_CHECK_BOUNDING_BOXES, FALSE) != BALL_COLLISION_TYPE_NONE;
-}
 
 // Keeps walls and stands from coming between the camera and what it follows.
 static void clearView(void) {
@@ -613,6 +758,23 @@ static void clearView(void) {
     for (i = 0; i < CLEAR_STEPS && isBlocked(&subject, &wantedEye); i++) {
         wantedEye.y += CLEAR_STEP;
     }
+}
+
+// Puts the ball in the upper part of the picture and the field in the lower one.
+static void frameBall(f32 width) {
+    f32 half = 0.5f * DEGREES_TO_RADIANS * width;
+    f32 edge = PICTURE_HEIGHT * SINF(half) / COSF(half);
+    f32 distance = getLength(wantedAim.x - wantedEye.x, wantedAim.z - wantedEye.z);
+    f32 slope;
+
+    if (distance < 1.0f) {
+        distance = 1.0f;
+    }
+    slope = (wantedAim.y - wantedEye.y) / distance - BALL_PLACE * edge;
+    if (slope > HIGHEST_HORIZON * edge) {
+        slope = HIGHEST_HORIZON * edge;
+    }
+    wantedAim.y = wantedEye.y + slope * distance;
 }
 
 static void follow(VecXYZ* at, const VecXYZ* wanted, f32 part) {
@@ -629,7 +791,7 @@ static void takeShot(void) {
         takePitchShot(shot, side);
     } else if (shot <= SHOT_SWING_BEHIND) {
         takeSwingShot(shot);
-    } else if (shot <= SHOT_DRONE) {
+    } else if (shot <= SHOT_OUTFIELDER) {
         takeFlightShot(shot, side);
     } else {
         takePersonShot(shot, side);
@@ -637,12 +799,11 @@ static void takeShot(void) {
     if (wantedEye.y < CAMERA_LOWEST) {
         wantedEye.y = CAMERA_LOWEST;
     }
-    if (shot >= SHOT_CHASE && shot != SHOT_OUTFIELDER && shot != SHOT_HOME_PLATE) {
+    if (shot >= SHOT_OUTFIELD && shot <= SHOT_OUTFIELDER) {
         clearView();
     }
-    if (wantedAim.y > wantedEye.y && (shot == SHOT_SWING_BEHIND || shot == SHOT_OUTFIELD || shot == SHOT_OUTFIELDER)) {
-        // The ball goes to the upper part of the picture, or there would be nothing but sky around it.
-        wantedAim.y = wantedEye.y + AIM_UP_PART * (wantedAim.y - wantedEye.y);
+    if (shot >= SHOT_SWING_BEHIND && shot <= SHOT_OUTFIELDER) {
+        frameBall(shotStyles[shot].width);
     }
     if (shotFrame == 0) {
         eye = wantedEye;
