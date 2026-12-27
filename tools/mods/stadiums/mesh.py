@@ -36,13 +36,24 @@ class Builder:
         d = float(np.dot(normal, self.sun))
         return self.ambient + self.sun_color * (abs(d) * 0.7 if both_sides else max(0.0, d)) * 0.5
 
-    def triangle(self, tex, points, uvs, colors, wrap=(1, 1)):
-        """colors: one (r, g, b[, a]) for each corner, used as they are."""
-        for p, uv, c in zip(points, uvs, colors):
+    def triangle(self, tex, points, uvs, colors, wrap=(1, 1), normal=None):
+        """colors: one (r, g, b[, a]) for each corner, used as they are. The game draws only the front of a
+        triangle: normal says which side that is, and without one both sides are drawn."""
+        corners = list(zip(points, uvs, colors))
+        turned = [corners[0], corners[2], corners[1]]
+        if normal is None:
+            self._add(tex, corners, wrap)
+            self._add(tex, turned, wrap)
+            return
+        a, c, d = (np.array(p, float) for p in points)
+        self._add(tex, corners if np.dot(np.cross(c - a, d - a), normal) >= 0 else turned, wrap)
+
+    def _add(self, tex, corners, wrap):
+        for p, uv, c in corners:
             c = tuple(int(max(0, min(255, v))) for v in c)
             self.current.groups[(tex, *wrap)].append((tuple(p), tuple(uv), c if len(c) == 4 else c + (255,)))
 
-    def quad(self, tex, a, b, c, d, uv=(0, 0, 1, 1), color=WHITE, dark=(1, 1), lit=True, alpha=255, wrap=(1, 1), normal=None):
+    def quad(self, tex, a, b, c, d, uv=(0, 0, 1, 1), color=WHITE, dark=(1, 1), lit=True, alpha=255, wrap=(1, 1), normal=None, both_sides=False):
         """a, b along the bottom, c, d along the top (c above b). dark: brightness at the bottom and the top."""
         p = [np.array(v, float) for v in (a, b, c, d)]
         if normal is None:
@@ -55,7 +66,7 @@ class Builder:
         q = [(u0, v1), (u1, v1), (u1, v0), (u0, v0)]
         colors = [low, low, high, high]
         for i in ((0, 1, 2), (0, 2, 3)):
-            self.triangle(tex, [p[k] for k in i], [q[k] for k in i], [colors[k] for k in i], wrap)
+            self.triangle(tex, [p[k] for k in i], [q[k] for k in i], [colors[k] for k in i], wrap, None if both_sides else normal)
 
     def box(self, tex, center, size, yaw=0.0, tile=1.0, color=WHITE, dark=(0.75, 1), top=None, lit=True):
         """center is the middle of the bottom face; tile: meters that one texture covers."""
@@ -112,7 +123,11 @@ class Builder:
             for k in range(sides):
                 for tri in ((low[k], low[k + 1], high[k + 1]), (low[k], high[k + 1], high[k])):
                     if tri[0][0].tolist() != tri[1][0].tolist() and tri[1][0].tolist() != tri[2][0].tolist():
-                        self.triangle(tex, *zip(*tri))
+                        middle = angles[k] + (angles[1] - angles[0]) / 2
+                        facing = e1 * math.cos(middle) + e2 * math.sin(middle)
+                        rise = high[k][0] - low[k][0]
+                        facing = np.cross(np.cross(rise, facing), rise)  # turned to stand square on the slope
+                        self.triangle(tex, *zip(*tri), normal=facing if np.linalg.norm(facing) > 1e-9 else axis)
         if cap and full:
             self.disc(cap, base + axis * profile[-1][1], profile[-1][0], axis, sides, cap_color or color, lit)
 
@@ -129,7 +144,7 @@ class Builder:
             return center + (right * math.cos(t) + up * math.sin(t)) * radius, (0.5 + 0.5 * math.cos(t), 0.5 - 0.5 * math.sin(t))
         for k in range(1, sides - 1):
             a, b, d = corner(0), corner(k), corner(k + 1)
-            self.triangle(tex, (a[0], b[0], d[0]), (a[1], b[1], d[1]), (c, c, c), (0, 0))
+            self.triangle(tex, (a[0], b[0], d[0]), (a[1], b[1], d[1]), (c, c, c), (0, 0), axis)
 
     def card(self, tex, center, width, height, facing, uv=(0, 0, 1, 1), color=WHITE, wrap=(0, 0), lit=False):
         """A flat upright picture; center is the middle of its bottom edge, facing the way it looks (x, z)."""
@@ -140,7 +155,7 @@ class Builder:
         up = np.array((0, height, 0))
         self.quad(tex, c - right, c + right, c + right + up, c - right + up, uv, color, lit=lit, wrap=wrap, normal=f)
 
-    def strip(self, tex, path, low, high, tile, uv_v=(0, 1), color=WHITE, dark=(1, 1), start=0.0, lit=True, wrap=(1, 1), lean=0.0):
+    def strip(self, tex, path, low, high, tile, uv_v=(0, 1), color=WHITE, dark=(1, 1), start=0.0, lit=True, wrap=(1, 1), lean=0.0, both_sides=False):
         """An upright band along a path of (x, z). It faces the left side of the path's direction seen
         from above with z up. tile: meters for one texture width; lean moves the top edge back."""
         u = start
@@ -150,12 +165,12 @@ class Builder:
             lo, hi = (low, low) if np.isscalar(low) else low, (high, high) if np.isscalar(high) else high
             u2 = u + length / tile
             self.quad(tex, (ax, lo[0], az), (bx, lo[1], bz), (bx - nx * lean, hi[1], bz - nz * lean), (ax - nx * lean, hi[0], az - nz * lean),
-                      (u, uv_v[0], u2, uv_v[1]), color, dark, lit, wrap=wrap, normal=(nx, 0, nz))
+                      (u, uv_v[0], u2, uv_v[1]), color, dark, lit, wrap=wrap, normal=(nx, 0, nz), both_sides=both_sides)
             u = u2
         return u
 
-    def band(self, tex, inner, outer, y_inner, y_outer, tile, color=WHITE, lit=True, dark=(1, 1), uv_v=None, wrap=(1, 1)):
-        """A floor or roof between two paths with the same number of points."""
+    def band(self, tex, inner, outer, y_inner, y_outer, tile, color=WHITE, lit=True, dark=(1, 1), uv_v=None, wrap=(1, 1), under=False, both_sides=False):
+        """A floor or roof between two paths with the same number of points; under shows its lower side."""
         u = 0.0
         for a, b, d, c in zip(inner, inner[1:], outer, outer[1:]):
             length = math.dist(a, b)
@@ -163,9 +178,9 @@ class Builder:
             pa, pb = np.array((a[0], y_inner, a[1])), np.array((b[0], y_inner, b[1]))
             pc, pd = np.array((c[0], y_outer, c[1])), np.array((d[0], y_outer, d[1]))
             n = np.cross(pb - pa, pd - pa)
-            n = n / np.linalg.norm(n) * (1 if n[1] > 0 else -1)
+            n = n / np.linalg.norm(n) * (1 if (n[1] > 0) != under else -1)
             v = uv_v or (0, depth / tile)
-            self.quad(tex, pa, pb, pc, pd, (u, v[0], u + length / tile, v[1]), color, dark, lit, wrap=wrap, normal=n)
+            self.quad(tex, pa, pb, pc, pd, (u, v[0], u + length / tile, v[1]), color, dark, lit, wrap=wrap, normal=n, both_sides=both_sides)
             u += length / tile
 
     def ground(self, regions, shadows, stripes=(), shadow_level=0.6):
@@ -187,7 +202,7 @@ class Builder:
             for t in shapely.constrained_delaunay_triangles(face).geoms:
                 pts = list(t.exterior.coords)[:3]
                 if t.area > 1e-5:
-                    self.triangle(tex, [(x, y, z) for x, z in pts], [(x / tile, z / tile) for x, z in pts], (c, c, c))
+                    self.triangle(tex, [(x, y, z) for x, z in pts], [(x / tile, z / tile) for x, z in pts], (c, c, c), normal=(0, 1, 0))
 
     def shadow_of(self, points):
         """The ground area shaded by the convex shape around some points."""

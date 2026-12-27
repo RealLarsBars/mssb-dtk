@@ -4,12 +4,14 @@ import math
 import random
 
 import numpy as np
+import shapely
 from PIL import Image
 from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import unary_union
 
 from mesh import Builder, offset, resample
 from pinthouse_textures import own_textures
+from stadium_file import CI8, CMPR, DIRT, FOUL as FOUL_SIDE, FOUL_LINE, GRASS, STRUCTURE, UNCLIMBABLE, WALL, Collision
 
 FT = 0.3048 * 0.85  # one foot of the real park
 
@@ -110,8 +112,8 @@ def rect(x0, z0, x1, z1):
     return Polygon([(x0, z0), (x1, z0), (x1, z1), (x0, z1)])
 
 
-def build_field(b, shadows):
-    b.part("field", shadow=True)
+def field_areas():
+    """The dirt, the turf inside the bases and the warning track."""
     home = Point(0, 0).buffer(4.0, 24)
     infield = Point(0, 18.4).buffer(29.0, 48).intersection(
         Polygon([(0, -3), (60, 57), (60, 80), (-60, 80), (-60, 57)]))
@@ -123,6 +125,12 @@ def build_field(b, shadows):
     lanes = unary_union([LineString([(0, 0), (s * BASE, BASE)]).buffer(1.6) for s in (1, -1)])
     dirt = unary_union([infield, home, lanes]).difference(turf)
     track = FIELD.difference(FIELD.buffer(-3.8, join_style=2))
+    return dirt, turf, track
+
+
+def build_field(b, shadows):
+    b.part("field", shadow=True)
+    dirt, turf, track = field_areas()
     lawn = FIELD.difference(track).difference(dirt)
     stripes = [(rect(-70 + 14 * i, -30, -63 + 14 * i, 115), 0.84) for i in range(11)]
     b.ground([(dirt, "dirt", 5.0, (255, 236, 220), 0), (track, "dirt", 5.0, (244, 220, 200), 0), (lawn, "grass", 5.0, (255, 255, 235), 0)],
@@ -173,7 +181,7 @@ def build_field(b, shadows):
     corners = [(-0.58, 1.17), (0.58, 1.17), (0.58, 0.6), (0.0, 0.02), (-0.58, 0.6)]
     for i in range(1, 4):
         tri = [corners[0], corners[i], corners[i + 1]]
-        b.triangle("plate", [(x, 0.03, z) for x, z in tri], [((x + 0.58) / 1.16, (1.17 - z) / 1.15) for x, z in tri], (c, c, c), (0, 0))
+        b.triangle("plate", [(x, 0.03, z) for x, z in tri], [((x + 0.58) / 1.16, (1.17 - z) / 1.15) for x, z in tri], (c, c, c), (0, 0), (0, 1, 0))
 
     # The mound and the bases.
     b.lathe("dirt", (0, 0, 18.4), [(2.75, 0), (1.9, 0.14), (0.9, 0.25), (0, 0.25)], 20, (6, 1), (255, 232, 214))
@@ -189,7 +197,7 @@ def barrel_fence(b, path, top):
     # The head is rounded: up, over and down the back.
     ring = [(-0.10, 0.0), (-0.22, 0.22), (-0.05, 0.48), (0.4, 0.6), (0.85, 0.46), (0.95, 0.0)]
     for (o0, y0), (o1, y1) in zip(ring, ring[1:]):
-        b.band("foam", offset(path, o0), offset(path, o1), top + y0, top + y1, 3.0, FOAM)
+        b.band("foam", offset(path, o0), offset(path, o1), top + y0, top + y1, 3.0, FOAM, both_sides=y1 - y0 > 0.2)
     b.strip("dark_wood", offset(path, 0.9)[::-1], 0, top, 4)
 
 
@@ -201,7 +209,7 @@ def build_walls(b):
     b.strip("foam_drip", offset(monster, -0.08), MONSTER_TOP - 1.9, MONSTER_TOP, 7.5, wrap=(1, 0), dark=(0.94, 1), lit=False)
     ring = [(-0.12, 0.0), (-0.3, 0.3), (-0.05, 0.62), (0.6, 0.72)]
     for (o0, y0), (o1, y1) in zip(ring, ring[1:]):
-        b.band("foam", offset(monster, o0), offset(monster, o1), MONSTER_TOP + y0, MONSTER_TOP + y1, 3.0, FOAM)
+        b.band("foam", offset(monster, o0), offset(monster, o1), MONSTER_TOP + y0, MONSTER_TOP + y1, 3.0, FOAM, both_sides=y1 - y0 > 0.2)
     b.strip("dark_wood", offset(monster, 5.5)[::-1], 0, MONSTER_TOP + 0.6, 4)
     b.band("bench", offset(monster, 0.6), offset(monster, 5.5), MONSTER_TOP + 0.7, MONSTER_TOP + 0.7, 4.0)
     # The ends of the Monster.
@@ -274,13 +282,13 @@ def build_stands(b):
     deck = y + 4.4
     b.strip("bench", balcony, deck, deck + 1.3, 5, color=AMBER, dark=(0.8, 1.05))
     b.strip("bunting", offset(balcony, -0.1), deck - 0.6, deck + 0.7, 6.0, wrap=(1, 0), lit=False)
-    b.band("dark_wood", balcony, offset(foul, 9.8), deck, deck, 4, color=(150, 150, 150), lit=False)
+    b.band("dark_wood", balcony, offset(foul, 9.8), deck, deck, 4, color=(150, 150, 150), lit=False, under=True)
     top, y = stand(b, foul, 5, deck + 1.0, 1.05, 1.5, 7.4, 2.3, 2, 0.92)
     b.strip("timber", top, y - 1, y + 6.0, 7.0, uv_v=(0, 1), dark=(0.8, 0.8), color=PLASTER)
     eave, ridge = offset(foul, 5.6), offset(foul, 16.5)
     roof = y + 3.0
     b.band("thatch", eave, ridge, roof, roof + 4.6, 5.0, (255, 246, 224))
-    b.band("dark_wood", offset(foul, 5.65), ridge, roof - 0.35, roof + 4.2, 4, color=(120, 104, 92), lit=False)
+    b.band("dark_wood", offset(foul, 5.65), ridge, roof - 0.35, roof + 4.2, 4, color=(120, 104, 92), lit=False, under=True)
     b.strip("thatch", eave, roof - 0.8, roof + 0.02, 5.0, uv_v=(0, 0.25), dark=(0.7, 1))
     b.strip("timber", ridge[::-1], 0, roof + 4.6, 14, uv_v=(0, 1.6))
     b.band("thatch", ridge, offset(foul, 22), roof + 4.6, roof + 1, 5.0, (240, 226, 200))
@@ -292,15 +300,14 @@ def build_stands(b):
         i = 0 if facing > 0 else -1
         p, q = front[i], back[i]
         ends = (q, p) if facing > 0 else (p, q)
-        b.strip("timber", ends, 0, deck, 9.0, uv_v=(0, 1.2), dark=(0.75, 1), color=PLASTER)
+        b.strip("timber", ends, 0, deck, 9.0, uv_v=(0, 1.2), dark=(0.75, 1), color=PLASTER, both_sides=True)
         hi = (roof + 4.4, roof - 0.5) if facing > 0 else (roof - 0.5, roof + 4.4)
         shift = [offset(foul, 7.2)[i], back[i]]
-        b.strip("timber", (shift[1], shift[0]) if facing > 0 else shift, deck, hi, 9.0, dark=(0.9, 1), color=PLASTER)
+        b.strip("timber", (shift[1], shift[0]) if facing > 0 else shift, deck, hi, 9.0, dark=(0.9, 1), color=PLASTER, both_sides=True)
 
     # The rowdy seats behind the bullpens, with bigger Piantas.
     b.part("bleachers")
-    path = [offset([RIGHT_CENTER, BULLPEN, TRIANGLE], 8.5)[k] for k in range(3)]
-    path = [tuple(np.array(path[0]) * 1.0 + np.array((3.0, -3.5))), path[1], path[2]]
+    path = rowdy_path()
     b.strip("barrel_wall", path, 0, 3.4, 6.8, dark=(0.6, 1))
     b.strip("bunting", offset(path, -0.1), 1.9, 3.3, 6.0, wrap=(1, 0), lit=False)
     top, y = stand(b, path, 6, 3.4, 1.6, 2.2, 0.0, 3.9, 3)
@@ -358,15 +365,15 @@ def palm(b, x, z, height, seed, y=0.0):
                 v0, v1 = 1 - [0, 0.35, 0.7, 1.0][i], 1 - [0, 0.35, 0.7, 1.0][i + 1]
                 level = (0.78, 0.95, 1.08)[i] * (1.0 if ring else 0.82)
                 b.quad("palm_leaf", p - side, p + side, q + side, q - side, (0, v1, 1, v0), tuple(int(v * level) for v in (235, 255, 215)),
-                       wrap=(0, 0), normal=(0, 0.92, -0.38))
+                       wrap=(0, 0), normal=(0, 0.92, -0.38), both_sides=True)
 
 
 def keg(b, center, axis, radius=1.0, length=2.6, cap=True):
     axis = np.array(axis, float) / np.linalg.norm(axis)
-    start = np.array(center, float) - axis * length / 2
+    start = np.array(center, float) - axis * length / 2  # the head is on the side that axis points to
     b.lathe("barrel_wall", start, [(radius * 0.84, 0), (radius * 0.98, length * 0.3), (radius * 0.98, length * 0.7), (radius * 0.84, length)], 12, (1.5, 1), axis=axis)
     if cap:
-        b.disc("keg_head", start, radius * 0.86, -axis, 14)
+        b.disc("keg_head", start + axis * length, radius * 0.86, axis, 14)
 
 
 def pint(b, x, z, base, top, height, fill=0.84, head=0.09):
@@ -516,10 +523,99 @@ def build_sky(b):
             p = [(r0 * math.sin(t0), y0, r0 * math.cos(t0)), (r0 * math.sin(t1), y0, r0 * math.cos(t1)),
                  (r1 * math.sin(t1), y1, r1 * math.cos(t1)), (r1 * math.sin(t0), y1, r1 * math.cos(t0))]
             for tri, colors in (((0, 1, 2), (c0, c0, c1)), ((0, 2, 3), (c0, c1, c1))):
-                b.triangle("white", [p[i] for i in tri], [(0.5, 0.5)] * 3, colors)
+                b.triangle("white", [p[i] for i in tri], [(0.5, 0.5)] * 3, colors, normal=-np.mean([p[i] for i in tri], 0))
     b.part("clouds", sky=True)
     path = [(-318 * math.sin(2 * math.pi * k / 24), 318 * math.cos(2 * math.pi * k / 24)) for k in range(25)]
     b.strip("clouds", path, -4, 128, 666, lit=False, uv_v=(0, 0.985), wrap=(1, 0))
+
+
+def build_collision():
+    c = Collision()
+    up = np.array((0, 1.0, 0))
+
+    def ground(area, kind, y=0.0):
+        for t in shapely.constrained_delaunay_triangles(area).geoms:
+            points = [(x, y, z) for x, z in list(t.exterior.coords)[:3]]
+            if t.area > 1e-4:
+                c.triangle(points, kind, up)
+
+    def wall(path, low, high, kind):
+        """An upright wall that stops what comes from the left of its path."""
+        for (ax, az), (bx, bz) in zip(path, path[1:]):
+            c.quad((ax, low, az), (bx, low, bz), (bx, high, bz), (ax, high, az), kind, (-(bz - az), 0, bx - ax))
+
+    def slope(inner, outer, y0, y1, kind, normal=up):
+        for a, b_, d, e in zip(inner, inner[1:], outer, outer[1:]):
+            c.quad((a[0], y0, a[1]), (b_[0], y0, b_[1]), (e[0], y1, e[1]), (d[0], y1, d[1]), kind, normal)
+
+    def tower(x, z, radius, top, kind, sides=8):
+        ring = [(x + radius * math.sin(2 * math.pi * k / sides), z + radius * math.cos(2 * math.pi * k / sides)) for k in range(sides + 1)]
+        wall(ring[::-1] if Polygon(ring).exterior.is_ccw else ring, 0, top, kind)
+        for p, q in zip(ring, ring[1:]):
+            c.triangle(((x, top, z), (p[0], top, p[1]), (q[0], top, q[1])), kind, up)
+
+    fair = Polygon([(0, 0), (400, 400), (-400, 400)])
+    dirt, _, track = field_areas()
+    dirt = unary_union([dirt, track])
+    for area, kind in ((dirt, DIRT), (FIELD.difference(dirt), GRASS)):
+        ground(area.intersection(fair), kind)
+        ground(area.difference(fair), kind | FOUL_SIDE)
+    outside = rect(-170, -110, 170, 300).difference(FIELD)
+    ground(outside.intersection(fair), STRUCTURE, -0.05)
+    ground(outside.difference(fair), STRUCTURE | FOUL_SIDE, -0.05)
+
+    # The Monster keeps the type of a normal wall, so that the Kongs can climb it.
+    monster = [MONSTER_END, LEFT_POLE]
+    for path, top in ((monster, MONSTER_TOP), ([TRIANGLE, CENTER, MONSTER_END], CENTER_TOP),
+                      ([RIGHT_CENTER, BULLPEN, TRIANGLE], BULLPEN_TOP), ([RIGHT_POLE, RIGHT, RIGHT_CENTER], RIGHT_TOP)):
+        wall(path, 0, top, WALL)
+        depth = 5.5 if path == monster else 0.95
+        slope(path, offset(path, depth), top + 0.5, top + 0.5, STRUCTURE)
+        wall(path, top, top + 0.5, STRUCTURE)
+        wall(offset(path, depth)[::-1], 0, top + 0.5, STRUCTURE)
+    for p, q in ((MONSTER_END, offset(monster, 5.5)[0]),):
+        c.quad((p[0], CENTER_TOP, p[1]), (q[0], CENTER_TOP, q[1]), (q[0], MONSTER_TOP, q[1]), (p[0], MONSTER_TOP, p[1]), STRUCTURE, (1, 0, 0.5))
+    end = offset([BULLPEN, TRIANGLE, CENTER], 0.95)[1]
+    c.quad((TRIANGLE[0], 0, TRIANGLE[1]), (end[0], 0, end[1]), (end[0], CENTER_TOP, end[1]), (TRIANGLE[0], CENTER_TOP, TRIANGLE[1]), STRUCTURE, (0.7, 0, -0.7))
+
+    foul = STRUCTURE | FOUL_SIDE
+    wall(FOUL, 0, FOUL_TOP, UNCLIMBABLE | FOUL_SIDE)
+    inner = FOUL[1:-1]
+    # The rows are ramps: up to the balcony, its front, the upper rows, the roof.
+    slope(FOUL, offset(FOUL, 0.6), FOUL_TOP, FOUL_TOP, foul)
+    slope(offset(inner, 0.6), offset(inner, 9.6), 2.2, 7.4, foul)
+    wall(offset(inner, 7.2), 11.3, 12.6, foul)
+    slope(offset(inner, 7.4), offset(inner, 14.9), 12.4, 16.9, foul)
+    wall(offset(inner, 14.9), 7.4, 23.0, foul)
+    slope(offset(inner, 5.6), offset(inner, 16.5), 19.5, 24.1, foul)
+    wall(offset(inner, 5.6), 18.7, 19.5, foul)
+
+    # The rowdy seats, the pint with its tap, and the bar.
+    path = rowdy_path()
+    wall(path, 0, 3.4, STRUCTURE)
+    slope(path, offset(path, 13.2), 3.6, 11.6, STRUCTURE)
+    wall(offset(path, 13.2), 11.6, 16.0, STRUCTURE)
+    tower(-9.0, 121.0, 4.8, 23.0, STRUCTURE)
+    tower(2.5, 121.0, 1.4, 31.0, STRUCTURE)
+    # The poles, a little inside the corners so that they belong to fair ground.
+    for (x, z), low, top in ((LEFT_POLE, MONSTER_TOP, 24.0), (RIGHT_POLE, RIGHT_TOP, 19.0)):
+        r = 0.35
+        square = [(x - r, z - r), (x - r, z + r), (x + r, z + r), (x + r, z - r), (x - r, z - r)]
+        for (ax, az), (bx, bz) in zip(square, square[1:]):
+            c.quad((ax, low, az), (bx, low, bz), (bx, top, bz), (ax, top, az), FOUL_LINE, ((ax + bx) / 2 - x, 0, (az + bz) / 2 - z))
+    return c
+
+
+FORMATS = {name: (CI8, False) for name in ("scoreboard", "beer_menu", "sign", "coaster", "crowd0", "crowd1", "crowd2", "foam_drip", "bunting",
+                                           "keg_head", "bulb", "glass", "sail_yellow", "sail_orange", "grass_edge", "palm_leaf", "clouds",
+                                           "chalk", "plate", "island", "hills", "beer")}
+MIPMAPS = ("grass", "dirt", "sand", "paving", "barrel_wall", "thatch", "timber", "monster", "waves")
+
+
+def rowdy_path():
+    """The front of the seats behind the bullpens."""
+    path = offset([RIGHT_CENTER, BULLPEN, TRIANGLE], 8.5)
+    return [(path[0][0] + 3.0, path[0][1] - 3.5), path[1], path[2]]
 
 
 def build(game):
@@ -542,4 +638,4 @@ def build(game):
     build_landmarks(b, ends, y)
     images = textures(game)
     images["white"] = Image.new("RGBA", (8, 8), (255, 255, 255, 255))
-    return b, images
+    return b, {name: (img, *FORMATS.get(name, (CMPR, name in MIPMAPS))) for name, img in images.items()}
