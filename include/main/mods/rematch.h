@@ -8,7 +8,8 @@
 typedef enum _REMATCH {
     REMATCH_NONE,
     REMATCH_SAME_TEAMS,
-    REMATCH_RANDOM_TEAMS
+    REMATCH_RANDOM_TEAMS,
+    REMATCH_NEXT_GAME // of a series (series.h)
 } REMATCH;
 
 // Asks for a rematch once the match has closed.

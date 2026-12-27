@@ -74,6 +74,7 @@
 #include "game/mods/wind.h"
 #include "main/mods/mod_settings.h"
 #include "main/mods/rematch.h"
+#include "main/mods/series.h"
 
 
 // Lockout frames at the start of an at-bat, counted down in atBatScreen (set when a new at-bat or inning starts)
@@ -240,6 +241,7 @@ void initializeGame(void) {
     s32 i;
 
     rematch_rememberTeams();
+    series_startGame();
     initRosterForMatch();
     mods_changeRosterStats();
     g_GameLogic.currentBatterPerTeam[0] = 1;
@@ -1155,6 +1157,7 @@ void settingGameStatus(void) {
         }
         endOfGameStats_MVP();
         mods_addGameToCareers();
+        series_endGame(StatsScreenScores.winnerSlot);
     }
     g_GameLogic.writeOnly_always0 = 0;
     g_GameLogic.writeOnly_always0_2 = 0;

@@ -10,16 +10,17 @@ typedef enum _MOD {
     MOD_INNINGS,        // the number of innings less 1: 0 to 8
     MOD_MERCY,          // the lead that ends the game, 0 to 20 runs. 0: never
     MOD_EXTRA_INNINGS,  // MOD_EXTRA_INNINGS_*
+    MOD_SERIES,         // 0: single games, 1 to 3: best of 3, 5 or 7
     MOD_STAR_SKILLS,    // MOD_STAR_SKILLS_*
     MOD_STARTING_STARS, // 0: from chemistry, else the number of stars plus 1
     MOD_CAPTAIN_COST,   // the captain star skills of a character who isn't the team's captain. 0: 2 stars, 1: 1 star
     MOD_STAR_CHANCES,   // 0: normal, 1: more
-    MOD_BATTER_PAUSING, // MOD_BATTER_PAUSING_*
     // Batting
     MOD_BATS,         // MOD_BATS_*
     MOD_BUNTING,      // 0: on, 1: off
     MOD_STAR_SWING,   // 0: normal, 1: random
     MOD_HOT_STREAKS,  // on or off
+    MOD_BATTER_PAUSING, // MOD_BATTER_PAUSING_*
     // Pitching
     MOD_STAR_PITCH,  // 0: normal, 1: random
     MOD_STAMINA,     // MOD_STAMINA_*

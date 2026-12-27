@@ -13,9 +13,9 @@ const ModPage modsMainMenuPage = {
 
 const ModPage modPages[MOD_PAGE_COUNT] = {
     { "Presets", { "Save your setups, load them", "and share them as codes." }, BLUE_TITLE, 50, 25, 74, 50, 0, 0 },
-    { "Rules", { "Innings, mercy, star", "skills and pausing." }, ORANGE_TITLE, 31, 38, MOD_PAGE_NO_CHARACTER, 0,
+    { "Rules", { "Innings, mercy, series", "and star skills." }, ORANGE_TITLE, 31, 38, MOD_PAGE_NO_CHARACTER, 0,
       MOD_INNINGS, MOD_BATS - MOD_INNINGS },
-    { "Batting", { "Bats, bunting, star", "swings and streaks." }, RED_TITLE, 226, 42, 95, 0, MOD_BATS,
+    { "Batting", { "Bats, bunting, pausing,", "star swings and streaks." }, RED_TITLE, 226, 42, 95, 0, MOD_BATS,
       MOD_STAR_PITCH - MOD_BATS },
     { "Pitching", { "Stamina, slow pitches,", "star pitches and a clock." }, PURPLE_TITLE, 397, 39, 94, 50, MOD_STAR_PITCH,
       MOD_BOBBLES - MOD_STAR_PITCH },
@@ -41,6 +41,15 @@ const ModText modTexts[MOD_COUNT] = {
           "until one team wins.",
         "Like NO LIMIT, but each team starts with a runner on\n"
           "2nd, whose chemistry is off until they next bat." } },
+    { "Series",
+      { "1 GAME", "BEST OF 3", "BEST OF 5", "BEST OF 7" },
+      { "Every Exhibition game stands on its own.",
+        "The first team to win 2 Exhibition games wins.\n"
+          "The teams take turns batting first.",
+        "The first team to win 3 Exhibition games wins.\n"
+          "The teams take turns batting first.",
+        "The first team to win 4 Exhibition games wins.\n"
+          "The teams take turns batting first." } },
     { "Star Skills",
       { "OFF", "NORMAL", "UNLIMITED" },
       { "Nobody can use star pitches or star swings,\n"
@@ -71,13 +80,6 @@ const ModText modTexts[MOD_COUNT] = {
           "The team that wins the at bat gets a star.",
         "3 of 4 at bats with empty bases are star chances.\n"
           "The team that wins the at bat gets a star." } },
-    { "Batter Pausing",
-      { "ON", "LIMITED", "OFF" },
-      { "The batting team can pause at any time.",
-        "The batting team can't pause while the batter\n"
-          "swings, charges or bunts. The pitching team can.",
-        "The batting team can never pause.\n"
-          "The pitching team still can." } },
     // Batting
     { "Bats",
       { "NORMAL", "LEFTY", "RIGHTY" },
@@ -101,6 +103,13 @@ const ModText modTexts[MOD_COUNT] = {
       { "Getting hits doesn't change how a player bats.",
         "3 hits in a row add 10 percent power to charged swings\n"
           "and aim others at gaps. 4 hits double it. Outs end it." } },
+    { "Batter Pausing",
+      { "ON", "LIMITED", "OFF" },
+      { "The batting team can pause at any time.",
+        "The batting team can't pause while the batter\n"
+          "swings, charges or bunts. The pitching team can.",
+        "The batting team can never pause.\n"
+          "The pitching team still can." } },
     // Pitching
     { "Star Pitch",
       { "NORMAL", "RANDOM" },

@@ -4,7 +4,7 @@
 #include "main/ui/ui_records.h"
 
 // The Rematch button beside To Main Menu and Score Book after an Exhibition game. It opens two buttons in their place:
-// Same Teams and Random Teams.
+// Same Teams and Random Teams. In a series that nobody has won yet it is Next Game instead, and opens nothing.
 
 #define REMATCH_CURSOR 2 // pauseControl.cursor on the Rematch button
 

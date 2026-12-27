@@ -4,9 +4,11 @@
 #include "game/replay/replay_inputs.h"
 #include "game/match_setup/match_end.h"
 #include "game/match_setup/pause_menu.h"
+#include "game/mods/series_card.h"
 #include "main/frontend/game_settings_types.h"
 #include "main/mods/menu_draw.h"
 #include "main/mods/rematch.h"
+#include "main/mods/series.h"
 #include "main/sound/sound_ids.h"
 #include "main/sound/sound_setup.h"
 #include "main/system/input_types.h"
@@ -40,6 +42,10 @@ static UIRecord* gameButtons[2];
 BOOL rematchMenu_isOffered(void) {
     return g_d_GameSettings.exhibitionMatchInd && g_d_GameSettings.GameModeSelected == GAME_TYPE_EXHIBITION_GAME &&
            g_GameLogic.championshipTeam < 0;
+}
+
+static BOOL hasNextGame(void) {
+    return series_isOn() && series_getWinner() < 0;
 }
 
 static u8 mix(int from, int to, f32 share) {
@@ -100,12 +106,13 @@ static void drawButtons(void) {
     slide = SLIDE_DISTANCE * (1.0f - shown);
     screenDraw_begin(MENU_DRAW_LAYER);
     screenDraw_setAlpha(255 * shown);
+    seriesCard_draw();
     glowFrame = (glowFrame + 1) % GLOW_FRAMES;
     if (isOpen) {
         drawButton("Same Teams", SAME_TEAMS_X + slide, !isRandomChosen);
         drawButton("Random Teams", RANDOM_TEAMS_X + slide, isRandomChosen);
     } else {
-        drawButton("Rematch", REMATCH_X + slide, pauseControl.cursor == REMATCH_CURSOR);
+        drawButton(hasNextGame() ? "Next Game" : "Rematch", REMATCH_X + slide, pauseControl.cursor == REMATCH_CURSOR);
     }
 }
 
@@ -121,6 +128,9 @@ void rematchMenu_start(UIRecord* menu, UIRecord* toMainMenu, UIRecord* scoreBook
     toMainMenu->pos.x -= BUTTONS_LEFT_BY;
     scoreBook->pos.x -= BUTTONS_LEFT_BY;
     isOpen = FALSE;
+    if (hasNextGame() && pauseControl.cursor == 0) {
+        pauseControl.cursor = REMATCH_CURSOR; // To Main Menu would end the series
+    }
     glowFrame = 0;
     insertSceneTask(drawButtons, SCREEN_DRAW_PRIORITY);
 }
@@ -154,6 +164,10 @@ BOOL rematchMenu_hasCursor(void) {
 BOOL rematchMenu_control(u32 newButtons) {
     if (newButtons & INPUT_BUTTON_A) {
         playSound(MENU_SFX_CONFIRM, 1);
+        if (hasNextGame()) {
+            rematch_request(REMATCH_NEXT_GAME);
+            return TRUE;
+        }
         if (isOpen) {
             rematch_request(isRandomChosen ? REMATCH_RANDOM_TEAMS : REMATCH_SAME_TEAMS);
             return TRUE;

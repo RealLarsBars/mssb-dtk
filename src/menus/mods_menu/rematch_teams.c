@@ -1,6 +1,7 @@
 #include "menus/mods_menu/rematch_teams.h"
 #include "main/frontend/mb_subfunc.h"
 #include "main/mods/rematch.h"
+#include "main/mods/series.h"
 #include "main/mods/smart_batting_order.h"
 #include "main/mods/smart_random_teams.h"
 #include "main/team_management/character_tables.h"
@@ -50,6 +51,10 @@ BOOL rematch_prepareTeams(void) {
     switch (rematch_take()) {
     case REMATCH_SAME_TEAMS:
         rematch_restoreTeams();
+        return TRUE;
+    case REMATCH_NEXT_GAME:
+        rematch_restoreTeams();
+        series_goOn();
         return TRUE;
     case REMATCH_RANDOM_TEAMS:
         pickRandomTeams();
