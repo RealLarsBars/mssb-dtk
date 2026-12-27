@@ -56,7 +56,8 @@ BASE = 19.4  # x and z of first base
 MOUND_RADIUS = 2.75
 MOUND = [(MOUND_RADIUS, 0.0), (2.0, 0.15), (1.3, 0.22), (0.0, 0.22)]  # radius and height, as in the original parks
 SINK = 0.02  # how far the field is drawn under the floor that players stand on, so that no foot goes through it
-HOME_RADIUS, CORNER_RADIUS = 4.2, 3.7
+HOME_RADIUS, CORNER_RADIUS = 4.2, 3.6  # of the saw blades
+GAP = 1.3  # of sawdust around them, before the grass begins
 BASES = [(0.0, 0.0), (BASE, BASE), (0.0, 2 * BASE), (-BASE, BASE)]
 
 WOOD, WARM = (255, 236, 212), (255, 244, 226)
@@ -223,7 +224,7 @@ def textures(game):
 
 # What lies under the ball and the players is less bright and busy, like in the original parks: color, contrast, brightness.
 SOFT = {"grass": (0.7, 0.6, 1.08), "grass_edge": (0.7, 0.7, 1.08), "grass_mat": (0.66, 0.72, 0.96), "sawdust": (0.76, 0.6, 0.95), "tread_plate": (0.9, 0.7, 0.96),
-        "saw_blade": (0.8, 0.75, 0.92), "bolt": (0.74, 0.8, 0.94), "tape": (0.82, 0.9, 0.96), "hazard": (0.85, 0.85, 0.96)}
+        "saw_blade": (0.8, 0.75, 0.92), "bolt": (0.76, 0.6, 0.95), "tape": (0.82, 0.9, 0.96), "hazard": (0.85, 0.85, 0.96)}
 
 
 def rect(x0, z0, x1, z1):
@@ -232,15 +233,16 @@ def rect(x0, z0, x1, z1):
 
 def field_areas():
     """The infield, the turf inside the bases and the warning track."""
-    home = Point(0, 0).buffer(HOME_RADIUS, 16)
+    home = Point(0, 0).buffer(HOME_RADIUS + GAP, 20)
     infield = Point(0, 18.4).buffer(29.0, 40).intersection(Polygon([(0, -3), (60, 57), (60, 80), (-60, 80), (-60, 57)]))
     inner = 1.3
     diamond = Polygon([(0, inner), (BASE - inner, BASE), (0, 2 * BASE - inner), (-(BASE - inner), BASE)])
-    corners = unary_union([Point(p).buffer(CORNER_RADIUS, 16) for p in BASES])
-    mound = Point(0, 18.4).buffer(MOUND_RADIUS, 24)
+    corners = unary_union([Point(p).buffer((HOME_RADIUS if i == 0 else CORNER_RADIUS) + GAP, 20) for i, p in enumerate(BASES)])
+    mound = Point(0, 18.4).buffer(MOUND_RADIUS + 0.9, 24)
     turf = diamond.difference(corners).difference(mound)
     lanes = unary_union([LineString([(0, 0), (s * BASE, BASE)]).buffer(1.6) for s in (1, -1)])
-    dirt = unary_union([infield, home, lanes]).difference(turf)
+    bases = unary_union([Point(p).buffer(CORNER_RADIUS + GAP, 20) for p in BASES[1:]])
+    dirt = unary_union([infield, home, lanes, bases]).difference(turf)
     track = FIELD.difference(FIELD.buffer(-3.8, join_style=2))
     return dirt, turf, track
 
@@ -283,7 +285,6 @@ def build_field(b, shadows):
 
     # What lies on it: blades of grass over the edges of the sawdust, and the stripes along the track.
     b.part("field_edges", shadow=True)
-    blades = unary_union([Point(p).buffer(CORNER_RADIUS + 0.1) for p in BASES])
     for area in (lawn, turf):
         for g in getattr(area, "geoms", [area]):
             for ring in (g.exterior, *g.interiors):
@@ -295,7 +296,7 @@ def build_field(b, shadows):
                 for p, q in zip(points, points[1:]):
                     length = math.dist(p, q)
                     middle = Point((p[0] + q[0]) / 2, (p[1] + q[1]) / 2)
-                    if length < 0.02 or blades.covers(middle):
+                    if length < 0.02:
                         continue
                     striped = track.distance(middle) < 0.05
                     tex, w, tile, y = ("hazard", 0.62, 1.7, 0.018) if striped else ("grass_edge", 0.45, 2.6, 0.015)

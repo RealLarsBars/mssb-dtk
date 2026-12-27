@@ -6,7 +6,7 @@ import numpy as np
 from PIL import Image, ImageChops, ImageDraw
 
 from pinthouse_textures import (CREAM, DIGIT, DIGIT_HEIGHT, INK, LAMP, LAMP_Y, LAMPS, NARROW_DIGIT, RED, SCALE, SCOREBOARD, SLATE,
-                                SLATE_ROWS, SLATES, YELLOW, canvas, ellipse, eyes, font, grain, grass_edge, lettering,
+                                SLATE_ROWS, SLATES, YELLOW, canvas, ellipse, font, grain, grass_edge, lettering,
                                 metal, mushroom, noise, paint, planks, shade, shrink)
 
 ORANGE, TEAL, STEEL = (244, 132, 32, 255), (44, 140, 138, 255), (176, 184, 196, 255)
@@ -212,25 +212,16 @@ def screwdriver(d, x, y, size, color, line=1.6):
 
 
 def pegboard():
-    """The low wall in left field: a board full of holes, with a tool on every hook."""
+    """The low wall in left field: a board full of holes, with a tool here and there."""
     w, h = 512, 128
     img, d = canvas(w, h, PEG)
     s = SCALE
-    for y in range(20, 116, 12):
-        for x in range(8, w, 12):
-            ellipse(d, x, y, 1.7, 1.7, (150, 104, 58, 255))
-            ellipse(d, x, y + 0.7, 1.2, 1.1, (108, 68, 36, 255))
-    # A painted shape behind each tool shows where it goes.
-    hammer(d, 58, 66, 78, 0.16, line=5), hammer(d, 58, 66, 78, 0.16)
-    wrench(d, 124, 66, 78, -0.12, line=4)
-    hand_saw(d, 204, 66, 92, line=4)
-    for k, color in enumerate((RED, YELLOW, (50, 120, 220, 255))):
-        screwdriver(d, 276 + 26 * k, 66, 62 + 8 * (k == 1), color, line=3)
-    hammer(d, 372, 66, 78, -0.2, handle=(222, 60, 44, 255), head=(84, 92, 108, 255), line=4)
-    wrench(d, 430, 66, 78, 0.14, color=(246, 192, 48, 255), line=4)
-    for grow, color in ((3, INK), (0, YELLOW)):
-        ellipse(d, 484, 64, 21 + grow, 21 + grow, color)  # a roll of tape
-    ellipse(d, 484, 64, 13, 13, (236, 160, 20, 255)), ellipse(d, 484, 64, 9, 9, INK), ellipse(d, 484, 64, 6, 6, PEG)
+    for y in range(24, 112, 16):
+        for x in range(8, w, 16):
+            ellipse(d, x, y, 1.5, 1.5, (176, 130, 78, 255))
+    hammer(d, 90, 66, 78, 0.16)
+    wrench(d, 256, 66, 78, -0.12)
+    hand_saw(d, 420, 66, 92)
     # The rail on top and the shelf at the foot.
     for y0, y1, color in ((0, 11, (206, 60, 42, 255)), (117, 128, (150, 82, 38, 255))):
         d.rectangle(box(0, y0, w, y1), fill=color)
@@ -314,16 +305,15 @@ def saw_blade():
 
 
 def bolt():
-    """The mound: the head of a giant bolt in its washer."""
-    w, c = 128, 64
-    img, d = canvas(w, w, (150, 156, 170, 255))
-    ellipse(d, c, c, 63, 63, (206, 212, 222, 255))
-    ellipse(d, c, c, 58, 58, (176, 182, 196, 255))
-    for r, color in ((50, INK), (47.5, (236, 172, 40, 255)), (43, (255, 212, 92, 255)), (40, (246, 190, 56, 255))):
+    """The mound: sawdust like the ground around it, worn off a little in the shape of a bolt's head."""
+    w, c = 256, 128
+    img = sawdust().resize((w * SCALE,) * 2, Image.BICUBIC)
+    top = Image.new("RGBA", img.size)
+    d = ImageDraw.Draw(top)
+    for r, color in ((92, (150, 96, 52, 70)), (84, (246, 206, 150, 90)), (78, (196, 140, 84, 60))):
         d.polygon([((c + r * math.cos(math.pi * k / 3)) * SCALE, (c + r * math.sin(math.pi * k / 3)) * SCALE) for k in range(6)], fill=color)
-    ellipse(d, c, c, 31, 31, (255, 212, 92, 255), 1.4, (206, 138, 24, 255))
-    ellipse(d, c, c, 27, 27, (246, 190, 56, 255))
-    return shrink(img)
+    img.alpha_composite(top)
+    return shrink(img).resize((128, 128), Image.LANCZOS)
 
 
 def cutting_mat():
@@ -394,47 +384,32 @@ def saw_edge():
 
 
 def shop_front():
-    """The concourse between the rows: food stands and workbenches under lights, with a fan or two waiting."""
+    """The concourse between the rows: a food stand, a tool stand, and closed shutters between them."""
     w, h = 512, 128
     img = planks(w, h, 26, [(196, 134, 76), (182, 120, 64)], 101).resize((w * SCALE, h * SCALE), Image.BICUBIC)
     d = ImageDraw.Draw(img)
     for x in range(0, w + 1, 128):
         for grow, color in ((0, INK), (2, (150, 82, 38, 255)), (5, (200, 120, 58, 255))):
             d.rectangle(box(x - 9 + grow, 0, x + 9 - grow, h), fill=color)
-    shops = (("BOLTS", (222, 52, 34, 255)), ("SNACKS", (30, 140, 134, 255)), ("TOOLS", (240, 150, 30, 255)), ("SHAKES", (40, 96, 214, 255)))
-    for i, (name, color) in enumerate(shops):
+    for i in range(4):
         x0 = i * 128
-        d.rounded_rectangle(box(x0 + 16, 46, x0 + 112, 98), 5 * SCALE, fill=INK)
-        d.rounded_rectangle(box(x0 + 18, 48, x0 + 110, 98), 4 * SCALE, fill=(255, 214, 128, 255))
-        ellipse(d, x0 + 64, 62, 34, 14, (255, 240, 180, 255))
-        d.rectangle(box(x0 + 18, 76, x0 + 110, 79), fill=(140, 76, 34, 255))
+        color = ((30, 140, 134, 255), (222, 52, 34, 255))[i // 2]
+        d.rounded_rectangle(box(x0 + 16, 34, x0 + 112, 98), 5 * SCALE, fill=INK)
+        if i % 2:
+            # Closed: a shutter.
+            for y in range(36, 97, 10):
+                d.rectangle(box(x0 + 18, y, x0 + 110, y + 8.5), fill=(206, 176, 132, 255))
+            continue
+        d.rounded_rectangle(box(x0 + 18, 36, x0 + 110, 98), 4 * SCALE, fill=(255, 218, 142, 255))
+        d.rectangle(box(x0 + 12, 94, x0 + 116, 120), fill=INK), d.rectangle(box(x0 + 14, 96, x0 + 114, 120), fill=color)
         if i == 0:
-            for k in range(4):
-                c = (STEEL, YELLOW)[k % 2]
-                for grow, fill in ((1.4, INK), (0, c)):
-                    d.polygon([((x0 + 31 + 22 * k + (8 + grow) * math.cos(math.pi * q / 3)) * SCALE, (68 + (8 + grow) * math.sin(math.pi * q / 3)) * SCALE) for q in range(6)], fill=fill)
-                ellipse(d, x0 + 31 + 22 * k, 68, 3, 3, INK)
-        elif i == 1:
-            for k in range(3):
-                mushroom(d, x0 + 36 + 28 * k, 66, 19, (RED, (38, 176, 62, 255), YELLOW)[k])
-        elif i == 2:
-            hammer(d, x0 + 36, 66, 21, 0.3), wrench(d, x0 + 64, 66, 20, -0.3), hammer(d, x0 + 92, 66, 21, -0.3, head=(222, 60, 44, 255))
+            mushroom(d, x0 + 64, 72, 34)
         else:
-            for k, c in enumerate(((250, 130, 170, 255), (130, 220, 150, 255), (255, 200, 90, 255))):
-                px = x0 + 36 + 28 * k
-                for grow, fill in ((1.4, INK), (0, c)):
-                    d.polygon([(a * SCALE, b * SCALE) for a, b in ((px - 6 - grow, 60 - grow), (px + 6 + grow, 60 - grow), (px + 4 + grow, 76), (px - 4 - grow, 76))], fill=fill)
-                ellipse(d, px, 59, 6.6, 4, (255, 250, 236, 255), 1.2)
-        # The counter, the striped roof over it and the name.
-        d.rectangle(box(x0 + 12, 96, x0 + 116, 120), fill=INK), d.rectangle(box(x0 + 14, 98, x0 + 114, 120), fill=color)
-        d.rectangle(box(x0 + 14, 98, x0 + 114, 102), fill=CREAM)
+            hammer(d, x0 + 64, 73, 36, 0.3)
         for k in range(8):
             c = color if k % 2 == 0 else CREAM
-            d.rounded_rectangle(box(x0 + 12 + 13 * k, 34, x0 + 25 + 13 * k, 54), 6 * SCALE, fill=INK)
-            d.rounded_rectangle(box(x0 + 13 + 13 * k, 34, x0 + 24.6 + 13 * k, 52), 5.5 * SCALE, fill=c)
-        for grow, c in ((2, INK), (0, color)):
-            d.rounded_rectangle(box(x0 + 14 - grow, 9 - grow, x0 + 114 + grow, 34 + grow), 6 * SCALE, fill=c)
-        lettering(img, x0 + 64, 21.5, name, 19, (CREAM,), 3, 0.02, 1.6)
+            d.rounded_rectangle(box(x0 + 12 + 13 * k, 24, x0 + 25 + 13 * k, 52), 6 * SCALE, fill=INK)
+            d.rounded_rectangle(box(x0 + 13 + 13 * k, 24, x0 + 24.6 + 13 * k, 50), 5.5 * SCALE, fill=c)
     return shrink(img)
 
 
@@ -460,7 +435,6 @@ def shed_wall():
     for grow, color in ((9, INK), (6, (255, 250, 234, 255)), (1.5, INK), (0, (255, 214, 116, 255))):
         d.rounded_rectangle(box(46 - grow, 34 - grow, 210 + grow, 104 + grow), 8 * SCALE, fill=color)
     ellipse(d, 128, 66, 70, 26, (255, 240, 176, 255))
-    hammer(d, 80, 70, 50, 0.25), wrench(d, 128, 70, 50, 0.1), hand_saw(d, 176, 72, 52)
     d.rectangle(box(100, 34, 104, 104), fill=INK), d.rectangle(box(152, 34, 156, 104), fill=INK)
     return shrink(img)
 
@@ -596,27 +570,18 @@ def big_sign():
 
 
 def adverts():
-    """Four painted boards, side by side."""
+    """The wall behind the bleachers: plain boards with two painted signs."""
     w, h = 512, 128
-    img, d = canvas(w, h, INK)
-    boards = (((36, 110, 200, 255), "BRO & BRO", "BUILDERS"), ((196, 44, 34, 255), "FIRE BRO", "WELDING"), ((250, 196, 50, 255), "BULLET BILL", "DELIVERY"), ((36, 146, 92, 255), "KOOPA", "SHELLWORKS"))
-    for i, (color, top, low) in enumerate(boards):
-        x = i * 128
-        d.rounded_rectangle(box(x + 2, 2, x + 126, 126), 8 * SCALE, fill=CREAM), d.rounded_rectangle(box(x + 6, 6, x + 122, 122), 6 * SCALE, fill=color)
-        if i == 0:
-            hammer(d, x + 50, 40, 52, -0.6), hammer(d, x + 78, 40, 52, 0.6)
-        elif i == 1:
-            for r, c in ((26, INK), (24, (255, 120, 30, 255)), (15, (255, 226, 90, 255))):
-                ellipse(d, x + 64, 44, r * 0.8, r, c)
-            eyes(d, x + 64, 47, 17)
-        elif i == 2:
-            d.rounded_rectangle(box(x + 30, 20, x + 86, 60), 20 * SCALE, fill=INK), d.rectangle(box(x + 60, 20, x + 86, 60), fill=INK), d.rectangle(box(x + 90, 17, x + 99, 63), fill=INK)
-            ellipse(d, x + 46, 35, 5, 7, (255, 255, 255, 255)), ellipse(d, x + 45, 36, 2, 4, INK)
-            d.arc(box(x + 32, 36, x + 60, 54), 20, 100, fill=(255, 255, 255, 255), width=3 * SCALE)
+    img = planks(w, h, 20, [(74, 146, 142), (66, 134, 132)], 181, gap=(34, 82, 84)).resize((w * SCALE, h * SCALE), Image.BICUBIC)
+    d = ImageDraw.Draw(img)
+    d.rectangle(box(0, 0, w, 8), fill=(250, 238, 210, 255)), d.rectangle(box(0, 8, w, 10), fill=INK)
+    for x, color in ((128, BRO_RED), (384, BRO_BLUE)):
+        d.rounded_rectangle(box(x - 74, 18, x + 74, 120), 10 * SCALE, fill=INK), d.rounded_rectangle(box(x - 71, 21, x + 71, 117), 8 * SCALE, fill=CREAM)
+        d.rounded_rectangle(box(x - 66, 26, x + 66, 112), 6 * SCALE, fill=color)
+        if color == BRO_RED:
+            hammer(d, x - 17, 70, 70, -0.6), hammer(d, x + 17, 70, 70, 0.6)
         else:
-            d.pieslice(box(x + 34, 14, x + 94, 78), 180, 360, fill=INK), d.pieslice(box(x + 37, 17, x + 91, 75), 180, 360, fill=(80, 206, 70, 255))
-            d.rounded_rectangle(box(x + 32, 44, x + 96, 60), 8 * SCALE, fill=INK), d.rounded_rectangle(box(x + 35, 46, x + 93, 57), 6 * SCALE, fill=CREAM)
-        lettering(img, x + 64, 81, top, 15 if len(top) > 9 else 18, (CREAM,), 2, 0.02, 1.8), lettering(img, x + 64, 104, low, 19 if len(low) < 9 else 17, (YELLOW if i != 2 else CREAM,), 2, 0.02, 1.8)
+            d.arc(box(x - 26, 40, x + 26, 104), 150, 390, fill=INK, width=22 * SCALE), d.arc(box(x - 23, 43, x + 23, 101), 152, 388, fill=YELLOW, width=16 * SCALE)
     return shrink(img)
 
 
