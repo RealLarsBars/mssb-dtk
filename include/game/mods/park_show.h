@@ -32,6 +32,9 @@ void parkShow_poseFigure(Control* body, Control* arm, const Vec* place, f32 look
 f32 parkShow_getAirFactor(void);
 
 #if PARK_TEST
+// Whether the batter holds Z, which makes a hit a test of the park's hazard.
+BOOL parkShow_isTestHit(void);
+
 // Sends the ball that was just hit to a place in so many frames, if the batter holds Z.
 void parkShow_aimTestHit(f32 x, f32 y, f32 z, int frames);
 #endif

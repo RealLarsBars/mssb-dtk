@@ -344,7 +344,7 @@ def sawdust():
 
 
 def saw_blade():
-    """A round blade of forged iron, around the bases and on the shed. The gaps between its teeth are see-through."""
+    """A round blade of forged iron, on the shed. The gaps between its teeth are see-through."""
     w, c, count = 256, 128, 18
     s = Sheet(w, w)
     points = []
@@ -370,6 +370,44 @@ def saw_blade():
     mallet(s, c, c + 1, 52, 0.5, 74, BRASS, BRASS, 8)
     s.alpha = m
     return clear(s.done(1.0, wrap=False), (110, 110, 116))
+
+
+def base_blade():
+    """The saw blade around a base: a cartoon like the one of the crest, in few flat tones that are easy on the eyes."""
+    w, k, teeth = 256, 4, 14
+    out = Image.new("RGBA", (w * k, w * k))
+    pen, c, step = ImageDraw.Draw(out), w * k / 2, 2 * math.pi / teeth
+    line, steel, shade, shine, cream = (74, 64, 62), (158, 156, 154), (138, 135, 135), (184, 181, 174), (222, 208, 178)
+
+    def spot(r, t):
+        return c + r * k * math.cos(t), c + r * k * math.sin(t)
+
+    def disc(r, color, x=0.0, y=0.0):
+        pen.ellipse([c + (x - r) * k, c + (y - r) * k, c + (x + r) * k, c + (y + r) * k], fill=(*color, 255))
+    for grow, color in ((8.5, cream), (5.5, line), (0, steel)):
+        disc(101 + grow, color)
+        for n in range(teeth):
+            t, side = n * step, grow / 118
+            # A long round back and a steep front.
+            back = [spot(100 + 18 * math.sin(v * math.pi / 2) ** 0.8 + grow, t - side + (step * 0.8 + 2 * side) * v) for v in np.linspace(0, 1, 10)]
+            pen.polygon([spot(80, t - side), *back, spot(80, t + step * 0.72 + side)], fill=(*color, 255))
+    # Two wide shines across the plate, a groove, and the holes.
+    disc(92, shade)
+    disc(88, steel)
+    for t in (-0.95, math.pi - 0.95):
+        pen.pieslice([c - 88 * k, c - 88 * k, c + 88 * k, c + 88 * k], math.degrees(t), math.degrees(t) + 44, fill=(*shine, 255))
+    for n in range(5):
+        x, y = (66 * f(2 * math.pi * n / 5 + 0.3) for f in (math.cos, math.sin))
+        disc(12, line, x, y)
+        disc(8.5, (118, 100, 84), x, y + 1.5)
+    disc(43, line)
+    disc(38, (204, 170, 122))
+    disc(31, (190, 154, 106))
+    # Outside of the blade it is cream too, so that no dark edge shows where the picture ends.
+    small = np.asarray(out.resize((w, w), Image.LANCZOS)).copy()
+    small[small[..., 3] < 128] = (*cream, 0)
+    small[small[..., 3] >= 128, 3] = 255
+    return Image.fromarray(small)
 
 
 def mound():
@@ -875,15 +913,31 @@ def splash_sign():
     return s.done(0.8, wrap=False)
 
 
+def record_shield():
+    """The marker of the record home run, like the one that Oracle Park had for number 756."""
+    w = 128
+    s = Sheet(w, w)
+
+    def shield(q):
+        a, c = 3 + q, w - 3 - q
+        return shape([(a, 7 + q), (a + 12, 3 + q), (64, 9 + q), (c - 12, 3 + q), (c, 7 + q), (c, 78 - q * 0.3), (c - 18, 104 - q * 0.6), (64, 126 - q * 1.2), (a + 18, 104 - q * 0.6), (a, 78 - q * 0.3)])
+    s.alpha = s.mask(shield(0))
+    forged(s, s.mask(shield(0)), 341, BRASS, 9, 0.8, 2)
+    forged(s, s.mask(shield(6)), 342, (56, 50, 50), 0, 1.4, 1)
+    signwriting(s, cut("GRANDPA", w / 2 - 1, 29, 100, 23, 343, 0, 0.06), 344, CREAM_PAINT, 1.8, (1.2, 1.8))
+    signwriting(s, cut("756", w / 2 - 2, 70, 94, 50, 345), 346, None, 3, (2.2, 3.4))
+    return clear(s.done(0.8, wrap=False), (62, 56, 56))
+
+
 def own_textures():
     return {
-        "bricks": bricks(), "arch": arch(), "tunnel": tunnel(), "lumber": lumber(), "plates": plates(), "foundry": foundry(), "flame": flame(), "jet": jet(), "splash_sign": splash_sign(),
+        "bricks": bricks(), "arch": arch(), "tunnel": tunnel(), "lumber": lumber(), "plates": plates(), "foundry": foundry(), "flame": flame(), "jet": jet(), "splash_sign": splash_sign(), "record_shield": record_shield(),
         **{f"count{k}": count_digit(0) for k in range(2)}, **{f"digit{k}": count_digit(k) for k in range(10)},
         "toolbox": toolbox(), "pennant": pennant(), "tool_wall": tool_wall(), "rail": rail(),
-        "tread_plate": tread_plate(), "sawdust": sawdust(), "saw_blade": saw_blade(), "mound": mound(), "ruler": ruler(),
+        "tread_plate": tread_plate(), "sawdust": sawdust(), "blade": saw_blade().resize((128, 128), Image.LANCZOS), "base_blade": base_blade(), "mound": mound().resize((64, 64), Image.LANCZOS), "ruler": ruler(),
         "siding": siding(), "roof_iron": roof_iron(), "saw_edge": saw_edge(), "shop_front": shop_front(), "shed_wall": shed_wall(),
         "shingles": shingles(), "leather": leather().resize((64, 64), Image.LANCZOS), "cuff": cuff(), "brick_block": brick_block(), "question_block": question_block(),
-        "bark": bark(), "log_end": log_end(), "big_sign": big_sign(), "back_boards": back_boards().resize((256, 64), Image.LANCZOS), "scoreboard": scoreboard(), "glow": glow(),
+        "big_sign": big_sign(), "back_boards": back_boards().resize((256, 64), Image.LANCZOS), "scoreboard": scoreboard(), "glow": glow(),
         "houses": houses(), "grass_edge": grass_edge(),
         "bright_iron": iron(BRIGHT_IRON, 211), "iron": iron(IRON, 214), "brass": iron(BRASS, 217, 0.5), "lamp": plain((255, 226, 160), 220, 0.05), "chalk_white": plain((238, 226, 200), 222, 0.12),
         "seat": wood(128, 128, 4, [SEAT_GREEN, (64, 92, 72)], 165).done(1.0), "bench": wood(128, 128, 4, [(168, 122, 80), (156, 112, 74)], 161).done(1.0), "post": wood(64, 64, 2, [TIMBER], 162, True).done(1.0),

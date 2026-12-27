@@ -12,7 +12,7 @@
 #include "string.h"
 
 // The arches, from the pole toward center field. toolshed.py has them as arches().
-#define ARCH_COUNT 8
+#define ARCH_COUNT 12
 #define FIRST_SIDE_ARCHES 5 // the wall has a bend after these
 #define ARCH_HALF 1.27f     // of the opening
 #define ARCH_HEIGHT 2.7f
@@ -41,10 +41,14 @@ typedef enum _TRICK_STATE {
 static const VecXZ arches[ARCH_COUNT] = {
     { 55.28f, 62.21f }, { 54.40f, 65.95f }, { 53.51f, 69.68f }, { 52.63f, 73.42f },
     { 51.74f, 77.15f }, { 50.23f, 80.37f }, { 48.09f, 83.08f }, { 45.95f, 85.79f },
+    { 41.52f, 91.41f }, { 39.06f, 94.53f }, { 36.60f, 97.65f }, { 34.13f, 100.78f },
 };
 
 // From the wall to the field, for the two sides.
 static const VecXZ archWays[2] = { { -0.97305f, -0.23061f }, { -0.78488f, -0.61964f } };
+
+// Where the ball gets around the bend, TRICK_BEHIND behind the wall.
+static const VecXZ archBend = { 52.50f, 79.60f };
 
 static u8 trickState;
 static s16 trickFrames;
@@ -152,9 +156,41 @@ static Control* hammers[HAMMER_MOST];
 static s16 hopTime[BRO_PAIRS]; // below 0: until they hop
 static u8 hasSwapped[BRO_PAIRS];
 
+// The Magikoopas in their kayaks, as in build_kayaks(). They wait in the bay, and all paddle to a ball that falls into it.
+#define KAYAK_COLORS 4
+#define KAYAKS_MOST 5
+#define KAYAK_SPEED 0.16f
+#define KAYAK_TURN 2.0f // degrees in a frame
+#define KAYAK_CLOSE 0.4f
+#define CRANE_X 92.0f // they go around its raft
+#define CRANE_Z 72.0f
+#define CRANE_ROOM 9.5f
+#define CHASE_FRAMES 720
+#define PADDLE_AHEAD 1.25f
+#define PADDLE_HEIGHT 1.55f
+
+typedef struct _Kayak {
+    Control* boat;
+    Control* paddle;
+    VecXZ home;
+    VecXZ place;
+    f32 height;  // y down
+    f32 heading; // degrees
+    f32 stroke;  // how far along it is with paddling, in frames
+} Kayak;
+
+static const char* const kayakNames[KAYAK_COLORS] = { "kayak_blue", "kayak_red", "kayak_green", "kayak_yellow" };
+
+// Where they stop around the ball. All of these are on the side of it that is away from the walkway.
+static const VecXZ kayakGoals[KAYAKS_MOST] = { { 5.5f, 2.5f }, { 10.0f, -5.0f }, { 1.0f, 8.0f }, { 12.5f, 5.0f }, { 7.0f, 12.0f } };
+
+static Kayak kayaks[KAYAKS_MOST];
+static u8 kayakCount;
+static VecXZ chasePlace;
+static s16 chaseTime; // that is left
+
 #define FLAG_COLORS 3
 #define FLAGS_MOST 12
-#define RAFTS_MOST 6
 #define BLADE_FRAMES 360 // for a turn
 #define CAN_FRAMES 900   // from one time that the oil can tips over to the next
 #define CAN_TIPS 200
@@ -163,9 +199,6 @@ static const char* const flagNames[FLAG_COLORS] = { "flag_green", "flag_red", "f
 
 static Control* flags[FLAGS_MOST];
 static u8 flagCount;
-static Control* rafts[RAFTS_MOST];
-static Vec raftHomes[RAFTS_MOST]; // y down
-static u8 raftCount;
 static Control* blade;
 static Control* oilCan;
 static Control* hook;
@@ -332,6 +365,74 @@ static void showSplashHits(void) {
     }
 }
 
+static void moveKayaks(void) {
+    int i;
+
+    if (chaseTime > 0) {
+        chaseTime--;
+    }
+    for (i = 0; i < kayakCount; i++) {
+        Kayak* kayak = &kayaks[i];
+        int time = parkTime + i * 130;
+        f32 x, z, distance, turn, c, s, craneX, craneZ;
+        f32 speed = 0.0f;
+
+        if (chaseTime > 0) {
+            x = chasePlace.x + kayakGoals[i].x;
+            z = chasePlace.z + kayakGoals[i].z;
+        } else {
+            // Slowly up and down around its place.
+            x = kayak->home.x + 3.0f * parkShow_sway(time, 1100);
+            z = kayak->home.z;
+        }
+        x -= kayak->place.x;
+        z -= kayak->place.z;
+        distance = dolsqrtf2(x * x + z * z);
+        if (distance > KAYAK_CLOSE) {
+            speed = 0.03f * distance;
+            if (speed > KAYAK_SPEED) {
+                speed = KAYAK_SPEED;
+            }
+            kayak->place.x += speed * x / distance;
+            kayak->place.z += speed * z / distance;
+            craneX = kayak->place.x - CRANE_X;
+            craneZ = kayak->place.z - CRANE_Z;
+            distance = dolsqrtf2(craneX * craneX + craneZ * craneZ);
+            if (distance < CRANE_ROOM) {
+                kayak->place.x = CRANE_X + CRANE_ROOM * craneX / distance;
+                kayak->place.z = CRANE_Z + CRANE_ROOM * craneZ / distance;
+            }
+            // The model looks toward x.
+            turn = game_atan2(x, -z) * TO_DEGREES - kayak->heading;
+            if (turn > 180.0f) {
+                turn -= 360.0f;
+            } else if (turn < -180.0f) {
+                turn += 360.0f;
+            }
+            if (turn > KAYAK_TURN) {
+                turn = KAYAK_TURN;
+            } else if (turn < -KAYAK_TURN) {
+                turn = -KAYAK_TURN;
+            }
+            kayak->heading += turn;
+            if (kayak->heading > 180.0f) {
+                kayak->heading -= 360.0f;
+            } else if (kayak->heading < -180.0f) {
+                kayak->heading += 360.0f;
+            }
+        }
+        kayak->stroke += 0.35f + 8.0f * speed;
+        if (kayak->stroke >= 1000.0f) {
+            kayak->stroke -= 1000.0f;
+        }
+        CTRLSetTranslation(kayak->boat, kayak->place.x, kayak->height + 0.1f * parkShow_sway(time, 170), kayak->place.z);
+        CTRLSetRotation(kayak->boat, 4.0f * parkShow_sway(time, 210), kayak->heading, 0.0f);
+        getComponentsFromRad(kayak->heading / TO_DEGREES, &c, &s);
+        CTRLSetTranslation(kayak->paddle, kayak->place.x + PADDLE_AHEAD * c, kayak->height - PADDLE_HEIGHT, kayak->place.z - PADDLE_AHEAD * s);
+        CTRLSetRotation(kayak->paddle, 24.0f * parkShow_sway((int)kayak->stroke, 100), kayak->heading, 0.0f);
+    }
+}
+
 static void moveModels(StadiumObject* object) {
     int i;
 
@@ -342,12 +443,6 @@ static void moveModels(StadiumObject* object) {
     }
     for (i = 0; i < flagCount; i++) {
         CTRLSetRotation(flags[i], 0.0f, 14.0f * parkShow_sway(parkTime + i * 37, 150) + 6.0f * parkShow_sway(parkTime + i * 11, 41), 0.0f);
-    }
-    for (i = 0; i < raftCount; i++) {
-        int time = parkTime + i * 130;
-
-        CTRLSetTranslation(rafts[i], raftHomes[i].x + 2.5f * parkShow_sway(time, 1100), raftHomes[i].y + 0.25f * parkShow_sway(time, 170), raftHomes[i].z);
-        CTRLSetRotation(rafts[i], 3.0f * parkShow_sway(time, 210), 25.0f * (f32)i + 8.0f * parkShow_sway(time, 900), 3.0f * parkShow_sway(time, 260));
     }
     if (blade != NULL) {
         CTRLSetRotation(blade, 0.0f, 0.0f, (f32)(parkTime % BLADE_FRAMES) * (360.0f / (f32)BLADE_FRAMES));
@@ -361,6 +456,7 @@ static void moveModels(StadiumObject* object) {
         // Over to its spout and back.
         CTRLSetRotation(oilCan, 0.0f, 0.0f, time < CAN_TIPS ? 32.0f * parkShow_sway(time, 2 * CAN_TIPS) : 0.0f);
     }
+    moveKayaks();
     moveLamp();
     moveJets();
     moveFireAndSteam();
@@ -403,6 +499,29 @@ static void findBros(void) {
     }
 }
 
+static void findKayaks(void) {
+    int color, copy;
+
+    chaseTime = 0;
+    kayakCount = 0;
+    for (color = 0; color < KAYAK_COLORS; color++) {
+        for (copy = 0; kayakCount < KAYAKS_MOST; copy++) {
+            Kayak* kayak = &kayaks[kayakCount];
+
+            kayak->boat = parkShow_findModel(kayakNames[color], copy);
+            kayak->paddle = parkShow_findModel("paddle", kayakCount);
+            if (kayak->boat == NULL || kayak->paddle == NULL) {
+                break;
+            }
+            CTRLGetTranslation(kayak->boat, &kayak->home.x, &kayak->height, &kayak->home.z);
+            kayak->place = kayak->home;
+            kayak->heading = 150.0f - 40.0f * (f32)kayakCount;
+            kayak->stroke = 20.0f * (f32)kayakCount;
+            kayakCount++;
+        }
+    }
+}
+
 void toolshed_load(void) {
     int i;
 
@@ -413,10 +532,7 @@ void toolshed_load(void) {
     for (i = 0; i < FLAG_COLORS; i++) {
         flagCount = findAll(flags, FLAGS_MOST, flagNames[i], flagCount);
     }
-    raftCount = findAll(rafts, RAFTS_MOST, "raft", 0);
-    for (i = 0; i < raftCount; i++) {
-        CTRLGetTranslation(rafts[i], &raftHomes[i].x, &raftHomes[i].y, &raftHomes[i].z);
-    }
+    findKayaks();
     blade = parkShow_findModel("blade", 0);
     oilCan = parkShow_findModel("oil_can", 0);
     hook = parkShow_findModel("hook", 0);
@@ -504,6 +620,28 @@ static void leaveArch(void) {
     playSoundEffectAtPosition(SFX_WALL_HIT, g_Ball.ballPosition.x, g_Ball.ballPosition.y, g_Ball.ballPosition.z);
 }
 
+// The ball's place on the way behind the wall. share: 0.0 to 1.0. Between arches of both sides it goes around the bend,
+// because the straight way there leads through the field.
+static void moveBehindWall(Vec* ball, f32 fromX, f32 fromZ, f32 toX, f32 toZ, f32 share) {
+    if ((trickIn < FIRST_SIDE_ARCHES) != (trickOut < FIRST_SIDE_ARCHES)) {
+        f32 before = dolsqrtf2((archBend.x - fromX) * (archBend.x - fromX) + (archBend.z - fromZ) * (archBend.z - fromZ));
+        f32 after = dolsqrtf2((toX - archBend.x) * (toX - archBend.x) + (toZ - archBend.z) * (toZ - archBend.z));
+        f32 way = share * (before + after);
+
+        if (way < before) {
+            toX = archBend.x;
+            toZ = archBend.z;
+            share = way / before;
+        } else {
+            fromX = archBend.x;
+            fromZ = archBend.z;
+            share = (way - before) / after;
+        }
+    }
+    ball->x = fromX + (toX - fromX) * share;
+    ball->z = fromZ + (toZ - fromZ) * share;
+}
+
 // Rolls the ball along behind the wall.
 static void moveInside(void) {
     const VecXZ* wayIn = &archWays[trickIn < FIRST_SIDE_ARCHES ? 0 : 1];
@@ -518,13 +656,10 @@ static void moveInside(void) {
         ball->y = trickStart.y + (TRICK_BALL_HEIGHT - trickStart.y) * share;
         ball->z = trickStart.z + (arches[trickIn].z - TRICK_BEHIND * wayIn->z - trickStart.z) * share;
     } else if (trickFrames <= TRICK_FRAMES - TRICK_ROLL_OUT) {
-        f32 fromX = arches[trickIn].x - TRICK_BEHIND * wayIn->x;
-        f32 fromZ = arches[trickIn].z - TRICK_BEHIND * wayIn->z;
-
         share = (f32)(trickFrames - TRICK_LAMP) / (f32)(TRICK_FRAMES - TRICK_ROLL_OUT - TRICK_LAMP);
-        ball->x = fromX + (arches[trickOut].x - TRICK_BEHIND * wayOut->x - fromX) * share;
         ball->y = TRICK_BALL_HEIGHT;
-        ball->z = fromZ + (arches[trickOut].z - TRICK_BEHIND * wayOut->z - fromZ) * share;
+        moveBehindWall(ball, arches[trickIn].x - TRICK_BEHIND * wayIn->x, arches[trickIn].z - TRICK_BEHIND * wayIn->z,
+                       arches[trickOut].x - TRICK_BEHIND * wayOut->x, arches[trickOut].z - TRICK_BEHIND * wayOut->z, share);
     } else {
         f32 out = -TRICK_BEHIND + (TRICK_BEHIND + TRICK_IN_FRONT) * (f32)(trickFrames - TRICK_FRAMES + TRICK_ROLL_OUT) / (f32)TRICK_ROLL_OUT;
 
@@ -563,9 +698,13 @@ static void updateSplash(void) {
         place.z = g_Ball.ballPosition.z;
         spawnScaledWaterSplash(&place, TRUE, SPLASH_SIZE, SPLASH_HEIGHT);
         playSoundEffectAtPosition(SFX_BALL_SPLASH, place.x, place.y, place.z);
+        chasePlace.x = place.x;
+        chasePlace.z = place.z;
+        chaseTime = CHASE_FRAMES;
         if (splashState == SPLASH_STATE_WATCH && g_Ball.deadBallReason == DEAD_BALL_REASON_HOME_RUN &&
             g_Ball.numFieldersWhoHandledBallDuringPlay == 0) {
-            if (splashHits < MOST_SPLASH_HITS) {
+            // A replay plays the hit again, but it is the same one.
+            if (g_Stats.replayInd == 0 && splashHits < MOST_SPLASH_HITS) {
                 splashHits++;
             }
             showSplashHits();
@@ -609,19 +748,27 @@ void toolshed_updateBall(void) {
 }
 
 #if PARK_TEST
-#define TRICK_TEST_FRAMES 75
+#define TRICK_TEST_FRAMES 80
 #define SPLASH_TEST_FRAMES 190
 
-// Into an arch, into the bay, and so on.
+// Into an arch in right field, into the bay, into an arch in right center, into the bay, and so on.
 void toolshed_aimTestHit(void) {
-    static int count;
+    static int next;
+    static int target;
+    const VecXZ* arch;
 
-    if (newParks_isIn(STADIUM_HAMMER_TOOLSHED)) {
-        if (count++ & 1) {
-            parkShow_aimTestHit(74.0f, 0.0f, 92.0f, SPLASH_TEST_FRAMES);
-        } else {
-            parkShow_aimTestHit(arches[3].x, 1.4f, arches[3].z, TRICK_TEST_FRAMES);
-        }
+    if (!newParks_isIn(STADIUM_HAMMER_TOOLSHED) || !parkShow_isTestHit()) {
+        return;
+    }
+    // A replay plays the hit again, and it has to go to the same place.
+    if (g_Stats.replayInd == 0) {
+        target = next++ & 3;
+    }
+    if (target & 1) {
+        parkShow_aimTestHit(74.0f, 0.0f, 92.0f, SPLASH_TEST_FRAMES);
+    } else {
+        arch = &arches[target != 0 ? 9 : 3];
+        parkShow_aimTestHit(arch->x, 1.4f, arch->z, TRICK_TEST_FRAMES);
     }
 }
 #else

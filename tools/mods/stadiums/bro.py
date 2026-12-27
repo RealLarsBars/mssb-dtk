@@ -1,5 +1,5 @@
-"""Reads the Hammer Bro, the Fire Bro or the Boomerang Bro out of ZZZZ.dat. Their heads are models of their own that hang
-on a bone, unlike those of the Piantas."""
+"""Reads the Hammer Bro, the Fire Bro, the Boomerang Bro or a Magikoopa out of ZZZZ.dat. Their heads are models of their own
+that hang on a bone, unlike those of the Piantas."""
 
 import struct
 
@@ -7,7 +7,7 @@ import numpy as np
 
 from character import Character
 
-HEAD_BONE = 62
+HEAD_BONES = 62, 70  # of the Bros and of the Magikoopas
 
 
 class Bro(Character):
@@ -18,16 +18,18 @@ class Bro(Character):
         for i in range(count):
             name = geometry + struct.unpack_from(">I", data, geometry + table + 8 * i + 4)[0]
             models[data[name:data.index(b"\0", name)]] = i
+        body, head = (next(i for name, i in models.items() if name.endswith(part)) for part in (b"_body", b"_head"))
         self.frames = {}
-        super().__init__(self._put_first(data, geometry + table, models[b"HB_body"]))
-        self.data = self._put_first(data, geometry + table, models[b"HB_head"])
+        super().__init__(self._put_first(data, geometry + table, body))
+        self.data = self._put_first(data, geometry + table, head)
         body = self.points, self.normals, self.uvs, self.triangles
         self._read_points(geometry)
         self._read_head(geometry)
-        turn, joint = self.frames[HEAD_BONE][:3, :3], self.frames[HEAD_BONE][:3, 3]
+        bone = next(b for b in HEAD_BONES if b in self.frames)
+        turn, joint = self.frames[bone][:3, :3], self.frames[bone][:3, 3]
         first = len(body[0])
         head = np.zeros((len(self.points), len(self.order)))
-        head[:, self.order.index(HEAD_BONE)] = 1
+        head[:, self.order.index(bone)] = 1
         self.weights = np.concatenate([self.weights, head])
         self.triangles = body[3] + [(texture, [p + first for p in points], uvs) for texture, points, uvs in self.triangles]
         self.points = np.concatenate([body[0], self.points @ turn.T + joint])

@@ -1,4 +1,5 @@
 #include "game/mods/park_show.h"
+#include "game/mods/homer_distance.h"
 #include "HugeAnimStruct.h"
 #include "game/baserunning/runner.h"
 #include "main/system/input_types.h"
@@ -193,6 +194,10 @@ f32 parkShow_getAirFactor(void) {
 }
 
 #if PARK_TEST
+BOOL parkShow_isTestHit(void) {
+    return (g_Controls[g_GameLogic.teamPort[g_GameLogic.teamBatting]].buttonInput & INPUT_TRIGGER_Z) != 0;
+}
+
 void parkShow_aimTestHit(f32 x, f32 y, f32 z, int frames) {
     f32 air = parkShow_getAirFactor();
     f32 kept = 1.0f;
@@ -201,7 +206,7 @@ void parkShow_aimTestHit(f32 x, f32 y, f32 z, int frames) {
     f32 fall = 0.0f;
     int i;
 
-    if (!(g_Controls[g_GameLogic.teamPort[g_GameLogic.teamBatting]].buttonInput & INPUT_TRIGGER_Z)) {
+    if (!parkShow_isTestHit()) {
         return;
     }
     for (i = 0; i < frames; i++) {
@@ -217,6 +222,7 @@ void parkShow_aimTestHit(f32 x, f32 y, f32 z, int frames) {
     g_Ball.physicsSubstruct.acceleration.y = 0.0f;
     g_Ball.physicsSubstruct.acceleration.z = 0.0f;
     g_Ball.currentStarSwing = CAPTAIN_STAR_TYPE_NONE;
+    mods_measureHit(); // it was measured with the speed that it had before
 }
 #endif
 
