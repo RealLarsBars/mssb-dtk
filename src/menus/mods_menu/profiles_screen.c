@@ -112,8 +112,14 @@ static void openPage(int newPage) {
     }
 }
 
+static void openName(void) {
+    menuKeyboard_open(MENU_KEYBOARD_NAME, profiles[profile].name);
+    step = PROFILES_STEP_NAME;
+    playModsMenuSound(MENU_SFX_OPEN);
+}
+
 static void updateList(const controllerInputStruct* input) {
-    if (pickForControllers()) {
+    if (profiles_isMade(profile) && pickForControllers()) {
         return;
     }
     if (input->newInput & INPUT_BUTTON_B) {
@@ -123,15 +129,14 @@ static void updateList(const controllerInputStruct* input) {
         } else {
             leaveScreen();
         }
+    } else if ((input->newInput & INPUT_BUTTON_Y) ||
+               (!profiles_isMade(profile) && (input->newInput & (INPUT_BUTTON_A | INPUT_BUTTON_START)))) {
+        openName();
     } else if (input->newInput & INPUT_BUTTON_A) {
         openPage(PROFILE_PAGE_RECORDS);
         step = PROFILES_STEP_PAGES;
         playModsMenuSound(MENU_SFX_OPEN);
-    } else if (input->newInput & INPUT_BUTTON_Y) {
-        menuKeyboard_open(MENU_KEYBOARD_NAME, profiles[profile].name);
-        step = PROFILES_STEP_NAME;
-        playModsMenuSound(MENU_SFX_OPEN);
-    } else if (input->newInput & INPUT_BUTTON_X) {
+    } else if ((input->newInput & INPUT_BUTTON_X) && profiles_isMade(profile)) {
         step = PROFILES_STEP_ERASE;
         playModsMenuSound(MENU_SFX_OPEN);
     } else if (input->processedInput & (INPUT_BUTTON_UP | INPUT_BUTTON_DOWN)) {
@@ -236,6 +241,9 @@ static void drawList(void) {
         drawRowLine(i, FIRST_ROW_Y, ROW_PITCH);
         menuDraw_text(profiles_getName(i), NAME_X, y, 12.0f, i == profile ? &menuSelectedText : &menuValueText, MENU_TEXT_LEFT,
                       NAME_WIDTH);
+        if (!profiles_isMade(i)) {
+            continue;
+        }
         drawPlayers(i, y);
         writeWinsAndLosses(text, profiles[i].wins, profiles[i].losses);
         menuDraw_text(text, RECORD_X, y, 12.0f, &menuValueText, MENU_TEXT_CENTER, 0.0f);
@@ -251,6 +259,8 @@ static void drawListHelp(void) {
     if (step == PROFILES_STEP_ERASE) {
         menuFrame_append(menuFrame_append(text, "Erase "), name);
         menuFrame_drawHelp(text, "X erases the name, stats, records and achievements of this\nprofile for good. B keeps them.", "");
+    } else if (!profiles_isMade(profile)) {
+        menuFrame_drawHelp("New Profile", "Press A to name it. Your stats, wins and achievements\nare kept in your profile.", "");
     } else {
         menuFrame_drawHelp(name,
                            "Games count for the profile that your controller plays as.\nSTART picks this one. START again makes you a guest.",
@@ -274,7 +284,7 @@ static void drawRecords(void) {
         f32 y = FIRST_ROW_Y + ROW_PITCH * row;
         u16 numbers[ARRAY_COUNT(titles)];
 
-        if (i == profile) {
+        if (i == profile || !profiles_isMade(opponent)) {
             continue;
         }
         drawRowLine(row, FIRST_ROW_Y, ROW_PITCH);

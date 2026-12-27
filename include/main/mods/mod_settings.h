@@ -10,7 +10,6 @@ typedef enum _MOD {
     MOD_INNINGS,        // the number of innings less 1: 0 to 8
     MOD_MERCY,          // the lead that ends the game, 0 to 20 runs. 0: never
     MOD_EXTRA_INNINGS,  // MOD_EXTRA_INNINGS_*
-    MOD_SERIES,         // 0: single games, 1 to 3: best of 3, 5 or 7
     MOD_TOURNAMENT,     // 0: none, 1: 4 teams, 2: 8 teams
     MOD_STAR_SKILLS,    // MOD_STAR_SKILLS_*
     MOD_CAPTAIN_COST,   // the captain star skills of a character who isn't the team's captain. 0: 2 stars, 1: 1 star
@@ -51,6 +50,8 @@ typedef enum _MOD {
     MOD_HOMER_DISTANCE, // on or off
     MOD_LIVE_STATS,     // MOD_LIVE_STATS_*
     MOD_INTROS,         // 0: on, 1: off
+    // Not in the Mods menu: the Play Ball page has it (menus/mods_menu/side_select.h)
+    MOD_SERIES, // 0: single games, 1 to 3: best of 3, 5 or 7
     MOD_COUNT,
     MOD_NONE = MOD_COUNT
 } MOD;

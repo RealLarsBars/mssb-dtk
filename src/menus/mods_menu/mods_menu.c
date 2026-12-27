@@ -122,7 +122,7 @@ static void describeSettings(char* out, const u8* settings) {
     int i;
 
     for (i = 0; i < MOD_COUNT; i++) {
-        if (i != MOD_INNINGS && i != MOD_MERCY && settings[i] != mods_getNormalChoice((MOD)i)) {
+        if (i != MOD_INNINGS && i != MOD_MERCY && i != MOD_SERIES && settings[i] != mods_getNormalChoice((MOD)i)) {
             changed++;
         }
     }
@@ -132,6 +132,10 @@ static void describeSettings(char* out, const u8* settings) {
         out = appendRuns(out, settings);
     } else {
         out = menuFrame_append(out, ", no mercy rule");
+    }
+    if (settings[MOD_SERIES] != 0) {
+        out = menuFrame_append(out, ", best of ");
+        out = menuFrame_writeNumber(out, 1 + 2 * settings[MOD_SERIES]);
     }
     out = menuFrame_append(out, ", ");
     if (changed != 0) {

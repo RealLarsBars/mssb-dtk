@@ -28,14 +28,47 @@ static const char* const firstNames[PROFILE_COUNT] = { "PLAYER 1", "PLAYER 2", "
 static s8 picked[PAD_MAX_CONTROLLERS] = { 0, 1, 2, 3 };
 static BOOL hasChanged;
 
+BOOL profiles_isMade(int profile) {
+    const Profile* made = &profiles[profile];
+    int i;
+
+    if (made->name[0] != '\0' || made->wins != 0 || made->losses != 0) {
+        return TRUE;
+    }
+    // Those from before profiles had to be made can have games without a name.
+    for (i = 0; i < NUM_CHOOSABLE_CHARACTERS; i++) {
+        if (made->stats[i].games != 0) {
+            return TRUE;
+        }
+    }
+    return FALSE;
+}
+
+int profiles_getFree(void) {
+    int i;
+
+    for (i = 0; i < PROFILE_COUNT; i++) {
+        if (!profiles_isMade(i)) {
+            return i;
+        }
+    }
+    return PROFILE_NONE;
+}
+
 const char* profiles_getName(int profile) {
     if (profile == PROFILE_NONE) {
         return "GUEST";
     }
-    return profiles[profile].name[0] != '\0' ? profiles[profile].name : firstNames[profile];
+    if (profiles[profile].name[0] != '\0') {
+        return profiles[profile].name;
+    }
+    return profiles_isMade(profile) ? firstNames[profile] : "NEW PROFILE";
 }
 
 void profiles_rename(int profile, const char* name) {
+    if (name[0] == '\0') {
+        name = firstNames[profile];
+    }
     strncpy(profiles[profile].name, name, PROFILE_NAME_LENGTH);
     profiles[profile].name[PROFILE_NAME_LENGTH] = '\0';
     hasChanged = TRUE;

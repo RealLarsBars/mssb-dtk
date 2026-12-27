@@ -3,8 +3,8 @@
 
 #include "mssbTypes.h"
 
-// The screen between the main menu and captain select or the tournament, where every controller picks its profile, and
-// its team if there is more than one.
+// The Play Ball page between the main menu and captain select or the tournament. Every controller picks or makes its
+// profile, and picks its team if there is more than one. The players also pick the length of the series.
 void sideSelectScreen(void);
 
 // TRUE once after the players are done there, for the main menu to go on.

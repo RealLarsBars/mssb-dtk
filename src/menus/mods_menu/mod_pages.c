@@ -11,9 +11,13 @@ const ModPage modsMainMenuPage = {
     "Mods", { "Change the rules, the players", "and the way you play." }, GREEN_TITLE, 133, 27, 87, 0, 0, 0,
 };
 
+const ModPage playBallMainMenuPage = {
+    "Play Ball", { "Pick your profiles, sides and", "series, then play a game." }, ORANGE_TITLE, 30, 31, MOD_PAGE_NO_CHARACTER, 0, 0, 0,
+};
+
 const ModPage modPages[MOD_PAGE_COUNT] = {
     { "Presets", { "Save your setups, load them", "and share them as codes." }, BLUE_TITLE, 50, 25, 74, 50, 0, 0 },
-    { "Rules", { "Innings, mercy, series,", "tournament and stars." }, ORANGE_TITLE, 31, 38, MOD_PAGE_NO_CHARACTER, 0,
+    { "Rules", { "Innings, mercy, extra innings,", "tournament and stars." }, ORANGE_TITLE, 31, 38, MOD_PAGE_NO_CHARACTER, 0,
       MOD_INNINGS, MOD_BATS - MOD_INNINGS },
     { "Batting", { "Bats, bunting, pausing,", "star swings and streaks." }, RED_TITLE, 226, 42, 95, 0, MOD_BATS,
       MOD_STAR_PITCH - MOD_BATS },
@@ -25,7 +29,7 @@ const ModPage modPages[MOD_PAGE_COUNT] = {
       MOD_MARIO_STADIUM - MOD_DUPLICATES },
     { "Stadiums", { "Night games, blocks,", "shaking ground and wind." }, BLUE_TITLE, 287, 34, MOD_PAGE_NO_CHARACTER, 0,
       MOD_MARIO_STADIUM, MOD_REPLAYS - MOD_MARIO_STADIUM },
-    { "Extras", { "Replays, intros, live", "stats and homer distance." }, ORANGE_TITLE, 135, 26, 90, 0, MOD_REPLAYS, MOD_COUNT - MOD_REPLAYS },
+    { "Extras", { "Replays, intros, live", "stats and homer distance." }, ORANGE_TITLE, 135, 26, 90, 0, MOD_REPLAYS, MOD_SERIES - MOD_REPLAYS },
 };
 
 // In the order of MOD. A help text has one or two lines, and each line has to fit the help panel.
@@ -41,22 +45,13 @@ const ModText modTexts[MOD_COUNT] = {
           "until one team wins.",
         "Like NO LIMIT, but each team starts with a runner on\n"
           "2nd, whose chemistry is off until they next bat." } },
-    { "Series",
-      { "1 GAME", "BEST OF 3", "BEST OF 5", "BEST OF 7" },
-      { "Every Exhibition game stands on its own.",
-        "The first team to win 2 Exhibition games wins.\n"
-          "The teams take turns batting first.",
-        "The first team to win 3 Exhibition games wins.\n"
-          "The teams take turns batting first.",
-        "The first team to win 4 Exhibition games wins.\n"
-          "The teams take turns batting first." } },
     { "Tournament",
       { "OFF", "4 TEAMS", "8 TEAMS" },
-      { "Exhibition is a game between two teams,\n"
+      { "Play Ball is a game between two teams,\n"
           "or a series of them.",
-        "Exhibition opens a bracket of 4 teams.\n"
+        "Play Ball opens a bracket of 4 teams.\n"
           "The team that wins both of its rounds is the champion.",
-        "Exhibition opens a bracket of 8 teams.\n"
+        "Play Ball opens a bracket of 8 teams.\n"
           "The team that wins all 3 of its rounds is the champion." } },
     { "Star Skills",
       { "OFF", "NORMAL", "UNLIMITED" },
@@ -279,4 +274,6 @@ const ModText modTexts[MOD_COUNT] = {
           "the batter and pitcher face off in a short scene.",
         "The game starts as soon as the teams have loaded.\n"
           "The batter and pitcher have no face-off scenes." } },
+    // On the Play Ball page
+    { "Series" },
 };

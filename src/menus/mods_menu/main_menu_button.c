@@ -5,14 +5,19 @@
 #include "main/text/text.h"
 #include "menus/mods_menu/mods_menu.h"
 
-// REC_MAIN_MENU_BUTTONS fades the last button in between these frames.
-#define FADE_START 21
-#define FADE_END 41
+// REC_MAIN_MENU_BUTTONS starts to fade a button in at these frames.
+#define PLAY_BALL_FADE_START 15
+#define MODS_FADE_START 21
+#define FADE_FRAMES 20
 
 // The picture records reach full view here and are gone at twice this.
 #define PICTURE_FULL_FRAME 10
 
 static MenuScene* mainMenuScene; // NULL: the drawing task ends
+
+// The rows that the picture records show
+static int shownRow;
+static int shownOldRow;
 
 static int getPictureAlpha(int record) {
     int frame = UI_FRAME_NUMBER(UI_RECORD(mainMenuScene, record)->frame);
@@ -23,37 +28,49 @@ static int getPictureAlpha(int record) {
     return frame > 0 ? frame * 255 / PICTURE_FULL_FRAME : 0;
 }
 
-static BOOL isHidden(UIRecord* record) {
-    return (record->rgba & 0xFF) == 0;
+// The page that stands for a row of the main menu, or NULL: the game's own pictures show it.
+static const ModPage* getPage(int row) {
+    return row == MAIN_MENU_MODS_ROW ? &modsMainMenuPage : row == MAIN_MENU_PLAY_BALL_ROW ? &playBallMainMenuPage : NULL;
+}
+
+static void drawName(int row, int fadeStart) {
+    int fade = UI_FRAME_NUMBER(UI_RECORD(mainMenuScene, REC_MAIN_MENU_BUTTONS)->frame) - fadeStart;
+
+    fade = fade <= 0 ? 0 : fade >= FADE_FRAMES ? 255 : fade * 255 / FADE_FRAMES;
+    modsMenu_drawButtonName(getPage(row)->name, row,
+                            UI_FRAME_NUMBER(UI_RECORD(mainMenuScene, REC_MAIN_MENU_LABEL + row)->frame), fade);
+}
+
+static void drawPreview(int row, int record) {
+    if (getPage(row) != NULL) {
+        modsMenu_drawPreview(getPage(row), getPictureAlpha(record));
+    }
+}
+
+// The game's own picture is hidden where a page is drawn over it.
+static void hideIfDrawn(MenuScene* scene, int record, int row) {
+    UI_RECORD(scene, record)->rgba = COLOR_ALPHA(COLOR_WHITE, getPage(row) != NULL ? 0 : 255);
 }
 
 static void drawTask(void) {
-    int fade;
-
     if (mainMenuScene == NULL) {
         removeCurrentDrawingItem();
         return;
     }
     screenDraw_begin(MENU_DRAW_LAYER);
-
-    fade = UI_FRAME_NUMBER(UI_RECORD(mainMenuScene, REC_MAIN_MENU_BUTTONS)->frame);
-    fade = fade <= FADE_START ? 0 : fade >= FADE_END ? 255 : (fade - FADE_START) * 255 / (FADE_END - FADE_START);
-    modsMenu_drawButtonName(modsMainMenuPage.name, MAIN_MENU_MODS_ROW,
-                            UI_FRAME_NUMBER(UI_RECORD(mainMenuScene, REC_MAIN_MENU_LABEL + MAIN_MENU_MODS_ROW)->frame), fade);
-
-    if (isHidden(UI_RECORD(mainMenuScene, REC_MAIN_MENU_OLD_PICTURE))) {
-        modsMenu_drawPreview(&modsMainMenuPage, getPictureAlpha(REC_MAIN_MENU_OLD_PICTURE));
-    }
-    if (isHidden(UI_RECORD(mainMenuScene, REC_MAIN_MENU_PICTURE))) {
-        modsMenu_drawPreview(&modsMainMenuPage, getPictureAlpha(REC_MAIN_MENU_PICTURE));
-    }
+    drawName(MAIN_MENU_MODS_ROW, MODS_FADE_START);
+    drawName(MAIN_MENU_PLAY_BALL_ROW, PLAY_BALL_FADE_START);
+    drawPreview(shownOldRow, REC_MAIN_MENU_OLD_PICTURE);
+    drawPreview(shownRow, REC_MAIN_MENU_PICTURE);
 }
 
 void mainMenuMods_start(MenuScene* scene) {
     mainMenuScene = scene;
     mods_updateVariantChemistry();
     menuDraw_init();
-    UI_RECORD(scene, REC_MAIN_MENU_LABEL + MAIN_MENU_MODS_ROW)->rgba = COLOR_ALPHA(COLOR_WHITE, 0);
+    hideIfDrawn(scene, REC_MAIN_MENU_LABEL + MAIN_MENU_MODS_ROW, MAIN_MENU_MODS_ROW);
+    hideIfDrawn(scene, REC_MAIN_MENU_LABEL + MAIN_MENU_PLAY_BALL_ROW, MAIN_MENU_PLAY_BALL_ROW);
+    mainMenuMods_setPictures(scene, 0, 0);
     insertSceneTask(drawTask, SCREEN_DRAW_PRIORITY);
 }
 
@@ -62,6 +79,8 @@ void mainMenuMods_stop(void) {
 }
 
 void mainMenuMods_setPictures(MenuScene* scene, int row, int oldRow) {
-    UI_RECORD(scene, REC_MAIN_MENU_PICTURE)->rgba = COLOR_ALPHA(COLOR_WHITE, row == MAIN_MENU_MODS_ROW ? 0 : 255);
-    UI_RECORD(scene, REC_MAIN_MENU_OLD_PICTURE)->rgba = COLOR_ALPHA(COLOR_WHITE, oldRow == MAIN_MENU_MODS_ROW ? 0 : 255);
+    shownRow = row;
+    shownOldRow = oldRow;
+    hideIfDrawn(scene, REC_MAIN_MENU_PICTURE, row);
+    hideIfDrawn(scene, REC_MAIN_MENU_OLD_PICTURE, oldRow);
 }

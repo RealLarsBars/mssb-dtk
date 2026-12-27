@@ -45,18 +45,19 @@ static const ModConflict conflicts[] = {
 #define NORMAL_INNINGS (5 - 1)
 
 static const u8 choiceCounts[MOD_COUNT] = {
-    MODS_MOST_INNINGS, MODS_MOST_MERCY_RUNS + 1, 3, 4, 3, 3, 2, 2, // Rules
-    3, 2, 2, 2, 3,                                                 // Batting
-    2, 3, 2, 2, 2,                                                 // Pitching
-    4, 3, 3,                                                       // Fielding
-    2, 2, 7, 3, 4, 2, 2, 2,                                        // Teams
-    2, 5, 2, 2,                                                    // Stadiums
-    2, 2, 2, 3, 2,                                                 // Extras
+    MODS_MOST_INNINGS, MODS_MOST_MERCY_RUNS + 1, 3, 3, 3, 2, 2, // Rules
+    3, 2, 2, 2, 3,                                              // Batting
+    2, 3, 2, 2, 2,                                              // Pitching
+    4, 3, 3,                                                    // Fielding
+    2, 2, 7, 3, 4, 2, 2, 2,                                     // Teams
+    2, 5, 2, 2,                                                 // Stadiums
+    2, 2, 2, 3, 2,                                              // Extras
+    4,                                                          // Series
 };
 
 // The choices that aren't here are 0.
 static const u8 normalSettings[MOD_COUNT] = {
-    NORMAL_INNINGS, 0, MOD_EXTRA_INNINGS_NORMAL, 0, 0, MOD_STAR_SKILLS_NORMAL,
+    NORMAL_INNINGS, 0, MOD_EXTRA_INNINGS_NORMAL, 0, MOD_STAR_SKILLS_NORMAL,
 };
 
 // Only ever add to the end.
@@ -73,7 +74,7 @@ const u8 modsByAge[MODS_EVER_MADE] = {
 static u8 competitiveSettings[MOD_COUNT];
 
 u8 modSettings[MOD_COUNT] = {
-    NORMAL_INNINGS, 0, MOD_EXTRA_INNINGS_NORMAL, 0, 0, MOD_STAR_SKILLS_NORMAL,
+    NORMAL_INNINGS, 0, MOD_EXTRA_INNINGS_NORMAL, 0, MOD_STAR_SKILLS_NORMAL,
 };
 
 // Project Rio's rules for ranked games without superstars, as of December 2025.

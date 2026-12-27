@@ -4,10 +4,11 @@
 #include "mssbTypes.h"
 #include "main/ui/ui_records.h"
 
-// The main menu's Mods button. The game has no pictures for its name and its preview, so the ones of the button above
-// it are made invisible and these draw over them, following their animation.
+// The main menu's Play Ball button, which was Exhibition Game, and its Mods button. The game has no pictures for their
+// names and previews, so its own ones are made invisible and these draw over them, following their animation.
 
 #define MAIN_MENU_BUTTON_PITCH 37.6f
+#define MAIN_MENU_PLAY_BALL_ROW 0
 #define MAIN_MENU_MODS_ROW 7
 
 // The records of mainMenuButtonLayout

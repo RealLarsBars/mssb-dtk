@@ -21,7 +21,7 @@ typedef struct ProfileRecord {
 } ProfileRecord;
 
 typedef struct Profile {
-    char name[PROFILE_NAME_LENGTH + 1]; // empty: it still has the name it came with
+    char name[PROFILE_NAME_LENGTH + 1]; // empty: nobody has made it yet
     u8 spare[3];
     u32 achievements;                     // a bit for each ACHIEVEMENT
     u16 wins; // against anyone
@@ -35,7 +35,9 @@ typedef struct Profile {
 #define profiles ((Profile*)g_SaveMirror.profileRoom)
 
 const char* profiles_getName(int profile); // of PROFILE_NONE too
-void profiles_rename(int profile, const char* name);
+void profiles_rename(int profile, const char* name); // makes a new one too. It gets a name even if this is empty
+BOOL profiles_isMade(int profile);
+int profiles_getFree(void); // the first one that nobody has made, or PROFILE_NONE
 void profiles_erase(int profile);
 
 // The profile of a controller, or PROFILE_NONE. If someone else has the picked one, the two trade.

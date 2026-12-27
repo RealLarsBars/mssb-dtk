@@ -45,6 +45,9 @@ typedef struct ModPage {
 
 extern const ModText modTexts[MOD_COUNT];
 extern const ModPage modPages[MOD_PAGE_COUNT];
-extern const ModPage modsMainMenuPage; // the picture of the main menu's own Mods button
+
+// The pictures of the main menu's own buttons
+extern const ModPage modsMainMenuPage;
+extern const ModPage playBallMainMenuPage;
 
 #endif // !__MENUS_MODS_MENU_MOD_PAGES_H_
