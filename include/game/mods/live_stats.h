@@ -3,7 +3,7 @@
 
 #include "mssbTypes.h"
 
-// What the batter and the pitcher have done in this match, beside their pictures in the at bat display.
+// What the batter and the pitcher have done in this match, in the top right corner of the at bat display.
 
 // Whether the at bat display has them, now that it opens.
 BOOL liveStats_open(void);
