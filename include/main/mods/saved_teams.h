@@ -1,7 +1,6 @@
 #ifndef __MODS_SAVED_TEAMS_H_
 #define __MODS_SAVED_TEAMS_H_
 
-#include "main/mcard/save.h"
 #include "main/mods/mod_settings.h"
 
 // Teams that the players keep: who is on them, where they play, how they bat and in what order. They are saved on Select
@@ -25,6 +24,8 @@ typedef struct SavedTeam {
     SavedPlayer players[PLAYERS_PER_TEAM]; // in batting order
 } SavedTeam;
 
+#define SAVED_TEAM_CAPTAIN(team) ((team)->players[(team)->captain].character)
+
 extern SavedTeam savedTeams[SAVED_TEAM_COUNT];
 extern BOOL savedTeams_isMenuOpen; // Select Batting Order waits for it
 
@@ -33,10 +34,12 @@ int savedTeams_getCaptain(int index);
 
 // Keeps a team as it is on Select Batting Order.
 void savedTeams_keep(int index, int team, const char* name);
+void savedTeams_copyFromLineup(SavedTeam* saved, int team, const char* name);
 
 // The saved team that a team started from, or SAVED_TEAM_NONE. Picking a captain by hand is SAVED_TEAM_NONE too.
 void savedTeams_pick(int team, int index);
 int savedTeams_getPicked(int team);
+void savedTeams_pickOther(int team, const SavedTeam* saved); // one that isn't in savedTeams
 
 // Character select fills the roster of a team that was picked, as soon as the player would get control. A character that the
 // other team has is left out.
@@ -48,8 +51,9 @@ void savedTeams_fillRoster(int team);
 // since get the places that are left. FALSE if most of the team changed, or it wasn't picked.
 BOOL savedTeams_arrange(int team);
 
+// `padding` is the one of the SaveImage.
 BOOL savedTeams_isSaveNeeded(void);
-void savedTeams_store(SaveImage* save);
-void savedTeams_load(const SaveImage* save);
+void savedTeams_store(u8* padding);
+void savedTeams_load(u8* padding);
 
 #endif // !__MODS_SAVED_TEAMS_H_

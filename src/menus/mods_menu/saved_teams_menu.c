@@ -177,27 +177,50 @@ static void drawPlayer(int place, int character, int position, f32 y) {
     menuDraw_text(positionNames[position], LINEUP_X + POSITION_X, y, TEXT_SIZE, &numberText, MENU_TEXT_CENTER, 0.0f);
 }
 
-// The team that A would save or pick
-static void drawLineup(void) {
-    BOOL isEmpty = !menu.isSaving && !savedTeams_isSaved(menu.row);
-    const SavedPlayer* players = savedTeams[menu.row].players;
-    f32 y = ROWS_Y;
+void savedTeamsMenu_drawWindow(const char* title) {
+    menuDraw_window(LINEUP_X, WINDOW_Y, LINEUP_WIDTH, WINDOW_HEIGHT);
+    menuDraw_text(title, LINEUP_X + 22.0f, TITLE_Y, TITLE_SIZE, &titleText, MENU_TEXT_LEFT, 0.0f);
+}
+
+static void drawStripes(void) {
     int i;
 
-    menuDraw_window(LINEUP_X, WINDOW_Y, LINEUP_WIDTH, WINDOW_HEIGHT);
-    menuDraw_text(menu.isSaving ? "This Team" : isEmpty ? "" : savedTeams[menu.row].name, LINEUP_X + 22.0f, TITLE_Y, TITLE_SIZE,
-                  &titleText, MENU_TEXT_LEFT, 0.0f);
-    for (i = 0; i < PLAYERS_PER_TEAM; i++, y += LINEUP_ROW) {
-        f32 centerY = y + 0.5f * LINEUP_ROW;
+    for (i = 0; i < PLAYERS_PER_TEAM; i += 2) {
+        screenDraw_rect(LINEUP_X + MENU_WINDOW_SIDE, ROWS_Y + i * LINEUP_ROW, LINEUP_WIDTH - 2.0f * MENU_WINDOW_SIDE, LINEUP_ROW,
+                        MENU_WINDOW_STRIPE);
+    }
+}
 
-        if (i % 2 == 0) {
-            screenDraw_rect(LINEUP_X + MENU_WINDOW_SIDE, y, LINEUP_WIDTH - 2.0f * MENU_WINDOW_SIDE, LINEUP_ROW, MENU_WINDOW_STRIPE);
-        }
-        if (menu.isSaving) {
-            drawPlayer(i, inMemRoster[menu.team][i].stats.CharID, lineUpInfoStruct[menu.team][i].fieldingPosition, centerY);
-        } else if (!isEmpty) {
-            drawPlayer(i, players[i].character, players[i].position, centerY);
-        }
+void savedTeamsMenu_drawTeam(const SavedTeam* team) {
+    int i;
+
+    savedTeamsMenu_drawWindow(team->name);
+    drawStripes();
+    for (i = 0; i < PLAYERS_PER_TEAM; i++) {
+        drawPlayer(i, team->players[i].character, team->players[i].position, ROWS_Y + (i + 0.5f) * LINEUP_ROW);
+    }
+}
+
+static void drawLineup(void) {
+    int i;
+
+    savedTeamsMenu_drawWindow("This Team");
+    drawStripes();
+    for (i = 0; i < PLAYERS_PER_TEAM; i++) {
+        drawPlayer(i, inMemRoster[menu.team][i].stats.CharID, lineUpInfoStruct[menu.team][i].fieldingPosition,
+                   ROWS_Y + (i + 0.5f) * LINEUP_ROW);
+    }
+}
+
+// The team that A would save or pick
+static void drawChosenTeam(void) {
+    if (menu.isSaving) {
+        drawLineup();
+    } else if (savedTeams_isSaved(menu.row)) {
+        savedTeamsMenu_drawTeam(&savedTeams[menu.row]);
+    } else {
+        savedTeamsMenu_drawWindow("");
+        drawStripes();
     }
 }
 
@@ -244,7 +267,7 @@ static void drawPage(void) {
     } else {
         menuFrame_drawHeader(menu.isSaving ? "Save Team" : "Saved Teams", ICON_TEAMS);
         drawList();
-        drawLineup();
+        drawChosenTeam();
         menuFrame_drawFooter(listFooter[menu.isSaving], ARRAY_COUNT(listFooter[0]));
         drawListHelp();
     }

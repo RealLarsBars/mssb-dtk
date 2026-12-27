@@ -61,6 +61,7 @@
 #include "HugeAnimStruct.h"
 #include "main/system/system_state.h"
 #include "main/mods/mod_settings.h"
+#include "main/mods/tournament.h"
 #include "game/mods/doubles_turns.h"
 #include "game/mods/match_mods.h"
 
@@ -272,7 +273,7 @@ void initGameState(void) {
     mode = g_d_GameSettings.GameModeSelected;
     g_Scores.inningLimit = inningSetting.inningCount;
     g_Scores.maxNumberOfExtraInnings = DEMO_VALUE(inningSetting.inningCount, inningSetting.inningCount + 3); // the demos have no extra innings
-    if (!MOD_IS(MOD_EXTRA_INNINGS, MOD_EXTRA_INNINGS_NORMAL)) {
+    if (!MOD_IS(MOD_EXTRA_INNINGS, MOD_EXTRA_INNINGS_NORMAL) || tournament_isPlaying()) { // no ties in a tournament
         g_Scores.maxNumberOfExtraInnings = U8_MAX;
     }
     if (mode == GAME_TYPE_DEMO) {

@@ -25,7 +25,7 @@ typedef struct TeamsBlock {
 SavedTeam savedTeams[SAVED_TEAM_COUNT];
 BOOL savedTeams_isMenuOpen;
 static BOOL hasNewTeam;
-static s8 pickedTeams[TEAMS_PER_GAME] = { SAVED_TEAM_NONE, SAVED_TEAM_NONE };
+static const SavedTeam* pickedTeams[TEAMS_PER_GAME];
 static u8 isWaiting[TEAMS_PER_GAME];
 
 BOOL savedTeams_isSaved(int index) {
@@ -33,15 +33,16 @@ BOOL savedTeams_isSaved(int index) {
 }
 
 int savedTeams_getCaptain(int index) {
-    return savedTeams[index].players[savedTeams[index].captain].character;
+    return SAVED_TEAM_CAPTAIN(&savedTeams[index]);
 }
 
-void savedTeams_keep(int index, int team, const char* name) {
-    SavedTeam* saved = &savedTeams[index];
+void savedTeams_copyFromLineup(SavedTeam* saved, int team, const char* name) {
     int i;
 
     memset(saved, 0, sizeof(*saved));
-    strcpy(saved->name, name);
+    for (i = 0; i < SAVED_TEAM_NAME_LENGTH && name[i] != '\0'; i++) {
+        saved->name[i] = name[i];
+    }
     for (i = PLAYERS_PER_TEAM - 1; i >= 0; i--) {
         const StatTable* stats = &inMemRoster[team][i].stats;
 
@@ -53,22 +54,37 @@ void savedTeams_keep(int index, int team, const char* name) {
             saved->captain = i;
         }
     }
-    pickedTeams[team] = index;
+}
+
+void savedTeams_keep(int index, int team, const char* name) {
+    savedTeams_copyFromLineup(&savedTeams[index], team, name);
+    pickedTeams[team] = &savedTeams[index];
     hasNewTeam = TRUE;
 }
 
 // ---- Picking a team ----
 
 void savedTeams_pick(int team, int index) {
-    pickedTeams[team] = index;
+    pickedTeams[team] = index == SAVED_TEAM_NONE ? NULL : &savedTeams[index];
+}
+
+void savedTeams_pickOther(int team, const SavedTeam* saved) {
+    pickedTeams[team] = saved;
 }
 
 int savedTeams_getPicked(int team) {
-    return pickedTeams[team];
+    int i;
+
+    for (i = 0; i < SAVED_TEAM_COUNT; i++) {
+        if (pickedTeams[team] == &savedTeams[i]) {
+            return i;
+        }
+    }
+    return SAVED_TEAM_NONE;
 }
 
 void savedTeams_startRoster(int team) {
-    isWaiting[team] = pickedTeams[team] != SAVED_TEAM_NONE;
+    isWaiting[team] = pickedTeams[team] != NULL;
 }
 
 BOOL savedTeams_isRosterWaiting(int team) {
@@ -76,7 +92,7 @@ BOOL savedTeams_isRosterWaiting(int team) {
 }
 
 void savedTeams_fillRoster(int team) {
-    const SavedTeam* saved = &savedTeams[pickedTeams[team]];
+    const SavedTeam* saved = pickedTeams[team];
     int captain = Static_Stats_Tables.captainSelectedID[team];
     int slot = 1;
     int i;
@@ -126,10 +142,10 @@ BOOL savedTeams_arrange(int team) {
     int place;
     int i;
 
-    if (pickedTeams[team] == SAVED_TEAM_NONE) {
+    if (pickedTeams[team] == NULL) {
         return FALSE;
     }
-    saved = &savedTeams[pickedTeams[team]];
+    saved = pickedTeams[team];
     memset(isPlaced, FALSE, sizeof(isPlaced));
     for (place = 0; place < PLAYERS_PER_TEAM; place++) {
         isFromSaved[place] = FALSE;
@@ -184,8 +200,8 @@ BOOL savedTeams_isSaveNeeded(void) {
     return hasNewTeam;
 }
 
-void savedTeams_store(SaveImage* save) {
-    TeamsBlock* block = (TeamsBlock*)&save->padding[TEAMS_OFFSET];
+void savedTeams_store(u8* padding) {
+    TeamsBlock* block = (TeamsBlock*)&padding[TEAMS_OFFSET];
 
     block->magic = TEAMS_MAGIC;
     block->count = SAVED_TEAM_COUNT;
@@ -194,8 +210,8 @@ void savedTeams_store(SaveImage* save) {
     hasNewTeam = FALSE;
 }
 
-void savedTeams_load(const SaveImage* save) {
-    TeamsBlock* block = (TeamsBlock*)&save->padding[TEAMS_OFFSET];
+void savedTeams_load(u8* padding) {
+    TeamsBlock* block = (TeamsBlock*)&padding[TEAMS_OFFSET];
 
     if (block->magic == TEAMS_MAGIC && block->crc == getCrc(block)) {
         memcpy(savedTeams, block->teams, sizeof(savedTeams));

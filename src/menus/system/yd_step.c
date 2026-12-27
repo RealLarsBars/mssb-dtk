@@ -3,6 +3,7 @@
 #include "menus/mods_menu/mods_menu.h"
 #include "menus/mods_menu/saved_teams_menu.h"
 #include "menus/mods_menu/side_select.h"
+#include "menus/mods_menu/tournament_menu.h"
 #include "header_rep_data.h"
 #include "main/system/scene_task_list.h"
 #include "Dolphin/os.h"
@@ -43,6 +44,7 @@ void (*pCurrentScreenControlFunction[])(void) = {
     challengeModeScreen,
     progressiveScanScreen,
     lifetimeStatsScreen,
+    tournamentScreen,
 };
 
 // NOTE: -inline deferred makes MWCC emit functions in REVERSE source order,

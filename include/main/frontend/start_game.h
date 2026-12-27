@@ -13,5 +13,6 @@ typedef struct {
 extern GameSetupScreenState gameSetupScreenState;
 
 void exitGameSettings(void);
+void applyGameSettings(void);
 
 #endif // !__FRONTEND_START_GAME_H_

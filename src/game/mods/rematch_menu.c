@@ -9,6 +9,8 @@
 #include "main/mods/menu_draw.h"
 #include "main/mods/rematch.h"
 #include "main/mods/series.h"
+#include "main/mods/stadium_names.h"
+#include "main/mods/tournament.h"
 #include "main/sound/sound_ids.h"
 #include "main/sound/sound_setup.h"
 #include "main/system/input_types.h"
@@ -19,12 +21,16 @@
 // The parts of the game's button, without its words.
 #define ELEMENT_BUTTON 11
 #define ELEMENT_FRAME 12
+#define PICTURE_ARROW_UP 346
 
 #define BUTTON_Y 403.0f
 #define BUTTONS_LEFT_BY 97.0f // the game's two buttons make room for the third
 #define REMATCH_X 510.0f
 #define SAME_TEAMS_X 227.0f // where the game has its two
 #define RANDOM_TEAMS_X 417.0f
+#define STADIUM_X 320.0f
+#define ARROW_X 108.0f
+#define ARROW_SIZE 20.0f
 #define TEXT_SIZE 15.0f
 #define TEXT_WIDTH 140.0f
 
@@ -33,7 +39,8 @@
 #define GLOW_FRAMES 140
 #define RING_FRAMES 70
 
-static BOOL isOpen; // Same Teams and Random Teams are shown
+static BOOL isOpen; // Same Teams and Random Teams are shown, or the stadium of the next game
+static int stadium;
 static BOOL isRandomChosen;
 static int glowFrame;
 static UIRecord* menuRecord;
@@ -46,6 +53,10 @@ BOOL rematchMenu_isOffered(void) {
 
 static BOOL hasNextGame(void) {
     return series_isOn() && series_getWinner() < 0;
+}
+
+static const char* getButtonText(void) {
+    return hasNextGame() ? "Next Game" : tournament_isPlaying() ? "Bracket" : "Rematch";
 }
 
 static u8 mix(int from, int to, f32 share) {
@@ -108,11 +119,15 @@ static void drawButtons(void) {
     screenDraw_setAlpha(255 * shown);
     seriesCard_draw();
     glowFrame = (glowFrame + 1) % GLOW_FRAMES;
-    if (isOpen) {
+    if (isOpen && hasNextGame()) {
+        drawButton(stadiumNames_get(stadium), STADIUM_X + slide, TRUE);
+        screenDraw_icon(UI_TAG_GLYPH_SHEETS, PICTURE_ARROW_UP, STADIUM_X - ARROW_X + slide, BUTTON_Y, ARROW_SIZE, 3, COLOR_WHITE);
+        screenDraw_icon(UI_TAG_GLYPH_SHEETS, PICTURE_ARROW_UP, STADIUM_X + ARROW_X + slide, BUTTON_Y, ARROW_SIZE, 1, COLOR_WHITE);
+    } else if (isOpen) {
         drawButton("Same Teams", SAME_TEAMS_X + slide, !isRandomChosen);
         drawButton("Random Teams", RANDOM_TEAMS_X + slide, isRandomChosen);
     } else {
-        drawButton(hasNextGame() ? "Next Game" : "Rematch", REMATCH_X + slide, pauseControl.cursor == REMATCH_CURSOR);
+        drawButton(getButtonText(), REMATCH_X + slide, pauseControl.cursor == REMATCH_CURSOR);
     }
 }
 
@@ -128,7 +143,7 @@ void rematchMenu_start(UIRecord* menu, UIRecord* toMainMenu, UIRecord* scoreBook
     toMainMenu->pos.x -= BUTTONS_LEFT_BY;
     scoreBook->pos.x -= BUTTONS_LEFT_BY;
     isOpen = FALSE;
-    if (hasNextGame() && pauseControl.cursor == 0) {
+    if ((hasNextGame() || tournament_isPlaying()) && pauseControl.cursor == 0) {
         pauseControl.cursor = REMATCH_CURSOR; // To Main Menu would end the series
     }
     glowFrame = 0;
@@ -164,8 +179,13 @@ BOOL rematchMenu_hasCursor(void) {
 BOOL rematchMenu_control(u32 newButtons) {
     if (newButtons & INPUT_BUTTON_A) {
         playSound(MENU_SFX_CONFIRM, 1);
-        if (hasNextGame()) {
+        if (isOpen && hasNextGame()) {
+            rematch_setStadium(stadium);
             rematch_request(REMATCH_NEXT_GAME);
+            return TRUE;
+        }
+        if (tournament_isPlaying() && !hasNextGame()) {
+            rematch_request(REMATCH_BRACKET);
             return TRUE;
         }
         if (isOpen) {
@@ -173,11 +193,18 @@ BOOL rematchMenu_control(u32 newButtons) {
             return TRUE;
         }
         isRandomChosen = FALSE;
+        stadium = g_d_GameSettings.StadiumID;
         setOpen(TRUE);
     } else if (isOpen) {
         if (newButtons & INPUT_BUTTON_B) {
             playSound(MENU_SFX_CANCEL, 2);
             setOpen(FALSE);
+        } else if (hasNextGame()) {
+            if (newButtons & (INPUT_BUTTON_LEFT | INPUT_BUTTON_RIGHT)) {
+                playSound(MENU_SFX_CURSOR, 0);
+                stadium = stadiumNames_getNext(stadium, (newButtons & INPUT_BUTTON_LEFT) ? -1 : 1);
+                glowFrame = 0;
+            }
         } else if (((newButtons & INPUT_BUTTON_RIGHT) && !isRandomChosen) ||
                    ((newButtons & INPUT_BUTTON_LEFT) && isRandomChosen)) {
             playSound(MENU_SFX_CURSOR, 0);

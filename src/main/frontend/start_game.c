@@ -23,9 +23,37 @@ GameSetupScreenState gameSetupScreenState;
 
 /* Byte view of gameSettings, whose fields past 0x33 are not yet named. */
 
-void exitGameSettings(void) {
+// Copies what the screen shows to where the match reads it.
+void applyGameSettings(void) {
     int i;
 
+    for (i = 0; i < ARRAY_COUNT(g_d_GameSettings.PlayerPorts); i++) {
+        if (g_d_GameSettings.PlayerPorts[i] < ARRAY_COUNT(inningSetting.controlOptions)) {
+            inningSetting.controlOptions[g_d_GameSettings.PlayerPorts[i]].easyBatting = gameSettings.control[i][CONTROL_OPTION_EASY_BATTING];
+            inningSetting.controlOptions[g_d_GameSettings.PlayerPorts[i]].autoFielding = gameSettings.control[i][CONTROL_OPTION_AUTO_FIELDING];
+            inningSetting.controlOptions[g_d_GameSettings.PlayerPorts[i]].autoRunning = gameSettings.control[i][CONTROL_OPTION_AUTO_RUNNING];
+            inningSetting.controlOptions[g_d_GameSettings.PlayerPorts[i]].dropSpot = gameSettings.control[i][CONTROL_OPTION_DROP_SPOT];
+        } else {
+            inningSetting.controlOptions[i].easyBatting = gameSettings.control[i][CONTROL_OPTION_EASY_BATTING];
+            inningSetting.controlOptions[i].autoFielding = gameSettings.control[i][CONTROL_OPTION_AUTO_FIELDING];
+            inningSetting.controlOptions[i].autoRunning = gameSettings.control[i][CONTROL_OPTION_AUTO_RUNNING];
+            inningSetting.controlOptions[i].dropSpot = gameSettings.control[i][CONTROL_OPTION_DROP_SPOT];
+        }
+    }
+
+    g_d_GameSettings.home_AwaySetting = gameSettings.value[GAME_SETTING_BATTING_ORDER];
+    inningSetting.starSkillsSetting = gameSettings.value[GAME_SETTING_STAR_SKILLS];
+    inningSetting.inningCount = mods_getInnings(gameSettings.value[GAME_SETTING_INNINGS]);
+    if (gameSettings.value[GAME_SETTING_MERCY]) {
+        inningSetting.runsNeededForMercy = mods_getMercyRuns();
+    } else {
+        inningSetting.runsNeededForMercy = 0;
+    }
+
+    inningSetting._pad_6[0] = 0;
+}
+
+void exitGameSettings(void) {
     switch (gameSettings.exitStep) {
     case GAME_SETTINGS_EXIT_BEGIN:
         gameSetupScreenState.removeRequested = TRUE;
@@ -43,30 +71,7 @@ void exitGameSettings(void) {
             return;
         }
 
-        for (i = 0; i < ARRAY_COUNT(g_d_GameSettings.PlayerPorts); i++) {
-            if (g_d_GameSettings.PlayerPorts[i] < ARRAY_COUNT(inningSetting.controlOptions)) {
-                inningSetting.controlOptions[g_d_GameSettings.PlayerPorts[i]].easyBatting = gameSettings.control[i][CONTROL_OPTION_EASY_BATTING];
-                inningSetting.controlOptions[g_d_GameSettings.PlayerPorts[i]].autoFielding = gameSettings.control[i][CONTROL_OPTION_AUTO_FIELDING];
-                inningSetting.controlOptions[g_d_GameSettings.PlayerPorts[i]].autoRunning = gameSettings.control[i][CONTROL_OPTION_AUTO_RUNNING];
-                inningSetting.controlOptions[g_d_GameSettings.PlayerPorts[i]].dropSpot = gameSettings.control[i][CONTROL_OPTION_DROP_SPOT];
-            } else {
-                inningSetting.controlOptions[i].easyBatting = gameSettings.control[i][CONTROL_OPTION_EASY_BATTING];
-                inningSetting.controlOptions[i].autoFielding = gameSettings.control[i][CONTROL_OPTION_AUTO_FIELDING];
-                inningSetting.controlOptions[i].autoRunning = gameSettings.control[i][CONTROL_OPTION_AUTO_RUNNING];
-                inningSetting.controlOptions[i].dropSpot = gameSettings.control[i][CONTROL_OPTION_DROP_SPOT];
-            }
-        }
-
-        g_d_GameSettings.home_AwaySetting = gameSettings.value[GAME_SETTING_BATTING_ORDER];
-        inningSetting.starSkillsSetting = gameSettings.value[GAME_SETTING_STAR_SKILLS];
-        inningSetting.inningCount = mods_getInnings(gameSettings.value[GAME_SETTING_INNINGS]);
-        if (gameSettings.value[GAME_SETTING_MERCY]) {
-            inningSetting.runsNeededForMercy = mods_getMercyRuns();
-        } else {
-            inningSetting.runsNeededForMercy = 0;
-        }
-
-        inningSetting._pad_6[0] = 0;
+        applyGameSettings();
         if (gameSettings.startMatch == 1) {
             if (g_d_GameSettings.GameModeSelected != GAME_TYPE_CHALLENGE) {
                 unregisterUIContainer(0xF);

@@ -50,6 +50,8 @@ void menuFrame_drawFooter(const FooterItem* items, int count) {
             x += 5.0f;
         } else if (items[i].icon == FOOTER_START) {
             x += menuDraw_text("START", x - 8.0f, 425.0f, 9.0f, &menuSelectedText, MENU_TEXT_LEFT, 0.0f);
+        } else if (items[i].icon == FOOTER_Y) {
+            x += menuDraw_text("Y", x - 8.0f, 425.0f, 9.0f, &menuSelectedText, MENU_TEXT_LEFT, 0.0f);
         } else {
             screenDraw_icon(GLYPHS, items[i].icon == FOOTER_A ? ICON_A : ICON_B, x, 425.0f, 17.0f, 0, COLOR_WHITE);
             x += 13.0f;

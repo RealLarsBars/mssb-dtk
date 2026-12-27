@@ -9,12 +9,18 @@ typedef enum _REMATCH {
     REMATCH_NONE,
     REMATCH_SAME_TEAMS,
     REMATCH_RANDOM_TEAMS,
-    REMATCH_NEXT_GAME // of a series (series.h)
+    REMATCH_NEXT_GAME, // of a series (series.h)
+    REMATCH_BRACKET    // no game yet: back to the bracket of the tournament (tournament.h)
 } REMATCH;
 
 // Asks for a rematch once the match has closed.
 void rematch_request(REMATCH kind);
-BOOL rematch_isRequested(void);
+
+// Where the next game of a series is played: a STADIUM_ID or STADIUM_RANDOM (stadium_names.h).
+void rematch_setStadium(int stadium);
+int rematch_getStadium(void);
+
+BOOL rematch_isRequested(void); // not for the bracket
 
 // The kind of rematch that was asked for, which is then taken care of.
 REMATCH rematch_take(void);

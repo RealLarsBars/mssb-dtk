@@ -13,7 +13,7 @@ const ModPage modsMainMenuPage = {
 
 const ModPage modPages[MOD_PAGE_COUNT] = {
     { "Presets", { "Save your setups, load them", "and share them as codes." }, BLUE_TITLE, 50, 25, 74, 50, 0, 0 },
-    { "Rules", { "Innings, mercy, series", "and star skills." }, ORANGE_TITLE, 31, 38, MOD_PAGE_NO_CHARACTER, 0,
+    { "Rules", { "Innings, mercy, series,", "tournament and stars." }, ORANGE_TITLE, 31, 38, MOD_PAGE_NO_CHARACTER, 0,
       MOD_INNINGS, MOD_BATS - MOD_INNINGS },
     { "Batting", { "Bats, bunting, pausing,", "star swings and streaks." }, RED_TITLE, 226, 42, 95, 0, MOD_BATS,
       MOD_STAR_PITCH - MOD_BATS },
@@ -21,7 +21,7 @@ const ModPage modPages[MOD_PAGE_COUNT] = {
       MOD_BOBBLES - MOD_STAR_PITCH },
     { "Fielding", { "Bobbles, bad throws", "and the drop spot." }, GREEN_TITLE, 227, 28, 91, 70, MOD_BOBBLES,
       MOD_DUPLICATES - MOD_BOBBLES },
-    { "Teams", { "Copies, player stats,", "chemistry and captains." }, YELLOW_TITLE, 30, 41, 86, 60, MOD_DUPLICATES,
+    { "Teams", { "Copies, stars, stats,", "chemistry and captains." }, YELLOW_TITLE, 30, 41, 86, 60, MOD_DUPLICATES,
       MOD_MARIO_STADIUM - MOD_DUPLICATES },
     { "Stadiums", { "Night games, blocks,", "shaking ground and wind." }, BLUE_TITLE, 287, 34, MOD_PAGE_NO_CHARACTER, 0,
       MOD_MARIO_STADIUM, MOD_REPLAYS - MOD_MARIO_STADIUM },
@@ -50,6 +50,14 @@ const ModText modTexts[MOD_COUNT] = {
           "The teams take turns batting first.",
         "The first team to win 4 Exhibition games wins.\n"
           "The teams take turns batting first." } },
+    { "Tournament",
+      { "OFF", "4 TEAMS", "8 TEAMS" },
+      { "Exhibition is a game between two teams,\n"
+          "or a series of them.",
+        "Exhibition opens a bracket of 4 teams.\n"
+          "The team that wins both of its rounds is the champion.",
+        "Exhibition opens a bracket of 8 teams.\n"
+          "The team that wins all 3 of its rounds is the champion." } },
     { "Star Skills",
       { "OFF", "NORMAL", "UNLIMITED" },
       { "Nobody can use star pitches or star swings,\n"
@@ -58,16 +66,6 @@ const ModText modTexts[MOD_COUNT] = {
           "A team can hold up to 5.",
         "Both teams are filled back up to 5 stars\n"
           "before every pitch." } },
-    { "Starting Stars",
-      { "AUTO", "0", "1", "2", "3", "4", "5" },
-      { "Each team starts with the stars shown at team select.\n"
-          "Better chemistry with the captain gives more.",
-        "Both teams start the game with no stars.",
-        "Both teams start the game with 1 star.",
-        "Both teams start the game with 2 stars.",
-        "Both teams start the game with 3 stars.",
-        "Both teams start the game with 4 stars.",
-        "Both teams start the game with 5 stars." } },
     { "Star Cost",
       { "NORMAL", "1 STAR" },
       { "Captain star skills cost your team's captain 1 star.\n"
@@ -167,6 +165,16 @@ const ModText modTexts[MOD_COUNT] = {
           "that character again, not even in another color.",
         "Any character any number of times, and both teams\n"
           "can have the same captain. Not in Challenge." } },
+    { "Starting Stars",
+      { "AUTO", "0", "1", "2", "3", "4", "5" },
+      { "Each team starts with the stars shown at team select.\n"
+          "Better chemistry with the captain gives more.",
+        "Both teams start the game with no stars.",
+        "Both teams start the game with 1 star.",
+        "Both teams start the game with 2 stars.",
+        "Both teams start the game with 3 stars.",
+        "Both teams start the game with 4 stars.",
+        "Both teams start the game with 5 stars." } },
     { "Random Stats",
       { "OFF", "ON" },
       { "Every character has their usual stats.",

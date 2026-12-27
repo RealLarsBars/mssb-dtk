@@ -41,7 +41,9 @@
 #include "main/system/system_state.h"
 #include "main/mods/doubles.h"
 #include "main/mods/mod_settings.h"
+#include "main/mods/tournament.h"
 #include "menus/mods_menu/side_select.h"
+#include "menus/mods_menu/tournament_menu.h"
 #include "main/mcard/mcard_message_box.h"
 #define REP_HEADER_DATA_FN getRepHeaderData_menus_main_menu
 #include "header_rep_data.h"
@@ -82,6 +84,7 @@ enum {
     MAIN_MENU_OPEN_RECORDS,
     MAIN_MENU_OPEN_MODS,
     MAIN_MENU_OPEN_SIDES,
+    MAIN_MENU_OPEN_TOURNAMENT,
 };
 
 // The process codes the main menu gives updateCharacterSelectProcessCode.
@@ -317,6 +320,7 @@ void mainMenuScreen(void) {
             Static_Stats_Tables.gameSettingsInitialized = 0; // the setup screen starts with the mods' rules
             /* fallthrough */
         case MENU_SCREEN_SIDES:
+        case MENU_SCREEN_TOURNAMENT:
         case MENU_SCREEN_OPTIONS:
         case MENU_SCREEN_CAPTAIN_SELECT:
         case MENU_SCREEN_STADIUM_SELECT:
@@ -583,6 +587,11 @@ static inline void clearGameSetupState(void) {
 void mainMenu_update(void) {
     switch (menuControlVariables->currentState) {
     case MAIN_MENU_RESET:
+        if (tournamentScreen_takeResult()) {
+            menuControlVariables->currentState = MAIN_MENU_LEAVE_FOR_GAME;
+            break;
+        }
+        tournament_stopGame();
         if (sideSelect_takeResult()) {
             assignPlayerPorts();
             fn_80021AC8();
@@ -602,6 +611,11 @@ void mainMenu_update(void) {
         }
 
         clearGameSetupState();
+        if (tournamentScreen_isReturning()) {
+            g_d_GameSettings.GameModeSelected = GAME_TYPE_EXHIBITION_GAME;
+            menuControlVariables->currentState = MAIN_MENU_OPEN_TOURNAMENT;
+            break;
+        }
 #if VERSION >= VERSION_US
         memset(&Static_Stats_Tables.savedMainMenuCursor, 0, 2);
         menuCursors.mainMenu = Static_Stats_Tables.savedMainMenuCursor;
@@ -638,6 +652,10 @@ void mainMenu_update(void) {
         switch (Static_Stats_Tables.mainMenuOptionSelectedIndex) {
         case MAIN_MENU_OPTION_EXHIBITION:
             changeScene(SCENE_TRANSITION_FADE_OUT, MENU_SCENE_DURATION);
+            if (tournament_getWantedTeams() != 0) {
+                menuControlVariables->currentState = MAIN_MENU_OPEN_TOURNAMENT;
+                break;
+            }
             if (sideSelect_isNeeded()) {
                 menuControlVariables->currentState = MAIN_MENU_OPEN_SIDES;
                 break;
@@ -789,7 +807,7 @@ void mainMenu_update(void) {
         Static_Stats_Tables.player2Ind = g_d_GameSettings.p2_CPU_match_code;
         g_d_GameSettings.exhibitionMatchInd = TRUE;
 
-        if (g_d_GameSettings.GameModeSelected == GAME_TYPE_EXHIBITION_GAME) {
+        if (g_d_GameSettings.GameModeSelected == GAME_TYPE_EXHIBITION_GAME && !tournament_isPlaying()) {
             changeScreenVariables(MENU_SCREEN_CAPTAIN_SELECT);
         } else if (g_d_GameSettings.GameModeSelected == GAME_TYPE_CHALLENGE) {
             if (cardCheck.cardDeclined != 0) {
@@ -822,6 +840,11 @@ void mainMenu_update(void) {
 
     case MAIN_MENU_OPEN_SIDES:
         changeScreenVariables(MENU_SCREEN_SIDES);
+        mainMenuStep[0] = MAIN_MENU_STEP_INIT;
+        break;
+
+    case MAIN_MENU_OPEN_TOURNAMENT:
+        changeScreenVariables(MENU_SCREEN_TOURNAMENT);
         mainMenuStep[0] = MAIN_MENU_STEP_INIT;
         break;
 

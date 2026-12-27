@@ -76,6 +76,7 @@
 #include "main/mods/mod_settings.h"
 #include "main/mods/rematch.h"
 #include "main/mods/series.h"
+#include "main/mods/tournament.h"
 
 
 // Lockout frames at the start of an at-bat, counted down in atBatScreen (set when a new at-bat or inning starts)
@@ -1160,6 +1161,7 @@ void settingGameStatus(void) {
         endOfGameStats_MVP();
         mods_addGameToCareers();
         series_endGame(StatsScreenScores.winnerSlot);
+        tournament_endGame(StatsScreenScores.winnerSlot, StatsScreenScores.scores[0].total, StatsScreenScores.scores[1].total);
     }
     g_GameLogic.writeOnly_always0 = 0;
     g_GameLogic.writeOnly_always0_2 = 0;

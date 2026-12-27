@@ -6,6 +6,7 @@
 #include "string.h"
 
 static REMATCH requested;
+static int nextStadium;
 static CharacterStats pickedRosters[TEAMS_PER_GAME][PLAYERS_PER_TEAM];
 static u8 pickedLineups[sizeof(lineUpInfoStruct)];
 
@@ -13,8 +14,16 @@ void rematch_request(REMATCH kind) {
     requested = kind;
 }
 
+void rematch_setStadium(int stadium) {
+    nextStadium = stadium;
+}
+
+int rematch_getStadium(void) {
+    return nextStadium;
+}
+
 BOOL rematch_isRequested(void) {
-    return requested != REMATCH_NONE;
+    return requested != REMATCH_NONE && requested != REMATCH_BRACKET;
 }
 
 REMATCH rematch_take(void) {

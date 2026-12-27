@@ -1,6 +1,7 @@
 #ifndef __MENUS_MODS_MENU_SAVED_TEAMS_MENU_H_
 #define __MENUS_MODS_MENU_SAVED_TEAMS_MENU_H_
 
+#include "main/mods/saved_teams.h"
 #include "mssbTypes.h"
 
 // The page of saved teams (main/mods/saved_teams.h). START opens it over Select Team Captain to pick a team, and over
@@ -11,5 +12,9 @@ BOOL savedTeamsMenu_updateCaptainSelect(void);
 
 // The screen function of Select Batting Order, with the page.
 void savedTeamsMenu_lineupScreen(void);
+
+// The window on the right of the page, which the tournament's screen has too: empty, or with a team in it.
+void savedTeamsMenu_drawWindow(const char* title);
+void savedTeamsMenu_drawTeam(const SavedTeam* team);
 
 #endif // !__MENUS_MODS_MENU_SAVED_TEAMS_MENU_H_

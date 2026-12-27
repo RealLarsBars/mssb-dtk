@@ -7,6 +7,7 @@
 #include "main/mods/career_stats.h"
 #include "main/mods/mod_settings.h"
 #include "main/mods/saved_teams.h"
+#include "main/mods/tournament.h"
 #include "main/sound/sound_setup.h"
 #include "main/system/scene_task_list.h"
 #include "main/system/system_state.h"
@@ -114,14 +115,16 @@ static void loadFrom(SaveImage* image) {
     }
     packAll(&onCard);
     careerStats_load(image);
-    savedTeams_load(image);
+    savedTeams_load(image->padding);
+    tournament_load(image->padding);
 }
 
 void modSave_store(SaveImage* save) {
     packAll(&onCard);
     memcpy(save->padding, &onCard, sizeof(onCard));
     careerStats_store(save);
-    savedTeams_store(save);
+    savedTeams_store(save->padding);
+    tournament_store(save->padding);
 }
 
 BOOL modSave_isPossible(void) {
@@ -133,7 +136,8 @@ BOOL modSave_isNeeded(void) {
     if (!modSave_isPossible()) {
         return FALSE;
     }
-    return careerStats_isSaveNeeded() || savedTeams_isSaveNeeded() || memcmp(&current, &onCard, sizeof(current)) != 0;
+    return careerStats_isSaveNeeded() || savedTeams_isSaveNeeded() || tournament_isSaveNeeded() ||
+           memcmp(&current, &onCard, sizeof(current)) != 0;
 }
 
 // ---- Reading the card ----

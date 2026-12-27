@@ -1,13 +1,16 @@
 #include "menus/mods_menu/rematch_teams.h"
 #include "main/frontend/mb_subfunc.h"
 #include "main/mods/rematch.h"
+#include "main/mods/saved_teams.h"
 #include "main/mods/series.h"
 #include "main/mods/smart_batting_order.h"
 #include "main/mods/smart_random_teams.h"
+#include "main/mods/stadium_names.h"
 #include "main/team_management/character_tables.h"
 #include "main/team_management/orderchange.h"
 #include "main/team_management/roster_data.h"
 #include "menus/character_select/character_select.h"
+#include "menus/mods_menu/tournament_menu.h"
 #include "string.h"
 
 static void pickRandomCaptains(void) {
@@ -19,17 +22,19 @@ static void pickRandomCaptains(void) {
     } while (captains[1] == captains[0]);
 }
 
-// The same steps as RANDOM on the character select screen, for both teams and their captains.
-static void pickRandomTeams(void) {
-    u8 picked[PLAYERS_PER_TEAM];
-    int team;
-
+static void clearTeams(void) {
     memset(Static_Stats_Tables.charOnCharacterGridSelected, FALSE,
            sizeof(Static_Stats_Tables.charOnCharacterGridSelected));
     memset(Static_Stats_Tables.charIsStarred, 0, sizeof(Static_Stats_Tables.charIsStarred));
+}
+
+void matchTeams_draft(void) {
+    u8 picked[PLAYERS_PER_TEAM];
+    int team;
+
+    clearTeams();
     memset(picked, FALSE, sizeof(picked));
     picked[0] = TRUE; // the captain keeps its color
-    pickRandomCaptains();
     for (team = 0; team < TEAMS_PER_GAME; team++) {
         Static_Stats_Tables.charOnCharacterGridSelected[Static_Stats_Tables.captainSelectedID[team]] = TRUE;
     }
@@ -47,6 +52,36 @@ static void pickRandomTeams(void) {
     setCaptainLocInRoster();
 }
 
+void matchTeams_use(const SavedTeam* first, const SavedTeam* second) {
+    const SavedTeam* teams[TEAMS_PER_GAME];
+    int team;
+
+    teams[0] = first;
+    teams[1] = second;
+    clearTeams();
+    for (team = 0; team < TEAMS_PER_GAME; team++) {
+        int captain = SAVED_TEAM_CAPTAIN(teams[team]);
+
+        // Both teams can have the same character.
+        memset(Static_Stats_Tables.charOnCharacterGridSelected, FALSE,
+               sizeof(Static_Stats_Tables.charOnCharacterGridSelected));
+        Static_Stats_Tables.captainSelectedID[team] = captain;
+        cursorPositions.roster.rosterCharID[team][0] = captain;
+        mods_resetBattingSides(team);
+        savedTeams_pickOther(team, teams[team]);
+        savedTeams_startRoster(team);
+        savedTeams_fillRoster(team);
+        teamLogoDetermination(team);
+        calcStartingChemStars(team);
+    }
+    copyInfoToInMemRoster();
+    for (team = 0; team < TEAMS_PER_GAME; team++) {
+        savedTeams_arrange(team);
+        savedTeams_pick(team, SAVED_TEAM_NONE);
+    }
+    setCaptainLocInRoster();
+}
+
 BOOL rematch_prepareTeams(void) {
     switch (rematch_take()) {
     case REMATCH_SAME_TEAMS:
@@ -55,10 +90,19 @@ BOOL rematch_prepareTeams(void) {
     case REMATCH_NEXT_GAME:
         rematch_restoreTeams();
         series_goOn();
+        if (rematch_getStadium() == STADIUM_RANDOM) {
+            selectRandomStadium();
+        } else {
+            g_d_GameSettings.StadiumID = rematch_getStadium();
+        }
         return TRUE;
     case REMATCH_RANDOM_TEAMS:
-        pickRandomTeams();
+        pickRandomCaptains();
+        matchTeams_draft();
         return TRUE;
+    case REMATCH_BRACKET:
+        tournamentScreen_return();
+        return FALSE;
     default:
         return FALSE;
     }
