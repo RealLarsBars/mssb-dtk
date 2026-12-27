@@ -31,6 +31,9 @@ void parkShow_poseFigure(Control* body, Control* arm, const Vec* place, f32 look
 // How much of its speed the ball keeps in a frame.
 f32 parkShow_getAirFactor(void);
 
+// The speed with which the ball flies from one place to another in so many frames.
+void parkShow_getThrow(const Vec* from, const Vec* to, int frames, Vec* speed);
+
 #if PARK_TEST
 // Whether the batter holds Z, which makes a hit a test of the park's hazard.
 BOOL parkShow_isTestHit(void);

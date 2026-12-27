@@ -2,6 +2,7 @@
 #include "main/system/main.h"
 #define REP_HEADER_DATA_FN getRepHeaderData_stadiumDraw
 #include "header_rep_data.h"
+#include "game/mods/magic_house.h"
 #include "game/stadium/stadium_framework.h"
 #include "game/stadium/stadium_hazards.h"
 #include "game/ball/collision_primitives.h"
@@ -1211,8 +1212,10 @@ void drawStadiumLayout(void* object) {
             GXSetBlendMode(GX_BM_BLEND, GX_BL_SRCALPHA, GX_BL_INVSRCALPHA, GX_LO_CLEAR);
             break;
         }
+        magicHouse_shadeModel(layout, i);
         DOVARender(dispObj, view, 0, 0);
     }
+    magicHouse_endShade();
 }
 
 void setStadiumCopyClear(void) {

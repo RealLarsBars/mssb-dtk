@@ -629,9 +629,8 @@ def build_scoreboard(b):
 
 KOOPA_TRIANGLES = 420
 ROBES, GLASSES = toolshed.ROBES, toolshed.GLASSES
-FLIERS = {"blue": [(-52.0, 27.0, 104.0)], "red": [(54.0, 30.0, 88.0)], "green": [(0.0, 34.0, 134.0)]}
 ORGANIST = "yellow"
-FLIER_SIZE = 2.3
+ORGANIST_SIZE = 2.3
 
 
 def cauldron_place():
@@ -664,38 +663,22 @@ def organ_seat():
     return m - out * 3.4, out
 
 
-def koopa_part(b, name, koopa, points, normals, copies, scale, swap=None, like=None):
-    if like:
-        b.part(name, origin=(0, 0, 0), copies=copies, like=like, swap=swap)
-        return
-    b.part(name, origin=(0, 0, 0), copies=copies)
-    for (texture, wrap_s, wrap_t), corners, uvs in koopa.triangles:
-        places = [points[k] * scale * (1, -1, 1) for k in corners]
-        colors = [np.full(3, 240.0) * np.clip(b.light(normals[k] * (1, -1, 1)), 0.6, 1.1) for k in corners]
-        b.triangle(f"koopa{texture}", places, uvs, colors, (wrap_s, wrap_t), np.cross(places[1] - places[0], places[2] - places[0]))
-
-
-def build_koopas(b, koopa):
-    """Three Magikoopas fly around the room on brooms, and one plays the organ. All look toward -z, and the game moves them."""
+def build_organist(b, koopa):
+    """The only Magikoopa in the park that is a model, because it plays the organ. It looks toward -z, and the game moves it."""
     points, normals, _ = koopa.pose({17: turn_to((1, 0, 0), (0.45, 0.35, -0.85)), 23: turn_to((-1, 0, 0), (-0.45, 0.35, -0.85))})
     glasses = [t for t in koopa.triangles if t[0][0] == GLASSES]
     koopa.triangles = [t for t in koopa.triangles if t[0][0] != GLASSES]
     koopa.simplify(KOOPA_TRIANGLES)
     koopa.triangles += glasses
-    numbers = sorted({t[0][0] for t in koopa.triangles})
-    swaps = {name: {f"koopa{t}": f"koopa{t}_{name}" for t in numbers if t in ROBES} for name in ("red", "green", "yellow")}
-    koopa_part(b, "flier_blue", koopa, points, normals, FLIERS["blue"], FLIER_SIZE)
-    for name in ("red", "green"):
-        koopa_part(b, f"flier_{name}", koopa, points, normals, FLIERS[name], FLIER_SIZE, swaps[name], "flier_blue")
-    b.part("broom", origin=(0, 0, 0), copies=[p for spots in FLIERS.values() for p in spots])
-    b.beam("walnut", (0, 1.15, -4.0), (0, 0.6, 2.0), 0.24, color=(255, 230, 190))
-    b.lathe("pages", (0, 0.64, 1.6), [(0.16, 0), (0.62, 0.8), (0.8, 2.4), (0.3, 2.6)], 8, (6, 1), (236, 186, 110), axis=(0, -0.07, 1))
-    b.lathe("gold", (0, 0.62, 1.8), [(0.34, 0), (0.42, 0.24)], 8, axis=(0, -0.07, 1))
 
     # The organist, who looks at the crowd's side of the console, a little to the field.
     (x, z), out = organ_seat()
     y = WALL_TOP
-    koopa_part(b, "organist", koopa, points, normals, [(x, y + 0.5, z)], FLIER_SIZE, swaps[ORGANIST], "flier_blue")
+    b.part("organist", origin=(0, 0, 0), copies=[(x, y + 0.5, z)])
+    for (texture, wrap_s, wrap_t), corners, uvs in koopa.triangles:
+        places = [points[k] * ORGANIST_SIZE * (1, -1, 1) for k in corners]
+        colors = [np.full(3, 240.0) * np.clip(b.light(normals[k] * (1, -1, 1)), 0.6, 1.1) for k in corners]
+        b.triangle(f"koopa{texture}", places, uvs, colors, (wrap_s, wrap_t), np.cross(places[1] - places[0], places[2] - places[0]))
     b.part("console")
     side = np.array((-out[1], out[0]))
     p = np.array((x, z)) + side * 2.9
@@ -974,7 +957,7 @@ def build(game):
     build_chandelier(b)
     koopa = Bro(game.file("magikoopa_blue/model_lod"))
     koopa_textures = {t[0][0] for t in koopa.triangles}
-    build_koopas(b, koopa)
+    build_organist(b, koopa)
     build_moving(b)
     lay_ground(b.parts)
     for part in b.parts:
@@ -984,9 +967,7 @@ def build(game):
                 part.groups[({"seat": "velvet", "dark_wood": "walnut"}[key[0]], *key[1:])] += part.groups.pop(key)
     images = textures(game)
     for number in koopa_textures:
-        images[f"koopa{number}"] = game("magikoopa_blue/model_lod", number)
-        for name in ("red", "green", "yellow") if number in ROBES else ():
-            images[f"koopa{number}_{name}"] = game(f"magikoopa_{name}/model_lod", number).resize((32, 32), Image.BOX)
+        images[f"koopa{number}"] = game(f"magikoopa_{ORGANIST if number in ROBES else 'blue'}/model_lod", number)
     for name, amounts in SOFT.items():
         images[name] = soften(images[name], *amounts)
     return b, {name: (img, *FORMATS.get(name, (CMPR, name in MIPMAPS))) for name, img in images.items()}
