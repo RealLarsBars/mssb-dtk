@@ -166,6 +166,7 @@ static u8 hasSwapped[BRO_PAIRS];
 #define CRANE_Z 72.0f
 #define CRANE_ROOM 9.5f
 #define CHASE_FRAMES 720
+#define LANDING_FRAMES 60 // how long they still wait when a ball doesn't come down there after all
 #define ARRIVED 1.5f
 #define STROKE_FRAMES 96 // one on each side
 #define WAVE_EVERY 1100  // of those who are not on the way to a ball
@@ -855,6 +856,7 @@ static BOOL isInBay(void) {
 // Looks at what the last frame did to the ball.
 static void updateSplash(void) {
     BOOL isNewHit = g_Ball.framesSinceHit < splashHitTime;
+    const VecXZ* landing;
     Vec place;
 
     splashHitTime = g_Ball.framesSinceHit;
@@ -869,7 +871,13 @@ static void updateSplash(void) {
         return;
     }
     if (g_Ball.framesSinceLastBounce < 0 && g_Ball.numFieldersWhoHandledBallDuringPlay == 0) {
-        return; // still in the air
+        // Still in the air. The Magikoopas see where it will come down and go there.
+        landing = &g_Ball.physicsSubstruct.ballLandingSpotOrHeldSpot;
+        if (g_Ball.ballState == BALL_STATE_HIT && g_Ball.framesSinceHit > 0 && landing->x > SHORE_X && landing->z > landing->x) {
+            chasePlace = *landing;
+            chaseTime = LANDING_FRAMES;
+        }
+        return;
     }
     if (isInBay()) {
         place.x = g_Ball.ballPosition.x;
