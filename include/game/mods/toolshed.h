@@ -10,7 +10,8 @@
 void toolshed_load(void);
 
 // The trick arches in the brick wall: a hit that goes into one of them comes out of another one, where a lamp has been on
-// for about a second. Every frame of the ball.
+// for about a second. A home run that goes straight into the bay is a splash hit, which the sign on that wall counts.
+// Every frame of the ball.
 void toolshed_updateBall(void);
 
 // Called when the bat has hit the ball. Does something only in a test build.

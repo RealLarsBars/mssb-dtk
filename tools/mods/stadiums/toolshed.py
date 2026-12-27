@@ -1,4 +1,4 @@
-"""The Hammer Bros. Toolshed: Oracle Park's walls at 85% of their distance, as a workshop beside a bay."""
+"""The Hammer Bros. Toolshed: Oracle Park's walls at 85% of their distance, as a workshop among foundries beside a bay."""
 
 import math
 import random
@@ -63,7 +63,11 @@ BASES = [(0.0, 0.0), (BASE, BASE), (0.0, 2 * BASE), (-BASE, BASE)]
 EVENING = (0.96, 0.86, 0.76)  # the light on the crowd
 WOOD, WARM = (255, 236, 212), (255, 244, 226)
 LOWER_ROWS, UPPER_ROWS, BLEACHER_ROWS = 6, 5, 8
-WATER = -1.0
+WATER = -0.12  # just under the ground that the ball falls on
+
+# The walkway between the brick wall and the bay. A ball has to fly over all of it to go straight into the water.
+QUAY_DEPTH, QUAY_TOP = 16.0, 1.2
+SHORE = 56.0  # x; the water in fair ground is all to the right of this, as in src/game/mods/toolshed.c
 
 # The Bros who move, as in src/game/mods/toolshed.c.
 BRO_SIZE = 1.45  # times their size on the field: about as tall as the ones in the pictures of the crowd
@@ -296,7 +300,7 @@ def build_field(b, shadows):
     tools = painted_tools(0.0, 80.0, 8.5)
     edge = FIELD.buffer(-3.8, join_style=2).difference(FIELD.buffer(-4.4, join_style=2)).difference(infield)
     grass = (255, 232, 190)
-    b.ground([(infield, "sawdust", 9.0, white, 0), (turf, "grass", 5.0, tuple(int(v * 0.9) for v in grass), 0),
+    b.ground([(infield, "sawdust", 5.5, white, 0), (turf, "grass", 5.0, tuple(int(v * 0.9) for v in grass), 0),
               (tools, "chalk_white", 3.0, (238, 232, 214), 0),
               (track, "tread_plate", 4.0, white, 0), (lawn.difference(edge), "grass", 5.0, grass, 0), (edge, "grass", 5.0, grass, 0)],
              shadows, rings)
@@ -365,6 +369,56 @@ def build_field(b, shadows):
 
 # The walls
 
+def build_quay(b):
+    """The walkway along the bay, with lanterns and a rail, and the sign that counts the hits that go over it into the water."""
+    b.part("quay")
+    inner, outer = offset(BRICK, 3.4), offset(BRICK, QUAY_DEPTH)
+    b.band("paving", inner, outer, QUAY_TOP, QUAY_TOP, 6.0, (226, 206, 184))
+    b.strip("bricks", outer[::-1], WATER - 0.4, QUAY_TOP, 5.0, dark=(0.55, 0.95), color=WARM)
+    b.strip("bricks", (outer[0], inner[0])[::-1], WATER - 0.4, QUAY_TOP, 5.0, color=WARM, both_sides=True)
+    b.strip("bricks", (inner[-1], outer[-1])[::-1], WATER - 0.4, QUAY_TOP, 5.0, color=WARM, both_sides=True)
+    rail = resample(offset(BRICK, QUAY_DEPTH - 0.4), 6.0)
+    for p, q in zip(rail, rail[1:]):
+        b.beam("iron", (p[0], QUAY_TOP + 1.05, p[1]), (q[0], QUAY_TOP + 1.05, q[1]), 0.14)
+    for k, p in enumerate(rail):
+        b.box("iron", (p[0], QUAY_TOP, p[1]), (0.16, 1.05, 0.16), tile=2)
+        if k % 2:
+            b.lathe("iron", (p[0], QUAY_TOP, p[1]), [(0.24, 0), (0.12, 0.6), (0.1, 5.0)], 6)
+            b.lathe("lamp", (p[0], QUAY_TOP + 5.0, p[1]), [(0.22, 0), (0.42, 0.5), (0.3, 0.9)], 6, color=(330, 310, 260), lit=False)
+            b.lathe("iron", (p[0], QUAY_TOP + 5.9, p[1]), [(0.5, 0), (0, 0.45)], 6)
+    add_fans(b, offset(BRICK, QUAY_DEPTH - 1.6), QUAY_TOP - 0.05, 2.3, 245, random.Random(9), 1.7)
+
+    # The sign takes the last column of the wall, which has no arch.
+    b.current = next(p for p in b.parts if p.name == "quay")
+    a, c = np.array(BRICK[1]), np.array(BRICK[2])
+    along = (c - a) / np.linalg.norm(c - a)
+    out = np.array((-along[1], along[0]))
+    m = a + (c - a) * 3.5 / COLUMNS[1]
+
+    def spot(side, front, y):
+        # The batter sees the wall's direction from right to left.
+        p = m - along * side + out * front
+        return (p[0], y, p[1])
+    b.card("splash_sign", spot(0, 0.3, SIGN_LOW), SIGN_WIDTH, 2 * SIGN_WIDTH, out, color=(278, 262, 240))
+    b.box("iron", spot(0, -0.02, SIGN_LOW), (SIGN_WIDTH, 2 * SIGN_WIDTH, 0.6), math.atan2(out[0], out[1]), tile=4)
+    pixel = SIGN_WIDTH / 128
+    for k, x in enumerate((37, 91)):
+        b.card(f"count{k}", spot((x - 64) * pixel, 0.34, SIGN_LOW + (256 - 232) * pixel), 43 * pixel, 82 * pixel, out)
+
+    # Pipes on the wall for the water that shoots up after a splash.
+    for p in jet_places():
+        b.lathe("brass", (p[0], BRICK_TOP - 0.1, p[2]), [(0.62, 0), (0.62, 0.3), (0.34, 0.4), (0.34, 1.1), (0.52, 1.5), (0.3, 1.5)], 8, color=(290, 270, 240))
+
+
+SIGN_WIDTH, SIGN_LOW = 3.9, 0.25
+
+
+def jet_places():
+    """Over the walk on the brick wall, between the arches."""
+    (a, c), out = np.array(BRICK[:2]), arches()[0][1]
+    return [(x, BRICK_TOP + 1.35, z) for x, z in (a + (c - a) * k / COLUMNS[0] - out * 2.7 for k in range(1, COLUMNS[0]))]
+
+
 def build_walls(b):
     b.part("walls", shadow=True)
     # Everything is laid from right to left, so the field is on the path's left.
@@ -393,28 +447,21 @@ def build_walls(b):
     b.band("iron", offset(BRICK, -0.07), offset(BRICK, 0.4), BRICK_TOP, BRICK_TOP, 3)
     walk = offset(BRICK, 3.4)
     b.band("bench", offset(BRICK, 0.4), walk, BRICK_TOP - 0.05, BRICK_TOP - 0.05, 4, WOOD)
-    b.strip("bricks", walk[::-1], WATER - 0.5, BRICK_TOP, 4, dark=(0.6, 0.9), color=WARM)
+    b.strip("bricks", walk[::-1], QUAY_TOP, BRICK_TOP, 4, dark=(0.6, 0.9), color=WARM)
     for path in ((tuple(BRICK[0]), walk[0]),):
-        b.strip("bricks", path[::-1], WATER - 0.5, BRICK_TOP, 4, color=WARM, both_sides=True)
+        b.strip("bricks", path[::-1], 0, BRICK_TOP, 4, color=WARM, both_sides=True)
     rail = resample(offset(BRICK, 3.2), 5.0)
     for p, q in zip(rail, rail[1:]):
         b.beam("bright_iron", (p[0], BRICK_TOP + 1.05, p[1]), (q[0], BRICK_TOP + 1.05, q[1]), 0.12)
     for p in rail:
         b.box("bright_iron", (p[0], BRICK_TOP, p[1]), (0.12, 1.05, 0.12), tile=2)
 
-    # Stacked logs held by straps, with planks lying on them.
-    b.strip("logs", LUMBER, 0, LUMBER_TOP, 2 * LUMBER_TOP * 8 / 7, uv_v=(0, 7 / 8), dark=(0.76, 1.06), color=WARM)
-    for p, q in zip(LUMBER, LUMBER[1:]):
-        count = max(2, round(math.dist(p, q) / 7.5))
-        way = np.subtract(q, p) / math.dist(p, q)
-        for k in range(1, count):
-            m = np.array(p) + np.subtract(q, p) * k / count
-            strap = [tuple(m - way * 0.16), tuple(m + way * 0.16)]
-            b.strip("iron", offset(strap, -0.05), 0, LUMBER_TOP + 0.02, 0.32, uv_v=(0, 1))
+    # The side of a boiler, with a walk of planks on it.
+    b.strip("plates", LUMBER, 0, LUMBER_TOP, 2 * LUMBER_TOP, dark=(0.8, 1.06), color=WARM)
     b.band("bench", LUMBER, offset(LUMBER, 6.0), LUMBER_TOP, LUMBER_TOP, 4.0, WOOD)
-    b.strip("lumber", offset(LUMBER, 6.0)[::-1], 0, LUMBER_TOP, 9.0, dark=(0.6, 0.9))
+    b.strip("bricks", offset(LUMBER, 6.0)[::-1], 0, LUMBER_TOP, 5.0, dark=(0.6, 0.9))
     for end, back, turn in ((LUMBER[0], offset(LUMBER, 6.0)[0], -1), (LUMBER[-1], offset(LUMBER, 6.0)[-1], 1)):
-        b.strip("logs", (end, back)[::turn], 0, LUMBER_TOP, 2 * LUMBER_TOP * 8 / 7, uv_v=(0, 7 / 8), color=WARM, both_sides=True)
+        b.strip("plates", (end, back)[::turn], 0, LUMBER_TOP, 2 * LUMBER_TOP, color=WARM, both_sides=True)
 
     # The pegboard with its tools.
     b.strip("tool_wall", PEGBOARD, 0, LEFT_TOP, LEFT_TOP * 4, dark=(0.82, 1.06), color=WARM)
@@ -482,15 +529,15 @@ def split_at_aisles(path, spots, half):
 
 
 def stand(b, path, rows, low, rise, run, setback, size, seed, dark=1.0, aisles=(), empty=None):
-    """Rows of benches with a crowd, and stairs with yellow edges between them. Returns the path and height of the top row's back."""
+    """Rows of green benches with a crowd, and stairs with yellow edges between them. Returns the path and height of the top row's back."""
     rng = random.Random(seed)
     y, d = low, setback
     for row in range(rows):
         front, back = offset(path, d), offset(path, d + run)
         level = dark * (0.86 + 0.14 * row / max(1, rows - 1))
         tint = tuple(int(v * level) for v in WOOD)
-        b.strip("bench", front, y - rise, y, 4.0, color=tint, dark=(0.6, 0.95))
-        b.band("bench", front, back, y, y, 4.0, tint)
+        b.strip("seat", front, y - rise, y, 4.0, color=tint, dark=(0.6, 0.95))
+        b.band("seat", front, back, y, y, 4.0, tint)
         for piece in split_at_aisles(offset(path, d + run * 0.55), aisles, 0.9):
             add_fans(b, piece, y - 0.05, size, int(252 * level), rng, empty=empty)
         y += rise
@@ -518,30 +565,30 @@ def build_stands(b):
     b.strip("saw_edge", offset(balcony, -0.06), deck - 0.9, deck + 0.4, 5.2, wrap=(1, 0), lit=False)
     b.band("dark_wood", balcony, offset(foul, 9.8), deck, deck, 4, color=(170, 160, 150), lit=False, under=True)
     top, y = stand(b, foul, UPPER_ROWS, deck + 1.0, 1.05, 1.5, 7.8, 2.3, 2, 0.94, aisles=(0.2, 0.4, 0.6, 0.8))
-    b.strip("shed_wall", top, y - 1, y + 6.0, 7.0, dark=(0.85, 0.95), color=WARM)
+    b.strip("foundry", top, y - 1, y + 6.0, 7.0, dark=(0.85, 0.95), color=WARM)
     eave, ridge = offset(foul, 6.0), offset(foul, 16.8)
     roof = y + 3.2  # which is ROOF
     print(roof) if abs(roof - ROOF) > 0.01 else None
     b.band("roof_iron", eave, ridge, roof, roof + 3.4, 5.0, WARM)
     b.band("dark_wood", offset(foul, 6.05), ridge, roof - 0.3, roof + 3.1, 4, color=(150, 128, 108), lit=False, under=True)
     b.strip("saw_edge", offset(foul, 5.92), roof - 1.3, roof + 0.12, 5.6, wrap=(1, 0), lit=False)
-    b.strip("siding", ridge[::-1], 0, roof + 3.4, 7, uv_v=(0, 3))
+    b.strip("foundry", ridge[::-1], 0, roof + 3.4, 11.5, uv_v=(0, 2))
     for p, low in zip(resample(offset(foul, 7.0), 12), [deck] * 99):
-        b.box("post", (p[0], low, p[1]), (0.5, roof - low + 0.2, 0.5), tile=2, color=WARM)
+        b.box("iron", (p[0], low, p[1]), (0.5, roof - low + 0.2, 0.5), tile=2, color=WARM)
     # The ends of the two wings.
     for i, facing in ((0, 1), (-1, -1)):
         front, back = foul[i], ridge[i]
         for (p, q), low, high in (((front, back), 0, (2.2, roof - 0.4)), ((offset(foul, 7.6)[i], back), roof - 7.0, (roof - 6.0, roof + 3.2))):
-            b.strip("siding", (p, q) if facing < 0 else (q, p), low, high if facing < 0 else high[::-1], 7.0, uv_v=(0, 2), color=WARM, both_sides=True)
+            b.strip("bricks", (p, q) if facing < 0 else (q, p), low, high if facing < 0 else high[::-1], 7.0, uv_v=(0, 2), color=WARM, both_sides=True)
 
     # The rows go on around both poles.
     for path, seed in ((FOUL[-2:], 11), (FOUL[:2], 12)):
         top, y = stand(b, path, 5, 2.2, 0.95, 1.5, 0.6, 2.3, seed, aisles=(0.5,))
-        b.strip("siding", top, y, y + 2.4, 5.0, color=WARM)
+        b.strip("bricks", top, y, y + 2.4, 5.0, color=WARM)
         b.band("iron", top, offset(top, 0.6), y + 2.4, y + 2.4, 3)
-        b.strip("siding", offset(top, 0.6)[::-1], 0, y + 2.4, 5.0)
+        b.strip("bricks", offset(top, 0.6)[::-1], 0, y + 2.4, 5.0)
         end = (path[-1], offset(top, 0.6)[-1]) if seed == 11 else (offset(top, 0.6)[0], path[0])
-        b.strip("siding", end[::-1], 0, (y + 2.4, 2.2) if seed == 11 else (2.2, y + 2.4), 5.0, color=WARM, both_sides=True)
+        b.strip("bricks", end[::-1], 0, (y + 2.4, 2.2) if seed == 11 else (2.2, y + 2.4), 5.0, color=WARM, both_sides=True)
 
     # The bleachers in left field, with painted boards along their back.
     b.part("bleachers")
@@ -550,9 +597,9 @@ def build_stands(b):
     top, y = stand(b, path, BLEACHER_ROWS, LEFT_TOP + 1.0, 0.95, 1.6, 0.9, 2.3, 3, aisles=(0.22, 0.5, 0.78))
     b.strip("back_boards", top, y, y + 4.2, -16.8, color=WARM, dark=(0.94, 1.04))
     b.band("iron", top, offset(top, 0.6), y + 4.2, y + 4.2, 3)
-    b.strip("siding", offset(top, 0.6)[::-1], 0, y + 4.2, 7)
+    b.strip("bricks", offset(top, 0.6)[::-1], 0, y + 4.2, 7)
     for end, back, turn in ((path[0], offset(top, 0.6)[0], -1), (path[-1], offset(top, 0.6)[-1], 1)):
-        b.strip("siding", (end, back) if turn > 0 else (back, end), 0, (LEFT_TOP, y + 4.2)[::turn], 6.0, color=WARM, both_sides=True)
+        b.strip("bricks", (end, back) if turn > 0 else (back, end), 0, (LEFT_TOP, y + 4.2)[::turn], 6.0, color=WARM, both_sides=True)
     add_fans(b, offset(BRICK, 1.7), BRICK_TOP - 0.05, 2.3, 255, random.Random(4), 1.0)
     add_fans(b, offset(LUMBER, 3.4), LUMBER_TOP - 0.05, 2.3, 255, random.Random(6), 0.95)
 
@@ -692,14 +739,14 @@ def build_landmarks(b):
         b.disc("bright_iron", np.array((px, height + 0.9, pz)) - way * 2.6, 1.25, -way, 12)
         b.lathe("iron", (px, height + 2.0, pz), [(0.55, 0), (0.55, 0.8), (0, 1.0)], 8)
 
-    # Work lamps on tripods light the field.
+    # Work lamps on iron tripods light the field.
     for px, pz, height in ((-84, 38, 34), (76, 30, 34), (-75, 92, 31), (22, 124, 31)):
         f = np.array((-px, 40.0 - pz))
         f /= np.linalg.norm(f)
         r = np.array((-f[1], f[0]))
         for side, front in ((-3.2, 1.8), (3.2, 1.8), (0, -3.6)):
             p = np.array((px, pz)) + r * side + f * front
-            b.beam("post", (p[0], 0, p[1]), (px, height - 3.0, pz), 0.55, tile=6)
+            b.beam("iron", (p[0], 0, p[1]), (px, height - 3.0, pz), 0.55, tile=6, color=WARM)
         for k in range(2):
             for side in (-2.5, 2.5):
                 q = np.array((px, pz)) + r * side
@@ -711,9 +758,6 @@ def build_landmarks(b):
     rng = random.Random(8)
     for px, pz in ((-31, 114), (8, 121), (13, 119), (30, 116)):
         b.box("lumber", (px, 0, pz), (6, rng.uniform(8.0, 10.5), 4), rng.uniform(-0.3, 0.3), tile=9, color=WARM, top="bench")
-    for px, pz, h in ((5, 110.5, LUMBER_TOP), (20, 111.5, LUMBER_TOP)):
-        b.lathe("dark_wood", (px, h - 0.2, pz), [(1.0, 0), (1.25, 1.1), (1.0, 2.2)], 10, (2, 1), cap="iron")
-
     # The oil can and its drop.
     can = CAN
     b.box("lumber", (can[0], 0, can[2]), (8, can[1], 8), 0.6, tile=9, color=WARM, top="bench")
@@ -796,7 +840,7 @@ def build_moving(b):
     b.lathe("lamp", (0, 0.3, 0), [(0.36, 0), (0.34, 0.35), (0, 0.6)], 8, axis=(0, -1, 0), color=(420, 400, 300), lit=False)
     f = 2.3
     b.quad("glow", (f, -f, -0.5), (-f, -f, -0.5), (-f, f, -0.5), (f, f, -0.5), lit=False, wrap=(0, 0), normal=(0, 0, -1), both_sides=True)
-    b.part("raft", origin=(0, 0, 0), copies=[(68.0, WATER, 80.0), (62.5, WATER, 101.0), (84.0, WATER, 98.0), (72.0, WATER, 116.0)])
+    b.part("raft", origin=(0, 0, 0), copies=[(79.0, WATER - 0.3, 84.0), (69.0, WATER - 0.3, 106.0), (90.0, WATER - 0.3, 100.0), (78.0, WATER - 0.3, 124.0)])
     for k in range(5):
         r = 0.85 + 0.1 * (k % 2)
         start = (-1.7 * 2 + 1.7 * k, 0.45, 3.6)
@@ -812,28 +856,27 @@ def build_moving(b):
 
 def build_surroundings(b, shadows):
     b.part("yard")
-    shore = 47.0
-    # The yard ends where the bay behind right field begins.
-    brick_back = offset(BRICK, 3.4)
-    land = Polygon([(-190, -190), (190, -190), (190, 34), (70, 34), brick_back[0], brick_back[1], brick_back[2], (shore, 112), (shore, 178), (-190, 178)]).buffer(0)
+    # The yard ends where the walkway along the bay begins.
+    quay = offset(BRICK, QUAY_DEPTH)
+    land = Polygon([(-190, -190), (190, -190), (190, 34), (76, 34), *quay, (SHORE, 112), (SHORE, 178), (-190, 178)]).buffer(0)
+    bay = rect(40, 30, 420, 330).difference(land)
     lot = Polygon(offset(FOUL, 24) + [(60, 60), (-80, 60)]).buffer(0)
     lawn = land.difference(FIELD)
     b.ground([(lot.intersection(lawn), "paving", 7.0, (240, 226, 206), -0.05), (lawn, "grass", 9.0, (236, 220, 180), -0.05)], shadows, shadow_level=0.66)
     b.quad("grass", (-420, -1.4, -300), (420, -1.4, -300), (420, -1.4, 420), (-420, -1.4, 420), (0, 0, 40, 40), (220, 206, 170), lit=False, normal=(0, 1, 0))
 
-    # A quay of beams along the water.
-    quay = [(190, 34), (70, 34), brick_back[0]], [brick_back[2], (shore, 112), (shore, 178)]
-    for path in quay:
+    # Beams along the water where there is no walkway.
+    for path in ([(190, 34), (76, 34), quay[0]], [quay[2], (SHORE, 112), (SHORE, 178)]):
         b.strip("lumber", path[::-1], WATER - 0.6, 0.05, 9, dark=(0.6, 1.0), color=WARM, both_sides=True)
-    b.quad("waves", (40, WATER, 30), (420, WATER, 30), (420, WATER, 330), (40, WATER, 330), (0, 0, 15, 12), (200, 170, 150), lit=False, normal=(0, 1, 0))
+    b.ground([(bay, "waves", 25.0, (200, 170, 150), WATER)], shapely.Polygon())
 
-    # A little town of workshops behind left and center field.
+    # Workshops behind left field.
     rng = random.Random(21)
-    for x, z in ((-104, 62), (-112, 88), (-101, 112), (-88, 134), (-66, 146), (-42, 154), (-16, 150), (10, 156), (32, 148), (-120, 30)):
+    for x, z in ((-104, 62), (-112, 88), (-101, 112), (-88, 134), (-120, 30)):
         w, h, d = rng.uniform(11, 16), rng.uniform(8, 15), rng.uniform(10, 14)
         yaw = math.atan2(-x, -z) + rng.uniform(-0.3, 0.3)
-        wall = rng.choice(("shed_wall", "bricks", "siding"))
-        b.box(wall, (x, 0, z), (w, h, d), yaw, tile=w if wall == "shed_wall" else 5, color=WARM)
+        wall = rng.choice(("shed_wall", "bricks", "foundry"))
+        b.box(wall, (x, 0, z), (w, h, d), yaw, tile=5 if wall == "bricks" else w, color=WARM)
         c, s = math.cos(yaw), math.sin(yaw)
 
         def at(px, y, pz):
@@ -846,14 +889,91 @@ def build_surroundings(b, shadows):
             light = tuple(np.array(WARM) * 0.9)
             b.triangle("siding", (at(-w, h - 0.3, side * (d - 0.8)), at(w, h - 0.3, side * (d - 0.8)), at(0, peak, side * (d - 0.8))), ((0, 0), (3, 0), (1.5, -1)), (light,) * 3,
                        normal=(side * s, 0, side * c))
-    for x, z, width, height in ((-170, 300, 330, 41), (120, 370, 380, 47), (330, 190, 300, 38), (-330, 100, 330, 41)):
+    for x, z, width, height in ((-170, 300, 330, 41), (120, 370, 380, 47), (330, 190, 300, 38), (390, 30, 260, 38), (-330, 100, 330, 41)):
         b.card("houses", (x, -2.0, z), width, height, (-x, -z), wrap=(1, 0))
+
+
+STACKS = [(43.0, 152.0, 44.0), (-74.0, 150.0, 40.0)]  # x, z and height of the chimneys
+
+
+def build_foundry(b):
+    """What the park stands among: a foundry with a roof like a saw behind center field, chimneys with fire on them, and a
+    steel bridge far over the bay, like the one at Oracle Park."""
+    b.part("foundry")
+    x0, x1, z, deep, wall = 0.0, 54.0, 158.0, 16.0, 17.0
+    bays = 4
+    w = (x1 - x0) / bays
+    b.quad("foundry", (x1, 0, z), (x0, 0, z), (x0, wall, z), (x1, wall, z), (0, 0, bays, 1.26), WARM, normal=(0, 0, -1))
+    b.quad("foundry", (x0, 0, z), (x0, 0, z + deep), (x0, wall, z + deep), (x0, wall, z), (0, 0, 1, 1.26), WARM, normal=(-1, 0, 0))
+    light = tuple(np.array(WARM) * b.light((0, 0, -1)))
+    for k in range(bays):
+        a, c = x0 + w * k, x0 + w * (k + 1)
+        b.triangle("bricks", ((a, wall, z), (c, wall, z), (a, wall + 6.5, z)), ((0, 0), (3, 0), (0, -1.6)), (light,) * 3, normal=(0, 0, -1))
+        b.quad("roof_iron", (a, wall + 6.5, z - 0.5), (a, wall + 6.5, z + deep), (c, wall, z + deep), (c, wall, z - 0.5), (0, 0, 3, 3), WARM, normal=(0.43, 0.9, 0))
+        b.quad("lamp", (a, wall, z), (a, wall, z + deep), (a, wall + 6.5, z + deep), (a, wall + 6.5, z), color=(226, 150, 84), normal=(-1, 0, 0), lit=False)
+    for x, z, height in STACKS:
+        b.lathe("bricks", (x, 0, z), [(3.6, 0), (2.3, height)], 12, (5, height / 5), WARM)
+        for h, r in ((height * 0.55, 3.0), (height * 0.8, 2.7), (height - 1.6, 2.75)):
+            b.lathe("iron", (x, h, z), [(r, 0), (r - 0.04, 1.3 if h < height - 2 else 1.8)], 12, (6, 1))
+        b.disc("iron", (x, height, z), 2.7, sides=12, color=(110, 90, 80))
+
+    # The bridge. It is far away, so the evening air has taken some of its color.
+    b.part("bridge")
+    steel = (232, 178, 146)
+    a, c = np.array((62.0, 262.0)), np.array((318.0, 118.0))
+    deck, top = 17.0, 50.0
+
+    def at(t, y):
+        p = a + (c - a) * t
+        return (p[0], y, p[1])
+    b.beam("iron", at(0, deck), at(1, deck), 2.0, tile=20, color=steel, lit=False)
+    b.beam("iron", at(0, deck - 5.0), at(1, deck - 5.0), 1.2, tile=20, color=steel, lit=False)
+    for k in range(20):
+        b.beam("iron", at(k / 20, deck - 5.0 * (k % 2)), at((k + 1) / 20, deck - 5.0 * ((k + 1) % 2)), 0.7, tile=20, color=steel, lit=False)
+    towers = (0.2, 0.5, 0.8)
+    for t in towers:
+        for side in (-0.009, 0.009):
+            b.beam("iron", at(t + side, WATER), at(t + side, top), 2.0, tile=20, color=steel, lit=False)
+        for y in (26.0, 34.0, 42.0, top - 1):
+            b.beam("iron", at(t - 0.009, y), at(t + 0.009, y), 1.3, tile=20, color=steel, lit=False)
+    for t0, t1, y0, y1 in ((0.0, 0.2, deck, top), (0.2, 0.5, top, top), (0.5, 0.8, top, top), (0.8, 1.0, top, deck)):
+        before = None
+        for k in range(9):
+            q = k / 8
+            y = y0 + (y1 - y0) * q - 4 * q * (1 - q) * (29.0 if y0 == y1 else 5.0)
+            p = at(t0 + (t1 - t0) * q, y)
+            if before is not None:
+                b.beam("iron", before, p, 0.8, tile=20, color=steel, lit=False)
+            if 0 < k < 8 and y > deck + 2:
+                b.beam("iron", (p[0], deck, p[2]), p, 0.35, tile=20, color=steel, lit=False)
+            before = p
+
+
+def build_elements(b):
+    """Fire on the chimneys and beside the sign, water over the brick wall, and steam from the foundry. The game moves them."""
+    m, f, right = shed_place()
+    fires = [(x, height - 0.3, z, 5.2) for x, z, height in STACKS]
+    b.part("landmarks_fire")
+    for side in (-1, 1):
+        p = m + right * side * 14.6 + f * 1.2
+        b.lathe("iron", (p[0], 17.6, p[1]), [(0.3, -3.4), (0.3, 0), (1.5, 1.0), (1.7, 1.7), (1.3, 1.5)], 8, color=WARM)
+        fires.append((p[0], 18.8, p[1], 2.7))
+    b.part("flame", origin=(0, 0, 0), copies=fires)
+    for turn in (0, math.pi / 2):
+        x, z = 0.5 * math.cos(turn), 0.5 * math.sin(turn)
+        b.quad("flame", (-x, 0, -z), (x, 0, z), (x, 1.5, z), (-x, 1.5, -z), (0.01, 0, 0.99, 1), lit=False, wrap=(0, 0), both_sides=True)
+    b.part("jet", origin=(0, 0, 0), copies=jet_places())
+    for turn in (0, math.pi / 2):
+        x, z = 1.7 * math.cos(turn), 1.7 * math.sin(turn)
+        b.quad("jet", (-x, 0, -z), (x, 0, z), (x, 7.0, z), (-x, 7.0, -z), (0.01, 0, 0.99, 1), lit=False, wrap=(0, 0), both_sides=True)
+    b.part("steam", origin=(0, 0, 0), copies=[(27.0, 24.0, 166.0)] * 3)
+    ball(b, "chalk_white", (0, 0, 0), 1.0, sides=8, rings=5, color=(250, 226, 206))
 
 
 def build_crane(b):
     """A crane in the bay that lifts a beam. Its hook is a model of its own, so that the game can swing it."""
     b.part("crane")
-    x, z, top = 86.0, 70.0, 36.0
+    x, z, top = 92.0, 72.0, 36.0
     b.box("lumber", (x, WATER, z), (9, 2.4, 9), 0.7, tile=9, color=WARM, top="bench")
     for k in range(4):
         a, c = ((-1.6, -1.6), (1.6, -1.6), (1.6, 1.6), (-1.6, 1.6))[k], ((1.6, -1.6), (1.6, 1.6), (-1.6, 1.6), (-1.6, -1.6))[k]
@@ -950,6 +1070,9 @@ def build_collision():
         wall(path, top, top + 0.02, STRUCTURE)
         slope(path, offset(path, depth), top + 0.02, top + 0.02, STRUCTURE)
         wall(offset(path, depth)[::-1], 0, top, STRUCTURE)
+    # The walkway along the bay. The water beyond it is the ground outside.
+    slope(offset(BRICK, 3.4), offset(BRICK, QUAY_DEPTH), QUAY_TOP, QUAY_TOP, STRUCTURE)
+    wall(offset(BRICK, QUAY_DEPTH)[::-1], -0.05, QUAY_TOP, STRUCTURE)
     # Where a tall wall ends beside a lower one.
     for p, q, low, high, way in ((BRICK_END, offset(BRICK, 3.4)[-1], LUMBER_TOP, BRICK_TOP, np.subtract(DEEP, BRICK_END)),
                                  (CENTER, offset(LUMBER, 6.0)[-1], 0, LUMBER_TOP, np.subtract(LEFT_CENTER, CENTER))):
@@ -989,12 +1112,12 @@ def build_collision():
 
 
 FORMATS = {name: (CI8, False) for name in ("scoreboard", "crowd0", "crowd1", "crowd2", "fans", "saw_edge", "glow", "bulb", "grass_edge", "chalk",
-                                           "plate", "houses", "pennant")}
-MIPMAPS = ("grass", "sawdust", "tread_plate", "dark_wood", "paving", "bricks", "lumber", "shed_wall", "siding", "shingles", "roof_iron", "waves", "bench", "ruler")
+                                           "plate", "houses", "pennant", "flame", "jet")}
+MIPMAPS = ("grass", "sawdust", "tread_plate", "dark_wood", "paving", "bricks", "lumber", "shed_wall", "siding", "shingles", "roof_iron", "waves", "bench", "seat", "foundry", "plates", "ruler")
 
 # The pictures that the game changes come first in the file, as in src/game/mods/toolshed.c.
 CROWD = ("crowd0", "crowd1", "crowd2", "fans")
-FIRST = CROWD + ("scoreboard",)
+FIRST = CROWD + ("scoreboard", "count0", "count1") + tuple(f"digit{k}" for k in range(10))
 
 
 def lay_ground(parts):
@@ -1022,11 +1145,14 @@ def build(game):
     build_surroundings(b, shadows)
     build_field(b, shadows)
     build_walls(b)
+    build_quay(b)
     build_stands(b)
     build_dugouts(b)
     build_pennants(b)
     build_shed(b)
     build_landmarks(b)
+    build_foundry(b)
+    build_elements(b)
     build_crane(b)
     build_blocks(b)
     bro = Bro(game.file("hammer_bro/model_lod"))
