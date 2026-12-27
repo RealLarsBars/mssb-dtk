@@ -1,7 +1,6 @@
 """The Pianta Pinthouse's own textures, drawn in code. Nothing here comes from the game."""
 
 import math
-import os
 from pathlib import Path
 
 import numpy as np
@@ -262,30 +261,6 @@ def scoreboard():
     return out
 
 
-def mug(d, x, y, size, beer_color=(255, 176, 28, 255)):
-    """A fat mug with a head of foam, size pixels tall, with its middle at x, y."""
-    s = SCALE
-    w, h = size * 0.66, size * 0.62
-    left, top, line = x - w * 0.6, y - size * 0.12, size * 0.04
-    ring = lambda grow: [v * s for v in (left + w * 0.7 - grow, top + h * 0.14 - grow, left + w * 1.36 + grow, top + h * 0.84 + grow)]
-    d.ellipse(ring(line), fill=INK)
-    d.ellipse(ring(0), fill=(255, 222, 130, 255))
-    d.ellipse(ring(-size * 0.1), fill=INK)
-    d.ellipse(ring(-size * 0.1 - line), fill=(250, 236, 200, 255))
-
-    def body(grow, fill):
-        d.rounded_rectangle([v * s for v in (left - grow, top - grow, left + w + grow, top + h + grow)], size * 0.09 * s, fill=fill)
-    body(line, INK)
-    body(0, beer_color)
-    light = tuple(int(c + (255 - c) * 0.5) for c in beer_color[:3]) + (255,)
-    d.rounded_rectangle([v * s for v in (left + w * 0.08, top + h * 0.2, left + w * 0.2, top + h * 0.86)], size * 0.05 * s, fill=light)
-    puffs = ((0.02, 0.0, 0.15), (0.27, -0.09, 0.19), (0.58, -0.1, 0.2), (0.9, -0.01, 0.17), (0.4, 0.06, 0.14), (0.7, 0.07, 0.13), (0.16, 0.08, 0.11))
-    for grow, color in ((line, INK), (0, CREAM)):
-        for px, py, r in puffs:
-            ellipse(d, left + w * px, top + size * py, size * r + grow, size * r * 0.92 + grow, color)
-    ellipse(d, left + w * 0.3, top - size * 0.14, size * 0.08, size * 0.05, (255, 255, 255, 255))
-
-
 def mushroom(d, x, y, size, color=RED):
     ellipse(d, x, y + size * 0.24, size * 0.27, size * 0.24, (255, 232, 196, 255), size * 0.05)
     ellipse(d, x, y - size * 0.08, size * 0.48, size * 0.36, color, size * 0.05)
@@ -320,28 +295,6 @@ def banana(d, x, y, size):
     ellipse(d, x - size * 0.44, y - size * 0.06, size * 0.07, size * 0.07, (120, 70, 20, 255))
 
 
-def cut_out(img, width):
-    """Puts a white paper edge and a soft shadow around what is in a picture, like the things in Paper Mario."""
-    s = SCALE
-    shape = img.getchannel("A")
-    edge = shape.filter(ImageFilter.GaussianBlur(width * s / 2)).point(lambda v: 255 if v > 24 else 0)
-    out = Image.new("RGBA", img.size)
-    out.paste((60, 30, 10, 110), (int(1.5 * s), 2 * s), edge)
-    out.paste((255, 255, 255, 255), (0, 0), edge)
-    out.alpha_composite(img)
-    return out
-
-
-def brew(name, color, icons):
-    """The picture of one of the drinks: from the folder with the icons of the Paper Mario games, or else a plain mug."""
-    path = os.path.join(icons or "", f"{name}.png")
-    if icons and os.path.exists(path):
-        return Image.open(path).convert("RGBA")
-    img, d = canvas(80, 80)
-    mug(d, 40, 45, 30, color)
-    return cut_out(img, 2.6)
-
-
 def old_planks(w, h, edges, seed, colors):
     """Boards nailed together by hand: none is as long as the next. edges: where one begins, from top to bottom, with how far in it
     starts on the left and on the right. colors: of the boards, one after the other. The wood shows where red paint came off."""
@@ -372,19 +325,54 @@ def old_planks(w, h, edges, seed, colors):
     return img
 
 
-def beer_menu(icons):
-    """What is on tap: food and drinks from the Paper Mario games."""
+# The board with the batter's stats. The game writes on it with the digits and letters under the picture.
+# src/game/mods/pinthouse.c has the same numbers.
+STATS, STATS_SHEET = (256, 192), 116
+STATS_NAME = (12, 15, 244, 49)
+STATS_SLATES = {"AB": (16, 71, 50), "H": (74, 71, 50), "AVG": (132, 71, 108), "HR": (16, 133, 50), "RBI": (74, 133, 50), "BB": (132, 133, 50), "SB": (190, 133, 50)}
+STATS_SLATE_HEIGHT = 40
+STATS_DIGIT, STATS_DOT = (22, 36), 10
+STATS_CELL, STATS_CELLS = (21, 26), 12  # of a letter, and how many are in a row
+# How wide A to Z are, without Q, V and Z, which no name has.
+STATS_LETTERS = {"A": 17, "B": 15, "C": 15, "D": 16, "E": 13, "F": 13, "G": 16, "H": 16, "I": 8, "J": 13, "K": 17, "L": 12, "M": 20, "N": 17, "O": 17,
+                 "P": 15, "R": 16, "S": 15, "T": 15, "U": 16, "W": 21, "X": 17, "Y": 17, ".": 7}
+NAME_COLOR = (8, 62, 46, 255)
+
+
+def one_glyph(c, width, height, seed, ink, paper):
+    """A letter that fills its cell from side to side."""
     s = SCALE
-    img = old_planks(256, 256, ((6, 10, 14), (64, 6, 6), (112, 12, 8), (160, 5, 13), (206, 11, 6), (250, 0, 0)), 3, (RED_WOOD[0],) + WOOD)
-    shape, _ = cut_word(img.size, "ON TAP", 40, 216, lambda u: 19 - 6 * math.sin(math.pi * u), 58, s, 11, middle=True)
-    paint_letters(img, shape, FOAM, 3, 3, 0.2)
-    for i, name in enumerate(("Koopa Tea", "Fire Pop", "Honey Syrup", "Tasty Tonic", "Whacka Bump")):
-        y, width = 87 + i * 35, 33
-        drink = brew(name, (255, 176, 28, 255), icons).resize((width * s,) * 2, Image.BICUBIC)
-        img.alpha_composite(drink, (19 * s, int((y - width / 2) * s)))
-        shape, _ = cut_word(img.size, name.upper(), 60, 238, y - 11, y + 11, s, 20 + i, 0.12, stretch=0.98)
-        paint_letters(img, shape, FOAM, 1.5, 1.4)
-    return shrink(img)
+    cell, _ = canvas(width, height, paper)
+    shape, _ = cut_word(cell.size, c, 0, width, 2, height - 2, s, seed, 0.02, 0.008, stretch=9)
+    cell.paste(ink, (0, 0), shape)
+    return cell.resize((width, height), Image.LANCZOS)
+
+
+def batter_stats():
+    """The board next to the scoreboard: who is batting, and what they did in this game."""
+    s = SCALE
+    width, height = STATS
+    img, d = board(width, height, BOARD_COLOR, 9)
+    x0, y0, x1, y1 = STATS_NAME
+    d.rounded_rectangle([v * s for v in (x0 - 1, y0 - 1, x1 + 1, y1 + 1)], 5 * s, fill=INK)
+    d.rounded_rectangle([v * s for v in STATS_NAME], 4 * s, fill=NAME_COLOR)
+    for i, (label, (x, y, wide)) in enumerate(STATS_SLATES.items()):
+        shape, _ = cut_word(img.size, label, x, x + wide, y - 16, y - 3, s, 40 + i, 0.12, middle=True)
+        paint_letters(img, shape, FOAM, 1.2, 1)
+        d.rounded_rectangle([v * s for v in (x, y, x + wide, y + STATS_SLATE_HEIGHT)], 5 * s, fill=INK)
+        d.rounded_rectangle([v * s for v in (x + 1.4, y + 1.4, x + wide - 1.4, y + STATS_SLATE_HEIGHT - 1.4)], 4 * s, fill=SLATE_COLOR)
+    out = Image.new("RGBA", (width, height + STATS_SHEET), NAME_COLOR)
+    out.paste(shrink(img), (0, 0))
+    out.paste(SLATE_COLOR, (0, height, width, height + STATS_DIGIT[1]))
+    for i, c in enumerate("0123456789"):
+        out.paste(one_glyph(c, STATS_DIGIT[0] - 4, STATS_DIGIT[1], i, INK, SLATE_COLOR), (i * STATS_DIGIT[0] + 2, height))
+    dot = one_glyph(".", STATS_DOT - 2, STATS_DIGIT[1], 3, INK, SLATE_COLOR)
+    out.paste(dot, (10 * STATS_DIGIT[0] + 1, height))
+    for c, wide in STATS_LETTERS.items():
+        i = 26 if c == "." else ord(c) - ord("A")
+        at = (i % STATS_CELLS * STATS_CELL[0], height + STATS_DIGIT[1] + i // STATS_CELLS * STATS_CELL[1])
+        out.paste(one_glyph(c, wide, STATS_CELL[1], 60 + i, FOAM, NAME_COLOR), at)
+    return out
 
 
 def floor():
@@ -807,10 +795,10 @@ def sail(color):
     return Image.fromarray(out)
 
 
-def own_textures(icons=None):
+def own_textures():
     return {
         "barrel_wall": barrel_wall(), "foam": foam(), "monster": monster(),
-        "scoreboard": scoreboard(), "beer_menu": beer_menu(icons), "coaster": coaster(), "floor": floor(), "lid": lid(), "sign": sign(),
+        "scoreboard": scoreboard(), "batter_stats": batter_stats(), "coaster": coaster(), "floor": floor(), "lid": lid(), "sign": sign(),
         "timber": timber(), "thatch": thatch(), "beer": beer(), "glass": glass(), "keg_head": keg_head(),
         "bunting": bunting(), "brass": metal((226, 172, 62)), "steel": metal((176, 180, 190)),
         "red": paint((232, 40, 36)), "green": paint((38, 176, 62)), "blue": paint((34, 112, 226)), "yellow": paint((255, 204, 24)),
