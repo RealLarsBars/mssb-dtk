@@ -16,6 +16,7 @@
 #include "main/team_management/roster_data.h"
 #include "main/team_management/team_management.h"
 #include "main/team_management/team_state.h"
+#include "main/text/text.h"
 #include "main/ui/scene_transition.h"
 #include "main/ui/ui_records.h"
 #include "menus/captain_select/captain_model_load.h"
@@ -105,6 +106,8 @@ typedef struct SavedTeamsMenu {
 static SavedTeamsMenu menu;
 static BOOL isDrawing; // drawTask is running
 static int hintAlpha[TEAMS_PER_GAME];
+static ScreenText keptText[TEXT_BLOCK_COUNT];
+static TextChannel keptChannels[TEXT_BLOCK_COUNT];
 
 static BOOL isExhibition(void) {
     return g_d_GameSettings.GameModeSelected == GAME_TYPE_EXHIBITION_GAME;
@@ -119,8 +122,9 @@ static int getEditedTeam(void) {
     return g_TeamManagement.onePlayerEditingTeam != 0;
 }
 
+// Not while saving: this page, the screen behind it and the memory card's messages are too much for the game to draw at once.
 static BOOL isPageShown(void) {
-    return menu.step >= TEAMS_STEP_LIST && menu.step <= TEAMS_STEP_WAIT_SAVE;
+    return menu.step == TEAMS_STEP_LIST || menu.step == TEAMS_STEP_KEYBOARD;
 }
 
 // ---- Drawing ----
@@ -453,10 +457,23 @@ static void updateName(void) {
     }
 }
 
+// The memory card's messages free all text, so the help line of the screen behind is put away and brought back.
+static void startCardSave(void) {
+    memcpy(keptText, screenTextArray.blocks, sizeof(keptText));
+    memcpy(keptChannels, screenTextArray.channels, sizeof(keptChannels));
+    memset(screenTextArray.channels, 0, sizeof(screenTextArray.channels));
+    text_freeAllBlocks();
+    startMemoryCardTask(0, 0, 0, 0, 1, MCARD_OPERATION_SAVE_OPTIONS, 1, 0, MCARD_DIALOG_OPTIONS);
+    currentDrawingItem->state = 0;
+}
+
 static void updateCardSave(void) {
+    if (currentDrawingItem->state == 0) {
+        return;
+    }
+    memcpy(screenTextArray.blocks, keptText, sizeof(keptText));
+    memcpy(screenTextArray.channels, keptChannels, sizeof(keptChannels));
     switch (currentDrawingItem->state) {
-    case 0:
-        break;
     case MCARD_RESULT_OK:
     case MCARD_RESULT_DECLINED: // the player chose to go on without saving
         menu.step = TEAMS_STEP_CLOSING;
@@ -478,9 +495,10 @@ static BOOL updatePage(void) {
         updateName();
         break;
     case TEAMS_STEP_SAVE:
-        startMemoryCardTask(0, 0, 0, 0, 1, MCARD_OPERATION_SAVE_OPTIONS, 1, 0, MCARD_DIALOG_OPTIONS);
-        currentDrawingItem->state = 0;
-        menu.step = TEAMS_STEP_WAIT_SAVE;
+        if (menu.alpha == 0) {
+            startCardSave();
+            menu.step = TEAMS_STEP_WAIT_SAVE;
+        }
         break;
     case TEAMS_STEP_WAIT_SAVE:
         updateCardSave();
