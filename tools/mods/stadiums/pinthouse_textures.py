@@ -4,7 +4,7 @@ import math
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageChops, ImageDraw, ImageFont
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
 FONT = Path(__file__).parent / "fonts/TitanOne-Regular.ttf"  # Titan One, under the SIL Open Font License
 SCALE = 4  # textures are drawn this many times larger, then shrunk
@@ -252,7 +252,7 @@ def scoreboard():
     return out
 
 
-def mug(d, x, y, size, beer_color=(255, 176, 28, 255), face=False):
+def mug(d, x, y, size, beer_color=(255, 176, 28, 255)):
     """A fat mug with a head of foam, size pixels tall, with its middle at x, y."""
     s = SCALE
     w, h = size * 0.66, size * 0.62
@@ -269,8 +269,6 @@ def mug(d, x, y, size, beer_color=(255, 176, 28, 255), face=False):
     body(0, beer_color)
     light = tuple(int(c + (255 - c) * 0.5) for c in beer_color[:3]) + (255,)
     d.rounded_rectangle([v * s for v in (left + w * 0.08, top + h * 0.2, left + w * 0.2, top + h * 0.86)], size * 0.05 * s, fill=light)
-    if face:
-        eyes(d, left + w * 0.54, top + h * 0.56, size * 0.26)
     puffs = ((0.02, 0.0, 0.15), (0.27, -0.09, 0.19), (0.58, -0.1, 0.2), (0.9, -0.01, 0.17), (0.4, 0.06, 0.14), (0.7, 0.07, 0.13), (0.16, 0.08, 0.11))
     for grow, color in ((line, INK), (0, CREAM)):
         for px, py, r in puffs:
@@ -329,17 +327,80 @@ def flower(d, x, y, size):
     eyes(d, x, y, size * 0.22)
 
 
+def cut_out(img, width):
+    """Puts a white paper edge and a soft shadow around what is in a picture, like the things in Paper Mario."""
+    s = SCALE
+    shape = img.getchannel("A")
+    edge = shape.filter(ImageFilter.GaussianBlur(width * s / 2)).point(lambda v: 255 if v > 24 else 0)
+    out = Image.new("RGBA", img.size)
+    out.paste((60, 30, 10, 110), (int(1.5 * s), 2 * s), edge)
+    out.paste((255, 255, 255, 255), (0, 0), edge)
+    out.alpha_composite(img)
+    return out
+
+
+def brew(x, y, color, topping, foam=CREAM):
+    """One of the drinks on tap: a mug with something of its own on the foam."""
+    img, d = canvas(256, 256)
+    mug(d, x, y + 5, 30, color)
+    left, top = x - 30 * 0.4, y + 1
+    if foam != CREAM:
+        for px, py, r in ((0, 0, 5), (6, -3, 6), (13, -2, 6), (20, 0, 5), (4, 5, 4), (17, 6, 4)):
+            ellipse(d, left + px, top + py, r, r, foam)
+    if topping == "shell":
+        shell(d, x - 2, y - 9, 21)
+    elif topping == "flower":
+        flower(d, x - 2, y - 9, 21)
+    elif topping == "bunny":
+        for side in (-1, 1):
+            ellipse(d, x - 2 + side * 5, y - 15, 2.6, 7.5, (255, 255, 255, 255), 1.3)
+            ellipse(d, x - 2 + side * 5, y - 14, 1.1, 5, (255, 160, 180, 255))
+        ellipse(d, x - 2, y - 5, 11, 8, (255, 255, 255, 255), 1.3)
+        for side in (-1, 1):
+            ellipse(d, x - 2 + side * 4.5, y - 6, 1.6, 2.4, (200, 30, 50, 255))
+    elif topping == "bump":
+        ellipse(d, x - 2, y - 5, 10, 6, (70, 120, 220, 255), 1.3)
+        ellipse(d, x - 2, y - 11, 6.5, 7, (255, 120, 130, 255), 1.3)
+        ellipse(d, x - 4, y - 14, 2, 2.2, (255, 220, 220, 255))
+    elif topping == "bubbles":
+        for px, py, r in ((-7, -7, 4), (4, -10, 5.5), (-3, -17, 2.8), (9, -17, 2)):
+            ellipse(d, x + px, y + py, r, r, foam, 1.2)
+            ellipse(d, x + px - r * 0.3, y + py - r * 0.3, r * 0.3, r * 0.3, (255, 255, 255, 255))
+    return cut_out(img, 2.6)
+
+
+def coin(d, x, y, r):
+    ellipse(d, x, y, r * 0.86, r, (255, 200, 30, 255), 1.6)
+    ellipse(d, x, y, r * 0.62, r * 0.76, (255, 232, 110, 255))
+    ellipse(d, x, y, r * 0.2, r * 0.5, (206, 130, 10, 255))
+
+
 def beer_menu():
-    """What is on tap: one brew for each thing that Mario would put in it."""
-    img, d = board(256, 256, (40, 60, 126, 255), 14)
-    lettering(img, 128, 40, "ON TAP", 44, tilt=5, hop=0.04, line=3, rim=2)
-    rows = ((mushroom, (226, 92, 60, 255), "SHROOM"), (star, (255, 214, 60, 255), "STAR"), (banana, (255, 186, 40, 255), "BANANA"),
-            (shell, (110, 200, 80, 255), "KOOPA"), (flower, (255, 130, 40, 255), "FIRE"))
-    for i, (icon, color, name) in enumerate(rows):
-        y = 84 + i * 35
-        icon(d, 40, y, 29)
-        lettering(img, 128, y, name, 24, (CREAM,), 0, 0, 2.2)
-        mug(d, 216, y, 32, color)
+    """What is on tap: brews named after food and drinks from the Paper Mario games, with their price in coins."""
+    img, d = board(256, 256, (250, 226, 170, 255), 14)
+    s = SCALE
+    for y in range(24, 240, 9):
+        d.line((22 * s, y * s, 234 * s, y * s), fill=(242, 212, 148, 255), width=2 * s)
+    ribbon = Image.new("RGBA", img.size)
+    r = ImageDraw.Draw(ribbon)
+    for side in (-1, 1):
+        r.polygon([((128 + side * px) * s, py * s) for px, py in ((80, 24), (108, 24), (98, 39), (108, 54), (80, 54))], fill=(170, 22, 26, 255))
+    r.rounded_rectangle([v * s for v in (36, 17, 220, 50)], 5 * s, fill=RED)
+    img.alpha_composite(cut_out(ribbon, 2.6))
+    lettering(img, 128, 34, "ON TAP", 35, tilt=5, hop=0.04, line=2.6, rim=1.6)
+    rows = (("KOOPA TEA", (120, 200, 70, 255), "shell", CREAM, 5, (24, 128, 52)), ("FIRE POP", (255, 104, 30, 255), "flower", CREAM, 8, (214, 44, 20)),
+            ("SNOW BUNNY", (150, 214, 246, 255), "bunny", CREAM, 10, (30, 112, 196)), ("WHACKA ALE", (74, 128, 226, 255), "bump", CREAM, 64, (44, 62, 170)),
+            ("MISTAKE", (120, 62, 150, 255), "bubbles", (150, 190, 60, 255), 1, (112, 40, 140)))
+    for i, (name, color, topping, foam, price, ink) in enumerate(rows):
+        y = 76 + i * 37
+        drink = brew(128, 128, color, topping, foam).resize((230 * s,) * 2, Image.LANCZOS)
+        img.paste(drink, ((40 - 115) * s, (y - 115) * s), drink)
+        size = 18.5
+        length = sum(font(size).getlength(c) / s - size * 0.01 if c != " " else size * 0.32 for c in name)
+        lettering(img, 64 + length / 2, y + 2, name, size, ((*ink, 255),), 3, 0.03, 0, 2.2)
+        coin(ImageDraw.Draw(img), 209, y + 2, 7)
+        text = str(price)
+        ImageDraw.Draw(img).text((218 * s, (y + 2) * s), text, font=font(14 if len(text) < 2 else 12), fill=INK, anchor="lm")
     return shrink(img)
 
 
@@ -430,7 +491,7 @@ def coaster():
         pie(60, k * 18 + 9, k * 18 + 18, (170, 22, 24, 255))
     ellipse(d, 128, 128, 53, 53, RED, 3)
     ellipse(d, 128, 128, 45, 45, CREAM)
-    mug(d, 126, 132, 66, face=True)
+    mug(d, 126, 132, 66)
     return shrink(img)
 
 
@@ -442,7 +503,7 @@ def sign():
         d.rounded_rectangle(((22 + inset) * s, (34 + inset) * s, (490 - inset) * s, (246 - inset) * s), r * s, fill=fill)
     for y in (96, 146, 196):
         d.line((40 * s, y * s, 472 * s, y * s), fill=(140, 60, 20, 255), width=3 * s)
-    mug(d, 418, 74, 124, face=True)
+    mug(d, 418, 74, 124)
     lettering(img, 196, 84, "PIANTA", 92, line=5, rim=4)
     lettering(img, 256, 184, "PINTHOUSE", 78, (YELLOW, YELLOW), 4, 0.03, line=5, rim=4)
     out = np.asarray(shrink(img)).copy()
@@ -584,24 +645,6 @@ def spots(color):
     return shrink(img)
 
 
-def pianta_face():
-    """Happy eyes and a wide smile, for a card on the big Pianta. The nose goes between them."""
-    img, d = canvas(128, 128)
-    s = SCALE
-    for side in (-1, 1):
-        ellipse(d, 64 + side * 22, 32, 15, 21, (255, 255, 255, 255), 2.6)
-        ellipse(d, 64 + side * 17, 34, 8, 14, (24, 20, 40, 255))
-        ellipse(d, 64 + side * 15, 27, 3, 4.5, (255, 255, 255, 255))
-        d.arc([v * s for v in (64 + side * 24 - 17, 2, 64 + side * 24 + 17, 30)], 205, 335, fill=INK, width=5 * s)
-    d.chord([v * s for v in (16, 46, 112, 124)], 14, 166, fill=INK)
-    d.chord([v * s for v in (21, 48, 107, 120)], 18, 162, fill=(196, 40, 52, 255))
-    d.chord([v * s for v in (21, 40, 107, 104)], 22, 158, fill=(255, 255, 255, 255))
-    ellipse(d, 64, 113, 18, 5, (255, 132, 132, 255))
-    out = np.asarray(shrink(img)).copy()
-    out[out[..., 3] < 8, :3] = (30, 90, 170)
-    return Image.fromarray(out)
-
-
 def hills():
     """Round islands with stripes, two of them awake. A little pale, since they are far away."""
     img, d = canvas(256, 64)
@@ -626,20 +669,6 @@ def hills():
     out = np.asarray(shrink(img)).copy()
     out[out[..., 3] < 8, :3] = line[:3]
     return Image.fromarray(out)
-
-
-def mug_face():
-    img, d = canvas(64, 64)
-    eyes(d, 32, 26, 40)
-    d.arc([v * SCALE for v in (20, 30, 44, 58)], 20, 160, fill=INK, width=4 * SCALE)
-    out = np.asarray(shrink(img)).copy()
-    out[out[..., 3] < 8, :3] = (150, 90, 20)
-    return Image.fromarray(out)
-
-
-def skirt():
-    img = planks(128, 64, 10, [(120, 196, 60), (150, 214, 70), (96, 176, 50)], 151, gap=(40, 96, 24))
-    return img
 
 
 def metal(color):
@@ -701,7 +730,7 @@ def own_textures():
         "timber": timber(), "thatch": thatch(), "beer": beer(), "glass": glass(), "keg_head": keg_head(),
         "bunting": bunting(), "brass": metal((226, 172, 62)), "steel": metal((176, 180, 190)),
         "red": paint((232, 40, 36)), "green": paint((38, 176, 62)), "blue": paint((34, 112, 226)), "yellow": paint((255, 204, 24)),
-        "skin": paint((44, 136, 226)), "nose": paint((104, 190, 255)), "pianta_face": pianta_face(), "mug_face": mug_face(), "skirt": skirt(), "hills": hills(),
+        "hills": hills(),
         "awning": awning(), "cap_red": spots(RED), "cap_green": spots(GREEN), "cap_blue": spots(BLUE), "cap_yellow": spots(YELLOW),
         "pipe": metal((52, 196, 70)), "bulb": bulb(), "grass_edge": grass_edge(),
         "sail_yellow": sail((248, 196, 56, 255)), "sail_orange": sail((240, 128, 44, 255)),

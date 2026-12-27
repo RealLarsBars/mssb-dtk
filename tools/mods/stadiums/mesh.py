@@ -16,10 +16,13 @@ WHITE = (255, 255, 255)
 class Part:
     """One model in the file: its triangles, grouped by texture."""
 
-    def __init__(self, name, sky=False, shadow=False, turning=0.0, origin=None, copies=()):
+    def __init__(self, name, sky=False, shadow=False, turning=0.0, origin=None, copies=(), like=None, swap=None, scale=1.0):
         """turning: this wide are its upright shapes with four corners, which the game turns toward the camera.
         origin: the point that the game turns the model around, and copies: where the model stands, both (x, y, z).
-        Without them it stands once where it was built, and turns around its middle."""
+        Without them it stands once where it was built, and turns around its middle.
+        like: the name of a part whose shapes this one uses instead of its own, and swap: which of that part's
+        textures become which here. scale: how many times as large it is drawn."""
+        self.like, self.swap, self.scale = like, swap or {}, scale
         self.name, self.sky, self.shadow, self.turning = name, sky, shadow, turning
         self.origin, self.copies = origin, copies
         self.groups = defaultdict(list)  # (texture, wrap s, wrap t) -> [(position, uv, color)]

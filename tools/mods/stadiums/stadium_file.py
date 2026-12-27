@@ -263,13 +263,43 @@ def write_layout(part, texture_ids):
     return bytes(out), middle
 
 
+def borrow_layout(geometry, source, at, textures):
+    """A model that goes to at and draws the points and shapes of the one at source, with other textures (id -> id).
+    It needs headers of its own, since the game adds the place of the model to the offsets in them."""
+    out = bytearray(geometry[source:source + 0x34])
+    heads = struct.unpack_from(">5I", out)
+
+    def shifted(offset):
+        return (offset + source - at) & 0xFFFFFFFF
+    for i, size in ((0, 8), (1, 8), (2, 16), (4, 12)):
+        struct.pack_into(">I", out, 4 * i, align(out, 4))
+        out += geometry[source + heads[i]:source + heads[i] + size]
+        if i != 4:
+            to = len(out) - size
+            struct.pack_into(">I", out, to, shifted(struct.unpack_from(">I", out, to)[0]))
+    display = len(out) - 12
+    first, states, count = struct.unpack_from(">IIH", out, display)
+    struct.pack_into(">II", out, display, shifted(first), align(out, 4))
+    for i in range(count):
+        kind, setting, shapes, size = struct.unpack_from(">B3x3I", geometry, source + states + 16 * i)
+        if kind == 1:
+            setting = setting & ~0x1FFF | textures.get(setting & 0x1FFF, setting & 0x1FFF)
+        out += struct.pack(">B3x3I", kind, setting, shifted(shapes) if shapes else 0, size)
+    return bytes(out)
+
+
 def write_models(parts, texture_ids):
     """A layout with one bone for each place where a model stands, and the palette with the models."""
-    layouts = [write_layout(p, texture_ids) for p in parts]
+    layouts = [(None, np.zeros(3)) if p.like else write_layout(p, texture_ids) for p in parts]
     geometry = bytearray(0x14 + 8 * len(parts))
     struct.pack_into(">5I", geometry, 0, 0x005BBC61, 0, 0, len(parts), 0x14)
     for i, (part, (data, _)) in enumerate(zip(parts, layouts)):
         at = align(geometry)
+        if part.like:
+            source = next(k for k, p in enumerate(parts) if p.name == part.like)
+            assert source < i
+            data = borrow_layout(geometry, struct.unpack_from(">I", geometry, 0x14 + 8 * source)[0], at,
+                                 {texture_ids[a]: texture_ids[b] for a, b in part.swap.items()})
         geometry += data
         struct.pack_into(">I", geometry, 0x14 + 8 * i, at)
     for i, part in enumerate(parts):
@@ -288,7 +318,7 @@ def write_models(parts, texture_ids):
         # The bones are a plain list of siblings: previous, next, parent, children.
         links = (0x20 + 28 * (i - 1) if i else 0, 0x20 + 28 * (i + 1) if i + 1 < bones else 0, 0, 0)
         struct.pack_into(">I4IHHBBH", layout, 0x20 + 28 * i, at, *links, model, i, 1, 0, 8 if parts[model].shadow else 0)
-        struct.pack_into(">B3x3f4f3f", layout, at, 8, 1, 1, 1, 0, 0, 0, 0, *place)
+        struct.pack_into(">B3x3f4f3f", layout, at, 9 if parts[model].scale != 1 else 8, *[parts[model].scale] * 3, 0, 0, 0, 0, *place)
     align(layout)
     return bytes(layout), bytes(geometry)
 
@@ -358,7 +388,7 @@ def write_stadium(parts, images, collision, sun_textures, first=(), together=0):
     first: names of the pictures that come first in the file. As many of them as together says share their colors."""
     used = list(first)
     for part in parts:
-        used += [k[0] for k in part.groups if k[0] not in used]
+        used += [name for name in (*(k[0] for k in part.groups), *part.swap.values()) if name not in used]
     ids = {name: i for i, name in enumerate(used)}
     layout, geometry = write_models([p for p in parts if not p.sky], ids)
     sky_layout, sky_geometry = write_models([p for p in parts if p.sky], ids)

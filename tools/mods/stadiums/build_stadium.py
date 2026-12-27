@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Builds a new stadium file.
 
-    python tools/mods/stadiums/build_stadium.py pinthouse ZZZZ.dat out.dat [--start 0x06CFD000]
+    python tools/mods/stadiums/build_stadium.py pinthouse out.dat ZZZZ.dat
 
-ZZZZ.dat is the one from your own copy of the game: the new parks borrow some of its pictures, so
-the result must never be committed. --start is for a part of ZZZZ.dat that begins at that offset.
+ZZZZ.dat is the one from your own copy of the game: the new parks borrow some of its pictures and
+models, so the result must never be committed. Parts of it do as well: give them as FILE@OFFSET,
+such as stadiums.bin@0x06CFD000, with the place in ZZZZ.dat where the part begins.
 Needs numpy, Pillow and shapely 2.1."""
 
 import argparse
@@ -17,11 +18,11 @@ from stadium_file import write_stadium
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("park")
-    parser.add_argument("zzzz")
     parser.add_argument("out")
-    parser.add_argument("--start", type=lambda v: int(v, 0), default=0)
+    parser.add_argument("zzzz", nargs="+")
     args = parser.parse_args()
-    game = GameFiles(args.zzzz, args.start)
+    pieces = [(path, int(start or "0", 0)) for path, _, start in (v.partition("@") for v in args.zzzz)]
+    game = GameFiles(pieces)
     park = importlib.import_module(args.park)
     builder, images = park.build(game)
     collision = park.build_collision()

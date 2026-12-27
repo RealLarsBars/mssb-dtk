@@ -9,6 +9,7 @@ from PIL import Image
 from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import unary_union
 
+from character import Character, turn_to
 from mesh import Builder, offset, resample
 from pinthouse_textures import DIGIT_HEIGHT, SCOREBOARD, own_textures
 from stadium_file import CI8, CMPR, DIRT, FOUL as FOUL_SIDE, FOUL_LINE, GRASS, STRUCTURE, UNCLIMBABLE, WALL, Collision
@@ -197,9 +198,10 @@ def build_field(b, shadows):
               (beer, "beer", 7.0, white, 0), (outline, "dark_wood", 4.0, (150, 130, 120), 0), (lawn, "grass", 5.0, (255, 255, 235), 0)],
              shadows, checks)
 
-    # Grass blades that lap over the edges of the floor, and foam along the beer.
+    # Grass blades that lap over the edges of the floor, and foam along the beer. The lids have a rim of their own.
     b.part("field_edges", shadow=True)
-    for area in (lawn, turf):
+    round_lids = unary_union([lid[0] for lid in lids])
+    for area in (lawn.difference(round_lids), turf.difference(round_lids)):
         for g in getattr(area, "geoms", [area]):
             for ring in (g.exterior, *g.interiors):
                 points = list(ring.simplify(0.03).coords)
@@ -212,6 +214,8 @@ def build_field(b, shadows):
                     if length < 0.02:
                         continue
                     middle = Point((p[0] + q[0]) / 2, (p[1] + q[1]) / 2)
+                    if round_lids.distance(middle) < 0.05:
+                        continue
                     foamy = track.distance(middle) < 0.05
                     tex, w, tile, y = ("foam_drip", 1.3, 6.0, 0.018) if foamy else ("grass_edge", 0.5, 2.6, 0.015)
                     nx, nz = (q[1] - p[1]) / length * outward, -(q[0] - p[0]) / length * outward
@@ -232,14 +236,14 @@ def build_field(b, shadows):
                (0, 0.1, length / 2, 0.9), chalk, wrap=(1, 0), normal=(0, 1, 0))
     for s in (1, -1):
         pole = RIGHT_POLE if s > 0 else LEFT_POLE
-        line(s * 1.2, 1.2, pole[0], pole[1], 0.26)
-        for x in (0.75, 2.05):
-            line(s * x, -1.0, s * x, 1.7, 0.16)
-        for z in (-1.0, 1.7):
-            line(s * 0.75, z, s * 2.05, z, 0.16)
-    line(-0.75, -2.6, 0.75, -2.6, 0.16)
-    for s in (1, -1):
-        line(s * 0.75, -2.6, s * 0.75, -1.3, 0.16)
+        line(s * 1.55, 1.55, pole[0], pole[1], 0.26)
+        # The boxes of the batter and the catcher, as large as in the game's own stadiums.
+        for x in (0.84, 2.69):
+            line(s * x, -1.51, s * x, 1.51, 0.17)
+        for z in (-1.42, 1.42):
+            line(s * 0.84, z, s * 2.69, z, 0.17)
+        line(s * 1.17, -3.66, s * 1.17, -1.5, 0.17)
+    line(-1.17, -3.57, 1.17, -3.57, 0.17)
     c = tuple(np.array(chalk) * b.light((0, 1, 0)))
     corners = [(-0.58, 1.17), (0.58, 1.17), (0.58, 0.6), (0.0, 0.02), (-0.58, 0.6)]
     for i in range(1, 4):
@@ -339,6 +343,7 @@ def slanted(path, distance, slant):
 
 def add_fans(b, path, y, size, bright, rng):
     """A row of fans, each a picture of its own that the game turns toward the camera."""
+    taken = [(sx, sz) for sx, sy, sz in rowdy_seats() if abs(sy - y) < 0.5]
     stands = b.current
     name = f"crowd_{size}"
     b.current = next((p for p in b.parts if p.name == name), None) or b.part(name, turning=size)
@@ -351,6 +356,8 @@ def add_fans(b, path, y, size, bright, rng):
             back = 0.09 * size * (-1) ** i
             x = p[0] + (q[0] - p[0]) * t + (q[1] - p[1]) / length * back
             z = p[1] + (q[1] - p[1]) * t - (q[0] - p[0]) / length * back
+            if any(math.dist((x, z), seat) < 0.55 * size for seat in taken):
+                continue
             place = rng.choice([k for k in (0, 0, 1, 1, 2, 2, 3) if k != before])
             before = place
             u0, u1 = (place + 0.01) / CROWD_PLACES, (place + 0.99) / CROWD_PLACES
@@ -429,7 +436,7 @@ def build_stands(b):
             b.lathe("brass", (p[0], y + 2.4, p[1]), [(1.0, 0), (1.0, 0.7), (0.55, 1.1), (0.55, 2.0)], 10)
             b.lathe(color, (p[0], y + 4.2, p[1]), [(0.5, 0), (0.9, 0.7), (1.15, 2.6), (1.0, 3.6), (0, 4.2)], 10)
 
-    # The rowdy seats behind the bullpens, with bigger Piantas.
+    # The rowdy seats behind the bullpens.
     b.part("bleachers")
     path = rowdy_path()
     b.strip("barrel_wall", path, 0, 3.4, 6.8, dark=(0.6, 1))
@@ -520,91 +527,63 @@ def big_mug(b, x, z):
         ball(b, "foam", (x + r * math.sin(t), h + rng.uniform(0.6, 1.4), z + r * math.cos(t)), size, color=FOAM, sides=10, rings=5)
     for t, low in ((2.45, 3.2), (3.75, 5.0), (4.3, 2.4)):
         ball(b, "foam", (x + (r - 0.2) * math.sin(t), h - low / 2, z + (r - 0.2) * math.cos(t)), 1.1, low / 1.5, color=FOAM, sides=8, rings=5)
-    f = np.array((-x, -z)) / math.hypot(x, z)
-    b.card("mug_face", (x + f[0] * (r + 0.35), 5.0, z + f[1] * (r + 0.35)), 8.0, 8.0, f)
 
 
-def big_pianta(b, x, z):
-    """A Pianta as tall as the tap, who cheers for home runs with a mug in one hand."""
-    f = np.array((-x, 0, -z)) / math.hypot(x, z)  # toward home plate
-    side = np.array((-f[2], 0, f[0]))  # to the right for who looks at it
-    base = np.array((x, 0.0, z))
-    up = np.array((0, 1.0, 0))
-    body = [(4.6, 0), (7.0, 3.0), (7.8, 6.5), (7.2, 10.0), (6.0, 12.2), (5.7, 14.0), (6.0, 16.5), (5.9, 19.0), (4.9, 21.6), (2.8, 23.4), (0, 24.0)]
-    b.lathe("skin", base, body, 20, (3, 3))
-    b.lathe("skirt", base, [(9.6, 0.6), (8.8, 4.0), (7.8, 8.0), (7.4, 8.4)], 20, (3, 1), lit=True)
-    b.lathe("cap_yellow", base, [(7.6, 7.9), (8.1, 8.3), (8.0, 9.1), (7.2, 9.5)], 20, (6, 0.3))
-    ball(b, "nose", base + f * 7.0 + up * 16.6, 2.3, 1.25, 14, 7, axis=f)
-    b.card("pianta_face", (*(base + f * 6.4 + up * 11.6),), 10.4, 10.4, (f[0], f[2]))
-    for s in (-1, 1):
-        shoulder = base + side * s * 6.2 + up * 11.4
-        hand = base + side * s * (12.6 if s > 0 else 10.4) + up * (18.5 if s > 0 else 5.4) + f * 1.5
-        elbow = base + side * s * 11.4 + up * 10.4 + f * 0.8
-        for p, q, r0, r1 in ((shoulder, elbow, 2.0, 1.7), (elbow, hand, 1.7, 1.5)):
-            b.lathe("skin", p, [(r0, 0), (r1, np.linalg.norm(q - p))], 10, axis=q - p)
-        ball(b, "skin", shoulder, 2.1, sides=10, rings=5)
-        ball(b, "skin", elbow, 1.75, sides=10, rings=5)
-        ball(b, "skin", hand, 2.3, sides=10, rings=5)
-        if s > 0:
-            mug = hand + f * 1.4 + up * -0.6
-            b.lathe("beer", mug, [(1.9, 0), (2.1, 4.6)], 14, (1, 1), lit=False)
-            b.lathe("brass", mug, [(2.0, -0.2), (2.25, 0), (2.25, 0.6), (2.0, 0.8)], 14, (3, 0.5))
-            b.lathe("foam", mug + up * 4.4, [(2.2, 0), (2.7, 0.8), (2.2, 1.8), (0, 2.5)], 12, (2, 1), color=FOAM)
-    # The palm that grows on every Pianta's head.
-    b.lathe("palm_trunk", base + up * 23.0, [(1.1, 0), (0.8, 2.6)], 8, (2, 1))
-    head = base + up * 25.4
-    for k in range(9):
-        t = 2 * math.pi * k / 9
-        out = np.array((math.cos(t), 0, math.sin(t)))
-        across = np.array((-math.sin(t), 0, math.cos(t))) * 2.3
-        spine = [head + out * 8.5 * d + up * (3.2 * math.sin(d * 2.6) - 4.4 * d * d) for d in (0, 0.35, 0.7, 1.0)]
-        for i, (p, q) in enumerate(zip(spine, spine[1:])):
-            v0, v1 = 1 - (0, 0.35, 0.7, 1.0)[i], 1 - (0, 0.35, 0.7, 1.0)[i + 1]
-            level = (0.85, 1.0, 1.1)[i]
-            b.quad("palm_leaf", p - across, p + across, q + across, q - across, (0, v1, 1, v0), tuple(int(v * level) for v in (245, 255, 200)),
-                   wrap=(0, 0), normal=(0, 0.92, -0.38), both_sides=True)
+# The rowdy Piantas, as in src/game/mods/pinthouse.c: the game's own Piantas, as they look from far away. Meters.
+PIANTA_SIZE = 1.5  # times their size on the field: as tall as the ones in the pictures of the crowd around them
+PIANTA_SKINS = ("blue", "red", "yellow")
+PIANTA_GIANT = 6.4  # times as large as the rowdy ones
+# Their bones, on the side that is to the right for who looks at them, then on the other one.
+THROWING_ARM = (17, 18, 19, 20)
+MUG_UPPER_ARM, MUG_FOREARM, MUG_HAND = 23, 24, 26
+SHOULDER = np.array((0.42, -1.58, 0.0))  # in the model, y down
+ROWDY_SHOULDER = (0.63, 2.37)
 
 
-# The rowdy Piantas, as in src/game/mods/pinthouse.c.
-ROWDY_SHOULDER = (1.15, 2.5)  # of the arm that throws, to the right for who looks at them, and up
-ROWDY_ARM = 2.9
-ROWDY_SKINS = (("blue", "skin", "nose", (255, 255, 255)), ("pink", "white", "white", (250, 130, 190)), ("yellow", "white", "white", (255, 214, 70)))
+def pianta_shapes(b, pianta, picked, points, normals, origin):
+    for (texture, wrap_s, wrap_t), corners, uvs in pianta.triangles:
+        if not picked(corners):
+            continue
+        places = [(points[k] - origin) * PIANTA_SIZE * (1, -1, 1) for k in corners]
+        colors = [np.round(min(1.12, max(b.light(normals[k] * (1, -1, 1)))) * 48) / 48 * np.full(3, 236.0) for k in corners]
+        front = np.cross(places[1] - places[0], places[2] - places[0])
+        b.triangle(f"pianta{texture}", places, uvs, colors, (wrap_s, wrap_t), front)
 
 
-def build_rowdies(b):
-    """The Piantas who throw home runs back, two of each color, looking toward -z. The game moves them and their right arms."""
-    path = rowdy_path()
-    seats = []
-    for i, p in enumerate(resample([np.add(path[0], (-1.6, 1.2)), path[1], np.add(path[2], (1.6, -0.6))], 6.0)):
-        row = 2 if i % 2 else 0
-        out = np.array(p) / np.linalg.norm(p) * (1.0 + 2.2 * row)
-        seats.append((p[0] + out[0], 3.4 + 1.6 * row, p[1] + out[1]))
-    print(len(seats), "rowdy Piantas")
-    f, up = np.array((0, 0, -1.0)), np.array((0, 1.0, 0))
-    for n, (name, skin, nose, color) in enumerate(ROWDY_SKINS):
-        places = seats[n::len(ROWDY_SKINS)]
-        b.part(f"rowdy_{name}", origin=(0, 0, 0), copies=places)
-        b.lathe(skin, (0, 0, 0), [(1.4, 0.7), (1.45, 1.9), (1.15, 2.6), (1.2, 3.6), (0.9, 4.4), (0, 4.85)], 9, (2, 2), color)
-        b.lathe("skirt", (0, 0, 0), [(1.95, 0.1), (1.5, 1.65)], 10, (3, 1))
-        b.lathe("cap_yellow", (0, 0, 0), [(1.6, 1.6), (1.5, 1.95)], 10, (4, 0.3))
-        ball(b, nose, f * 1.35 + up * 3.4, 0.46, 1.2, 7, 4, axis=f, color=tuple(min(255, v + 30) for v in color))
-        b.card("pianta_face", (0, 2.35, -1.3), 2.1, 2.1, (0, -1))
-        # The other arm holds a mug.
-        elbow, hand = np.array((-1.95, 1.75, -0.35)), np.array((-1.75, 2.5, -1.35))
-        for p, q in ((np.array((-1.0, 2.35, 0)), elbow), (elbow, hand)):
-            b.lathe(skin, p, [(0.36, 0), (0.3, np.linalg.norm(q - p))], 6, color=color, axis=q - p)
-        b.lathe("beer", hand + (0, -0.1, -0.25), [(0.4, 0), (0.44, 0.85)], 8, lit=False)
-        b.lathe("foam", hand + (0, 0.7, -0.25), [(0.46, 0), (0.5, 0.25), (0, 0.5)], 7, color=FOAM)
-        for k in range(6):
-            t = 2 * math.pi * (k + 0.5) / 6
-            out, across = np.array((math.cos(t), 0, math.sin(t))), np.array((-math.sin(t), 0, math.cos(t))) * 0.46
-            p, q, r = (np.array((0, 4.8, 0)) + out * d + up * h for d, h in ((0, 0), (0.95, 0.55), (1.7, -0.1)))
-            for a, c, v0, v1 in ((p, q, 0.5, 1), (q, r, 0, 0.5)):
-                b.quad("palm_leaf", a - across, a + across, c + across, c - across, (0, v0, 1, v1), (245, 255, 200), wrap=(0, 0), normal=(0, 0.92, -0.38), both_sides=True)
-        x, y = ROWDY_SHOULDER
-        b.part(f"rowdy_{name}_arm", origin=(0, 0, 0), copies=[(px + x, py + y, pz) for px, py, pz in places])
-        b.lathe(skin, (0, -0.2, 0), [(0.3, 0), (0.42, 0.25), (0.3, ROWDY_ARM - 0.3)], 7, color=color)
-        ball(b, skin, (0, ROWDY_ARM - 0.25, 0), 0.5, sides=8, rings=4, color=color)
+def build_rowdies(b, pianta):
+    """The Piantas who throw home runs back, two or three of each color, looking toward -z, and the giant one behind center
+    field. The game moves them and their right arms. All of them share the shapes of the blue one."""
+    seats = rowdy_seats()
+
+    # One arm bends to hold a mug. The other one is a model of its own that points straight up.
+    points, normals, joints = pianta.pose({MUG_UPPER_ARM: turn_to((-1, 0, 0), (-0.75, 0.55, -0.35)), MUG_FOREARM: turn_to((-1, 0, 0), (-0.15, -0.55, -0.85)),
+                                           THROWING_ARM[0]: turn_to((1, 0, 0), (0, -1, 0))})
+    share = pianta.share(THROWING_ARM)
+
+    def is_arm(corners):
+        return max(share[k] for k in corners) > 0.28
+    hand = joints[MUG_HAND] * PIANTA_SIZE * (1, -1, 1)
+
+    def models(name, scale, places, **shapes):
+        x, y = (v * scale for v in ROWDY_SHOULDER)
+        body = b.part(name, origin=(0, 0, 0), copies=places, scale=scale, **shapes)
+        if "like" in shapes:
+            shapes["like"] += "_arm"
+        else:
+            pianta_shapes(b, pianta, lambda c: not is_arm(c), points, normals, np.zeros(3))
+            b.lathe("beer", hand + (0, -0.2, -0.22), [(0.25, 0), (0.28, 0.62)], 9, lit=False)
+            b.lathe("foam", hand + (0, 0.38, -0.22), [(0.3, 0), (0.33, 0.15), (0, 0.32)], 8, color=FOAM)
+        b.part(f"{name}_arm", origin=(0, 0, 0), copies=[(px + x, py + y, pz) for px, py, pz in places], scale=scale, **shapes)
+        if "like" not in shapes:
+            pianta_shapes(b, pianta, is_arm, points, normals, SHOULDER)
+        return body
+    for n, color in enumerate(PIANTA_SKINS):
+        places = seats[n::len(PIANTA_SKINS)]
+        if n == 0:
+            models("rowdy_blue", 1.0, places)
+        else:
+            models(f"rowdy_{color}", 1.0, places, like="rowdy_blue", swap={"pianta0": f"pianta0_{color}"})
+    models("giant", PIANTA_GIANT, [(PIANTA[0], 0.0, PIANTA[1])], like="rowdy_blue")
 
 
 def build_landmarks(b, sign_ends, sign_y):
@@ -623,7 +602,6 @@ def build_landmarks(b, sign_ends, sign_y):
     b.disc("keg_head", (px, 37.4, z - 2.36), 1.7, (0, 0.05, -1), 14)
     # The beer it pours.
     b.lathe("beer", (px - 10.2, 24.4, z), [(0.6, 0), (0.75, 4.0)], 8, (0.5, 1.5), axis=(0, -1, 0), lit=False)
-    big_pianta(b, *PIANTA)
 
     # The foul poles are brass with a head of foam.
     for (x, z), low, height in ((RIGHT_POLE, 0, 19), (LEFT_POLE, 0, 24)):
@@ -825,7 +803,7 @@ def build_collision():
     return c
 
 
-FORMATS = {name: (CI8, False) for name in ("scoreboard", "crowd0", "crowd1", "crowd2", "fans", "foam_drip", "bunting", "awning", "pianta_face", "mug_face",
+FORMATS = {name: (CI8, False) for name in ("scoreboard", "crowd0", "crowd1", "crowd2", "fans", "foam_drip", "bunting", "awning",
                                            "keg_head", "bulb", "glass", "sail_yellow", "sail_orange", "grass_edge", "palm_leaf",
                                            "chalk", "plate", "hills")}
 MIPMAPS = ("grass", "floor", "beer", "sand", "paving", "barrel_wall", "thatch", "timber", "monster", "waves")
@@ -854,6 +832,17 @@ def rowdy_path():
     return [(path[0][0] + 3.0, path[0][1] - 3.5), path[1], path[2]]
 
 
+def rowdy_seats():
+    """Where the rowdy Piantas stand in the first and the third row, (x, y, z)."""
+    path = rowdy_path()
+    seats = []
+    for i, p in enumerate(resample([np.add(path[0], (-1.6, 1.2)), path[1], np.add(path[2], (1.6, -0.6))], 6.0)):
+        row = 2 if i % 2 else 0
+        out = np.array(p) / np.linalg.norm(p) * (1.0 + 2.2 * row)
+        seats.append((p[0] + out[0], 3.4 + 1.6 * row, p[1] + out[1]))
+    return seats
+
+
 def build(game):
     b = Builder(sun=(0.5, 1.0, -0.62))
     foul = FOUL[1:-1]
@@ -875,8 +864,12 @@ def build(game):
     build_walls(b)
     ends, y = build_stands(b)
     build_landmarks(b, ends, y)
-    build_rowdies(b)
+    build_rowdies(b, Character(game.file("pianta_blue/model_lod")))
     lay_ground(b.parts)
     images = textures(game)
+    for number in range(3):
+        images[f"pianta{number}"] = game("pianta_blue/model_lod", number)
+    for color in PIANTA_SKINS[1:]:
+        images[f"pianta0_{color}"] = game(f"pianta_{color}/model_lod", 0)
     images["white"] = Image.new("RGBA", (8, 8), (255, 255, 255, 255))
     return b, {name: (img, *FORMATS.get(name, (CMPR, name in MIPMAPS))) for name, img in images.items()}

@@ -1,4 +1,4 @@
-"""Reads the original stadium files out of ZZZZ.dat, for the pictures the new parks share with them."""
+"""Reads stadium files and characters' models out of ZZZZ.dat, for what the new parks share with the game."""
 
 import os
 import re
@@ -43,20 +43,21 @@ def decompress(data, size, length_bits, repeat_bits):
 
 
 class GameFiles:
-    def __init__(self, path, start=0):
-        """path: ZZZZ.dat, or a part of it that begins at start."""
-        self.path, self.start, self.files = path, start, {}
+    def __init__(self, pieces):
+        """pieces: (path, start) of ZZZZ.dat with start 0, or of parts of it that begin at start."""
+        self.pieces, self.files = pieces, {}
         self.entries = {}
         for line in open(ASSETS):
-            m = re.match(r"stadium/(\w+)\.dat (\w+) (\w+) (\w+) (\d+) (\d+)", line)
+            m = re.match(r"(?:stadium/|char/(?=\w+/model))([\w/]+)\.dat (\w+) (\w+) (\w+) (\d+) (\d+)", line)
             if m:
                 self.entries[m[1]] = [int(v, 0) for v in m.groups()[1:]]
 
     def file(self, name):
         if name not in self.files:
             offset, packed, size, length_bits, repeat_bits = self.entries[name]
-            with open(self.path, "rb") as f:
-                f.seek(offset - self.start)
+            path, start = next((p, s) for p, s in self.pieces if s <= offset and offset + packed <= s + os.path.getsize(p))
+            with open(path, "rb") as f:
+                f.seek(offset - start)
                 self.files[name] = decompress(f.read(packed), size & 0xFFFFFF, length_bits, repeat_bits)
         return self.files[name]
 
@@ -66,9 +67,9 @@ class GameFiles:
         return data[start:end or len(data)]
 
     def __call__(self, name, number):
-        """One texture of a stadium as a picture."""
+        """One texture of a stadium or a character as a picture."""
         data = self.file(name)
-        base = struct.unpack_from(">I", data, 0x14)[0]
+        base = struct.unpack_from(">I", data, 0 if "/" in name else 0x14)[0]
         at = base + 4 + 32 * number
         pixels, tlut, h, w = struct.unpack_from(">IIHH", data, at)
         fmt, entries, tlut_format = struct.unpack_from(">BHB", data, at + 23)
