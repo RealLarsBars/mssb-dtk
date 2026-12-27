@@ -1,6 +1,7 @@
 """The Pianta Pinthouse's own textures, drawn in code. Nothing here comes from the game."""
 
 import math
+import os
 from pathlib import Path
 
 import numpy as np
@@ -339,44 +340,18 @@ def cut_out(img, width):
     return out
 
 
-def brew(x, y, color, topping, foam=CREAM):
-    """One of the drinks on tap: a mug with something of its own on the foam."""
-    img, d = canvas(256, 256)
-    mug(d, x, y + 5, 30, color)
-    left, top = x - 30 * 0.4, y + 1
-    if foam != CREAM:
-        for px, py, r in ((0, 0, 5), (6, -3, 6), (13, -2, 6), (20, 0, 5), (4, 5, 4), (17, 6, 4)):
-            ellipse(d, left + px, top + py, r, r, foam)
-    if topping == "shell":
-        shell(d, x - 2, y - 9, 21)
-    elif topping == "flower":
-        flower(d, x - 2, y - 9, 21)
-    elif topping == "bunny":
-        for side in (-1, 1):
-            ellipse(d, x - 2 + side * 5, y - 15, 2.6, 7.5, (255, 255, 255, 255), 1.3)
-            ellipse(d, x - 2 + side * 5, y - 14, 1.1, 5, (255, 160, 180, 255))
-        ellipse(d, x - 2, y - 5, 11, 8, (255, 255, 255, 255), 1.3)
-        for side in (-1, 1):
-            ellipse(d, x - 2 + side * 4.5, y - 6, 1.6, 2.4, (200, 30, 50, 255))
-    elif topping == "bump":
-        ellipse(d, x - 2, y - 5, 10, 6, (70, 120, 220, 255), 1.3)
-        ellipse(d, x - 2, y - 11, 6.5, 7, (255, 120, 130, 255), 1.3)
-        ellipse(d, x - 4, y - 14, 2, 2.2, (255, 220, 220, 255))
-    elif topping == "bubbles":
-        for px, py, r in ((-7, -7, 4), (4, -10, 5.5), (-3, -17, 2.8), (9, -17, 2)):
-            ellipse(d, x + px, y + py, r, r, foam, 1.2)
-            ellipse(d, x + px - r * 0.3, y + py - r * 0.3, r * 0.3, r * 0.3, (255, 255, 255, 255))
+def brew(name, color, icons):
+    """The picture of one of the drinks: from the folder with the icons of the Paper Mario games, or else a plain mug."""
+    path = os.path.join(icons or "", f"{name}.png")
+    if icons and os.path.exists(path):
+        return Image.open(path).convert("RGBA")
+    img, d = canvas(80, 80)
+    mug(d, 40, 45, 30, color)
     return cut_out(img, 2.6)
 
 
-def coin(d, x, y, r):
-    ellipse(d, x, y, r * 0.86, r, (255, 200, 30, 255), 1.6)
-    ellipse(d, x, y, r * 0.62, r * 0.76, (255, 232, 110, 255))
-    ellipse(d, x, y, r * 0.2, r * 0.5, (206, 130, 10, 255))
-
-
-def beer_menu():
-    """What is on tap: brews named after food and drinks from the Paper Mario games, with their price in coins."""
+def beer_menu(icons):
+    """What is on tap: food and drinks from the Paper Mario games."""
     img, d = board(256, 256, (250, 226, 170, 255), 14)
     s = SCALE
     for y in range(24, 240, 9):
@@ -388,19 +363,16 @@ def beer_menu():
     r.rounded_rectangle([v * s for v in (36, 17, 220, 50)], 5 * s, fill=RED)
     img.alpha_composite(cut_out(ribbon, 2.6))
     lettering(img, 128, 34, "ON TAP", 35, tilt=5, hop=0.04, line=2.6, rim=1.6)
-    rows = (("KOOPA TEA", (120, 200, 70, 255), "shell", CREAM, 5, (24, 128, 52)), ("FIRE POP", (255, 104, 30, 255), "flower", CREAM, 8, (214, 44, 20)),
-            ("SNOW BUNNY", (150, 214, 246, 255), "bunny", CREAM, 10, (30, 112, 196)), ("WHACKA ALE", (74, 128, 226, 255), "bump", CREAM, 64, (44, 62, 170)),
-            ("MISTAKE", (120, 62, 150, 255), "bubbles", (150, 190, 60, 255), 1, (112, 40, 140)))
-    for i, (name, color, topping, foam, price, ink) in enumerate(rows):
-        y = 76 + i * 37
-        drink = brew(128, 128, color, topping, foam).resize((230 * s,) * 2, Image.LANCZOS)
-        img.paste(drink, ((40 - 115) * s, (y - 115) * s), drink)
-        size = 18.5
-        length = sum(font(size).getlength(c) / s - size * 0.01 if c != " " else size * 0.32 for c in name)
-        lettering(img, 64 + length / 2, y + 2, name, size, ((*ink, 255),), 3, 0.03, 0, 2.2)
-        coin(ImageDraw.Draw(img), 209, y + 2, 7)
-        text = str(price)
-        ImageDraw.Draw(img).text((218 * s, (y + 2) * s), text, font=font(14 if len(text) < 2 else 12), fill=INK, anchor="lm")
+    rows = (("Koopa Tea", (96, 160, 110, 255), (24, 112, 60)), ("Fire Pop", (255, 104, 30, 255), (200, 40, 24)),
+            ("Honey Syrup", (240, 190, 30, 255), (190, 110, 6)), ("Tasty Tonic", (74, 150, 226, 255), (24, 92, 180)),
+            ("Whacka Bump", (250, 200, 90, 255), (150, 84, 20)))
+    for i, (name, color, ink) in enumerate(rows):
+        y, width = 76 + i * 37, 35
+        drink = brew(name, color, icons).resize((width * s,) * 2, Image.BICUBIC)
+        img.alpha_composite(drink, (22 * s, int((y - width / 2) * s)))
+        size = 21
+        length = sum(font(size).getlength(c) / s - size * 0.01 if c != " " else size * 0.32 for c in name.upper())
+        lettering(img, 64 + length / 2, y + 2, name.upper(), size, ((*ink, 255),), 3, 0.03, 0, 2.2)
     return shrink(img)
 
 
@@ -634,6 +606,149 @@ def awning():
     return Image.fromarray(out)
 
 
+def foam_line():
+    """The lines on the field: foam poured in a long strip, with bubbles and a thin edge of beer."""
+    img, d = canvas(128, 32)
+    rng = np.random.default_rng(17)
+    puffs = [(x, 16 + side * 5.5 + rng.uniform(-1, 1), rng.uniform(5.2, 7.6)) for x in range(0, 128, 8) for side in (-1, 1)]
+    for grow, color in ((1.6, (214, 132, 30, 255)), (0, (255, 252, 240, 255))):
+        d.rectangle((0, (8 - grow) * SCALE, 128 * SCALE, (24 + grow) * SCALE), fill=color)
+        for x, y, r in puffs:
+            for turn in (-128, 0, 128):
+                ellipse(d, x + turn, y, r + grow, r + grow, color)
+    for x, y, r in puffs[::3]:
+        ellipse(d, x, 16 + (y - 16) * 0.7, r * 0.34, r * 0.3, (250, 226, 170, 255))
+        ellipse(d, x - 0.6, 15.4 + (y - 16) * 0.7, r * 0.2, r * 0.17, (255, 255, 255, 255))
+    out = np.asarray(shrink(img)).copy()
+    out[out[..., 3] < 8, :3] = (214, 132, 30)
+    return Image.fromarray(out)
+
+
+def stalls():
+    """The food stands on the walkway behind the lower rows, open and lit."""
+    img, d = canvas(256, 128, (96, 48, 26, 255))
+    s = SCALE
+
+    def rect(x0, y0, x1, y1, color, r=0):
+        d.rounded_rectangle([v * s for v in (x0, y0, x1, y1)], r * s, fill=color)
+    signs = (("BEER", RED), ("PRETZELS", BLUE), ("HOT DOGS", GREEN))
+    for i, (name, color) in enumerate(signs):
+        x = i * 256 / 3
+        rect(x + 3, 22, x + 82, 128, INK, 3)
+        rect(x + 6, 58, x + 79, 126, (255, 206, 104, 255), 2)
+        ellipse(d, x + 42, 82, 26, 14, (255, 240, 176, 255))
+        for k in range(3):  # shelves
+            rect(x + 8, 84 + k * 14, x + 77, 87 + k * 14, (150, 78, 34, 255))
+            for n in range(6):
+                hue = (RED, YELLOW, (255, 250, 230, 255), GREEN, BLUE, (240, 140, 40, 255))[(n + k + i) % 6]
+                rect(x + 11 + n * 11, 76 + k * 14, x + 18 + n * 11, 84 + k * 14, hue, 2)
+        for n in range(6):  # the awning
+            stripe = color if n % 2 == 0 else CREAM
+            d.polygon([(v * s, w * s) for v, w in ((x + 8 + n * 11.5, 26), (x + 19.5 + n * 11.5, 26), (x + 16.5 + n * 13, 38), (x + 3.5 + n * 13, 38))], fill=stripe)
+            ellipse(d, x + 10 + n * 13, 38, 6.5, 6, stripe)
+        rect(x + 4, 42, x + 81, 68, INK, 5)
+        rect(x + 6, 44, x + 79, 66, color, 4)
+        lettering(img, x + 42.5, 55, name, 26 if len(name) < 5 else 13, (CREAM,), 0, 0, 1.6)
+    return shrink(img)
+
+
+def suites():
+    """The windows of the press box."""
+    img, d = canvas(128, 64, (150, 72, 28, 255))
+    s = SCALE
+    for x in (0, 64):
+        d.rounded_rectangle([v * s for v in (x + 4, 7, x + 60, 57)], 5 * s, fill=INK)
+        d.rounded_rectangle([v * s for v in (x + 6, 9, x + 58, 55)], 4 * s, fill=(255, 216, 128, 255))
+        d.polygon([(v * s, w * s) for v, w in ((x + 8, 9), (x + 26, 9), (x + 10, 55), (x + 6, 55), (x + 6, 14))], fill=(255, 244, 200, 255))
+        for k in (18, 44) if x == 0 else (30,):  # who talks about the game in there
+            shade = (150, 92, 44, 255)
+            ellipse(d, x + k, 42, 7, 9, shade)
+            d.polygon([(v * s, w * s) for v, w in ((x + k - 6, 43), (x + k + 6, 43), (x + k + 10, 55), (x + k - 10, 55))], fill=shade)
+            for side in (-1, 1):
+                ellipse(d, x + k + side * 5, 30, 5, 2.6, shade)
+    return shrink(img)
+
+
+def dugout():
+    """A bench in the shade, with bats, helmets and a keg to drink from."""
+    img, d = canvas(256, 64, (70, 40, 26, 255))
+    s = SCALE
+
+    def rect(x0, y0, x1, y1, color, r=0):
+        d.rounded_rectangle([v * s for v in (x0, y0, x1, y1)], r * s, fill=color)
+    for x in range(0, 256, 16):
+        rect(x, 0, x + 15, 64, (88, 50, 30, 255) if x % 32 else (78, 44, 27, 255))
+    rect(0, 0, 256, 9, (40, 22, 16, 255))
+    rect(0, 58, 256, 64, (120, 76, 44, 255))
+    rect(20, 41, 176, 46, (224, 146, 62, 255), 1)
+    rect(20, 46, 176, 48, INK)
+    for x in (30, 98, 166):
+        rect(x, 46, x + 5, 59, (150, 84, 36, 255))
+    rect(24, 15, 150, 18, (190, 116, 50, 255))
+    for i, x in enumerate(range(34, 148, 17)):  # helmets on hooks
+        hue = (RED, BLUE, YELLOW, GREEN)[i % 4]
+        ellipse(d, x, 24, 6, 5.4, hue, 1)
+        rect(x, 25, x + 9, 27.5, hue, 1)
+    for i in range(6):  # bats in a rack
+        x = 186 + i * 5
+        d.polygon([(v * s, w * s) for v, w in ((x - 1, 56), (x + 1, 56), (x + 2.2, 24), (x - 2.2, 24))], fill=(238, 180, 96, 255))
+        ellipse(d, x, 24, 2.2, 2.4, (238, 180, 96, 255))
+    rect(182, 44, 216, 47, (190, 116, 50, 255))
+    rect(224, 28, 250, 58, INK, 5)
+    rect(226, 30, 248, 57, (226, 140, 60, 255), 4)
+    for y in (35, 50):
+        rect(225, y, 249, y + 3, YELLOW)
+    mug(d, 237, 45, 12)
+    return shrink(img)
+
+
+def ads():
+    """The signs along the foul lines."""
+    img, d = canvas(512, 64)
+    s = SCALE
+    boards = (("KOOPA TEA", (30, 140, 62), shell), ("WHACKA ALE", (44, 74, 190), None), ("LAKITU TOURS", (70, 166, 226), None), ("FIRE POP", (222, 62, 30), flower))
+    for i, (name, color, picture) in enumerate(boards):
+        x = i * 128
+        d.rectangle([v * s for v in (x, 0, x + 128, 64)], fill=INK)
+        d.rounded_rectangle([v * s for v in (x + 2, 6, x + 126, 60)], 5 * s, fill=(*color, 255))
+        for k in range(-1, 5):
+            light = tuple(min(255, int(v * 1.12) + 8) for v in color)
+            d.polygon([(min(max(v, x + 3), x + 125) * s, w * s) for v, w in ((x + k * 32, 59), (x + k * 32 + 16, 59), (x + k * 32 + 40, 7), (x + k * 32 + 24, 7))], fill=(*light, 255))
+        first, _, second = name.partition(" ")
+        lettering(img, x + 78, 21, first, 24 if len(first) < 6 else 20, (CREAM,), 3, 0.03, 2)
+        lettering(img, x + 78, 45, second, 24 if len(second) < 5 else 19, (YELLOW,), 3, 0.03, 2)
+        if picture:
+            picture(d, x + 25, 33, 32)
+        elif i == 1:
+            mug(d, x + 26, 36, 38, (90, 140, 236, 255))
+        else:  # a cloud
+            for px, py, r in ((-10, 4, 9), (0, -2, 12), (11, 4, 9), (0, 8, 9)):
+                ellipse(d, x + 25 + px, 32 + py, r + 1.5, r + 1.5, INK)
+            for px, py, r in ((-10, 4, 9), (0, -2, 12), (11, 4, 9), (0, 8, 9)):
+                ellipse(d, x + 25 + px, 32 + py, r, r, (255, 255, 255, 255))
+        d.rectangle([v * s for v in (x, 0, x + 128, 4)], fill=(246, 190, 62, 255))
+    return shrink(img)
+
+
+def flag():
+    """A pennant with a mug."""
+    img, d = canvas(64, 32, (*RED[:3], 255))
+    s = SCALE
+    d.rectangle([v * s for v in (0, 0, 64, 5)], fill=YELLOW)
+    d.rectangle([v * s for v in (0, 27, 64, 32)], fill=YELLOW)
+    mug(d, 31, 18, 21)
+    return shrink(img)
+
+
+def lamps():
+    img, d = canvas(32, 32, (70, 76, 90, 255))
+    for x in (8, 24):
+        for y in (8, 24):
+            ellipse(d, x, y, 6.2, 6.2, (255, 238, 170, 255), 1.4)
+            ellipse(d, x, y, 4, 4, (255, 255, 246, 255))
+    return shrink(img)
+
+
 def spots(color):
     """The cap of a mushroom, from its edge up to its middle."""
     img, d = canvas(128, 64, color)
@@ -723,14 +838,15 @@ def sail(color):
     return Image.fromarray(out)
 
 
-def own_textures():
+def own_textures(icons=None):
     return {
         "barrel_wall": barrel_wall(), "foam": foam(), "foam_drip": foam_drip(), "monster": monster(),
-        "scoreboard": scoreboard(), "beer_menu": beer_menu(), "coaster": coaster(), "bottle_cap": bottle_cap(), "floor": floor(), "lid": lid(), "sign": sign(),
+        "scoreboard": scoreboard(), "beer_menu": beer_menu(icons), "coaster": coaster(), "bottle_cap": bottle_cap(), "floor": floor(), "lid": lid(), "sign": sign(),
         "timber": timber(), "thatch": thatch(), "beer": beer(), "glass": glass(), "keg_head": keg_head(),
         "bunting": bunting(), "brass": metal((226, 172, 62)), "steel": metal((176, 180, 190)),
         "red": paint((232, 40, 36)), "green": paint((38, 176, 62)), "blue": paint((34, 112, 226)), "yellow": paint((255, 204, 24)),
         "hills": hills(),
+        "stalls": stalls(), "suites": suites(), "dugout": dugout(), "ads": ads(), "flag": flag(), "lamps": lamps(), "foam_line": foam_line(),
         "awning": awning(), "cap_red": spots(RED), "cap_green": spots(GREEN), "cap_blue": spots(BLUE), "cap_yellow": spots(YELLOW),
         "pipe": metal((52, 196, 70)), "bulb": bulb(), "grass_edge": grass_edge(),
         "sail_yellow": sail((248, 196, 56, 255)), "sail_orange": sail((240, 128, 44, 255)),

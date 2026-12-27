@@ -2,6 +2,7 @@
 
 A character's file holds its textures, its bones, its geometry and the lists that say which bones move each point."""
 
+import heapq
 import struct
 
 import numpy as np
@@ -19,6 +20,42 @@ def turn_to(start, end):
     return np.eye(3) + k + k @ k / (1 + c)
 
 
+def rotation(x, y, z, w):
+    return np.array(((1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)),
+                     (2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)),
+                     (2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y))))
+
+
+class Track:
+    """How one bone turns and moves during an animation."""
+
+    def __init__(self, data, at):
+        _, keys, count, self.bone, quant, kind, _, _ = struct.unpack_from(">fIHHBBBB", data, at)
+        size = 4 if quant >> 4 == 4 else 2 if quant >> 4 > 1 else 1
+        self.keys = []
+        for i in range(count):
+            time, at = struct.unpack_from(">fI", data, keys + 12 * i)
+            at += (3 * size if kind & 2 else 0) + (4 * size if kind & 0x20 else 0)  # the size of the bone comes first
+            turn = np.array(struct.unpack_from(">4h", data, at), float)
+            move = np.array(struct.unpack_from(">3h", data, at + 8)) / (1 << (quant & 15)) if kind & 1 else None
+            self.keys.append((time, turn / np.linalg.norm(turn), move))
+
+    def at(self, time):
+        i = max(0, min(len(self.keys) - 2, sum(key[0] <= time for key in self.keys) - 1))
+        (start, a, p), (end, b, q) = self.keys[i], self.keys[min(i + 1, len(self.keys) - 1)]
+        share = min(1.0, max(0.0, (time - start) / (end - start))) if end > start else 0.0
+        turn = a * (1 - share) + (b if a @ b >= 0 else -b) * share
+        return turn / np.linalg.norm(turn), None if p is None else p * (1 - share) + q * share
+
+
+def read_animation(data, number):
+    """bone id -> Track. The numbers are those of CHARACTER_ANIM."""
+    animations = struct.unpack_from(">I", data, 4)[0]
+    _, tracks, count = struct.unpack_from(">IIH", data, animations + 12 * number)
+    found = [Track(data, tracks + 16 * i) for i in range(count)]
+    return {track.bone: track for track in found}
+
+
 class Character:
     """Points are in the game's way: y down, looking toward -z. Bones go by the ids that all characters share."""
 
@@ -26,6 +63,7 @@ class Character:
         self.data = data
         self.textures, bones, geometry, skin = struct.unpack_from(">4I", data)
         self.joints, self.parents = {}, {}  # bone id -> where it is, and the id of the bone it hangs on
+        self.places = {}  # bone id -> its place and rotation as a matrix, first of all bones together, then from its parent
         self.order = []
         self._read_bones(bones, 0x20, None, np.eye(4))
         self._read_points(geometry)
@@ -40,12 +78,11 @@ class Character:
                 kind = data[base + control]
                 x, y, z, w = struct.unpack_from(">4f", data, base + control + 16)
                 if kind & 4:
-                    place[:3, :3] = ((1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)),
-                                     (2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)),
-                                     (2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)))
+                    place[:3, :3] = rotation(x, y, z, w)
                 if kind & 8:
                     place[:3, 3] = struct.unpack_from(">3f", data, base + control + 32)
-            place = above @ place
+            alone, place = place, above @ place
+            self.places[bone] = place, alone
             self.order.append(bone)
             self.joints[bone], self.parents[bone] = place[:3, 3], parent
             if child:
@@ -128,16 +165,115 @@ class Character:
             for k, point in enumerate(np.frombuffer(data, ">u2", count, skin + points)):
                 self.weights[point, bone] += data[skin + share + k] / 256
 
+    def simplify(self, count):
+        """Leaves about so many triangles, for those who are only seen from far away. Points move onto a neighbor one
+        by one, first those that change the shape the least. The seams of the pictures stay as they are."""
+        places, same = np.unique(np.round(self.points, 5), axis=0, return_inverse=True)
+        same = same.ravel()
+        shapes = [[texture, [int(same[c]) for c in corners], list(uvs), list(corners)] for texture, corners, uvs in self.triangles]
+        shapes = [t for t in shapes if len(set(t[1])) == 3]
+        around = [set() for _ in places]
+        errors = np.zeros((len(places), 4, 4))
+
+        def plane(corners):
+            a, b, c = places[corners]
+            n = np.cross(b - a, c - a)
+            size = np.linalg.norm(n)
+            return (n / size if size else n), a, size
+        for i, (_, corners, _, _) in enumerate(shapes):
+            n, a, size = plane(corners)
+            q = np.append(n, -n @ a)
+            for c in corners:
+                around[c].add(i)
+                errors[c] += np.outer(q, q) * size
+        # Leaves and skirts end somewhere: a plane that stands up on each edge without a neighbor keeps it in place.
+        for i, (_, corners, _, _) in enumerate(shapes):
+            for a, b in zip(corners, corners[1:] + corners[:1]):
+                if len(around[a] & around[b]) == 1:
+                    side = places[b] - places[a]
+                    n = np.cross(plane(corners)[0], side)
+                    n /= max(np.linalg.norm(n), 1e-9)
+                    q = np.append(n, -n @ places[a])
+                    for c in (a, b):
+                        errors[c] += np.outer(q, q) * (side @ side) * 3
+
+        def move(start, end):
+            """What it costs to move a point onto another one, and the corners that takes, or None."""
+            shared = around[start] & around[end]
+            if not shared or len(shared) > 2:
+                return None
+            to = {}
+            for i in shared:
+                texture, corners, uvs, points = shapes[i]
+                a, b = corners.index(start), corners.index(end)
+                to[texture, uvs[a]] = uvs[b], points[b]
+            for i in around[start] - shared:
+                texture, corners, uvs, _ = shapes[i]
+                if (texture, uvs[corners.index(start)]) not in to:
+                    return None
+                before, _, _ = plane(corners)
+                after, _, size = plane([end if c == start else c for c in corners])
+                if size < 1e-9 or before @ after < 0.3:
+                    return None
+            q = np.append(places[end], 1)
+            return q @ (errors[start] + errors[end]) @ q + 1e-7 * np.linalg.norm(places[start] - places[end]), to
+        alive = set(range(len(shapes)))
+        queue = []
+
+        def look(point):
+            for end in {c for i in around[point] for c in shapes[i][1]} - {point}:
+                for pair in ((point, end), (end, point)):
+                    found = move(*pair)
+                    if found:
+                        heapq.heappush(queue, (found[0], *pair))
+        for point in range(len(places)):
+            look(point)
+        while len(alive) > count and queue:
+            cost, start, end = heapq.heappop(queue)
+            found = move(start, end)
+            if not found:
+                continue
+            if found[0] > cost * 1.001 + 1e-9:
+                heapq.heappush(queue, (found[0], start, end))
+                continue
+            for i in list(around[start]):
+                texture, corners, uvs, points = shapes[i]
+                if end in corners:
+                    alive.discard(i)
+                    for c in corners:
+                        around[c].discard(i)
+                    continue
+                k = corners.index(start)
+                uvs[k], points[k] = found[1][texture, uvs[k]]
+                corners[k] = end
+                around[end].add(i)
+            around[start] = set()
+            errors[end] += errors[start]
+            look(end)
+        self.triangles = [(shapes[i][0], shapes[i][3], shapes[i][2]) for i in sorted(alive)]
+
     def share(self, bones):
         """How much of each point goes with these bones."""
         return self.weights[:, [self.order.index(b) for b in bones]].sum(1)
 
-    def pose(self, turns):
-        """The points and normals with some joints turned. turns: bone id -> rotation from the pose of the model,
-        for that bone and what hangs on it."""
-        turned, moved = {}, {}  # each bone's rotation, and where its joint has gone
-        points, normals = np.zeros_like(self.points), np.zeros_like(self.normals)
-        for i, bone in enumerate(self.order):
+    def move(self, tracks, time):
+        """What an animation does to each bone at some time, as matrices from the pose of the model."""
+        whole = {}
+        for bone in self.order:
+            place = self.places[bone][1].copy()
+            if bone in tracks:
+                turn, move = tracks[bone].at(time)
+                place[:3, :3] = rotation(*turn)
+                if move is not None:
+                    place[:3, 3] = move
+            whole[bone] = place if self.parents[bone] is None else whole[self.parents[bone]] @ place
+        return {bone: place @ np.linalg.inv(self.places[bone][0]) for bone, place in whole.items()}
+
+    def turn(self, turns):
+        """What turning some joints does to each bone: its rotation, and where its joint has gone. turns: bone id ->
+        rotation from the pose of the model, for that bone and what hangs on it."""
+        turned, moved = {}, {}
+        for bone in self.order:
             parent = self.parents[bone]
             if parent is None:
                 before, moved[bone] = np.eye(3), self.joints[bone]
@@ -145,6 +281,13 @@ class Character:
                 before = turned[parent]
                 moved[bone] = moved[parent] + before @ (self.joints[bone] - self.joints[parent])
             turned[bone] = turns.get(bone, before)
+        return turned, moved
+
+    def pose(self, turns):
+        """The points and normals with some joints turned as for turn(), and where the joints have gone."""
+        turned, moved = self.turn(turns)
+        points, normals = np.zeros_like(self.points), np.zeros_like(self.normals)
+        for i, bone in enumerate(self.order):
             share = self.weights[:, i:i + 1]
             points += share * ((self.points - self.joints[bone]) @ turned[bone].T + moved[bone])
             normals += share * (self.normals @ turned[bone].T)

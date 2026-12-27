@@ -7,6 +7,8 @@ import struct
 import numpy as np
 from PIL import Image
 
+from rig import LIVE_BITS
+
 HEADER_SIZE = 0x40
 CI8, CMPR = 9, 14
 RGB565, RGB5A3 = 1, 2
@@ -165,7 +167,7 @@ def write_textures(images, together=0):
 # Models
 
 def write_layout(part, texture_ids):
-    """One model, and where its middle is."""
+    """One model, where its middle is, and its points as they were built."""
     vertices = [v for group in part.groups.values() for v in group]
     if part.turning:
         vertices = [((x + turn, y, z + turn), None, None) for (x, y, z), _, _ in vertices for turn in (-part.turning, part.turning)]
@@ -177,7 +179,7 @@ def write_layout(part, texture_ids):
 
     def index(table, key):
         return tables[table].setdefault(key, len(tables[table]))
-    lists = []
+    lists, built = [], {}
     for (tex, wrap_s, wrap_t), group in part.groups.items():
         corners = []
         places = [tuple(int(round((v - m) * (1 << frac))) for v, m in zip((p[0], -p[1], p[2]), middle)) for p, _, _ in group]
@@ -191,6 +193,7 @@ def write_layout(part, texture_ids):
                     for v in four:
                         index(0, (tex, *v))
                 q = (tex, *q)
+            built.setdefault(q, group[i][0])
             corners.append((index(0, q), index(1, c), index(2, (round(float(uv[0]), 5), round(float(uv[1]), 5)))))
         quads, triangles, i = [], [], 0
         while i < len(corners):
@@ -260,7 +263,7 @@ def write_layout(part, texture_ids):
     align(out)
     box = [v for r in reach for v in (-r - 0.01, r + 0.01)]
     struct.pack_into(">5IBBHI6f", out, 0, pos_at, col_at, tex_at, 0, display_at, 1, 0xFF, 0, 0, *box)
-    return bytes(out), middle
+    return bytes(out), middle, [built.get(p) for p in tables[0]]
 
 
 def borrow_layout(geometry, source, at, textures):
@@ -290,16 +293,34 @@ def borrow_layout(geometry, source, at, textures):
 
 def write_models(parts, texture_ids):
     """A layout with one bone for each place where a model stands, and the palette with the models."""
-    layouts = [(None, np.zeros(3)) if p.like else write_layout(p, texture_ids) for p in parts]
+    layouts = [(None, np.zeros(3), []) if p.like else write_layout(p, texture_ids) for p in parts]
+    number = {part.name: i for i, part in enumerate(parts)}
     geometry = bytearray(0x14 + 8 * len(parts))
     struct.pack_into(">5I", geometry, 0, 0x005BBC61, 0, 0, len(parts), 0x14)
-    for i, (part, (data, _)) in enumerate(zip(parts, layouts)):
+    # A part with a rig draws the points that the game writes into the rig's data.
+    rig_at, live, corners = 0, {}, []
+    for part in parts:
+        if part.rig and not part.like:
+            points = layouts[number[part.name]][2]
+            live[part.name] = len(corners), len(points)
+            corners += points
+    if corners:
+        rig_at = align(geometry)
+        data, live_at = next(p.rig for p in parts if p.rig).write(corners)
+        geometry += data
+        live_at += rig_at
+    for i, (part, (data, _, _)) in enumerate(zip(parts, layouts)):
         at = align(geometry)
         if part.like:
-            source = next(k for k, p in enumerate(parts) if p.name == part.like)
+            source = number[part.like]
             assert source < i
             data = borrow_layout(geometry, struct.unpack_from(">I", geometry, 0x14 + 8 * source)[0], at,
                                  {texture_ids[a]: texture_ids[b] for a, b in part.swap.items()})
+        if part.rig:
+            data = bytearray(data)
+            first, count = live[part.like or part.name]
+            struct.pack_into(">IHBB", data, struct.unpack_from(">I", data)[0], (live_at + 6 * first - at) & 0xFFFFFFFF, count, 3 << 4 | LIVE_BITS, 3)
+            struct.pack_into(">6f", data, 0x1C, *(-6.0, 6.0) * 3)
         geometry += data
         struct.pack_into(">I", geometry, 0x14 + 8 * i, at)
     for i, part in enumerate(parts):
@@ -307,20 +328,24 @@ def write_models(parts, texture_ids):
         geometry += part.name.encode() + b"\0"
     align(geometry)
 
-    places = [(i, np.array(p, float) * (1, -1, 1)) for i, part in enumerate(parts) for p in part.copies]
-    places = [(i, middle) for i, (part, (_, middle)) in enumerate(zip(parts, layouts)) if not part.copies] + places
+    places = [(i, middle, part.scale, 0.0) for i, (part, (_, middle, _)) in enumerate(zip(parts, layouts)) if not part.copies]
+    for i, part in enumerate(parts):
+        for x, y, z, *more in part.copies:
+            scale, turn = (*more, 1.0, 0.0)[:2] if len(more) != 1 else (more[0], 0.0)
+            places.append((i, (x, -y, z), part.scale * scale, turn))
     bones = len(places)
     controls = 0x20 + 28 * bones
     layout = bytearray(controls + 0x34 * bones)
     struct.pack_into(">IHHIIIHHII", layout, 0, 0x007B7960, 0, bones, 0, 0x20, 0, 0xFFFF, 0, 0, 0)
-    for i, (model, place) in enumerate(places):
+    for i, (model, place, scale, turn) in enumerate(places):
         at = controls + 0x34 * i
         # The bones are a plain list of siblings: previous, next, parent, children.
         links = (0x20 + 28 * (i - 1) if i else 0, 0x20 + 28 * (i + 1) if i + 1 < bones else 0, 0, 0)
         struct.pack_into(">I4IHHBBH", layout, 0x20 + 28 * i, at, *links, model, i, 1, 0, 8 if parts[model].shadow else 0)
-        struct.pack_into(">B3x3f4f3f", layout, at, 9 if parts[model].scale != 1 else 8, *[parts[model].scale] * 3, 0, 0, 0, 0, *place)
+        struct.pack_into(">B3x3f4f3f", layout, at, 8 | (scale != 1) | 4 * (turn != 0), *[scale] * 3,
+                         0, math.sin(turn / 2), 0, math.cos(turn / 2), *place)
     align(layout)
-    return bytes(layout), bytes(geometry)
+    return bytes(layout), bytes(geometry), rig_at
 
 
 # Collision
@@ -390,13 +415,15 @@ def write_stadium(parts, images, collision, sun_textures, first=(), together=0):
     for part in parts:
         used += [name for name in (*(k[0] for k in part.groups), *part.swap.values()) if name not in used]
     ids = {name: i for i, name in enumerate(used)}
-    layout, geometry = write_models([p for p in parts if not p.sky], ids)
-    sky_layout, sky_geometry = write_models([p for p in parts if p.sky], ids)
+    layout, geometry, rig = write_models([p for p in parts if not p.sky], ids)
+    sky_layout, sky_geometry, _ = write_models([p for p in parts if p.sky], ids)
     blocks = {0x00: layout, 0x04: sky_layout, 0x08: collision.write(), 0x0C: geometry, 0x10: sky_geometry,
               0x14: write_textures([images[n] for n in used], together), 0x28: sun_textures}
     out = bytearray(HEADER_SIZE)
     for at, block in blocks.items():
         struct.pack_into(">I", out, at, align(out))
         out += block
+    if rig:
+        struct.pack_into(">I", out, 0x3C, struct.unpack_from(">I", out, 0x0C)[0] + rig)  # only pinthouse.c reads this
     align(out)
     return bytes(out), ids

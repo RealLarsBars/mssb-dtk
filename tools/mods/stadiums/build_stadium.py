@@ -20,9 +20,10 @@ def main():
     parser.add_argument("park")
     parser.add_argument("out")
     parser.add_argument("zzzz", nargs="+")
+    parser.add_argument("--icons", help="folder with the drinks of the Pinthouse's menu as pictures, such as 'Koopa Tea.png'. Without them they are plain mugs")
     args = parser.parse_args()
     pieces = [(path, int(start or "0", 0)) for path, _, start in (v.partition("@") for v in args.zzzz)]
-    game = GameFiles(pieces)
+    game = GameFiles(pieces, args.icons)
     park = importlib.import_module(args.park)
     builder, images = park.build(game)
     collision = park.build_collision()

@@ -54,11 +54,11 @@
 #define ROWDY_LOOK_AHEAD 180
 
 #define ROWDY_WIND_UP 24 // before they get ready to throw, at least
-#define ROWDY_PITCH 20   // from then until the ball leaves the hand
-#define ROWDY_AIM 14     // of those: the arm goes back, then it comes forward fast
+#define ROWDY_PITCH 29   // from then until the ball leaves the hand
 #define ROWDY_GRAB 6     // the ball goes from where it was caught to the hand
-#define ROWDY_FOLLOW 40  // after the throw, before the way back
+#define ROWDY_FOLLOW 43  // after the throw, before the way back
 #define ROWDY_LEAP 26    // the way back
+#define ROWDY_LANDING 14 // after the catch, until they stand in their row
 #define ROWDY_WAIT 150 // for somebody to get to first base. After that they keep the ball
 #define ROWDY_THROW_SPEED 1.4f // a fielder's best throws are about 1.2
 #define ROWDY_THROW_FRAMES 240
@@ -79,6 +79,7 @@ static const VecXZ rowdyFront[ROWDY_CORNERS] = {
 };
 
 // Those who throw stand among the crowd, two or three of each color: the game's own Piantas, with a right arm that moves.
+// The one who goes for the ball gives way to a "thrower" of the same color, which moves point by point.
 // The giant behind center field is one of them too, only larger.
 // tools/mods/stadiums/pinthouse.py builds them, and has the same sizes.
 #define ROWDY_COLORS 3
@@ -88,16 +89,15 @@ static const VecXZ rowdyFront[ROWDY_CORNERS] = {
 #define ROWDY_ARM 1.05f
 #define TO_DEGREES 57.29578f
 // How far the arm leans forward from straight up, in degrees.
-#define ARM_CATCH 0.0f
-#define ARM_BACK -80.0f
-#define ARM_FORWARD 45.0f // where the ball leaves
-#define ARM_END 125.0f
+#define ARM_CHEER 20.0f
+#define ARM_REST 110.0f
 
 typedef struct _RowdyPianta {
     Control* body;
     Control* arm;
     Vec home; // y up, like the ball's place
     f32 size; // times the size of the rowdy ones
+    u8 color;
 } RowdyPianta;
 
 static const char* const rowdyNames[ROWDY_COLORS][2] = {
@@ -106,16 +106,60 @@ static const char* const rowdyNames[ROWDY_COLORS][2] = {
     { "rowdy_yellow", "rowdy_yellow_arm" },
 };
 
+static const char* const throwerNames[ROWDY_COLORS][2] = {
+    { "thrower_blue", "thrower_blue_arm" },
+    { "thrower_red", "thrower_red_arm" },
+    { "thrower_yellow", "thrower_yellow_arm" },
+};
+
 static const char* const giantNames[2] = { "giant", "giant_arm" };
+static const char* const vendorNames[2] = { "vendor", "vendor_arm" };
+
+// The throwers all draw the same points. tools/mods/stadiums/rig.py writes these: each point goes with one or two bones,
+// and at the times of the keys, in frames, the bones have the places of the game's own animation of a long throw.
+#define RIG_OFFSET 0x3C // in the header of the file
+#define RIG_BONES_MOST 24
+#define RIG_REST_UNIT (1.0f / 4096.0f)
+#define RIG_MOVE_UNIT (1.0f / 2048.0f)
+#define RIG_LIVE_UNIT 4096.0f
+
+typedef struct _ThrowRig {
+    /* 0x00 */ u16 pointCount; // the last one is where the ball is held
+    /* 0x02 */ u16 boneCount;
+    /* 0x04 */ u16 keyCount;
+    /* 0x06 */ u16 _06;
+    // From the start of the rig.
+    /* 0x08 */ u32 points;
+    /* 0x0C */ u32 times;
+    /* 0x10 */ u32 bones; // all of the first key, then all of the next one
+    /* 0x14 */ u32 livePoints;
+} ThrowRig;
+
+typedef struct _RigPoint {
+    s16 place[3];
+    u8 bones[2];
+    u8 share; // of the first bone, out of 255
+    u8 _09;
+} RigPoint;
+
+typedef struct _RigBone {
+    s16 turn[4]; // a quaternion
+    s16 move[3];
+} RigBone;
 
 static RowdyPianta rowdies[ROWDY_MOST];
 static u8 rowdyCount;
 static RowdyPianta giant;
+static RowdyPianta throwers[ROWDY_COLORS];
+static const ThrowRig* throwRig;
+static f32 rigMatrices[RIG_BONES_MOST][3][4];
 static s8 catcher;       // who of them has to do with the ball, or -1
 static s16 catcherTime;  // frames since they set off, or since they have thrown
 static s16 catcherLeap;  // frames that the ball needs to get to them
 static s16 catcherPitch; // frames since they got ready to throw
 static Vec catcherPlace; // where they catch it
+static f32 catcherFloor; // of the row below that
+static Vec throwHand;    // of the thrower, from its place and before it is turned
 static Vec catchPoint;
 static Vec catcherHand;
 
@@ -193,6 +237,7 @@ static const CrowdModel crowdModels[CROWD_MODELS] = { { "crowd_2.3", 2.3f }, { "
 static PositionData* crowdPoints[CROWD_MODELS];
 static s16 crowdHalfX[CROWD_MODELS]; // from a fan's middle to its right side, as it is now
 static s16 crowdHalfZ[CROWD_MODELS];
+static Vec crowdPlaces[CROWD_MODELS]; // of the models
 
 static const u8 fanPoses[FAN_POSES] = { 0, 1, 2, 3, 2, 1 };
 
@@ -246,6 +291,46 @@ static const f32 coasterTurns[COASTER_COUNT] = { COASTER_TURN, -COASTER_TURN };
 static Control* coasters[COASTER_COUNT];
 static f32 coasterAngle;
 
+static int parkTime; // frames since the park was loaded
+
+#define WHEEL_FRAMES 2400 // for a turn
+#define AIRSHIP_FRAMES 7200
+#define AIRSHIP_CIRCLE 150.0f
+#define AIRSHIP_MIDDLE_Z 45.0f
+#define AIRSHIP_HEIGHT 58.0f
+#define FLAGS_MOST 12
+#define BOATS_MOST 6
+#define VENDORS_MOST 3
+#define VENDOR_STEP 0.035f
+#define VENDOR_REST 120
+#define HIDDEN_Y 5000.0f // below the ground, out of every camera's sight
+
+static Control* wheel;
+static Control* airship;
+static Control* flags[FLAGS_MOST];
+static u8 flagCount;
+static Control* boats[BOATS_MOST];
+static Vec boatHomes[BOATS_MOST]; // y down
+static u8 boatCount;
+static RowdyPianta vendors[VENDORS_MOST];
+static u8 vendorCount;
+// Where they turn around. vendor_ways() in pinthouse.py has the same places: two aisles, and the deck on the Monster.
+static const Vec vendorEnds[VENDORS_MOST] = {
+    { -41.36f, 7.2f, 1.66f },
+    { 41.36f, 7.2f, 1.66f },
+    { -58.0f, 11.98f, 61.17f },
+};
+
+// The wave: a part of the crowd that stands up goes around the park.
+#define WAVE_FRAMES 300
+#define WAVE_TURNS 1.5f
+#define WAVE_REST 3600 // between two, when nothing else happens
+#define WAVE_HEIGHT 0.7f
+#define WAVE_EDGE 0.9f // the cosine of half of how wide it is
+#define WAVE_MIDDLE_Z 45.0f
+
+static s16 waveTime; // up to WAVE_FRAMES, or less than 0 while there is none
+
 // The place of a model in the park, or of its next copy. NULL: there are no more.
 static ActorBone* findBone(const char* name, int copy) {
     u8* file = (u8*)hugeAnimStruct.stadiumFileHeader;
@@ -281,26 +366,30 @@ static void turnCoasters(void) {
     }
 }
 
-static f32 wave(int time) {
+// From -1 to 1 and back, once in so many frames.
+static f32 sway(int time, int period) {
     f32 x, y;
 
-    getComponentsFromRad((f32)(time & 63) * (2.0f * 3.14159265f / 64.0f), &x, &y);
+    getComponentsFromRad((f32)(time % period) * (2.0f * 3.14159265f) / (f32)period, &x, &y);
     return y;
 }
 
-// Puts a rowdy Pianta somewhere, looking toward a point. Angle: of the arm. Gives the place of the hand.
-static void poseRowdy(const RowdyPianta* pianta, const Vec* place, f32 lookX, f32 lookZ, f32 angle, Vec* hand) {
+static f32 wave(int time) {
+    return sway(time & 63, 64);
+}
+
+// Puts a rowdy Pianta somewhere, looking toward a point. Angle: of the arm.
+static void poseRowdy(const RowdyPianta* pianta, const Vec* place, f32 lookX, f32 lookZ, f32 angle) {
     f32 x = place->x - lookX;
     f32 z = place->z - lookZ;
     f32 distance = dolsqrtf2(x * x + z * z);
     f32 turn = game_atan2(z, x) * TO_DEGREES;
     f32 side = ROWDY_SHOULDER_SIDE * pianta->size;
     f32 shoulderY = place->y + ROWDY_SHOULDER_HEIGHT * pianta->size;
-    f32 up, forward, shoulderX, shoulderZ;
+    f32 shoulderX, shoulderZ;
 
     x /= distance;
     z /= distance;
-    getComponentsFromRad(angle / TO_DEGREES, &up, &forward);
     shoulderX = place->x + side * z;
     shoulderZ = place->z - side * x;
     // The models' y is down.
@@ -308,31 +397,116 @@ static void poseRowdy(const RowdyPianta* pianta, const Vec* place, f32 lookX, f3
     CTRLSetRotation(pianta->body, 0.0f, turn, 0.0f);
     CTRLSetTranslation(pianta->arm, shoulderX, -shoulderY, shoulderZ);
     CTRLSetRotation(pianta->arm, angle, turn, 0.0f);
-    if (hand != NULL) {
-        hand->x = shoulderX - ROWDY_ARM * forward * x;
-        hand->y = shoulderY + ROWDY_ARM * up;
-        hand->z = shoulderZ - ROWDY_ARM * forward * z;
+}
+
+static void hidePianta(const RowdyPianta* pianta) {
+    CTRLSetTranslation(pianta->body, 0.0f, HIDDEN_Y, 0.0f);
+    CTRLSetTranslation(pianta->arm, 0.0f, HIDDEN_Y, 0.0f);
+}
+
+// Where the rig's bones are at some time of the throw, between the two keys around it.
+static void turnRigBones(f32 time) {
+    const s16* times = (const s16*)((const u8*)throwRig + throwRig->times);
+    const RigBone* from = (const RigBone*)((const u8*)throwRig + throwRig->bones);
+    const RigBone* to;
+    f32 share;
+    int key = 0;
+    int i, k;
+
+    while (key < throwRig->keyCount - 2 && time >= (f32)times[key + 1]) {
+        key++;
+    }
+    share = (time - (f32)times[key]) / (f32)(times[key + 1] - times[key]);
+    if (share > 1.0f) {
+        share = 1.0f;
+    }
+    from += key * throwRig->boneCount;
+    to = from + throwRig->boneCount;
+    for (i = 0; i < throwRig->boneCount; i++, from++, to++) {
+        f32(*m)[4] = rigMatrices[i];
+        f32 q[4];
+        f32 length = 0.0f;
+        f32 x, y, z, w, twice;
+
+        for (k = 0; k < 4; k++) {
+            q[k] = (f32)from->turn[k] + share * (f32)(to->turn[k] - from->turn[k]);
+            length += q[k] * q[k];
+        }
+        twice = 2.0f / length;
+        x = q[0];
+        y = q[1];
+        z = q[2];
+        w = q[3];
+        m[0][0] = 1.0f - twice * (y * y + z * z);
+        m[0][1] = twice * (x * y - z * w);
+        m[0][2] = twice * (x * z + y * w);
+        m[1][0] = twice * (x * y + z * w);
+        m[1][1] = 1.0f - twice * (x * x + z * z);
+        m[1][2] = twice * (y * z - x * w);
+        m[2][0] = twice * (x * z - y * w);
+        m[2][1] = twice * (y * z + x * w);
+        m[2][2] = 1.0f - twice * (x * x + y * y);
+        for (k = 0; k < 3; k++) {
+            m[k][3] = RIG_MOVE_UNIT * ((f32)from->move[k] + share * (f32)(to->move[k] - from->move[k]));
+        }
     }
 }
 
+// Moves the points of the thrower. Also sets throwHand.
+static void moveThrower(f32 time) {
+    const RigPoint* point = (const RigPoint*)((const u8*)throwRig + throwRig->points);
+    s16* live = (s16*)((u8*)throwRig + throwRig->livePoints);
+    f32 place[3];
+    int i, k;
+
+    turnRigBones(time);
+    for (i = 0; i < throwRig->pointCount; i++, point++) {
+        const f32(*a)[4] = rigMatrices[point->bones[0]];
+        const f32(*b)[4] = rigMatrices[point->bones[1]];
+        f32 x = RIG_REST_UNIT * (f32)point->place[0];
+        f32 y = RIG_REST_UNIT * (f32)point->place[1];
+        f32 z = RIG_REST_UNIT * (f32)point->place[2];
+        f32 share = (f32)point->share / 255.0f;
+
+        for (k = 0; k < 3; k++) {
+            place[k] = a[k][0] * x + a[k][1] * y + a[k][2] * z + a[k][3];
+            if (point->share != 255) {
+                place[k] = share * place[k] + (1.0f - share) * (b[k][0] * x + b[k][1] * y + b[k][2] * z + b[k][3]);
+            }
+            *live++ = RIG_LIVE_UNIT * place[k];
+        }
+    }
+    throwHand.x = place[0];
+    throwHand.y = -place[1]; // the models' y is down
+    throwHand.z = place[2];
+    DCStoreRange((u8*)throwRig + throwRig->livePoints, throwRig->pointCount * 3 * sizeof(s16));
+    GXInvalidateVtxCache();
+}
+
+// The one who has to do with the ball: goes there, throws like the Piantas on the field, and goes back.
 static void poseCatcher(void) {
     const RowdyPianta* pianta = &rowdies[catcher];
+    const RowdyPianta* thrower = &throwers[pianta->color];
     const VecXZ* base = &base_MoundCoordinates[COVER_LOCATION_FIRST];
     Vec place;
     f32 way = 1.0f; // from home to where they catch the ball
-    f32 angle;
+    f32 time;
+    f32 x, z, distance, turn;
 
     if (rowdyState == ROWDY_STATE_REACH || rowdyState == ROWDY_STATE_HOLD) {
         if (rowdyState == ROWDY_STATE_REACH) {
             catcherTime++;
             way = catcherTime < catcherLeap ? (f32)catcherTime / (f32)catcherLeap : 1.0f;
+        } else if (catcherPlace.y > catcherFloor) {
+            // Down again after a catch in the air.
+            catcherPlace.y -= (catcherPlace.y - catcherFloor) * (f32)rowdyFrames / (f32)ROWDY_LANDING;
+            if (rowdyFrames >= ROWDY_LANDING) {
+                catcherPlace.y = catcherFloor;
+            }
         }
-        if (catcherPitch == 0) {
-            angle = ARM_CATCH + (rowdyState == ROWDY_STATE_HOLD ? 12.0f * wave(rowdyFrames * 2) : 0.0f);
-        } else if (catcherPitch < ROWDY_AIM) {
-            angle = ARM_BACK * (f32)catcherPitch / (f32)ROWDY_AIM;
-        } else {
-            angle = ARM_BACK + (ARM_FORWARD - ARM_BACK) * (f32)(catcherPitch - ROWDY_AIM) / (f32)(ROWDY_PITCH - ROWDY_AIM);
+        time = catcherPitch;
+        if (rowdyState == ROWDY_STATE_HOLD && catcherPitch == 0) {
+            time = 1.0f + wave(rowdyFrames); // shows the ball around
         }
     } else {
         // The ball is gone: follow through, then back home.
@@ -340,13 +514,12 @@ static void poseCatcher(void) {
             catcherTime = 0;
         }
         catcherTime--;
-        angle = ARM_FORWARD - 16.0f * (f32)catcherTime;
-        if (angle > ARM_END) {
-            angle = ARM_END;
-        }
+        // Without a throw there is nothing to follow through.
+        time = catcherPitch > 0 ? catcherPitch - catcherTime : 0;
         if (catcherTime < -ROWDY_FOLLOW) {
             way = 1.0f - (f32)(-catcherTime - ROWDY_FOLLOW) / (f32)ROWDY_LEAP;
             if (way <= 0.0f) {
+                hidePianta(thrower);
                 catcher = -1;
                 return;
             }
@@ -355,7 +528,22 @@ static void poseCatcher(void) {
     place.x = pianta->home.x + (catcherPlace.x - pianta->home.x) * way;
     place.z = pianta->home.z + (catcherPlace.z - pianta->home.z) * way;
     place.y = pianta->home.y + (catcherPlace.y - pianta->home.y) * way + 6.0f * way * (1.0f - way);
-    poseRowdy(pianta, &place, base->x, base->z, angle, &catcherHand);
+
+    hidePianta(pianta);
+    moveThrower(time);
+    x = place.x - base->x;
+    z = place.z - base->z;
+    distance = dolsqrtf2(x * x + z * z);
+    turn = game_atan2(z, x) * TO_DEGREES;
+    x /= distance;
+    z /= distance;
+    CTRLSetTranslation(thrower->body, place.x, -place.y, place.z);
+    CTRLSetRotation(thrower->body, 0.0f, turn, 0.0f);
+    CTRLSetTranslation(thrower->arm, place.x, -place.y, place.z);
+    CTRLSetRotation(thrower->arm, 0.0f, turn, 0.0f);
+    catcherHand.x = place.x + throwHand.x * z + throwHand.z * x;
+    catcherHand.y = place.y + throwHand.y;
+    catcherHand.z = place.z - throwHand.x * x + throwHand.z * z;
 }
 
 // They bounce with the crowd, and wave their arms while the ball is in play.
@@ -378,17 +566,84 @@ static void moveRowdies(void) {
         if (hop > 0.0f) {
             place.y += (isLive ? 0.5f : 0.2f) * hop;
         }
-        poseRowdy(&rowdies[i], &place, 0.0f, 0.0f, isLive ? 20.0f + 25.0f * wave(time * 2) : 110.0f + 15.0f * wave(time), NULL);
+        poseRowdy(&rowdies[i], &place, 0.0f, 0.0f, isLive ? ARM_CHEER + 25.0f * wave(time * 2) : ARM_REST + 15.0f * wave(time));
     }
     if (giant.body != NULL) {
         // Slower, since he is large.
-        poseRowdy(&giant, &giant.home, 0.0f, 0.0f, (isLive ? 20.0f : 60.0f) + 20.0f * wave(crowdTime >> 1), NULL);
+        poseRowdy(&giant, &giant.home, 0.0f, 0.0f, (isLive ? ARM_CHEER : 60.0f) + 20.0f * wave(crowdTime >> 1));
+    }
+}
+
+// The big wheel, the airship, the flags on the roof and the boats.
+static void moveSurroundings(void) {
+    int i;
+
+    if (wheel != NULL) {
+        CTRLSetRotation(wheel, 0.0f, 0.0f, (f32)(parkTime % WHEEL_FRAMES) * (360.0f / (f32)WHEEL_FRAMES));
+    }
+    if (airship != NULL) {
+        f32 angle = (f32)(parkTime % AIRSHIP_FRAMES) * (360.0f / (f32)AIRSHIP_FRAMES);
+        f32 x, z;
+
+        getComponentsFromRad(angle / TO_DEGREES, &z, &x);
+        CTRLSetTranslation(airship, AIRSHIP_CIRCLE * x, -AIRSHIP_HEIGHT - 2.0f * sway(parkTime, 420), AIRSHIP_MIDDLE_Z + AIRSHIP_CIRCLE * z);
+        CTRLSetRotation(airship, 0.0f, angle + 90.0f, 0.0f);
+    }
+    for (i = 0; i < flagCount; i++) {
+        CTRLSetRotation(flags[i], 0.0f, 14.0f * sway(parkTime + i * 37, 150) + 6.0f * sway(parkTime + i * 11, 41), 0.0f);
+    }
+    for (i = 0; i < boatCount; i++) {
+        int time = parkTime + i * 500;
+
+        CTRLSetTranslation(boats[i], boatHomes[i].x + 12.0f * sway(time, 3000), boatHomes[i].y + 0.3f * sway(time, 190), boatHomes[i].z);
+        CTRLSetRotation(boats[i], 0.0f, 0.0f, 4.0f * sway(time, 230));
+    }
+}
+
+// Those who sell beer walk up and down with a hop in their step.
+static void moveVendors(void) {
+    int i;
+
+    for (i = 0; i < vendorCount; i++) {
+        const Vec* from = &vendors[i].home;
+        const Vec* to = &vendorEnds[i];
+        f32 x = to->x - from->x;
+        f32 z = to->z - from->z;
+        f32 length = dolsqrtf2(x * x + z * z);
+        int frames = length / VENDOR_STEP;
+        int time = (parkTime + i * 300) % (2 * (frames + VENDOR_REST));
+        BOOL isBack = time >= frames + VENDOR_REST;
+        f32 way;
+        f32 hop = 0.0f;
+        Vec place;
+
+        if (isBack) {
+            time -= frames + VENDOR_REST;
+        }
+        if (time < frames) {
+            hop = wave(time * 3);
+            way = (f32)time / (f32)frames;
+        } else {
+            way = 1.0f;
+        }
+        if (isBack) {
+            way = 1.0f - way;
+            x = -x;
+            z = -z;
+        }
+        place.x = from->x + (to->x - from->x) * way;
+        place.y = from->y + (to->y - from->y) * way + 0.12f * (hop > 0.0f ? hop : -hop);
+        place.z = from->z + (to->z - from->z) * way;
+        poseRowdy(&vendors[i], &place, place.x + x, place.z + z, 12.0f * wave(parkTime));
     }
 }
 
 static void updateModels(StadiumObject* object) {
+    parkTime++;
     turnCoasters();
     moveRowdies();
+    moveSurroundings();
+    moveVendors();
 }
 
 // Turns the fans toward the camera around their middles, so that nobody looks flat from the side.
@@ -439,6 +694,82 @@ static void turnCrowd(void) {
     }
     if (hasTurned) {
         GXInvalidateVtxCache();
+    }
+}
+
+// How far up the fans at some place are, in the numbers of their points. frontX, frontZ: from the middle to the wave.
+static int getWaveRise(f32 x, f32 z, f32 frontX, f32 frontZ, f32 height) {
+    f32 along = x * frontX + z * frontZ;
+    f32 square = x * x + z * z;
+
+    if (along <= 0.0f || along * along <= WAVE_EDGE * WAVE_EDGE * square) {
+        return 0; // most of them, so no root for these
+    }
+    return height * (along / dolsqrtf2(square) - WAVE_EDGE) / (1.0f - WAVE_EDGE);
+}
+
+static void getWaveFront(int time, f32* x, f32* z, f32* height) {
+    // It grows and fades, so that it ends without a jump.
+    f32 share = (f32)time / (f32)WAVE_FRAMES;
+
+    getComponentsFromRad(2.0f * 3.14159265f * WAVE_TURNS * share, z, x);
+    *height = 4.0f * WAVE_HEIGHT * share;
+    if (share > 0.5f) {
+        *height = 4.0f * WAVE_HEIGHT * (1.0f - share);
+    }
+    if (*height > WAVE_HEIGHT) {
+        *height = WAVE_HEIGHT;
+    }
+}
+
+// Moves the fans from where the wave had them to where it has them now. Both come from their places alone, so that they
+// are back in their seats when it is over.
+static void moveWave(void) {
+    f32 oldX, oldZ, oldHeight, newX, newZ, newHeight;
+    BOOL isParty = g_GameLogic.gameStatus == GAME_STATUS_HOMERUN_LAP || g_GameLogic.gameStatus == GAME_STATUS_CHAMPIONSHIP;
+    int i, k;
+
+    if (waveTime < 0) {
+        waveTime++;
+        if (isParty && waveTime < 0) {
+            waveTime = 0;
+        }
+        return;
+    }
+    getWaveFront(waveTime, &oldX, &oldZ, &oldHeight);
+    waveTime++;
+    getWaveFront(waveTime, &newX, &newZ, &newHeight);
+    for (i = 0; i < CROWD_MODELS; i++) {
+        PositionData* points = crowdPoints[i];
+        f32 unit, middleZ;
+        s16* point;
+
+        if (points == NULL) {
+            continue;
+        }
+        unit = (f32)(1 << (points->quantizeInfo & 0xF));
+        middleZ = WAVE_MIDDLE_Z * unit - crowdPlaces[i].z * unit;
+        point = (s16*)points->positionArray;
+        for (k = points->numPositions / POINTS_PER_FAN; k > 0; k--) {
+            // The middle of a fan stays where it is when they turn.
+            f32 x = 0.5f * (f32)(point[0] + point[6]) + crowdPlaces[i].x * unit;
+            f32 z = 0.5f * (f32)(point[2] + point[8]) - middleZ;
+            int rise = getWaveRise(x, z, newX, newZ, newHeight * unit) - getWaveRise(x, z, oldX, oldZ, oldHeight * unit);
+
+            if (rise != 0) {
+                // The models' y is down.
+                point[1] -= rise;
+                point[4] -= rise;
+                point[7] -= rise;
+                point[10] -= rise;
+            }
+            point += 3 * POINTS_PER_FAN;
+        }
+        DCStoreRange(points->positionArray, points->numPositions * 3 * sizeof(s16));
+    }
+    GXInvalidateVtxCache();
+    if (waveTime >= WAVE_FRAMES) {
+        waveTime = -WAVE_REST;
     }
 }
 
@@ -593,6 +924,7 @@ static void updateTextures(void) {
     }
     crowdTime += speed;
     turnCrowd();
+    moveWave();
 
     textures = (TextureBody*)g_StadiumDetails.textures;
     sheet = textures[CROWD_SHEET].pixels;
@@ -633,10 +965,40 @@ static void findRowdies(void) {
     rowdyCount = 0;
     for (color = 0; color < ROWDY_COLORS; color++) {
         for (copy = 0; rowdyCount < ROWDY_MOST && findPianta(&rowdies[rowdyCount], rowdyNames[color], copy); copy++) {
+            rowdies[rowdyCount].color = color;
             rowdyCount++;
         }
+        if (!findPianta(&throwers[color], throwerNames[color], 0)) {
+            rowdyCount = 0; // a park file from before
+        }
     }
+    throwRig = (const ThrowRig*)((u8*)hugeAnimStruct.stadiumFileHeader + *(u32*)((u8*)hugeAnimStruct.stadiumFileHeader + RIG_OFFSET));
     findPianta(&giant, giantNames, 0);
+}
+
+static void addBoats(const char* name) {
+    int copy;
+
+    for (copy = 0; boatCount < BOATS_MOST && (boats[boatCount] = findModel(name, copy)) != NULL; copy++) {
+        Vec* home = &boatHomes[boatCount++];
+
+        CTRLGetTranslation(boats[boatCount - 1], &home->x, &home->y, &home->z);
+    }
+}
+
+static void findSurroundings(void) {
+    parkTime = 0;
+    wheel = findModel("wheel", 0);
+    airship = findModel("airship", 0);
+    for (flagCount = 0; flagCount < FLAGS_MOST && (flags[flagCount] = findModel("flag", flagCount)) != NULL;) {
+        flagCount++;
+    }
+    boatCount = 0;
+    addBoats("boat_yellow");
+    addBoats("boat_orange");
+    for (vendorCount = 0; vendorCount < VENDORS_MOST && findPianta(&vendors[vendorCount], vendorNames, vendorCount);) {
+        vendorCount++;
+    }
 }
 
 static void findCrowd(void) {
@@ -654,6 +1016,7 @@ static void findCrowd(void) {
             // The file has them looking toward -z.
             crowdHalfX[i] = 0.5f * crowdModels[i].width * (f32)(1 << (crowdPoints[i]->quantizeInfo & 0xF));
             crowdHalfZ[i] = 0;
+            CTRLGetTranslation(bone->orientationCtrl, &crowdPlaces[i].x, &crowdPlaces[i].y, &crowdPlaces[i].z);
         }
     }
 }
@@ -678,6 +1041,8 @@ void pinthouse_load(void) {
     coasterAngle = 0.0f;
     findRowdies();
     findCrowd();
+    findSurroundings();
+    waveTime = -WAVE_REST / 3;
     catcher = -1;
     rowdyState = ROWDY_STATE_LET_GO;
     object->update = updateModels;
@@ -844,7 +1209,6 @@ static void sendCatcher(void) {
     f32 z = catchPoint.z - base->z;
     f32 distance = dolsqrtf2(x * x + z * z);
     f32 best = 0.0f;
-    f32 floor;
     int i;
 
     catcher = -1;
@@ -864,9 +1228,9 @@ static void sendCatcher(void) {
     catcherPlace.x = catchPoint.x - ROWDY_SHOULDER_SIDE * z / distance;
     catcherPlace.z = catchPoint.z + ROWDY_SHOULDER_SIDE * x / distance;
     catcherPlace.y = catchPoint.y - ROWDY_SHOULDER_HEIGHT - ROWDY_ARM;
-    floor = ROWDY_FIRST_ROW + getRowdyDepth(catchPoint.x, catchPoint.z) * ROWDY_RISE;
-    if (catcherPlace.y < floor) {
-        catcherPlace.y = floor;
+    catcherFloor = ROWDY_FIRST_ROW + getRowdyDepth(catchPoint.x, catchPoint.z) * ROWDY_RISE;
+    if (catcherPlace.y < catcherFloor) {
+        catcherPlace.y = catcherFloor;
     }
 }
 
