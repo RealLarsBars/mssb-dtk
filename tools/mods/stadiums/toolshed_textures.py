@@ -372,6 +372,33 @@ def saw_blade():
     return clear(s.done(1.0, wrap=False), (110, 110, 116))
 
 
+def steel_plate():
+    """Home plate, cut from bright brushed steel, in the same flat tones as the blades around the bases. The point is at the
+    bottom."""
+    w, k = 64, 8
+    size = w * k
+    corners = [(0, 0), (1, 0), (1, 0.504), (0.5, 1), (0, 0.504)]
+    center = np.array((0.5, 0.42))
+    out = Image.new("RGB", (size, size), (74, 64, 62))
+    pen = ImageDraw.Draw(out)
+
+    def ring(shrink):
+        return [tuple((center + (np.array(p) - center) * shrink) * size) for p in corners]
+    outer, inner = ring(0.93), ring(0.76)
+    # The slanted edges: those at the top and on the left catch the light.
+    for n, tone in enumerate(((236, 236, 232), (150, 152, 158), (128, 130, 138), (166, 168, 172), (214, 216, 216))):
+        m = (n + 1) % 5
+        pen.polygon([outer[n], outer[m], inner[m], inner[n]], fill=tone)
+    face = Image.new("L", out.size)
+    ImageDraw.Draw(face).polygon(inner, fill=255)
+    y, x = np.mgrid[0:size, 0:size] / size
+    streaks = np.repeat(np.random.default_rng(19).normal(0, 1, w)[:, None], k, 0)  # from the brush, across the plate
+    shine = np.clip(1 - np.abs(((x + 0.7 * y) - 0.62) / 0.13), 0, 1) ** 0.5 + 0.7 * np.clip(1 - np.abs(((x + 0.7 * y) - 0.92) / 0.05), 0, 1) ** 0.5
+    steel = np.array((190, 193, 197)) + (4.0 * streaks + 40 * shine)[..., None]
+    out.paste(Image.fromarray(np.clip(steel, 0, 255).astype(np.uint8)), mask=face)
+    return out.resize((w, w), Image.LANCZOS).convert("RGBA")
+
+
 def base_blade():
     """The saw blade around a base: a cartoon like the one of the crest, in few flat tones that are easy on the eyes."""
     w, k, teeth = 256, 4, 14
@@ -934,7 +961,7 @@ def own_textures():
         "bricks": bricks(), "arch": arch(), "tunnel": tunnel(), "lumber": lumber(), "plates": plates(), "foundry": foundry(), "flame": flame(), "jet": jet(), "splash_sign": splash_sign(), "record_shield": record_shield(),
         **{f"count{k}": count_digit(0) for k in range(2)}, **{f"digit{k}": count_digit(k) for k in range(10)},
         "toolbox": toolbox(), "pennant": pennant(), "tool_wall": tool_wall(), "rail": rail(),
-        "tread_plate": tread_plate(), "sawdust": sawdust(), "blade": saw_blade().resize((128, 128), Image.LANCZOS), "base_blade": base_blade(), "mound": mound().resize((64, 64), Image.LANCZOS), "ruler": ruler(),
+        "tread_plate": tread_plate(), "sawdust": sawdust(), "blade": saw_blade().resize((128, 128), Image.LANCZOS), "base_blade": base_blade(), "steel_plate": steel_plate(), "mound": mound().resize((64, 64), Image.LANCZOS), "ruler": ruler(),
         "siding": siding(), "roof_iron": roof_iron(), "saw_edge": saw_edge(), "shop_front": shop_front(), "shed_wall": shed_wall(),
         "shingles": shingles(), "leather": leather().resize((64, 64), Image.LANCZOS), "cuff": cuff(), "brick_block": brick_block(), "question_block": question_block(),
         "big_sign": big_sign(), "back_boards": back_boards().resize((256, 64), Image.LANCZOS), "scoreboard": scoreboard(), "glow": glow(),

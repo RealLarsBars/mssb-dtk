@@ -257,7 +257,7 @@ def textures(game):
     out.update(crowd_textures(game))
     out["crest"] = grass_crest(game.art)
     for name, (stadium, number) in {
-        "grass": ("mario_stadium", 12), "plate": ("mario_stadium", 21), "base": ("mario_stadium", 22), "chalk": ("mario_stadium", 20),
+        "grass": ("mario_stadium", 12), "base": ("mario_stadium", 22), "chalk": ("mario_stadium", 20),
         "clouds": ("yoshi_park", 1), "waves": ("mario_stadium", 127), "paving": ("peach_garden", 44),
     }.items():
         out[name] = game(stadium, number)
@@ -374,7 +374,7 @@ def build_field(b, shadows):
     corners = [(-0.58, 1.17), (0.58, 1.17), (0.58, 0.6), (0.0, 0.02), (-0.58, 0.6)]
     for i in range(1, 4):
         tri = [corners[0], corners[i], corners[i + 1]]
-        b.triangle("plate", [(x, 0.04, z) for x, z in tri], [((x + 0.58) / 1.16, (1.17 - z) / 1.15) for x, z in tri], (c, c, c), (0, 0), (0, 1, 0))
+        b.triangle("steel_plate", [(x, 0.04, z) for x, z in tri], [((x + 0.58) / 1.16, (1.17 - z) / 1.15) for x, z in tri], (c, c, c), (0, 0), (0, 1, 0))
     b.dome("mound", (0, 0, 18.4), MOUND, 18)
     b.box("base", (0, 0.21, 18.4), (0.7, 0.05, 0.2), tile=1)
     for x, z in ((BASE - 0.35, BASE), (0, 2 * BASE), (-BASE + 0.35, BASE)):
@@ -1217,7 +1217,7 @@ def build_collision():
 
 
 FORMATS = {name: (CI8, False) for name in ("scoreboard", "crowd0", "crowd1", "crowd2", "fans", "saw_edge", "glow", "bulb", "grass_edge", "chalk",
-                                           "plate", "flame", "jet")}
+                                           "flame", "jet")}
 MIPMAPS = ("grass", "sawdust", "tread_plate", "dark_wood", "paving", "bricks", "lumber", "shed_wall", "siding", "shingles", "roof_iron", "waves", "bench", "seat", "foundry", "plates", "ruler", "crest")
 
 # The pictures that the game changes come first in the file, as in src/game/mods/toolshed.c.
