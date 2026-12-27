@@ -1,5 +1,6 @@
 #include "main/mods/smart_batting_order.h"
 #include "main/mods/smart_random_teams.h"
+#include "main/mods/stat_bars.h"
 #include "main/frontend/mb_subfunc.h"
 #include "main/team_management/roster_data.h"
 #include "main/team_management/team_management.h"
@@ -10,7 +11,7 @@
 typedef struct Hitter {
     f32 onBase; // rough chance to get on base
     f32 power;  // rough chance to hit a home run with a charged swing
-    BOOL hasLineDriveStar;
+    f32 starSwing;
 } Hitter;
 
 static Hitter hitters[PLAYERS_PER_TEAM];
@@ -24,23 +25,28 @@ static void rateHitters(u8 team) {
         const StatTable* stats = &inMemRoster[team][i].stats;
         f32 charge = stats->ChargeHitPower / 100.0f;
 
-        // Slap hits decide who gets on base, and a fast runner beats out more of them.
-        hitters[i].onBase = (0.6f * stats->SlapContactSize + 0.3f * stats->SlapHitPower + 0.25f * stats->Speed) / 100.0f;
+        // Contact decides who gets on base. Speed helps a little, curved hits are hard to field and low ones easy.
+        hitters[i].onBase = (0.65f * stats->SlapContactSize + 0.3f * stats->SlapHitPower + 0.1f * stats->Speed) / 100.0f;
+        if (stats->FieldingStats & FIELDING_ABILITIES_SUPER_CURVE) {
+            hitters[i].onBase += 0.17f;
+        }
         // Distance is what makes a home run, so a little more power counts for a lot.
         hitters[i].power = charge * charge * charge;
         if (stats->HitTrajectoryHighLow == TRAJ_HIGH_LOW_HIGH) {
             hitters[i].power *= 1.25f;
         } else if (stats->HitTrajectoryHighLow == TRAJ_HIGH_LOW_LOW) {
             hitters[i].power *= 0.75f;
+            hitters[i].onBase -= 0.06f;
         }
-        hitters[i].hasLineDriveStar = stats->NonCaptainStarSwing == REGULAR_STAR_SWING_LINEDRIVE;
+        hitters[i].starSwing = statBars_rateStarSwing(stats);
         for (j = 0; j < PLAYERS_PER_TEAM; j++) {
             isLinked[j][i] = j != i && inMemRoster[team][i].chemistryByCharacter[inMemRoster[team][j].stats.CharID] >= CHEM_HIGH_MIN;
         }
     }
 }
 
-// How good a batting order is. It adds up what every batter can do with the runners that are likely to be on base.
+// How good a batting order is. Home runs and getting on base count for nearly all of it, and most for the first
+// batters, who get the most turns. Runners on base make a power hitter worth more. Chemistry only decides close calls.
 static f32 rateOrder(const u8* order) {
     // The chance that somebody who got on base 1, 2 or 3 batters ago is still there.
     static const f32 stillOnBase[RUNNERS_BEFORE] = { 0.8f, 0.5f, 0.3f };
@@ -52,32 +58,19 @@ static f32 rateOrder(const u8* order) {
         const Hitter* batter = &hitters[order[slot]];
         f32 runners = 0.0f;
         f32 links = 0.0f;
-        f32 value;
 
-        for (back = 1; back <= RUNNERS_BEFORE; back++) {
-            s32 before = slot - back;
-            f32 chance = stillOnBase[back - 1];
+        for (back = 1; back <= RUNNERS_BEFORE && back <= slot; back++) {
+            u8 before = order[slot - back];
+            f32 chance = stillOnBase[back - 1] * hitters[before].onBase;
 
-            if (before < 0) {
-                before += PLAYERS_PER_TEAM;
-                chance *= 0.2f; // nobody is on base when the game starts, and those rounds are what the first batters are for
-            }
-            chance *= hitters[order[before]].onBase;
             runners += chance;
-            if (isLinked[order[before]][order[slot]]) {
+            if (isLinked[before][order[slot]]) {
                 links += chance;
             }
         }
-        // One linked runner adds 10% power to a charged swing, which is a third more home runs, and 5% contact.
-        value = batter->power * (1.0f + runners) * (1.0f + 0.33f * links) +
-                batter->onBase * (0.3f + 0.25f * runners) * (1.0f + 0.05f * links);
-        if (batter->hasLineDriveStar) {
-            value += 0.1f * runners; // star swings are saved for when there is somebody to drive in
-            if (hitters[order[slot == 0 ? PLAYERS_PER_TEAM - 1 : slot - 1]].hasLineDriveStar) {
-                value -= 0.05f; // and they are better spread out
-            }
-        }
-        total += value * (1.0f - 0.08f * slot); // the first batters get the most turns
+        total += (batter->power * (1.0f + 0.35f * runners) * (1.0f + 0.05f * links) + batter->onBase +
+                  0.4f * batter->starSwing * runners) *
+                 (1.0f - 0.11f * slot);
     }
     return total;
 }
