@@ -1,13 +1,14 @@
 #include "main/mods/duplicates.h"
 #include "main/frontend/game_settings_types.h"
 #include "main/frontend/mb_subfunc.h"
+#include "main/mods/card_box.h"
 #include "main/mods/mod_settings.h"
 #include "main/team_management/character_tables.h"
 #include "main/team_management/roster_data.h"
 #include "string.h"
 
 BOOL mods_areDuplicatesAllowed(void) {
-    return MOD_ON(MOD_DUPLICATES) && g_d_GameSettings.GameModeSelected != GAME_TYPE_CHALLENGE;
+    return (MOD_ON(MOD_DUPLICATES) || cardBox_isPlaying()) && g_d_GameSettings.GameModeSelected != GAME_TYPE_CHALLENGE;
 }
 
 void mods_freeCharacters(void) {

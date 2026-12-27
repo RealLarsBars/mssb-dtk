@@ -44,6 +44,7 @@
 #include "main/mods/tournament.h"
 #include "menus/mods_menu/side_select.h"
 #include "menus/mods_menu/tournament_menu.h"
+#include "menus/mods_menu/card_packs_menu.h"
 #include "main/mcard/mcard_message_box.h"
 #define REP_HEADER_DATA_FN getRepHeaderData_menus_main_menu
 #include "header_rep_data.h"
@@ -85,6 +86,7 @@ enum {
     MAIN_MENU_OPEN_MODS,
     MAIN_MENU_OPEN_SIDES,
     MAIN_MENU_OPEN_TOURNAMENT,
+    MAIN_MENU_OPEN_CARD_PACKS,
 };
 
 // The process codes the main menu gives updateCharacterSelectProcessCode.
@@ -321,6 +323,7 @@ void mainMenuScreen(void) {
             /* fallthrough */
         case MENU_SCREEN_SIDES:
         case MENU_SCREEN_TOURNAMENT:
+        case MENU_SCREEN_CARD_PACKS:
         case MENU_SCREEN_OPTIONS:
         case MENU_SCREEN_CAPTAIN_SELECT:
         case MENU_SCREEN_STADIUM_SELECT:
@@ -587,14 +590,19 @@ static inline void clearGameSetupState(void) {
 void mainMenu_update(void) {
     switch (menuControlVariables->currentState) {
     case MAIN_MENU_RESET:
-        if (tournamentScreen_takeResult()) {
+        if (tournamentScreen_takeResult() || cardPacksScreen_takeResult()) {
             menuControlVariables->currentState = MAIN_MENU_LEAVE_FOR_GAME;
             break;
         }
         tournament_stopGame();
+        cardBox_stopGame();
         if (sideSelect_takeResult()) {
             if (tournament_getWantedTeams() != 0) {
                 menuControlVariables->currentState = MAIN_MENU_OPEN_TOURNAMENT;
+                break;
+            }
+            if (sideSelect_hasCardPacks()) {
+                menuControlVariables->currentState = MAIN_MENU_OPEN_CARD_PACKS;
                 break;
             }
             assignPlayerPorts();
@@ -801,7 +809,8 @@ void mainMenu_update(void) {
         Static_Stats_Tables.player2Ind = g_d_GameSettings.p2_CPU_match_code;
         g_d_GameSettings.exhibitionMatchInd = TRUE;
 
-        if (g_d_GameSettings.GameModeSelected == GAME_TYPE_EXHIBITION_GAME && !tournament_isPlaying()) {
+        if (g_d_GameSettings.GameModeSelected == GAME_TYPE_EXHIBITION_GAME && !tournament_isPlaying() &&
+            !cardBox_isPlaying()) {
             changeScreenVariables(MENU_SCREEN_CAPTAIN_SELECT);
         } else if (g_d_GameSettings.GameModeSelected == GAME_TYPE_CHALLENGE) {
             if (cardCheck.cardDeclined != 0) {
@@ -839,6 +848,11 @@ void mainMenu_update(void) {
 
     case MAIN_MENU_OPEN_TOURNAMENT:
         changeScreenVariables(MENU_SCREEN_TOURNAMENT);
+        mainMenuStep[0] = MAIN_MENU_STEP_INIT;
+        break;
+
+    case MAIN_MENU_OPEN_CARD_PACKS:
+        changeScreenVariables(MENU_SCREEN_CARD_PACKS);
         mainMenuStep[0] = MAIN_MENU_STEP_INIT;
         break;
 

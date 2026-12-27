@@ -5,9 +5,7 @@
 #include "main/team_management/character_tables.h"
 #include "main/team_management/roster_data.h"
 
-#define PITCHER_WEIGHT 4 // a strong pitcher is worth more than their fielding elsewhere
 #define STRONG_PITCHER 6
-#define BATTING_WEIGHT 12.0f // nine good batters are worth about as much as a good defense with a strong pitcher
 #define TYPICAL_TEAM_RATING 181.0f // what random teams have on average
 #define FAIR_GAP 2.0f // less than one better fielder
 #define FAIR_TRIES 150
@@ -72,7 +70,7 @@ static s32 findVariantGroup(s32 charID) {
     return -1;
 }
 
-static const u8* getRatings(s32 charID) {
+const u8* mods_getPositionRatings(s32 charID) {
     s32 group = findVariantGroup(charID);
     s32 i;
 
@@ -99,7 +97,7 @@ static s32 choosePositions(const s8* players, s8* positions) {
     const u8* ratings[PLAYERS_PER_TEAM];
 
     for (slot = 0; slot < PLAYERS_PER_TEAM; slot++) {
-        ratings[slot] = getRatings(players[slot]);
+        ratings[slot] = mods_getPositionRatings(players[slot]);
     }
     best[0] = 0;
     for (set = 1; set < POSITION_SETS; set++) {
@@ -184,7 +182,7 @@ static f32 rateTeam(const s8* players) {
 }
 
 static BOOL isStrongPitcher(s32 charID) {
-    return getRatings(charID)[FIELDING_POSITION_PITCHER] >= STRONG_PITCHER;
+    return mods_getPositionRatings(charID)[FIELDING_POSITION_PITCHER] >= STRONG_PITCHER;
 }
 
 static BOOL hasStrongPitcher(const s8* players) {

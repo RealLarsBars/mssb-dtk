@@ -24,4 +24,7 @@ BOOL newParks_isIn(int park);
 void* newParks_getFile(void* record);
 BOOL newParks_isOwnFile(const void* record);
 
+// A record for a part of the pictures of the card packs, which aren't compressed. The next call changes it.
+void* newParks_getCards(u32 offset, u32 size);
+
 #endif // !__MODS_NEW_PARKS_H_

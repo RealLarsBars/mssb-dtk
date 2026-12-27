@@ -1,5 +1,6 @@
 #include "menus/mods_menu/rematch_teams.h"
 #include "main/frontend/mb_subfunc.h"
+#include "main/mods/card_box.h"
 #include "main/mods/duplicates.h"
 #include "main/mods/new_parks.h"
 #include "main/mods/rematch.h"
@@ -143,6 +144,7 @@ BOOL rematch_prepareTeams(void) {
         }
         return TRUE;
     case REMATCH_RANDOM_TEAMS:
+        cardBox_stopGame();
         pickRandomCaptains();
         matchTeams_draft();
         return TRUE;
