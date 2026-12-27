@@ -41,6 +41,9 @@ void screenDraw_picturePart(int tag, int texture, const PicturePart* part, f32 x
 // A picture around a point, with its own proportions, and turned by quarters.
 void screenDraw_icon(int tag, int texture, f32 centerX, f32 centerY, f32 height, int quarterTurns, u32 rgba);
 
+// The same upside down.
+void screenDraw_flippedIcon(int tag, int texture, f32 centerX, f32 centerY, f32 height, u32 rgba);
+
 // A picture or animation from the container's layout. `frame` past the end shows the last one.
 void screenDraw_element(int tag, int element, int frame, f32 x, f32 y, f32 scaleX, f32 scaleY, u32 rgba);
 

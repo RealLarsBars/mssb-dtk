@@ -8,6 +8,7 @@
 #include "main/system/scene_task_list.h"
 #include "game/match_setup/pause_menu.h"
 #include "game/match_setup/inning_phase.h"
+#include "game/mods/walk_off.h"
 
 // .text:0x0009C794 size:0x35C mapped:0x806DB828
 void runScored(void) {
@@ -77,6 +78,7 @@ void runScored(void) {
                 }
             }
         }
+        walkOff_start();
     }
     if (runScoredThisPlay == 0) {
         return;

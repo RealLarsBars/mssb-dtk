@@ -127,6 +127,16 @@ void screenDraw_icon(int tag, int texture, f32 centerX, f32 centerY, f32 height,
     drawPictureCorners(corners, picture);
 }
 
+void screenDraw_flippedIcon(int tag, int texture, f32 centerX, f32 centerY, f32 height, u32 rgba) {
+    TextureBody* picture = getPicture(tag, texture);
+    f32 width = height * picture->width / picture->height;
+    SpriteVertex corners[4];
+
+    screenDraw_setCorners(corners, centerX - 0.5f * width, centerY - 0.5f * height, width, height, rgba, rgba);
+    screenDraw_setPart(corners, 0, picture->height, picture->width, 0);
+    drawPictureCorners(corners, picture);
+}
+
 void screenDraw_element(int tag, int element, int frame, f32 x, f32 y, f32 scaleX, f32 scaleY,
                         u32 rgba) {
     TextureContainerSlot* slot = &textureContainerSlots[getUIContainerSlot(tag)];

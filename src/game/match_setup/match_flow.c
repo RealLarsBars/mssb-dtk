@@ -71,6 +71,7 @@
 #include "game/mods/doubles_turns.h"
 #include "game/mods/hot_streaks.h"
 #include "game/mods/match_mods.h"
+#include "game/mods/walk_off.h"
 #include "game/mods/wind.h"
 #include "main/mods/mod_settings.h"
 #include "main/mods/rematch.h"
@@ -202,6 +203,7 @@ void baseballMatchSimulation(void) {
         matchEndGameScreenFunction();
         break;
     }
+    walkOff_update();
     setAtBatResult();
     updateCrowdSounds();
     adjustBallSoundEffectBasedOnHeight();

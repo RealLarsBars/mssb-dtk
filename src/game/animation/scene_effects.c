@@ -2676,6 +2676,22 @@ void launchFirework(Vec* from, Vec* to, int pattern, int flash) {
     }
 }
 
+#define STAR_SPARK_TEXTURE 0x20 // of effectTexture
+
+// The fireworks of Bob-omb Derby for any park. The derby's own pictures and sounds aren't loaded in a match: the trails
+// are plain here, and their sparks are the stars of the star swings.
+void launchMatchFirework(Vec* from, Vec* to, int pattern) {
+    FireworkParams params = fireworkParams;
+    static ParticleBurstParams sparks;
+
+    sparks = fireworkSparkParams;
+    sparks.texture = effectTexture;
+    sparks.texIndex = STAR_SPARK_TEXTURE;
+    params.texture = 0;
+    params.radius = (s32)((f32)params.radius * ((f32)fireworkSpeedScales[pattern] / 100000.0f));
+    spawnFirework(from, to, &params, fireworkShapes[pattern], &fireworkColors[rand() & 0xF], &sparks, 0);
+}
+
 // .text:0x000BC2DC size:0x3FC mapped:0x806FB370
 void updateFootFlags(void) {
     AnimObject* actor;

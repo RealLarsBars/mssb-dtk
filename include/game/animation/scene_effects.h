@@ -32,6 +32,9 @@ void contactWord_queueStarSwingOverlay(void);
 BOOL isFootOnGround(AnimObject* actor, VecXYZ* a, VecXYZ* b);
 void updateFootFlags(void);
 void launchFirework(Vec* from, Vec* to, int pattern, int flash);
+
+#define FIREWORK_MATCH_SHAPES 9 // the patterns that suit any place in the sky
+void launchMatchFirework(Vec* from, Vec* to, int pattern);
 void footprints_setSizeForCharacter(int arg, int index);
 void footprints_update(void);
 void drawSun(void);
