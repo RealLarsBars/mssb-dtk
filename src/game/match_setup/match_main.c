@@ -64,6 +64,7 @@
 #include "main/mods/tournament.h"
 #include "game/mods/doubles_turns.h"
 #include "game/mods/match_mods.h"
+#include "game/mods/replay_show.h"
 
 CutsceneState cutsceneStateStorage;
 CutsceneState* g_pCutsceneState;
@@ -94,6 +95,9 @@ void gameSimulationFunction(void) {
         } else {
             g_System.animationsFrozen = 0;
         }
+    }
+    if (g_System.animationsFrozen == 0 && replayShow_holdsFrame()) {
+        g_System.animationsFrozen = 1;
     }
     if (g_System.animationsFrozen == 0) {
         FrameCountOfEntireGame.frameCount++;

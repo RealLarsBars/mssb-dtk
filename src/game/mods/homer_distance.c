@@ -61,6 +61,10 @@ void mods_measureHit(void) {
     }
 }
 
+int mods_getHitFeet(void) {
+    return hitFeet;
+}
+
 static BOOL isHomerOnScreen(void) {
     return g_MatchHudState[MATCH_HUD_REMOVE_ALL] == 0 && g_Stats.replayInd == 0 &&
            (g_GameLogic.gameStatus == GAME_STATUS_LIVE_BALL || g_GameLogic.gameStatus == GAME_STATUS_HOMERUN_LAP);

@@ -2,6 +2,7 @@
 #include "game/ball/ball_types.h"
 #include "game/batting/batter_types.h"
 #include "game/match_setup/game_logic_types.h"
+#include "game/math/game_math.h"
 #include "game/math/vec_math.h"
 #include "game/mods/match_mods.h"
 #include "game/replay/replay_inputs.h"
@@ -14,13 +15,25 @@
 
 HitLog hitLog[TEAMS_PER_GAME][PLAYERS_PER_TEAM];
 static int lastSpeed;
+static int lastAngle;
 
 void hitLog_reset(void) {
     memset(hitLog, 0, sizeof(hitLog));
 }
 
 void hitLog_measure(void) {
-    lastSpeed = TENTHS_OF_MPH * VEC_LENGTH(&g_Ball.physicsSubstruct.velocity);
+    VecXYZ* velocity = &g_Ball.physicsSubstruct.velocity;
+
+    lastSpeed = TENTHS_OF_MPH * VEC_LENGTH(velocity);
+    lastAngle = game_atan2(VEC_LENGTH_XZ(velocity), velocity->y) * (180.0f / PI);
+}
+
+int hitLog_getSpeed(void) {
+    return lastSpeed;
+}
+
+int hitLog_getAngle(void) {
+    return lastAngle;
 }
 
 void hitLog_endAtBat(int rosterID, int result) {

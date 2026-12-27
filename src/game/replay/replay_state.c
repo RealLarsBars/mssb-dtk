@@ -2,6 +2,7 @@
 #include "game/animation/anim_object.h"
 #include "game/replay/replay_inputs.h"
 #include "game/match_setup/scene_skip.h"
+#include "game/mods/replay_show.h"
 #include "game/stats/stat_tracking.h"
 #include "game/baserunning/runner.h"
 #include "game/match_setup/game_logic_types.h"
@@ -47,6 +48,9 @@ void replay_update(void) {
     g_Stats_s* stats = &g_Stats;
 
     if (stats->replayInd != 0) {
+        if (replayShow_startsSecondAngle()) {
+            return;
+        }
         if (stats->playFrameCounter == 9) {
             changeScene(SCENE_TRANSITION_FADE_IN, 6);
         }

@@ -5,6 +5,7 @@
 #include "game/baserunning/runner_types.h"
 #include "game/fielding/fielder_types.h"
 #include "game/mods/homer_distance.h"
+#include "game/mods/replay_show.h"
 #include "game/match_setup/game_logic_types.h"
 #include "game/match_setup/match_flow.h"
 #include "game/minigame/minigame_types.h"
@@ -3147,6 +3148,7 @@ void upcomingBattersHud_update(void) {
 void replayHud_init(void) {
     addGraphicsElementToScene(currentDrawingItem, replayHudRecords);
     g_MatchHudState[MATCH_HUD_REPLAY_SHOWN] = 1;
+    replayShow_open();
     currentDrawingItem->func = replayHud_update;
 }
 
@@ -3155,6 +3157,10 @@ void replayHud_update(void) {
     HudScene* scene = (HudScene*)currentDrawingItem;
 
     if (g_MatchHudState[MATCH_HUD_REMOVE_ALL] == 0) {
+        if (replayShow_takesBannerRestart()) {
+            UI_RECORD(scene, REC_REPLAY_BANNER)->frame = 0;
+            UI_RECORD(scene, 1)->flags &= ~UI_FLAG_VISIBLE;
+        }
         if (UI_FRAME_NUMBER(UI_RECORD(scene, REC_REPLAY_BANNER)->frame) >= 75) {
             UI_RECORD(scene, 1)->flags |= UI_FLAG_VISIBLE;
         }

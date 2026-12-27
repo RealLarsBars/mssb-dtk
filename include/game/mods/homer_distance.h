@@ -4,6 +4,9 @@
 // Works out where a ball that was just hit would come down with no walls or stands in the way.
 void mods_measureHit(void);
 
+// That distance, in feet.
+int mods_getHitFeet(void);
+
 // Remembers that distance, and shows it under the home run banner. Called when the banner opens.
 void mods_showHomerDistance(void);
 

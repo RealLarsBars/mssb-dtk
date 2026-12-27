@@ -20,6 +20,10 @@ void hitLog_reset(void);
 // Remembers the ball's speed off the bat, until it is known what came of the hit.
 void hitLog_measure(void);
 
+// Of the last ball that was hit: its speed off the bat, in tenths of a mile per hour, and how steeply it went up, in degrees.
+int hitLog_getSpeed(void);
+int hitLog_getAngle(void);
+
 // Adds that hit to the batter's log if it ended the at bat. Bunts don't count.
 void hitLog_endAtBat(int rosterID, int result);
 

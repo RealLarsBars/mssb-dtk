@@ -243,8 +243,8 @@ const ModText modTexts[MOD_COUNT] = {
     // Extras
     { "Replays",
       { "ON", "OFF" },
-      { "A replay plays after home runs, big catches\n"
-          "and other big plays.",
+      { "Big plays are shown again in slow motion, with\n"
+          "the speed, launch angle and distance of the hit.",
         "The game goes on right after a big play,\n"
           "with no replay." } },
     { "Ball Trail",
@@ -264,7 +264,7 @@ const ModText modTexts[MOD_COUNT] = {
         "Shows the batter's hits and average and the pitcher's\n"
           "pitch count for 5 seconds when a new batter comes up.",
         "Shows the batter's hits and average and the pitcher's\n"
-          "pitch count between all pitches." } },
+          "pitch count before every pitch." } },
     { "Intros",
       { "ON", "OFF" },
       { "A stadium tour plays before the game. In key moments,\n"

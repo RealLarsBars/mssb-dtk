@@ -1473,6 +1473,33 @@ s32 camScene_replayForceOut[] = {
     CAM_CMD_WAIT, 90,
     CAM_CMD_END,
 };
+// Of a long or walk-off home run (replay_show.c): close to the contact, then behind the ball on its way out.
+s32 camScene_replaySecondAngle[] = {
+    CAM_CMD_BEGIN,
+    CAM_CMD_SET_FILTER, 1,
+    CAM_CMD_SET_EYE_SPRING, 8000, 2000, 1,
+    CAM_CMD_SET_AIM_SPRING, 8000, 2000, 1,
+    CAM_CMD_SET_MOTION_LOOP, 0,
+    CAM_CMD_SET_TARGET, CAM_TARGET_BALL,
+    CAM_CMD_SET_RANDOM_MOTION, CAM_MOTIONS_REPLAY_PITCH_B, 4,
+    CAM_CMD_WAIT_CONTACT, -10,
+    CAM_CMD_SET_TARGET, CAM_TARGET_BALL,
+    CAM_CMD_SET_MOTION_BY_BATTER_HAND, 44, 45,
+    CAM_CMD_WAIT_CONTACT, 15,
+    CAM_CMD_SET_EYE_SPRING, 11000, 2000, 1,
+    CAM_CMD_SET_AIM_SPRING, 11000, 2000, 1,
+    CAM_CMD_SET_TARGET_FOLLOW_HEADING, CAM_TARGET_BALL,
+    CAM_CMD_SET_MOTION, 126,
+    CAM_CMD_WAIT_CONTACT, 80,
+    CAM_CMD_SET_EYE_SPRING, 8000, 2000, 1,
+    CAM_CMD_SET_AIM_SPRING, 8000, 2000, 1,
+    CAM_CMD_SET_TARGET, CAM_TARGET_BALL,
+    CAM_CMD_SET_MOTION_BY_HIT_SIDE, 47, 48,
+    CAM_CMD_WAIT_DEAD_BALL, -40,
+    CAM_CMD_SET_RANDOM_MOTION_BY_HIT_SIDE, CAM_MOTIONS_HOME_RUN_BALL_HIT_LEFT, CAM_MOTIONS_HOME_RUN_BALL_HIT_RIGHT, 2,
+    CAM_CMD_WAIT_DEAD_BALL, 600,
+    CAM_CMD_END,
+};
 AnimSetupEntry animSetupEntries[113] = {
     { {0.0f, -0.26f, 19.0f}, 0.0f, 63, 0, 0, 0, 1, 3, 1, 0, {0, 0} },
     { {0.0f, 0.0f, -3.0f}, 4.0f, 2, 0, 1, 0, 1, 3, 1, 0, {0, 0} },
@@ -2544,6 +2571,7 @@ s32 *camSceneScripts[] = {
     camScene_toyFieldTurnEnd,
     camScene_gameResults, camScene_soloMinigameResults, camScene_pitcherChange, camScene_vsSetup1,
     camScene_unusedSplit, camScene_unused109,
+    camScene_replaySecondAngle,
 };
 s32 camTrackKeySizes[] = {
     52, 56, 48,
