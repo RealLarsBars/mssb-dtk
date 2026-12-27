@@ -4,15 +4,16 @@ The whole park is made of four things: sooty brick, black iron, old timber and t
 height map with light from the upper left, so nothing has outlines, and only what is hot or lit is orange."""
 
 import math
-from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw
 from scipy.ndimage import gaussian_filter
+from shapely.affinity import translate
+from shapely.ops import unary_union
 
 from pinthouse_textures import DIGIT, DIGIT_HEIGHT, LAMP, LAMP_Y, LAMPS, NARROW_DIGIT, SCOREBOARD, SLATE, SLATE_ROWS, SLATES, grass_edge, noise
+from toolshed_letters import cut, pen
 
-FONT = Path(__file__).parent / "fonts/AlfaSlabOne-Regular.ttf"  # Alfa Slab One, under the SIL Open Font License
 OVER = 2  # textures are drawn this many times larger, then shrunk
 
 TIMBER, PALE_TIMBER, DARK_TIMBER = (150, 104, 66), (190, 146, 98), (98, 66, 46)
@@ -157,8 +158,9 @@ def turned(points, x, y, size, turn):
     return shape([(x + (px * c - py * s) * size, y + (px * s + py * c) * size) for px, py in points])
 
 
-def write(x, y, text, size):
-    return lambda d, k: d.text((x * k, y * k), text, font=ImageFont.truetype(str(FONT), int(size * k)), fill=255, anchor="mm")
+def write(x, y, text, width, height, seed=1):
+    """Plain words, only in one color."""
+    return pen(unary_union([g for _, g in cut(text, x, y, width, height, seed, loose=0.9)]))
 
 
 HANDLE = [(-0.05, -0.3), (0.05, -0.3), (0.062, 0.5), (-0.062, 0.5)]
@@ -388,7 +390,7 @@ def ruler():
         long = 19 if k % 8 == 0 else 12 if k % 4 == 0 else 7
         s.put(s.mask(rect(k * 8 + 0.6, 0, k * 8 + (3.0 if k % 8 == 0 else 2.2), long)), (70, 48, 38))
     for k in range(4):
-        s.put(s.mask(write(k * 64 + 19, 21, str(k + 1), 15)), (70, 48, 38))
+        s.put(s.mask(write(k * 64 + 19, 21, str(k + 1), 10, 13)), (70, 48, 38))
     return s.done(0.5)
 
 
@@ -580,7 +582,7 @@ def question_block():
     forged(s, np.ones(s.size), 136, (210, 150, 62), 4, 0.5)
     s.put(np.ones(s.size) - s.mask(rect(4, 4, 60, 60, 3)), (150, 100, 46), 6)
     rivets(s, [(x, y) for x in (10, 54) for y in (10, 54)], 2.6, (170, 118, 54))
-    m = s.mask(write(32, 32, "?", 44))
+    m = s.mask(write(32, 32, "?", 28, 40))
     s.put(m, (250, 226, 176))
     s.high += m * 5
     return s.done(1.0)
@@ -600,22 +602,31 @@ def log_end():
     return clear(s.done(1.2, wrap=False), DARK_TIMBER)
 
 
-STEEL = (206, 202, 196)
+PAINT, CREAM_PAINT, EDGE, OUTLINE = (246, 176, 66), (238, 222, 186), (150, 54, 28), (30, 24, 24)
+LETTER_COLORS = {"letter": PAINT, "saw": (186, 188, 192), "head": (186, 188, 192), "handle": (196, 142, 84)}
 
 
-def raised(s, m, seed, color=STEEL, high=8.0, bevel=2.2):
-    """Forged letters, with the glow of the fire behind them."""
-    hot = blur(m, 6 * OVER)[..., None] * 2
-    s.color = s.color + np.asarray(EMBER) * np.clip(hot, 0, 1) * (1 - m[..., None])
-    s.tint(1 - 0.5 * np.roll(blur(m, 2.2 * OVER), (int(3.4 * OVER), int(2 * OVER)), (0, 1)) * (1 - m))
-    tone = np.array(color, float) * (0.92 + 0.1 * s.noise(max(4, s.w // 9), max(4, s.h // 9), seed) + 0.06 * s.noise(s.w // 3, s.h // 3, seed + 1))[..., None]
-    s.put(m, tone)
-    face = np.minimum(1, blur(m, bevel * OVER) * 2 - 1).clip(0, 1)
-    s.high = s.high * (1 - m) + m * (high * 0.45 + high * face + 0.5 * s.noise(max(4, s.w // 9), max(4, s.h // 9), seed))
+def signwriting(s, letters, seed, paint=None, outline=3.4, depth=(2.6, 4.2)):
+    """Letters cut from plate and painted by hand: flat colors that the weather has chipped, one dark outline around all of
+    them, and their thick sides to the lower right."""
+    whole = unary_union([g for _, g in letters])
+    sides = unary_union([translate(whole, depth[0] * t, depth[1] * t) for t in np.linspace(0, 1, 7)])
+    back = s.mask(pen(unary_union([whole, sides]).buffer(outline, join_style=2, mitre_limit=2)))
+    s.put(back, OUTLINE, 3)
+    s.put(s.mask(pen(sides)), EDGE, 3)
+    chips = s.noise(max(6, s.w // 5), max(6, s.h // 5), seed) * 0.6 + s.noise(max(4, s.w // 22), max(4, s.h // 22), seed + 1) * 0.4
+    strokes = s.noise(max(4, s.w // 40), max(8, s.h // 3), seed + 2)
+    for name, g in letters:
+        color = np.array(LETTER_COLORS[name] if name != "letter" or paint is None else paint, float)
+        m = s.mask(pen(g))
+        s.put(m, color * (0.93 + 0.12 * strokes)[..., None], 3)
+        s.put(m * np.clip((chips - 0.75) * 14, 0, 1), color * 0.62)
+        # The paint is lighter along the top of the letters.
+        s.put(np.clip(m - np.roll(m, round(1.5 * OVER), 0), 0, 1), np.minimum(color * 1.16 + 14, 255))
 
 
 def big_sign():
-    """The park's name in steel on black iron."""
+    """The park's name on black iron. The T is a hammer, and one of the Os is a saw blade."""
     w, h = 512, 256
     s = Sheet(w, h)
 
@@ -627,8 +638,8 @@ def big_sign():
     forged(s, plate(0), 153, (112, 110, 114), 9, 0.8, 2)
     forged(s, plate(12), 155, (56, 50, 50), 0, 1.6, 1)
     rivets(s, [(a, b) for a in (44, 150, 256, 362, 468) for b in (28, h - 8)] + [(a, b) for a in (8, w - 8) for b in (84, 138, 192)], 3.6, (140, 138, 142))
-    raised(s, s.mask(write(w / 2, 76, "HAMMER BROS.", 47)), 157, bevel=1.6, high=5)
-    raised(s, s.mask(write(w / 2, 171, "TOOLSHED", 76)), 158, high=6)
+    signwriting(s, cut("HAMMER BROS.", w / 2 - 1, 77, 372, 47, 157, 7, 0.1), 161, CREAM_PAINT, 3.4, (2.2, 3.6))
+    signwriting(s, cut("tOoLSHED", w / 2 - 2, 170, 436, 86, 158, 9, 0.16), 164, None, 4.4, (3.4, 5.6))
     return clear(s.done(0.8, wrap=False), (62, 56, 56))
 
 
@@ -661,14 +672,14 @@ def scoreboard():
             forged(s, s.mask(rect(x - 14, y - 14, x + 14, y + 14)) * (1 - s.mask(rect(10, 10, width - 10, height - 10))), 192, high=6)
             rivets(s, [(x, y)], 2.4)
     for i, (x, label) in enumerate(zip(SLATES, "123456789RHE")):
-        s.put(s.mask(write(x + SLATE[0] / 2, 22, label, 14)), CHALK if i < 9 else BRASS)
+        s.put(s.mask(write(x + SLATE[0] / 2, 22, label, 7 if label == "1" else 10, 12, i)), CHALK if i < 9 else BRASS)
     for y, name in zip(SLATE_ROWS, ("GUEST", "HOME")):
-        s.put(s.mask(write(82, y + SLATE[1] / 2, name, 23)), CHALK)
+        s.put(s.mask(write(82, y + SLATE[1] / 2, name, 86 if name == "GUEST" else 78, 20, y)), CHALK)
         for x in SLATES:
             s.put(s.mask(rect(x, y, x + SLATE[0], y + SLATE[1], 2)), (24, 20, 20), 2)
             s.put(s.mask(rect(x + 1.2, y + 1.2, x + SLATE[0] - 1.2, y + SLATE[1] - 1.2, 1.4)), SLATE_COLOR, 2)
     for label, (x, _) in LAMPS.items():
-        s.put(s.mask(write(x - {"BALL": 32, "STRIKE": 40, "OUT": 28}[label], LAMP_Y + LAMP / 2, label, 12.5)), CHALK)
+        s.put(s.mask(write(x - {"BALL": 32, "STRIKE": 40, "OUT": 28}[label], LAMP_Y + LAMP / 2, label, {"BALL": 38, "STRIKE": 55, "OUT": 31}[label], 12, x)), CHALK)
     out = Image.new("RGBA", (width, height + DIGIT_HEIGHT), (*BOARD_COLOR, 255))
     out.paste(s.done(0.8, 0.2, wrap=False), (0, 0))
     k, x = 4, 0
@@ -676,7 +687,9 @@ def scoreboard():
         for ink, paper in ((CHALK, SLATE_COLOR), ((255, 186, 84), TOTAL_COLOR)):
             for digit in "0123456789":
                 cell = Image.new("RGBA", (20 * k, DIGIT_HEIGHT * k), (*paper, 255))
-                ImageDraw.Draw(cell).text((10 * k, DIGIT_HEIGHT / 2 * k), digit, font=ImageFont.truetype(str(FONT), 20 * k), fill=(*ink, 255), anchor="mm")
+                shape_of = Image.new("L", cell.size)
+                write(10, DIGIT_HEIGHT / 2, digit, 10 if digit == "1" else 15, 18, int(digit))(ImageDraw.Draw(shape_of), k)
+                cell.paste((*ink, 255), (0, 0), shape_of)
                 cell = cell.crop((int(1.7 * k), 0, int(18.3 * k), DIGIT_HEIGHT * k))
                 out.paste(cell.resize((size, DIGIT_HEIGHT), Image.LANCZOS), (x, height))
                 x += size
@@ -833,16 +846,9 @@ COUNT = (32, 56)  # a digit on the sign for the hits into the bay
 
 
 def count_digit(digit):
-    k = 6
-    s = Image.new("RGBA", (COUNT[0] * k, COUNT[1] * k), (30, 25, 25, 255))
-    d = ImageDraw.Draw(s)
-    d.text((COUNT[0] * k / 2, COUNT[1] * k / 2), str(digit), font=ImageFont.truetype(str(FONT), 44 * k), fill=(*HOT, 255), anchor="mm")
-    box = Image.fromarray(255 - (np.asarray(s)[..., 0] < 60).astype(np.uint8) * 255).getbbox()
-    # All as wide as there is room for.
-    ink = s.crop(box).resize((min(box[2] - box[0], 27 * k), 44 * k), Image.LANCZOS)
-    out = Image.new("RGBA", s.size, (30, 25, 25, 255))
-    out.paste(ink, ((s.width - ink.width) // 2, (s.height - ink.height) // 2))
-    return out.resize(COUNT, Image.LANCZOS)
+    s = Sheet(*COUNT, (30, 25, 25))
+    s.put(s.mask(write(COUNT[0] / 2, COUNT[1] / 2, str(digit), 18 if digit == 1 else 27, 46, digit)), PAINT)
+    return s.done(0, 0, wrap=False)
 
 
 def splash_sign():
@@ -852,8 +858,8 @@ def splash_sign():
     forged(s, np.ones(s.size), 331, (112, 110, 114), 9, 0.8, 2)
     forged(s, s.mask(rect(8, 8, w - 8, h - 8, 5)), 332, (56, 50, 50), 0, 1.4, 1)
     rivets(s, [(x, y) for x in (4.5, w - 4.5) for y in range(16, h, 32)] + [(x, y) for x in (32, 64, 96) for y in (4.5, h - 4.5)], 2.6, (140, 138, 142))
-    raised(s, s.mask(write(w / 2, 32, "SPLASH", 25)), 333, bevel=1.2, high=4)
-    raised(s, s.mask(write(w / 2, 66, "HITS", 40)), 334, bevel=1.5, high=5)
+    signwriting(s, cut("SPLASH", w / 2 - 1, 33, 98, 28, 333, 3, 0.1), 335, CREAM_PAINT, 2.2, (1.4, 2.2))
+    signwriting(s, cut("HITS", w / 2 - 1, 69, 88, 36, 334), 336, None, 2.6, (1.8, 2.8))
     # A splash: a crown of water with drops over it.
     y0 = 126
     crown = [(24, y0), (22, y0 - 16), (33, y0 - 9), (39, y0 - 25), (51, y0 - 10), (64, y0 - 32), (77, y0 - 10), (89, y0 - 25), (95, y0 - 9), (106, y0 - 16), (104, y0)]
