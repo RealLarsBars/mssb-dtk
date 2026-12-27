@@ -3,7 +3,7 @@
 
 #include "mssbTypes.h"
 
-// A player with hits in 2 at bats in a row is hot, and with 3 or more they are on fire, until they make an out.
+// A player with hits in 3 at bats in a row is hot, and with 4 or more they are on fire, until they make an out.
 #define HOT_LEVEL_HOT 1
 #define HOT_LEVEL_ON_FIRE 2
 

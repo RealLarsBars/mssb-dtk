@@ -3,6 +3,7 @@
 #include "game/match_setup/match_main.h"
 #include "main/mods/mod_save.h"
 #include "main/mods/rematch.h"
+#include "game/mods/game_awards.h"
 #include "game/mods/rematch_menu.h"
 #include "game/match_setup/match_flow.h"
 #include "game/challenge/scout_state.h"
@@ -115,7 +116,7 @@ void matchEndGameScreenFunction(void) {
         g_GameLogic.gameStatusStep = MVP_END_GAME_STEP_MVP_BANNER;
         break;
     case MVP_END_GAME_STEP_MVP_BANNER:
-        if (g_GameLogic.framesInGameStatusStep > FRAMES(180)) {
+        if (gameAwards_show(input->newButtonInput) && g_GameLogic.framesInGameStatusStep > FRAMES(180)) {
             g_GameLogic.framesInGameStatusStep = 0;
             if (g_GameLogic.humanMvpInd != 0 || modSave_isNeeded()) {
                 if (!g_d_GameSettings.exhibitionMatchInd) {

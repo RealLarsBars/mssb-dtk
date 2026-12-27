@@ -1,5 +1,6 @@
 #include "menus/mods_menu/lifetime_stats.h"
 #include "main/mods/career_stats.h"
+#include "main/mods/character_names.h"
 #include "main/system/input_types.h"
 #include "main/system/scene_task_list.h"
 #include "main/team_management/roster_data.h"
@@ -78,18 +79,6 @@ typedef enum _LIFETIME_STEP {
 } LIFETIME_STEP;
 
 static const MenuTextStyle titleText = { 0xECF0F8FF, 0x96A5BEFF, FALSE, TRUE };
-
-static const char* const characterNames[NUM_CHOOSABLE_CHARACTERS] = {
-    "Mario",          "Luigi",          "DK",             "Diddy",        "Peach",         "Daisy",
-    "Yoshi",          "Baby Mario",     "Baby Luigi",     "Bowser",       "Wario",         "Waluigi",
-    "Green Koopa",    "Red Toad",       "Boo",            "Toadette",     "Red Shy Guy",   "Birdo",
-    "Monty Mole",     "Bowser Jr.",     "Red Paratroopa", "Blue Pianta",  "Red Pianta",    "Yellow Pianta",
-    "Blue Noki",      "Red Noki",       "Green Noki",     "Hammer Bro",   "Toadsworth",    "Blue Toad",
-    "Yellow Toad",    "Green Toad",     "Purple Toad",    "Blue Magikoopa", "Red Magikoopa", "Green Magikoopa",
-    "Yellow Magikoopa", "King Boo",     "Petey",          "Dixie",        "Goomba",        "Paragoomba",
-    "Red Koopa",      "Green Paratroopa", "Blue Shy Guy", "Yellow Shy Guy", "Green Shy Guy", "Black Shy Guy",
-    "Gray Dry Bones", "Green Dry Bones", "Red Dry Bones", "Blue Dry Bones", "Fire Bro",    "Boomerang Bro",
-};
 
 // ---- The stats ----
 
