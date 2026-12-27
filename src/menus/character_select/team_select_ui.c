@@ -3107,7 +3107,7 @@ void css_setFieldingAbilityIcons(MenuScene *scene, u8 channel, u32 abilities) {
     // BUG: fills two bytes of the pair of s32 icon indices, so the second is
     // stack garbage when the character has only one ability.
     memset(icons, -1, 2);
-    for (i = 0, iconCount = 0; i < 14; i++) {
+    for (i = 0, iconCount = 0; i < 14 && iconCount < ARRAY_COUNT(icons); i++) { // edited characters can have more
         if (abilities & (1 << i)) {
             switch (i) {
             case 0:

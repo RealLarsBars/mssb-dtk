@@ -15,6 +15,7 @@
 #include "main/file/character_files.h"
 #include "main/mcard/save.h"
 #include "main/mods/mod_save.h"
+#include "main/mods/stat_edits.h"
 #include "main/sound/sound_setup.h"
 #include "main/system/controller_init.h"
 #include "main/team_management/character_tables.h"
@@ -184,6 +185,7 @@ void menuRel_bootStep(void) {
         break;
     case BOOT_STEP_WAIT_ROSTERS:
         if (g_DiskLoader.loadStatus.bytes[1] == DISK_LOAD_NONE_RUNNING) {
+            statEdits_onTableLoaded();
             node->func = menuRel_mainStep;
             stadiumLoadQueue = insertSceneTask(stadiumLoadQueue_update, 0x8000);
         }

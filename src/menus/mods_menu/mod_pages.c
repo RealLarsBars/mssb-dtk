@@ -175,6 +175,12 @@ const ModText modTexts[MOD_COUNT] = {
         "Both teams start the game with 3 stars.",
         "Both teams start the game with 4 stars.",
         "Both teams start the game with 5 stars." } },
+    { "Character Stats",
+      { "NORMAL", "EDITED" },
+      { "Every character has their usual stats.\n"
+          "Press Y to change them.",
+        "Characters have the stats that you gave them,\n"
+          "in every mode. Press Y to change them." } },
     { "Random Stats",
       { "OFF", "ON" },
       { "Every character has their usual stats.",

@@ -11,6 +11,7 @@
 #include "menus/mods_menu/menu_frame.h"
 #include "menus/mods_menu/menu_keyboard.h"
 #include "menus/mods_menu/mod_codes.h"
+#include "menus/mods_menu/stat_editor.h"
 #include "menus/system/menu_screen.h"
 #include "menus/system/yd_step.h"
 #include "string.h"
@@ -19,17 +20,8 @@
 #define PICTURES MENU_UI_TAG_COMMON_TEXTURES
 #define LAST_FRAME 9999 // of a layout element: its final state
 
-// Pictures in GLYPHS
+// Pictures and layout elements of PICTURES
 enum {
-    ICON_R = 149,
-    ICON_L = 150,
-    ICON_DISC = 232,
-};
-
-// Layout elements of GLYPHS, and pictures and layout elements of PICTURES
-enum {
-    ELEMENT_RULES_PANEL = 0x10D,
-
     PICTURE_SIDE_TITLE = 45,
     PICTURE_TAB = 48,
     PICTURE_FRAME = 60,
@@ -55,24 +47,12 @@ enum {
 #define PREVIEW_Y 94.0f
 #define PREVIEW_FADE_FRAMES 10
 
-#define PANEL_X 60.0f
-#define PANEL_Y 50.0f
 #define HELP_LENGTH 128
-#define PANEL_ELEMENT_HEIGHT 130.0f
 #define ROW_PITCH 30.0f
-#define OPTIONS_X 197.0f
-#define OPTIONS_WIDTH 346.0f
-
-#define TRACK_X 218.0f
-#define TRACK_WIDTH 230.0f
-#define SLIDER_VALUE_X 474.0f
-#define SLIDER_VALUE_WIDTH 60.0f
 
 static const MenuTextStyle buttonText = { 0xDCC9B7FF, 0xC2B1A6FF, TRUE, TRUE };
-static const MenuTextStyle emptyValueText = { 0x9DB6CCFF, 0x86A0B8FF, FALSE, TRUE };
 static const MenuTextStyle tabText = { 0xFAE1AAFF, 0xEBCD96FF, TRUE, FALSE };
 static const MenuTextStyle aboutText = { 0xE4DED2FF, 0xC8C3B9FF, FALSE, TRUE };
-static const MenuTextStyle labelText = { 0xECF0F8FF, 0x96A5BEFF, FALSE, TRUE };
 
 // The rows of the Presets page: one per MOD_PRESET, then the code.
 enum {
@@ -96,6 +76,7 @@ typedef enum _MODS_VIEW {
     MODS_VIEW_HOME, // the categories
     MODS_VIEW_PAGE,
     MODS_VIEW_KEYBOARD,
+    MODS_VIEW_STATS, // stat_editor.h
 } MODS_VIEW;
 
 typedef struct ModsMenu {
@@ -124,33 +105,16 @@ static UIRecordDescriptor homeBackground[] = {
 
 // ---- Text ----
 
-static char* append(char* end, const char* text) {
-    while (*text != '\0') {
-        *end++ = *text++;
-    }
-    *end = '\0';
-    return end;
-}
-
-static char* appendNumber(char* end, int number) {
-    if (number >= 10) {
-        end = appendNumber(end, number / 10);
-    }
-    *end++ = '0' + number % 10;
-    *end = '\0';
-    return end;
-}
-
 static char* appendInnings(char* end, const u8* settings) {
     int innings = settings[MOD_INNINGS] + 1;
 
-    end = appendNumber(end, innings);
-    return append(end, innings == 1 ? " inning" : " innings");
+    end = menuFrame_writeNumber(end, innings);
+    return menuFrame_append(end, innings == 1 ? " inning" : " innings");
 }
 
 static char* appendRuns(char* end, const u8* settings) {
-    end = appendNumber(end, settings[MOD_MERCY]);
-    return append(end, settings[MOD_MERCY] == 1 ? " run" : " runs");
+    end = menuFrame_writeNumber(end, settings[MOD_MERCY]);
+    return menuFrame_append(end, settings[MOD_MERCY] == 1 ? " run" : " runs");
 }
 
 static void describeSettings(char* out, const u8* settings) {
@@ -164,18 +128,18 @@ static void describeSettings(char* out, const u8* settings) {
     }
     out = appendInnings(out, settings);
     if (settings[MOD_MERCY] != 0) {
-        out = append(out, ", mercy at ");
+        out = menuFrame_append(out, ", mercy at ");
         out = appendRuns(out, settings);
     } else {
-        out = append(out, ", no mercy rule");
+        out = menuFrame_append(out, ", no mercy rule");
     }
-    out = append(out, ", ");
+    out = menuFrame_append(out, ", ");
     if (changed != 0) {
-        out = appendNumber(out, changed);
+        out = menuFrame_writeNumber(out, changed);
     } else {
-        out = append(out, "no");
+        out = menuFrame_append(out, "no");
     }
-    append(out, changed == 1 ? " mod on." : " mods on.");
+    menuFrame_append(out, changed == 1 ? " mod on." : " mods on.");
 }
 
 static const char* getPresetName(int preset) {
@@ -216,17 +180,17 @@ static void noteResets(const u8* before, int changedMod) {
     if (count == 0) {
         return;
     }
-    end = append(end, "This put ");
-    end = append(end, modTexts[reset[0]].name);
+    end = menuFrame_append(end, "This put ");
+    end = menuFrame_append(end, modTexts[reset[0]].name);
     if (count == 2) {
-        end = append(end, " and ");
-        end = append(end, modTexts[reset[1]].name);
+        end = menuFrame_append(end, " and ");
+        end = menuFrame_append(end, modTexts[reset[1]].name);
     } else if (count > 2) {
-        end = append(end, " and ");
-        end = appendNumber(end, count - 1);
-        end = append(end, " more mods");
+        end = menuFrame_append(end, " and ");
+        end = menuFrame_writeNumber(end, count - 1);
+        end = menuFrame_append(end, " more mods");
     }
-    append(end, " back to normal.");
+    menuFrame_append(end, " back to normal.");
 }
 
 static void changeMod(int mod, int choice) {
@@ -302,6 +266,10 @@ static void updatePage(u16 pressed, u16 repeated) {
         moveRow(-1);
     } else if (repeated & INPUT_BUTTON_DOWN) {
         moveRow(1);
+    } else if (menu.page == MOD_PAGE_TEAMS && (pressed & INPUT_BUTTON_Y)) {
+        statEditor_open();
+        playModsMenuSound(MENU_SFX_OPEN);
+        goToView(MODS_VIEW_STATS);
     } else if (menu.page == MOD_PAGE_PRESETS) {
         if (pressed & INPUT_BUTTON_A) {
             pressPresetsRow();
@@ -362,7 +330,7 @@ static void finishName(void) {
         menu.step = MODS_STEP_SAVE;
     } else {
         menu.message = "Kept until you turn the console off.";
-        append(menu.note, "There was no memory card to save on.");
+        menuFrame_append(menu.note, "There was no memory card to save on.");
     }
     playModsMenuSound(MENU_SFX_CONFIRM);
 }
@@ -371,7 +339,7 @@ static void finishCode(void) {
     u8 settings[MOD_COUNT];
 
     if (!modCodes_read(menuKeyboard_getText(), settings)) {
-        append(menu.note, "That code doesn't work. Check it for mistakes.");
+        menuFrame_append(menu.note, "That code doesn't work. Check it for mistakes.");
         playModsMenuSound(MENU_SFX_DENIED);
         return;
     }
@@ -476,43 +444,18 @@ static void drawHome(void) {
                          menu.previewFrame < PREVIEW_FADE_FRAMES ? menu.previewFrame * 255 / PREVIEW_FADE_FRAMES : 255);
 }
 
-static void drawChoices(f32 y, const char* const* names, int count, int chosen, BOOL isEmpty) {
-    static const f32 pillWidths[MOD_MOST_CHOICES + 1] = { 0.0f, 200.0f, 124.0f, 106.0f, 78.0f, 62.0f, 44.0f, 44.0f };
-    f32 slotWidth = OPTIONS_WIDTH / count;
-    f32 pillWidth = pillWidths[count];
-    int i;
-
-    for (i = 0; i < count; i++) {
-        f32 centerX = OPTIONS_X + slotWidth * (i + 0.5f);
-
-        if (i == chosen) {
-            menuDraw_orangePill(centerX - 0.5f * pillWidth, y, pillWidth, 22.0f);
-        }
-        menuDraw_text(names[i], centerX, y, 9.5f, isEmpty && i == PRESET_LOAD ? &emptyValueText : &menuValueText,
-                      MENU_TEXT_CENTER, pillWidth - 10.0f);
-    }
-}
-
-static void drawSlider(f32 y, int mod) {
-    int last = mods_getChoiceCount((MOD)mod) - 1;
-    f32 knobX = TRACK_X + TRACK_WIDTH * modSettings[mod] / last;
+static void drawModSlider(f32 y, int mod) {
+    f32 last = mods_getChoiceCount((MOD)mod) - 1;
     char value[4];
 
-    menuDraw_pill(TRACK_X - 5.0f, y, TRACK_WIDTH + 10.0f, 10.0f, 0x0A2250FF);
-    menuDraw_orangePill(TRACK_X - 4.0f, y, knobX - TRACK_X + 8.0f, 8.0f);
-    screenDraw_icon(GLYPHS, ICON_DISC, knobX, y, 20.0f, 0, 0x14161EFF);
-    screenDraw_icon(GLYPHS, ICON_DISC, knobX, y, 17.0f, 0, COLOR_WHITE);
-    screenDraw_icon(GLYPHS, ICON_DISC, knobX, y, 9.0f, 0, 0xF08C1EFF);
-
     if (mod == MOD_INNINGS) {
-        appendNumber(value, modSettings[mod] + 1);
+        menuFrame_writeNumber(value, modSettings[mod] + 1);
     } else if (modSettings[mod] == 0) {
-        append(value, "OFF");
+        menuFrame_append(value, "OFF");
     } else {
-        appendNumber(value, modSettings[mod]);
+        menuFrame_writeNumber(value, modSettings[mod]);
     }
-    menuDraw_orangePill(SLIDER_VALUE_X, y, SLIDER_VALUE_WIDTH, 22.0f);
-    menuDraw_text(value, SLIDER_VALUE_X + 0.5f * SLIDER_VALUE_WIDTH, y, 10.5f, &menuValueText, MENU_TEXT_CENTER, 0.0f);
+    menuFrame_drawSlider(y, modSettings[mod] / last, modSettings[mod] / last, value, TRUE);
 }
 
 static void drawPresetsRow(int row, f32 y) {
@@ -521,25 +464,19 @@ static void drawPresetsRow(int row, f32 y) {
     BOOL isSelected = row == menu.row;
 
     if (row == PRESETS_ROW_CODE) {
-        drawChoices(y, codeChoices, 1, isSelected ? 0 : -1, FALSE);
+        menuFrame_drawChoices(y, codeChoices, 1, isSelected ? 0 : -1, FALSE);
     } else if (row < MOD_PRESET_SLOT_1) {
-        drawChoices(y, presetChoices, 1, isSelected ? 0 : -1, FALSE);
+        menuFrame_drawChoices(y, presetChoices, 1, isSelected ? 0 : -1, FALSE);
     } else {
-        drawChoices(y, presetChoices, 2, isSelected ? menu.column : -1, !mods_isPresetSaved((MOD_PRESET)row));
+        menuFrame_drawChoices(y, presetChoices, 2, isSelected ? menu.column : -1, !mods_isPresetSaved((MOD_PRESET)row));
     }
 }
 
 static void drawRow(int row) {
-    f32 y = PANEL_Y + 20.0f + row * ROW_PITCH;
+    f32 y = MENU_PANEL_Y + 20.0f + row * ROW_PITCH;
     int mod = modPages[menu.page].firstMod + row;
-    BOOL isSelected = row == menu.row;
     const char* name;
 
-    if (isSelected) {
-        screenDraw_rect(OPTIONS_X, y - 13.0f, OPTIONS_WIDTH, 26.0f, 0xFFFFFF6B);
-    } else if (row != 0) {
-        screenDraw_rect(OPTIONS_X, y - 15.5f, OPTIONS_WIDTH, 1.0f, 0x14285A59);
-    }
     if (menu.page != MOD_PAGE_PRESETS) {
         name = modTexts[mod].name;
     } else if (row == PRESETS_ROW_CODE) {
@@ -547,14 +484,13 @@ static void drawRow(int row) {
     } else {
         name = getPresetName(row);
     }
-    menuDraw_text(name, 72.0f, y, 11.5f, isSelected ? &menuSelectedText : &labelText, MENU_TEXT_LEFT, 118.0f);
-
+    menuFrame_drawRow(name, y, row == 0, row == menu.row);
     if (menu.page == MOD_PAGE_PRESETS) {
         drawPresetsRow(row, y);
     } else if (MOD_IS_SLIDER(mod)) {
-        drawSlider(y, mod);
+        drawModSlider(y, mod);
     } else {
-        drawChoices(y, modTexts[mod].choices, mods_getChoiceCount((MOD)mod), modSettings[mod], FALSE);
+        menuFrame_drawChoices(y, modTexts[mod].choices, mods_getChoiceCount((MOD)mod), modSettings[mod], FALSE);
     }
 }
 
@@ -564,7 +500,7 @@ static void drawPresetsHelp(void) {
     const char* title = "Share Code";
 
     if (menu.row == PRESETS_ROW_CODE) {
-        append(help, "Your setup's code is below. Enter one to load it.");
+        menuFrame_append(help, "Your setup's code is below. Enter one to load it.");
     } else {
         title = getPresetName(menu.row);
         if (!mods_isPresetSaved((MOD_PRESET)menu.row)) {
@@ -575,7 +511,7 @@ static void drawPresetsHelp(void) {
         settings = mods_getPreset((MOD_PRESET)menu.row);
         describeSettings(help, settings);
     }
-    modCodes_make(settings, append(menu.note, "Code  "));
+    modCodes_make(settings, menuFrame_append(menu.note, "Code  "));
     menuFrame_drawHelp(title, menu.message != NULL ? menu.message : help, menu.note);
 }
 
@@ -585,32 +521,33 @@ static void drawModHelp(void) {
     char* end;
 
     if (mod == MOD_INNINGS) {
-        end = appendInnings(append(help, "A game has "), modSettings);
-        append(end, ".\nIf it's tied after that, it goes to extra innings.");
+        end = appendInnings(menuFrame_append(help, "A game has "), modSettings);
+        menuFrame_append(end, ".\nIf it's tied after that, it goes to extra innings.");
     } else if (mod == MOD_MERCY && modSettings[mod] != 0) {
-        end = appendRuns(append(help, "The game ends early when a team is ahead by "), modSettings);
-        append(end, "\nat the end of an inning, or when the home team gets there.");
+        end = appendRuns(menuFrame_append(help, "The game ends early when a team is ahead by "), modSettings);
+        menuFrame_append(end, "\nat the end of an inning, or when the home team gets there.");
     } else if (mod == MOD_MERCY) {
-        append(help, "The game never ends early,\nno matter how many runs a team is ahead by.");
+        menuFrame_append(help, "The game never ends early,\nno matter how many runs a team is ahead by.");
     } else {
-        append(help, modTexts[mod].help[modSettings[mod]]);
+        menuFrame_append(help, modTexts[mod].help[modSettings[mod]]);
     }
     menuFrame_drawHelp(modTexts[mod].name, help, menu.note);
 }
 
 static void drawPage(void) {
-    static const FooterItem footer[] = { { FOOTER_ARROWS, "Change" }, { FOOTER_A, "Select" }, { FOOTER_B, "Back" } };
+    static const FooterItem footer[] = {
+        { FOOTER_ARROWS, "Change" }, { FOOTER_A, "Select" }, { FOOTER_B, "Back" }, { FOOTER_Y, "Edit Stats" },
+    };
     int rows = getRowCount();
     int i;
 
     menuFrame_drawHeader(modPages[menu.page].name, modPages[menu.page].icon);
-    screenDraw_icon(GLYPHS, ICON_L, 40.0f, 15.0f, 24.0f, 0, COLOR_WHITE);
-    screenDraw_icon(GLYPHS, ICON_R, 600.0f, 15.0f, 24.0f, 0, COLOR_WHITE);
-    screenDraw_element(GLYPHS, ELEMENT_RULES_PANEL, LAST_FRAME, PANEL_X, PANEL_Y, 1.0f, (rows * ROW_PITCH + 10.0f) / PANEL_ELEMENT_HEIGHT, COLOR_WHITE);
+    menuFrame_drawPageArrows();
+    menuFrame_drawPanel(rows * ROW_PITCH + 10.0f);
     for (i = 0; i < rows; i++) {
         drawRow(i);
     }
-    menuFrame_drawFooter(footer, ARRAY_COUNT(footer));
+    menuFrame_drawFooter(footer, menu.page == MOD_PAGE_TEAMS ? ARRAY_COUNT(footer) : ARRAY_COUNT(footer) - 1);
     if (menu.page == MOD_PAGE_PRESETS) {
         drawPresetsHelp();
     } else {
@@ -642,6 +579,9 @@ static void drawMenu(void) {
         break;
     case MODS_VIEW_KEYBOARD:
         drawKeyboardView();
+        break;
+    case MODS_VIEW_STATS:
+        statEditor_draw();
         break;
     }
 }
@@ -719,6 +659,11 @@ void modsMenuScreen(void) {
             break;
         case MODS_VIEW_KEYBOARD:
             updateKeyboard(input->newInput);
+            break;
+        case MODS_VIEW_STATS:
+            if (!statEditor_update(input->newInput, input->processedInput)) {
+                goToView(MODS_VIEW_PAGE);
+            }
             break;
         }
         break;

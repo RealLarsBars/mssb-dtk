@@ -17,6 +17,23 @@ extern UIRecordDescriptor menuFrame_background[];
 extern const MenuTextStyle menuValueText;
 extern const MenuTextStyle menuSelectedText;
 
+// Each writes at `end` and returns the new end.
+char* menuFrame_append(char* end, const char* text);
+char* menuFrame_writeNumber(char* end, int number);
+
+// A panel of rows, with the row's name on the left and its choices or slider on the right
+#define MENU_PANEL_Y 50.0f
+void menuFrame_drawPanel(f32 height);
+void menuFrame_drawPageArrows(void); // L and R at the ends of the header
+void menuFrame_drawRow(const char* name, f32 y, BOOL isFirst, BOOL isSelected);
+
+// `chosen` can be -1. isFirstEmpty dims the first choice.
+void menuFrame_drawChoices(f32 y, const char* const* names, int count, int chosen, BOOL isFirstEmpty);
+
+// `position` and `normal` go from 0 to 1. A slider that isn't at `normal` has a mark there. Its value is only orange if
+// isMarked.
+void menuFrame_drawSlider(f32 y, f32 position, f32 normal, const char* value, BOOL isMarked);
+
 void menuFrame_drawHeader(const char* title, int icon);
 void menuFrame_drawFooter(const FooterItem* items, int count);
 

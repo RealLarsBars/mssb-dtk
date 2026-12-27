@@ -1,4 +1,5 @@
 #include "main/mods/mod_settings.h"
+#include "main/mods/stat_edits.h"
 #include "main/team_management/character_tables.h"
 #include "main/team_management/roster_data.h"
 #include "string.h"
@@ -35,6 +36,9 @@ static const ModConflict conflicts[] = {
     { MOD_CHEMISTRY, MOD_CHEMISTRY_ALL_GOOD, MOD_BAD_THROWS, ANY_CHANGE },
     // Random stats replace every speed.
     { MOD_RANDOM_STATS, ANY_CHANGE, MOD_MONTY_SPEED, ANY_CHANGE },
+    { MOD_RANDOM_STATS, ANY_CHANGE, MOD_STATS, ANY_CHANGE },
+    // The players choose Monty's speed themselves.
+    { MOD_STATS, ANY_CHANGE, MOD_MONTY_SPEED, ANY_CHANGE },
 };
 
 #define NORMAL_INNINGS (5 - 1)
@@ -44,7 +48,7 @@ static const u8 choiceCounts[MOD_COUNT] = {
     3, 2, 2, 2, 3,                                                 // Batting
     2, 3, 2, 2,                                                    // Pitching
     4, 3, 3,                                                       // Fielding
-    2, 7, 2, 4, 2, 2, 2,                                           // Teams
+    2, 7, 2, 2, 4, 2, 2, 2,                                        // Teams
     2, 5, 2, 2,                                                    // Stadiums
     2, 2, 2, 2,                                                    // Extras
 };
@@ -62,7 +66,7 @@ const u8 modsByAge[MODS_EVER_MADE] = {
     MOD_RANDOM_STATS, MOD_CHEMISTRY, MOD_CAPTAIN_STARS, MOD_MONTY_SPEED, MOD_TOADS, MOD_MARIO_STADIUM,
     MOD_GARDEN_BLOCKS, MOD_CASTLE_SHAKE, MOD_REPLAYS, MOD_BALL_TRAIL,
     MOD_DUPLICATES, MOD_HOT_STREAKS, MOD_WIND, MOD_HOMER_DISTANCE, MOD_INTROS,
-    MOD_SERIES, MOD_TOURNAMENT,
+    MOD_SERIES, MOD_TOURNAMENT, MOD_STATS,
 };
 
 static u8 competitiveSettings[MOD_COUNT];
@@ -133,6 +137,7 @@ void mods_set(MOD mod, u8 choice) {
         }
     }
     modSettings[mod] = choice;
+    statEdits_apply();
 }
 
 u8 mods_getChoiceCount(MOD mod) {
@@ -145,6 +150,7 @@ u8 mods_getNormalChoice(MOD mod) {
 
 void mods_loadSettings(const u8* settings) {
     memcpy(modSettings, settings, sizeof(modSettings));
+    statEdits_apply();
 }
 
 const u8* mods_getPreset(MOD_PRESET preset) {

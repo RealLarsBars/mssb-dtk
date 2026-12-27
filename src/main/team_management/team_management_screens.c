@@ -79,7 +79,7 @@ void zMenu_setAbilityIcons(MenuScene* scene, u8 port, u32 abilities) {
 
     // BUG: clears 2 bytes of the 8. With one ability, selected[1] is never set.
     memset(selected, -1, 2);
-    for (i = 0, count = 0; i < 14; i++) {
+    for (i = 0, count = 0; i < 14 && count < ARRAY_COUNT(selected); i++) {
         if ((abilities & (1 << i)) != 0) {
             switch (i) {
             case 0:

@@ -33,6 +33,7 @@ typedef enum _MOD {
     // Teams
     MOD_DUPLICATES,    // on or off
     MOD_STARTING_STARS, // 0: from chemistry, else the number of stars plus 1
+    MOD_STATS,         // 0: the game's, 1: the players' own (main/mods/stat_edits.h)
     MOD_RANDOM_STATS,  // on or off
     MOD_CHEMISTRY,     // MOD_CHEMISTRY_*
     MOD_CAPTAIN_STARS, // 0: captain star skills, 1: regular ones
