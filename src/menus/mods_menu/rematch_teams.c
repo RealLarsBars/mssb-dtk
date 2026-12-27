@@ -47,13 +47,25 @@ static void replaceCaptain(int team) {
         Static_Stats_Tables.characterStats[id / CHAR_STATS_PER_ROW][id % CHAR_STATS_PER_ROW].chemistryByCharacter[captain];
 }
 
-static void addPitcher(int team) {
-    int id = mods_chooseMissingPitcher(team);
+static void setTeamTaken(int team, BOOL isTaken) {
+    int i;
 
-    if (id != CHAR_ID_NONE) {
-        cursorPositions.roster.rosterCharID[team][randRangeInclusive(1, PLAYERS_PER_TEAM - 1)] = id;
-        Static_Stats_Tables.charOnCharacterGridSelected[id] = TRUE;
+    for (i = 0; i < PLAYERS_PER_TEAM; i++) {
+        int id = cursorPositions.roster.rosterCharID[team][i];
+
+        Static_Stats_Tables.charOnCharacterGridSelected[id] = isTaken;
+        setVariantsSelected(team, id, isTaken);
     }
+}
+
+// The first team becomes about as good as a usual random team, and the second one as good as the first.
+static void makeTeamFair(int team, const u8* picked) {
+    s8 players[PLAYERS_PER_TEAM];
+
+    mods_chooseFairTeam(team, picked, team != 0, players);
+    setTeamTaken(team, FALSE);
+    memcpy(cursorPositions.roster.rosterCharID[team], players, sizeof(players));
+    setTeamTaken(team, TRUE);
 }
 
 void matchTeams_draft(void) {
@@ -72,7 +84,9 @@ void matchTeams_draft(void) {
         if (mods_isCaptainOptional()) {
             replaceCaptain(team);
         }
-        addPitcher(team);
+    }
+    for (team = 0; team < TEAMS_PER_GAME; team++) {
+        makeTeamFair(team, picked);
         teamLogoDetermination(team);
         mods_arrangeRandomTeam(team, picked);
         calcStartingChemStars(team);

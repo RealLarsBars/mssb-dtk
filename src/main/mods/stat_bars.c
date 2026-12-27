@@ -72,7 +72,7 @@ f32 statBars_rateStarSwing(const StatTable* stats) {
 
 // Contact decides how often a normal swing is a hit. Charge power is cubed, because it is worth little until it is
 // enough for home runs. Hits that curve are hard to field, and low ones are easy.
-static f32 rateBatting(const StatTable* stats) {
+f32 statBars_rateBatting(const StatTable* stats) {
     f32 charge = stats->ChargeHitPower / 100.0f;
     f32 score = (0.7f * stats->SlapContactSize + 0.3f * stats->SlapHitPower + 0.2f * stats->ChargeContactSize) / 100.0f +
                 1.2f * charge * charge * charge + statBars_rateStarSwing(stats);
@@ -125,7 +125,7 @@ void statBars_get(const StatTable* stats, StatBars* bars) {
     if (stats->CharID == CHAR_ID_MONTY && MOD_ON(MOD_MONTY_SPEED)) {
         speed += MONTY_EXTRA_SPEED;
     }
-    bars->batting = toBar(rateBatting(stats), BATTING_WORST, BATTING_BEST);
+    bars->batting = toBar(statBars_rateBatting(stats), BATTING_WORST, BATTING_BEST);
     bars->pitching = toBar(ratePitching(stats), PITCHING_WORST, PITCHING_BEST);
     bars->fielding = toBar(rateFielding(stats), FIELDING_WORST, FIELDING_BEST);
     bars->running = toBar(speed, SPEED_WORST, SPEED_BEST);

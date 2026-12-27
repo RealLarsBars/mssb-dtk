@@ -164,8 +164,8 @@ const ModText modTexts[MOD_COUNT] = {
       { "OFF", "ON" },
       { "Once a character is picked, nobody can pick\n"
           "that character again, not even in another color.",
-        "Pick characters more than once, even captains. Copies\n"
-          "have good chemistry together. Not in Challenge." } },
+        "Pick anyone again, even captains. Random teams can\n"
+          "repeat too. Copies have good chemistry. Not in Challenge." } },
     { "Captains",
       { "ON TEAM", "OPTIONAL" },
       { "The captain you choose always plays on the team.",

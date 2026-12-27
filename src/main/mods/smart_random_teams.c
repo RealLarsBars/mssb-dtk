@@ -1,10 +1,16 @@
 #include "main/mods/smart_random_teams.h"
 #include "main/frontend/mb_subfunc.h"
+#include "main/mods/duplicates.h"
+#include "main/mods/stat_bars.h"
 #include "main/team_management/character_tables.h"
 #include "main/team_management/roster_data.h"
 
 #define PITCHER_WEIGHT 4 // a strong pitcher is worth more than their fielding elsewhere
 #define STRONG_PITCHER 6
+#define BATTING_WEIGHT 12.0f // nine good batters are worth about as much as a good defense with a strong pitcher
+#define TYPICAL_TEAM_RATING 181.0f // what random teams have on average
+#define FAIR_GAP 2.0f // less than one better fielder
+#define FAIR_TRIES 150
 #define POSITION_SETS (1 << PLAYERS_PER_TEAM) // every set of taken positions, one bit each
 
 typedef struct PositionRating {
@@ -81,28 +87,9 @@ static const u8* getRatings(s32 charID) {
     return positionRatings[i].rating;
 }
 
-E(s32, CHAR_ID) mods_chooseMissingPitcher(u8 team) {
-    E(s8, CHAR_ID) pitchers[NUM_BASE_CHARACTERS];
-    s32 count = 0;
-    s32 i;
-
-    for (i = 0; i < PLAYERS_PER_TEAM; i++) {
-        if (getRatings(cursorPositions.roster.rosterCharID[team][i])[FIELDING_POSITION_PITCHER] >= STRONG_PITCHER) {
-            return CHAR_ID_NONE;
-        }
-    }
-    for (i = 0; i < NUM_BASE_CHARACTERS; i++) {
-        if (positionRatings[i].rating[FIELDING_POSITION_PITCHER] >= STRONG_PITCHER &&
-            !Static_Stats_Tables.charOnCharacterGridSelected[positionRatings[i].charID]) {
-            pitchers[count++] = positionRatings[i].charID;
-        }
-    }
-    return count == 0 ? CHAR_ID_NONE : pitchers[randRangeInclusive(0, count - 1)];
-}
-
 // Finds the assignment with the highest total rating. Slot n is placed once the set holds n positions, so each set
-// needs only its best total and the position its last slot took.
-static void choosePositions(s32 team) {
+// needs only its best total and the position its last slot took. Returns the total.
+static s32 choosePositions(const s8* players, s8* positions) {
     static u8 best[POSITION_SETS];
     static s8 last[POSITION_SETS];
     s32 set;
@@ -112,7 +99,7 @@ static void choosePositions(s32 team) {
     const u8* ratings[PLAYERS_PER_TEAM];
 
     for (slot = 0; slot < PLAYERS_PER_TEAM; slot++) {
-        ratings[slot] = getRatings(cursorPositions.roster.rosterCharID[team][slot]);
+        ratings[slot] = getRatings(players[slot]);
     }
     best[0] = 0;
     for (set = 1; set < POSITION_SETS; set++) {
@@ -141,9 +128,10 @@ static void choosePositions(s32 team) {
     set = POSITION_SETS - 1;
     for (slot = PLAYERS_PER_TEAM - 1; slot >= 0; slot--) {
         position = last[set];
-        cursorPositions.roster.positionSwapMapping[team][slot] = position;
+        positions[slot] = position;
         set &= ~(1 << position);
     }
+    return best[POSITION_SETS - 1];
 }
 
 // The colour with a line drive star swing, or else the best one with a pop fly.
@@ -179,6 +167,134 @@ static s32 chooseColour(s32 charID, s32 position) {
     }
 }
 
+// How good a team is as a whole: its defense in the best positions, and its batters.
+static f32 rateTeam(const s8* players) {
+    s8 positions[PLAYERS_PER_TEAM];
+    f32 rating = choosePositions(players, positions);
+    s32 slot;
+
+    for (slot = 0; slot < PLAYERS_PER_TEAM; slot++) {
+        s32 charID = chooseColour(players[slot], positions[slot]);
+
+        rating += BATTING_WEIGHT *
+                  statBars_rateBatting(
+                      &Static_Stats_Tables.characterStats[charID / CHAR_STATS_PER_ROW][charID % CHAR_STATS_PER_ROW].stats);
+    }
+    return rating;
+}
+
+static BOOL isStrongPitcher(s32 charID) {
+    return getRatings(charID)[FIELDING_POSITION_PITCHER] >= STRONG_PITCHER;
+}
+
+static BOOL hasStrongPitcher(const s8* players) {
+    s32 slot;
+
+    for (slot = 0; slot < PLAYERS_PER_TEAM; slot++) {
+        if (isStrongPitcher(players[slot])) {
+            return TRUE;
+        }
+    }
+    return FALSE;
+}
+
+// The characters a random player can become, in their first colour. With Copies on that is everyone, taken or not.
+static s32 listFreeCharacters(u8 team, s8* free) {
+    s32 count = 0;
+    s32 i;
+
+    for (i = 0; i < NUM_BASE_CHARACTERS; i++) {
+        s32 charID = positionRatings[i].charID;
+
+        if (mods_areDuplicatesAllowed()) {
+            if (mods_isCaptainOptional() && charID == Static_Stats_Tables.captainSelectedID[team]) {
+                continue;
+            }
+        } else if (Static_Stats_Tables.charOnCharacterGridSelected[charID]) {
+            continue;
+        }
+        free[count++] = charID;
+    }
+    return count;
+}
+
+static f32 getGap(const s8* players, f32 target) {
+    f32 gap = rateTeam(players) - target;
+
+    return gap < 0.0f ? -gap : gap;
+}
+
+void mods_chooseFairTeam(u8 team, const u8* picked, BOOL hasOpponent, s8* players) {
+    s8 free[NUM_BASE_CHARACTERS];
+    s8 randomSlots[PLAYERS_PER_TEAM];
+    s32 freeCount = listFreeCharacters(team, free);
+    s32 randomCount = 0;
+    BOOL canRepeat = mods_areDuplicatesAllowed();
+    BOOL hasPitcher;
+    f32 target = hasOpponent ? rateTeam(cursorPositions.roster.rosterCharID[team ^ 1]) : TYPICAL_TEAM_RATING;
+    f32 gap;
+    s32 slot;
+    s32 i;
+
+    for (slot = 0; slot < PLAYERS_PER_TEAM; slot++) {
+        players[slot] = cursorPositions.roster.rosterCharID[team][slot];
+        if (!picked[slot]) {
+            randomSlots[randomCount++] = slot;
+            if (canRepeat) {
+                players[slot] = free[randRangeInclusive(0, freeCount - 1)];
+            }
+        }
+    }
+    if (randomCount == 0 || freeCount == 0) {
+        return;
+    }
+
+    // A team without a strong pitcher gets one, in place of one of the random players.
+    if (!hasStrongPitcher(players)) {
+        s8 pitchers[NUM_BASE_CHARACTERS];
+        s32 pitcherCount = 0;
+
+        for (i = 0; i < freeCount; i++) {
+            if (isStrongPitcher(free[i])) {
+                pitchers[pitcherCount++] = i;
+            }
+        }
+        if (pitcherCount != 0) {
+            s32 pitcher = pitchers[randRangeInclusive(0, pitcherCount - 1)];
+            s8 replaced;
+
+            slot = randomSlots[randRangeInclusive(0, randomCount - 1)];
+            replaced = players[slot];
+            players[slot] = free[pitcher];
+            if (!canRepeat) {
+                free[pitcher] = replaced;
+            }
+        }
+    }
+
+    // Random changes that bring the team closer to the other one, until they are about as good.
+    hasPitcher = hasStrongPitcher(players);
+    gap = getGap(players, target);
+    for (i = 0; i < FAIR_TRIES && gap > FAIR_GAP; i++) {
+        s32 pick = randRangeInclusive(0, freeCount - 1);
+        s8 replaced;
+        f32 newGap;
+
+        slot = randomSlots[randRangeInclusive(0, randomCount - 1)];
+        replaced = players[slot];
+        players[slot] = free[pick];
+        newGap = getGap(players, target);
+        if (newGap < gap && hasStrongPitcher(players) == hasPitcher) {
+            gap = newGap;
+            if (!canRepeat) {
+                free[pick] = replaced;
+            }
+        } else {
+            players[slot] = replaced;
+        }
+    }
+}
+
 static BOOL isPopFlyColour(s32 charID) {
     return charID == CHAR_ID_KOOPA_RED || charID == CHAR_ID_TOAD_RED || charID == CHAR_ID_SHYGUY_RED ||
            charID == CHAR_ID_PIANTA_RED;
@@ -208,7 +324,7 @@ void mods_arrangeRandomTeam(u8 team, const u8* picked) {
     s32 slot;
     s32 charID;
 
-    choosePositions(team);
+    choosePositions(cursorPositions.roster.rosterCharID[team], cursorPositions.roster.signedPositionSwapMapping[team]);
     for (slot = 0; slot < PLAYERS_PER_TEAM; slot++) {
         if (!picked[slot]) {
             charID = chooseColour(cursorPositions.roster.rosterCharID[team][slot],

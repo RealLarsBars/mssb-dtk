@@ -317,21 +317,35 @@ static void css_emptySlot(u8 team, s32 slot) {
     cursorPositions.roster.chemWCaptain[team][slot] = 0;
 }
 
-// A random team without a strong pitcher gets one, in place of one of the random players.
-static void css_addPitcher(u8 team, const u8* picked) {
-    s32 id = mods_chooseMissingPitcher(team);
+static BOOL css_isTeamFull(u8 team) {
     s32 slot;
 
-    if (id == CHAR_ID_NONE) {
-        return;
+    for (slot = 0; slot < PLAYERS_PER_TEAM; slot++) {
+        if (!css_isSlotFilled(team, slot)) {
+            return FALSE;
+        }
     }
-    do {
-        slot = randRangeInclusive(0, PLAYERS_PER_TEAM - 1);
-    } while (picked[slot]);
-    css_emptySlot(team, slot);
-    cursorPositions.roster.rosterCharID[team][slot] = id;
-    Static_Stats_Tables.charOnCharacterGridSelected[id] = TRUE;
-    css_setGridTeam(team, id, TRUE);
+    return TRUE;
+}
+
+// Changes some of the random players to make the two teams about as good.
+static void css_makeTeamFair(u8 team, const u8* picked) {
+    s8 players[PLAYERS_PER_TEAM];
+    s32 slot;
+
+    mods_chooseFairTeam(team, picked, css_isTeamFull(team ^ 1), players);
+    for (slot = 0; slot < PLAYERS_PER_TEAM; slot++) {
+        if (!picked[slot]) {
+            css_emptySlot(team, slot);
+        }
+    }
+    // The players who stay too, as emptying a slot also takes the marks off any copies.
+    for (slot = 0; slot < PLAYERS_PER_TEAM; slot++) {
+        cursorPositions.roster.rosterCharID[team][slot] = players[slot];
+        Static_Stats_Tables.charOnCharacterGridSelected[players[slot]] = TRUE;
+        css_setGridTeam(team, players[slot], TRUE);
+        setVariantsSelected(team, players[slot], TRUE);
+    }
 }
 
 // The captain's place, which stays filled when a team starts over unless the captain is optional.
@@ -590,7 +604,7 @@ void cssRandomFillRoster(u8 port) {
             css_randomFillByClass(port);
             break;
         }
-        css_addPitcher(port, picked);
+        css_makeTeamFair(port, picked);
         teamLogoDetermination(port);
         mods_arrangeRandomTeam(port, picked);
         updateCharacterSelectProcessCode(port, CHAR_SELECT_PROCESS_CSS_RANDOM_FILL);

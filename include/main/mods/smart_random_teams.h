@@ -7,8 +7,10 @@
 // colour with the best star swing. picked[slot] is TRUE for characters the player chose, which keep their colour.
 void mods_arrangeRandomTeam(u8 team, const u8* picked);
 
-// A strong pitcher who isn't taken, for a team that has none, or CHAR_ID_NONE.
-E(s32, CHAR_ID) mods_chooseMissingPitcher(u8 team);
+// Fills players with the team, its random players changed so that it is about as good as the other team, or as a usual
+// random team without an opponent to go by. It gets a strong pitcher if it had none. With Copies on, characters can come
+// up more than once. picked is the same as above. The roster itself stays as it is.
+void mods_chooseFairTeam(u8 team, const u8* picked, BOOL hasOpponent, s8* players);
 
 // Random picks whose colour has a pop fly star swing bat right-handed. This returns the side a character bats from on
 // this team (BATTING_HAND), which is defaultSide for everyone else.

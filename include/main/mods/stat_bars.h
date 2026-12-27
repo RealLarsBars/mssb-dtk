@@ -16,6 +16,9 @@ typedef struct StatBars {
 // bars are typed in by hand and often don't agree with them. 10 is the best character of the game, and 1 the worst.
 void statBars_get(const StatTable* stats, StatBars* bars);
 
+// How good a batter is, from about 0.3 to 1.5.
+f32 statBars_rateBatting(const StatTable* stats);
+
 // How much a star swing adds to how good a batter is, 0 to 0.17.
 f32 statBars_rateStarSwing(const StatTable* stats);
 
