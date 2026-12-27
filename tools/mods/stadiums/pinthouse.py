@@ -56,6 +56,7 @@ MOUND = [(MOUND_RADIUS, 0.0), (2.0, 0.15), (1.3, 0.22), (0.0, 0.22)]  # radius a
 SINK = 0.02  # how far the field is drawn under the floor that players stand on, so that no foot goes through it
 
 HOME_RADIUS, CORNER_RADIUS = 4.0, 3.6
+CORNER_GAP = 1.3  # of floor between a base's lid and the grass, also around the mound
 BASES = [(0.0, 0.0), (BASE, BASE), (0.0, 2 * BASE), (-BASE, BASE)]
 
 FOAM = (330, 318, 290)  # over 255, so that foam stays bright in the shade
@@ -83,7 +84,7 @@ FAN_SPACING = 0.62  # of their height
 
 
 def crowd_textures(game):
-    """The Piantas and others with their mugs: four pictures of each, which the game puts together into moving fans.
+    """The Piantas and others: four pictures of each, which the game puts together into moving fans.
     They come from the game's own crowd. Gives the pictures of the fans as they are at first, and the sheet with all of them."""
     source = game("mario_stadium", 3)
 
@@ -93,30 +94,11 @@ def crowd_textures(game):
         out = np.clip(a[..., [0, 0, 1]] * (1.2, 1.04, 0.42), 0, 255)
         out[skirt] = a[skirt][:, :3]
         return Image.fromarray(np.dstack([out, a[..., 3]]).astype(np.uint8))
-    beer = Image.new("RGBA", (13, 15))
-    px = beer.load()
-    for y in range(15):
-        for x in range(13):
-            if x < 9 and y >= 4:
-                px[x, y] = (110, 60, 16, 255) if x in (0, 8) or y == 14 else (255, 196, 60, 255) if x in (2, 5) else (238, 152, 24, 255)
-            elif x < 10 and y < 5 and (y or 2 < x < 8):
-                px[x, y] = (255, 252, 240, 255)
-            elif x >= 9 and y in (6, 11) and x < 12 or x == 12 and 6 < y < 11:
-                px[x, y] = (110, 60, 16, 255)
-
-    def with_beer(img):
-        """Puts a mug in the hand on the right, which is the highest thing at that side."""
-        a = np.asarray(img)
-        side = a[:, 50:, 3] > 128
-        rows = np.flatnonzero(side.any(1))
-        top = int(rows[0]) if len(rows) else 20
-        img.alpha_composite(beer, (min(51, 50 + int(np.flatnonzero(side[top]).mean()) - 5), max(0, top - 7)))
-        return img
     sheet = Image.new("RGBA", FAN_SHEET)
     for frame in range(4):
         cells = [source.crop((x, 256 + 64 * frame, x + 64, 320 + 64 * frame)) for x in (0, 128)]
         for kind, fan in ((PINK, cells[0]), (BLUE, cells[1]), (YELLOW, yellow(cells[0]))):
-            sheet.paste(with_beer(fan.copy()), (64 * frame, 64 * kind))
+            sheet.paste(fan, (64 * frame, 64 * kind))
         # A Shy Guy, two Toads and a Noki.
         for i, (column, row) in enumerate(((0, 0), (3, 0), (6, 0), (2, 4))):
             fan = source.crop((32 * column, 64 * (row + frame), 32 * column + 32, 64 * (row + frame) + 64))
@@ -150,8 +132,8 @@ def textures(game):
 
 
 # The field is easy on the eyes: (how much color is left, how much contrast is left, brightness).
-SOFT = {"grass": (0.66, 0.6, 1.0), "grass_edge": (0.66, 0.7, 1.0), "floor": (0.74, 0.55, 0.92), "lid": (0.68, 0.7, 0.95), "beer": (0.86, 0.8, 0.97),
-        "coaster": (0.75, 0.8, 0.95), "bottle_cap": (0.78, 0.85, 0.95), "foam_drip": (0.8, 0.8, 0.94), "foam_line": (0.7, 0.8, 0.93)}
+SOFT = {"grass": (0.66, 0.6, 1.0), "grass_edge": (0.66, 0.7, 1.0), "floor": (0.74, 0.55, 0.92), "lid": (0.68, 0.7, 0.95),
+        "coaster": (0.75, 0.8, 0.95), "foam_line": (0.7, 0.8, 0.93)}
 
 
 def soften(img, color, contrast, brightness):
@@ -174,8 +156,8 @@ def field_areas():
         Polygon([(0, -3), (60, 57), (60, 80), (-60, 80), (-60, 57)]))
     inner = 1.3
     diamond = Polygon([(0, inner), (BASE - inner, BASE), (0, 2 * BASE - inner), (-(BASE - inner), BASE)])
-    corners = unary_union([Point(p).buffer(CORNER_RADIUS, 20) for p in BASES])
-    mound = Point(0, 18.4).buffer(MOUND_RADIUS, 24)
+    corners = unary_union([Point(p).buffer(r + CORNER_GAP, 24) for p, r in zip(BASES, (HOME_RADIUS, *(CORNER_RADIUS,) * 3))])
+    mound = Point(0, 18.4).buffer(MOUND_RADIUS + 0.7, 24)
     turf = diamond.difference(corners).difference(mound)
     lanes = unary_union([LineString([(0, 0), (s * BASE, BASE)]).buffer(1.6) for s in (1, -1)])
     dirt = unary_union([infield, home, lanes]).difference(turf)
@@ -183,24 +165,9 @@ def field_areas():
     return dirt, turf, track
 
 
-def painted_mug(x, z, size):
-    """A mug as painters put logos on real outfields: (outline, beer, foam)."""
-    def at(points):
-        return Polygon([(x + px * size, z + pz * size) for px, pz in points])
-
-    def puff(px, pz, r):
-        return Point(x + px * size, z + pz * size).buffer(r * size, 5)
-    beer = at([(-0.5, -1), (0.5, -1), (0.58, 0.45), (-0.58, 0.45)])
-    foam = unary_union([puff(*p) for p in ((-0.5, 0.55, 0.26), (-0.16, 0.68, 0.32), (0.22, 0.66, 0.3), (0.52, 0.52, 0.24))] +
-                       [at([(-0.6, 0.35), (0.6, 0.35), (0.6, 0.6), (-0.6, 0.6)]), puff(-0.36, 0.3, 0.12), puff(0.1, 0.24, 0.14)])
-    handle = at([(0.5, -0.65), (0.98, -0.55), (0.98, 0.2), (0.54, 0.3), (0.54, 0.08), (0.78, 0.02), (0.78, -0.38), (0.51, -0.44)])
-    outline = unary_union([beer, foam, handle]).buffer(0.07 * size, 3)
-    return outline, unary_union([beer, handle]).difference(foam), foam
-
-
 def build_field(b, shadows):
-    """A beer garden: a wooden floor for the infield, barrel lids around the bases, a checkered lawn like a tablecloth
-    with a painted mug, and a warning track of beer."""
+    """A beer garden: a wooden floor for the infield and the warning track, barrel lids around the bases and for the
+    mound, and a checkered lawn like a tablecloth."""
     b.part("field", shadow=True)
     infield, turf, track = field_areas()
     lawn = FIELD.difference(track).difference(infield)
@@ -208,12 +175,11 @@ def build_field(b, shadows):
     checks += [(rect(-75, -23 + 14 * i, 75, -16 + 14 * i), 0.91) for i in range(10)]
     white = (255, 255, 255)
     lids = [(Point(p).buffer(r, 20), "lid", (*p, r), white, 0) for p, r in zip(BASES, (HOME_RADIUS, *(CORNER_RADIUS,) * 3))]
-    outline, beer, foam = painted_mug(0.0, 88.0, 7.5)
-    b.ground([*lids, (infield, "floor", 6.0, white, 0), (track, "beer", 7.0, white, 0), (foam, "foam", 6.0, FOAM, 0),
-              (beer, "beer", 7.0, white, 0), (outline, "dark_wood", 4.0, (150, 130, 120), 0), (lawn, "grass", 5.0, (255, 255, 235), 0)],
+    b.ground([*lids, (infield, "floor", 6.0, white, 0), (track, "floor", 6.0, white, 0),
+              (lawn, "grass", 5.0, (255, 255, 235), 0)],
              shadows, checks)
 
-    # Grass blades that lap over the edges of the floor, and foam along the beer. The lids have a rim of their own.
+    # Grass blades that lap over the edges of the floor. The lids have a rim of their own.
     b.part("field_edges", shadow=True)
     round_lids = unary_union([lid[0] for lid in lids])
     for area in (lawn.difference(round_lids), turf.difference(round_lids)):
@@ -231,14 +197,13 @@ def build_field(b, shadows):
                     middle = Point((p[0] + q[0]) / 2, (p[1] + q[1]) / 2)
                     if round_lids.distance(middle) < 0.05:
                         continue
-                    foamy = track.distance(middle) < 0.05
-                    tex, w, tile, y = ("foam_drip", 1.3, 6.0, 0.018) if foamy else ("grass_edge", 0.5, 2.6, 0.015)
+                    w, back, y = 0.5, 0.08, 0.015  # they begin a little inside the grass, so that no gap shows
                     nx, nz = (q[1] - p[1]) / length * outward, -(q[0] - p[0]) / length * outward
                     level = 0.6 if shadows.covers(middle) else 1.0
-                    color = (255 * level,) * 3 if foamy else tuple(np.array((255, 255, 235)) * level * 0.96)
-                    u2 = u + length / tile
-                    b.quad(tex, (p[0] + nx * w, y, p[1] + nz * w), (q[0] + nx * w, y, q[1] + nz * w),
-                           (q[0], y, q[1]), (p[0], y, p[1]), (u, 0.04, u2, 0.95), color, lit=not foamy, wrap=(1, 0), normal=(0, 1, 0))
+                    color = tuple(np.array((255, 255, 235)) * level * 0.96)
+                    u2 = u + length / 2.6
+                    b.quad("grass_edge", (p[0] + nx * w, y, p[1] + nz * w), (q[0] + nx * w, y, q[1] + nz * w),
+                           (q[0] - nx * back, y, q[1] - nz * back), (p[0] - nx * back, y, p[1] - nz * back), (u, 0.04, u2, 0.95), color, wrap=(1, 0), normal=(0, 1, 0))
                     u = u2
 
     b.part("field_lines", shadow=True)
@@ -265,8 +230,8 @@ def build_field(b, shadows):
         tri = [corners[0], corners[i], corners[i + 1]]
         b.triangle("plate", [(x, 0.03, z) for x, z in tri], [((x + 0.58) / 1.16, (1.17 - z) / 1.15) for x, z in tri], (c, c, c), (0, 0), (0, 1, 0))
 
-    # The mound, a giant bottle cap, and the bases.
-    b.dome("bottle_cap", (0, 0, 18.4), MOUND, 24)
+    # The mound and the bases.
+    b.dome("lid", (0, 0, 18.4), MOUND, 24)
     b.box("base", (0, 0.21, 18.4), (0.7, 0.05, 0.2), tile=1)
     for x, z in ((BASE - 0.35, BASE), (0, 2 * BASE), (-BASE + 0.35, BASE)):
         b.box("base", (x, 0, z), (0.55, 0.14, 0.55), math.pi / 4, tile=0.55)
@@ -278,24 +243,23 @@ def ball(b, tex, center, radius, stretch=1.0, sides=8, rings=4, axis=(0, 1, 0), 
     b.lathe(tex, center, profile, sides, uv, color, axis)
 
 
-def foam_puffs(b, path, y, size, step):
-    rng = random.Random(len(path))
-    for p in resample(path, step):
-        r = size * rng.uniform(0.75, 1.3)
-        profile = [(r, 0), (r * 0.8, r * 0.55), (0, r * 0.85)]
-        b.lathe("foam", (p[0], y, p[1]), profile, 6, (1, 0.5), FOAM)
+RAIL = (215, 190, 170)
+PADDING = (46, 110, 66)
+CONCOURSE = (150, 128, 112)
 
 
 def barrel_fence(b, path, top):
-    """Barrel staves with a head of foam that runs over the edge."""
+    """Barrel staves with a rail along the top."""
     b.strip("barrel_wall", path, 0, top, top * 2, dark=(0.72, 1.05), color=(255, 240, 220))
-    b.strip("foam_drip", offset(path, -0.06), top - 1.25, top + 0.02, 5.2, wrap=(1, 0), dark=(0.94, 1), lit=False)
-    # The head is rounded: up, over and down the back.
-    ring = [(-0.10, 0.0), (-0.22, 0.22), (-0.05, 0.48), (0.4, 0.6), (0.85, 0.46), (0.95, 0.0)]
-    for (o0, y0), (o1, y1) in zip(ring, ring[1:]):
-        b.band("foam", offset(path, o0), offset(path, o1), top + y0, top + y1, 3.0, FOAM, both_sides=y1 - y0 > 0.2)
+    wall_rail(b, path, top, 0.9)
     b.strip("dark_wood", offset(path, 0.9)[::-1], 0, top, 4)
-    foam_puffs(b, offset(path, 0.4), top + 0.25, 0.75, 3.4)
+
+
+def wall_rail(b, path, top, depth):
+    """A wooden beam along the top of a wall."""
+    front, back = offset(path, -0.12), offset(path, depth)
+    b.strip("dark_wood", front, top - 0.35, top + 0.12, 5.0, color=RAIL)
+    b.band("dark_wood", front, back, top + 0.12, top + 0.12, 5.0, RAIL)
 
 
 def build_walls(b):
@@ -303,12 +267,8 @@ def build_walls(b):
     # Everything is laid from right to left, so the field is on the path's left.
     monster = [MONSTER_END, LEFT_POLE]
     b.strip("monster", monster, 0, MONSTER_TOP, 7.6, uv_v=(0, MONSTER_TOP / 7.6), dark=(0.66, 1.05))
-    b.strip("foam_drip", offset(monster, -0.08), MONSTER_TOP - 1.9, MONSTER_TOP, 7.5, wrap=(1, 0), dark=(0.94, 1), lit=False)
-    ring = [(-0.12, 0.0), (-0.3, 0.3), (-0.05, 0.62), (0.6, 0.72)]
-    for (o0, y0), (o1, y1) in zip(ring, ring[1:]):
-        b.band("foam", offset(monster, o0), offset(monster, o1), MONSTER_TOP + y0, MONSTER_TOP + y1, 3.0, FOAM, both_sides=y1 - y0 > 0.2)
+    wall_rail(b, monster, MONSTER_TOP, 0.6)
     b.strip("dark_wood", offset(monster, 5.5)[::-1], 0, MONSTER_TOP + 0.6, 4)
-    foam_puffs(b, offset(monster, 0.35), MONSTER_TOP + 0.35, 0.95, 4.2)
     b.band("bench", offset(monster, 0.6), offset(monster, 5.5), MONSTER_TOP + 0.7, MONSTER_TOP + 0.7, 4.0)
     # The ends of the Monster.
     for end, back in ((MONSTER_END, offset(monster, 5.5)[0]), (LEFT_POLE, offset(monster, 5.5)[1])):
@@ -343,9 +303,9 @@ def build_walls(b):
     b.quad("barrel_wall", (*TRIANGLE[:1], BULLPEN_TOP, TRIANGLE[1]), (end[0], BULLPEN_TOP, end[1]), (end[0], CENTER_TOP + 0.4, end[1]),
            (TRIANGLE[0], CENTER_TOP + 0.4, TRIANGLE[1]), (0, 0, 0.3, 0.5), normal=(0.7, 0, -0.7))
 
-    # The foul side: a low wall with the signs of those who pay for all this, and a padded amber rail.
-    b.strip("ads", FOUL, 0, FOUL_TOP, -12.0, dark=(0.85, 1.1), wrap=(1, 0))
-    b.band("brass", FOUL, offset(FOUL, 0.35), FOUL_TOP, FOUL_TOP, 2.0)
+    # The foul side: a low padded wall, green like the Monster.
+    b.strip("white", FOUL, 0, FOUL_TOP, 12.0, dark=(0.8, 1.05), color=PADDING)
+    wall_rail(b, FOUL, FOUL_TOP, 0.35)
 
 
 def slanted(path, distance, slant):
@@ -461,7 +421,7 @@ def build_dugouts(b):
         p, q = offset(path, -0.7)
         b.beam("brass", (p[0], 0.95, p[1]), (q[0], 0.95, q[1]), 0.1)
     for s in (-1, 1):
-        b.disc("bottle_cap", (s * 18.5, 0.012, -4.5), 1.5, (0, 1, 0), 16)
+        b.disc("lid", (s * 18.5, 0.012, -4.5), 1.5, (0, 1, 0), 16)
 
 
 BLUE_TEAM, RED_TEAM = (40, 110, 226), (232, 44, 38)
@@ -553,14 +513,13 @@ def build_moving(b):
 def build_stands(b):
     b.part("stands")
     foul = FOUL[1:-1]
-    # The lower rows with a row of food stands behind them, a balcony with the upper rows, then the thatched roof.
+    # The lower rows with a shady walkway behind them, a balcony with the upper rows, then the thatched roof.
     ways = [aisle(foul, k, t) for k, t in AISLES]
     top, y = stand(b, foul, 6, 2.2, 0.95, 1.5, 0.6, 2.3, 1, aisles=ways, empty=dugout_area())
-    b.strip("stalls", top, y, y + 5.2, -10.4, lit=False, wrap=(1, 0))
+    b.strip("dark_wood", top, y, y + 5.2, 5.0, color=CONCOURSE, dark=(1.0, 0.7))
     balcony = offset(foul, 7.2)
     deck = y + 4.4
     b.strip("bench", balcony, deck, deck + 1.3, 5, color=AMBER, dark=(0.8, 1.05))
-    b.strip("bunting", offset(balcony, -0.1), deck - 0.6, deck + 0.7, 6.0, wrap=(1, 0), lit=False)
     b.band("dark_wood", balcony, offset(foul, 9.8), deck, deck, 4, color=(150, 150, 150), lit=False, under=True)
     press = offset(foul, 7.0)[3:7]
     top, y = stand(b, foul, 5, deck + 1.0, 1.05, 1.5, 7.4, 2.3, 2, 0.92, aisles=[w for w, (k, _) in zip(ways, AISLES) if k not in PRESS_SEGMENTS],
@@ -601,17 +560,9 @@ def build_stands(b):
         top, y = stand(b, path, CORNER_ROWS, 2.2, 0.95, 1.5, 0.6, 2.3, seed, slant=CORNER_SLANT if seed == 11 else 0)
         b.strip("barrel_wall", top, y, y + 2.6, 5.2, dark=(0.8, 1.05))
         b.strip("dark_wood", offset(top, 0.8)[::-1], 0, y + 2.6, 4)
-        b.band("foam", top, offset(top, 0.8), y + 2.6, y + 2.6, 3, FOAM)
-        foam_puffs(b, offset(top, 0.4), y + 2.5, 0.8, 3.6)
-        b.strip("bunting", offset(top, -0.12), y + 0.9, y + 2.6, 6.8, wrap=(1, 0), lit=False)
+        wall_rail(b, top, y + 2.6, 0.8)
         ends = (path[-1], top[-1]) if seed == 11 else (top[0], path[0])
         b.strip("bench", ends if seed == 12 else ends[::-1], 0, (y + 2.6, 2.6), 5.0, both_sides=True)
-        # Giant tap handles stand along the back.
-        spots = resample(offset(top, 0.6), 12)[1:-1]
-        for i, p in enumerate(spots):
-            color = ("red", "yellow", "green", "blue")[i % 4]
-            b.lathe("brass", (p[0], y + 2.4, p[1]), [(1.0, 0), (1.0, 0.7), (0.55, 1.1), (0.55, 2.0)], 10)
-            b.lathe(color, (p[0], y + 4.2, p[1]), [(0.5, 0), (0.9, 0.7), (1.15, 2.6), (1.0, 3.6), (0, 4.2)], 10)
 
     # The rowdy seats behind the bullpens.
     b.part("bleachers")
@@ -673,14 +624,6 @@ def palm(b, x, z, height, seed, y=0.0):
                 level = (0.78, 0.95, 1.08)[i] * (1.0 if ring else 0.82)
                 b.quad("palm_leaf", p - side, p + side, q + side, q - side, (0, v1, 1, v0), tuple(int(v * level) for v in (235, 255, 215)),
                        wrap=(0, 0), normal=(0, 0.92, -0.38), both_sides=True)
-
-
-def keg(b, center, axis, radius=1.0, length=2.6, cap=True):
-    axis = np.array(axis, float) / np.linalg.norm(axis)
-    start = np.array(center, float) - axis * length / 2  # the head is on the side that axis points to
-    b.lathe("barrel_wall", start, [(radius * 0.84, 0), (radius * 0.98, length * 0.3), (radius * 0.98, length * 0.7), (radius * 0.84, length)], 8, (1.5, 1), axis=axis)
-    if cap:
-        b.disc("keg_head", start + axis * length, radius * 0.86, axis, 8)
 
 
 def big_mug(b, x, z):
@@ -831,35 +774,14 @@ def build_landmarks(b, sign_ends, sign_y):
     b.lathe("brass", (px - 10.2, 28.2, z), [(1.5, 0), (1.5, 2.2), (1.15, 3.4), (1.3, 4.0)], 10, axis=(0, -1, 0))
     b.lathe("red", (px, 31.0, z), [(0.8, 0), (1.0, 1.0), (2.0, 5.0), (2.3, 7.6), (1.7, 9.2), (0, 9.8)], 10)
     b.lathe("brass", (px, 30.6, z), [(1.3, 0), (1.3, 0.9), (0.8, 1.3)], 8)
-    b.disc("keg_head", (px, 37.4, z - 2.36), 1.7, (0, 0.05, -1), 14)
     # The beer it pours.
     b.lathe("beer", (px - 10.2, 24.4, z), [(0.6, 0), (0.75, 4.0)], 8, (0.5, 1.5), axis=(0, -1, 0), lit=False)
 
-    # The foul poles are brass with a head of foam.
+    # The foul poles are brass.
     for (x, z), low, height in ((RIGHT_POLE, 0, 19), (LEFT_POLE, 0, 24)):
         k = 0.1 if x > 0 else -0.1
         b.lathe("brass", (x + k, low, z + 0.1), [(0.26, 0), (0.26, height)], 8, color=(400, 380, 160))
-        b.lathe("foam", (x, height - 0.2, z), [(0.3, 0), (0.95, 0.4), (0.8, 1.2), (0, 1.6)], 8, color=FOAM)
-
-    # Kegs stacked in the bullpen.
-    a, c = np.array(offset([RIGHT_CENTER, BULLPEN], 5.0)[0]), np.array(offset([RIGHT_CENTER, BULLPEN], 5.0)[1])
-    along = (c - a) / np.linalg.norm(c - a)
-    facing = np.array((along[1], 0, -along[0]))
-    facing = facing if facing[2] < 0 else -facing
-    for start in (2.0, 9.6):
-        for level, count in enumerate((3, 2, 1)):
-            for k in range(count):
-                p = a + along * (start + 2.1 * (k + level / 2))
-                keg(b, (p[0], 1.05 + 1.8 * level, p[1]), facing)
-    a, c = np.array(offset([BULLPEN, TRIANGLE], 5.0)[0]), np.array(offset([BULLPEN, TRIANGLE], 5.0)[1])
-    along = (c - a) / np.linalg.norm(c - a)
-    facing = np.array((along[1], 0, -along[0]))
-    facing = facing if facing[2] < 0 else -facing
-    for start in (3.0, 9.4):
-        for level, count in enumerate((2, 1)):
-            for k in range(count):
-                p = a + along * (start + 2.1 * (k + level / 2))
-                keg(b, (p[0], 1.05 + 1.8 * level, p[1]), facing)
+        ball(b, "brass", (x, height + 0.4, z), 0.7)
 
     # Tables under mushroom umbrellas on the Monster, and its row of palms.
     monster = [MONSTER_END, LEFT_POLE]
@@ -1060,10 +982,10 @@ def build_collision():
     return c
 
 
-FORMATS = {name: (CI8, False) for name in ("scoreboard", "crowd0", "crowd1", "crowd2", "fans", "foam_drip", "bunting", "awning",
+FORMATS = {name: (CI8, False) for name in ("scoreboard", "crowd0", "crowd1", "crowd2", "fans", "bunting", "awning",
                                            "keg_head", "bulb", "glass", "sail_yellow", "sail_orange", "grass_edge", "palm_leaf",
                                            "foam_line", "plate", "hills")}  # the others are CMPR
-MIPMAPS = ("stalls", "ads", "grass", "floor", "beer", "sand", "paving", "barrel_wall", "thatch", "timber", "monster", "waves")
+MIPMAPS = ("grass", "floor", "beer", "sand", "paving", "barrel_wall", "thatch", "timber", "monster", "waves")
 
 
 # The pictures that the game changes come first in the file. The fans are written anew from the sheet with the

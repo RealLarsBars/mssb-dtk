@@ -152,24 +152,6 @@ def foam():
     return img
 
 
-def foam_drip():
-    """Foam that runs down over a wall's top edge in fat drops; the lower part is see-through."""
-    w, h = 256, 64
-    img, d = canvas(w, h)
-    s = SCALE
-    drops = ((0, 34, 34), (34, 30, 56), (64, 38, 28), (102, 28, 48), (130, 36, 36), (166, 32, 60), (198, 30, 30), (228, 28, 46))
-    for inset, color in ((0, (150, 88, 40, 255)), (2, (240, 214, 168, 255)), (4, CREAM)):
-        d.rectangle((0, 0, w * s, (17 - inset) * s), fill=color)
-        for x, width, length in drops:
-            box = ((x + inset * 0.8) * s, -20 * s, (x + width - inset * 1.1) * s, (length - inset * 1.3) * s)
-            d.rounded_rectangle(box, (width / 2 - inset) * s, fill=color)
-    for x, width, length in drops:
-        ellipse(d, x + width * 0.36, length - 14, 3, 5, (255, 255, 255, 255))
-    a = np.asarray(shrink(img)).copy()
-    a[a[..., 3] < 8, :3] = (190, 140, 90)
-    return Image.fromarray(a)
-
-
 def monster():
     """Big shiny panels in the green of a warp pipe, with yellow bolts."""
     img, d = canvas(256, 256, (8, 84, 34, 255))
@@ -311,23 +293,6 @@ def banana(d, x, y, size):
     ellipse(d, x - size * 0.44, y - size * 0.06, size * 0.07, size * 0.07, (120, 70, 20, 255))
 
 
-def shell(d, x, y, size):
-    ellipse(d, x, y + size * 0.22, size * 0.46, size * 0.16, CREAM, size * 0.05)
-    s = SCALE
-    d.pieslice([v * s for v in (x - size * 0.49, y - size * 0.45, x + size * 0.49, y + size * 0.6)], 180, 360, fill=INK)
-    d.pieslice([v * s for v in (x - size * 0.43, y - size * 0.39, x + size * 0.43, y + size * 0.52)], 180, 360, fill=GREEN)
-    ellipse(d, x, y - size * 0.12, size * 0.14, size * 0.15, (130, 226, 110, 255), size * 0.03)
-
-
-def flower(d, x, y, size):
-    for grow, color in ((size * 0.05, INK), (0, (255, 120, 40, 255))):
-        for k in range(6):
-            t = math.pi * k / 3
-            ellipse(d, x + size * 0.27 * math.cos(t), y + size * 0.27 * math.sin(t), size * 0.19 + grow, size * 0.19 + grow, color)
-    ellipse(d, x, y, size * 0.24, size * 0.24, (255, 240, 130, 255))
-    eyes(d, x, y, size * 0.22)
-
-
 def cut_out(img, width):
     """Puts a white paper edge and a soft shadow around what is in a picture, like the things in Paper Mario."""
     s = SCALE
@@ -376,19 +341,6 @@ def beer_menu(icons):
     return shrink(img)
 
 
-def bottle_cap():
-    """The pitcher's mound."""
-    img, d = canvas(128, 128, (150, 20, 22, 255))
-    s, c = SCALE, 64 * SCALE
-    for k in range(24):
-        d.pieslice((0, 0, 2 * c, 2 * c), k * 15, k * 15 + 7.5, fill=(255, 88, 70, 255))
-    ellipse(d, 64, 64, 53, 53, RED, 2)
-    ellipse(d, 64, 64, 47, 47, CREAM)
-    ellipse(d, 64, 64, 43, 43, RED)
-    star(d, 64, 65, 60)
-    return shrink(img)
-
-
 def floor():
     """The boards of a beer hall's floor, each row with its ends somewhere else."""
     w, h, rows = 256, 128, 6
@@ -432,7 +384,7 @@ def lid():
 
 def coaster():
     """The turning lids in the outfield: a barrel's lid with wedges of wood that show the turning, and arrows that show
-    which way, around a bottle cap with a mug."""
+    which way, around a star."""
     img, d = canvas(256, 256, (120, 62, 24, 255))
     s, c = SCALE, 128 * SCALE
 
@@ -463,7 +415,7 @@ def coaster():
         pie(60, k * 18 + 9, k * 18 + 18, (170, 22, 24, 255))
     ellipse(d, 128, 128, 53, 53, RED, 3)
     ellipse(d, 128, 128, 45, 45, CREAM)
-    mug(d, 126, 132, 66)
+    star(d, 128, 129, 74)
     return shrink(img)
 
 
@@ -564,7 +516,6 @@ def keg_head():
     mask = Image.new("L", img.size)
     ImageDraw.Draw(mask).ellipse((14 * s, 14 * s, 114 * s, 114 * s), fill=255)
     img.paste(wood.resize(img.size, Image.BICUBIC), (0, 0), mask)
-    mug(ImageDraw.Draw(img), 62, 68, 72)
     out = np.asarray(shrink(img)).copy()
     out[out[..., 3] < 8, :3] = INK[:3]
     return Image.fromarray(out)
@@ -624,34 +575,6 @@ def foam_line():
     return Image.fromarray(out)
 
 
-def stalls():
-    """The food stands on the walkway behind the lower rows, open and lit."""
-    img, d = canvas(256, 128, (96, 48, 26, 255))
-    s = SCALE
-
-    def rect(x0, y0, x1, y1, color, r=0):
-        d.rounded_rectangle([v * s for v in (x0, y0, x1, y1)], r * s, fill=color)
-    signs = (("BEER", RED), ("PRETZELS", BLUE), ("HOT DOGS", GREEN))
-    for i, (name, color) in enumerate(signs):
-        x = i * 256 / 3
-        rect(x + 3, 22, x + 82, 128, INK, 3)
-        rect(x + 6, 58, x + 79, 126, (255, 206, 104, 255), 2)
-        ellipse(d, x + 42, 82, 26, 14, (255, 240, 176, 255))
-        for k in range(3):  # shelves
-            rect(x + 8, 84 + k * 14, x + 77, 87 + k * 14, (150, 78, 34, 255))
-            for n in range(6):
-                hue = (RED, YELLOW, (255, 250, 230, 255), GREEN, BLUE, (240, 140, 40, 255))[(n + k + i) % 6]
-                rect(x + 11 + n * 11, 76 + k * 14, x + 18 + n * 11, 84 + k * 14, hue, 2)
-        for n in range(6):  # the awning
-            stripe = color if n % 2 == 0 else CREAM
-            d.polygon([(v * s, w * s) for v, w in ((x + 8 + n * 11.5, 26), (x + 19.5 + n * 11.5, 26), (x + 16.5 + n * 13, 38), (x + 3.5 + n * 13, 38))], fill=stripe)
-            ellipse(d, x + 10 + n * 13, 38, 6.5, 6, stripe)
-        rect(x + 4, 42, x + 81, 68, INK, 5)
-        rect(x + 6, 44, x + 79, 66, color, 4)
-        lettering(img, x + 42.5, 55, name, 26 if len(name) < 5 else 13, (CREAM,), 0, 0, 1.6)
-    return shrink(img)
-
-
 def suites():
     """The windows of the press box."""
     img, d = canvas(128, 64, (150, 72, 28, 255))
@@ -670,7 +593,7 @@ def suites():
 
 
 def dugout():
-    """A bench in the shade, with bats, helmets and a keg to drink from."""
+    """A bench in the shade, with bats and helmets."""
     img, d = canvas(256, 64, (70, 40, 26, 255))
     s = SCALE
 
@@ -694,49 +617,16 @@ def dugout():
         d.polygon([(v * s, w * s) for v, w in ((x - 1, 56), (x + 1, 56), (x + 2.2, 24), (x - 2.2, 24))], fill=(238, 180, 96, 255))
         ellipse(d, x, 24, 2.2, 2.4, (238, 180, 96, 255))
     rect(182, 44, 216, 47, (190, 116, 50, 255))
-    rect(224, 28, 250, 58, INK, 5)
-    rect(226, 30, 248, 57, (226, 140, 60, 255), 4)
-    for y in (35, 50):
-        rect(225, y, 249, y + 3, YELLOW)
-    mug(d, 237, 45, 12)
-    return shrink(img)
-
-
-def ads():
-    """The signs along the foul lines."""
-    img, d = canvas(512, 64)
-    s = SCALE
-    boards = (("KOOPA TEA", (30, 140, 62), shell), ("WHACKA ALE", (44, 74, 190), None), ("LAKITU TOURS", (70, 166, 226), None), ("FIRE POP", (222, 62, 30), flower))
-    for i, (name, color, picture) in enumerate(boards):
-        x = i * 128
-        d.rectangle([v * s for v in (x, 0, x + 128, 64)], fill=INK)
-        d.rounded_rectangle([v * s for v in (x + 2, 6, x + 126, 60)], 5 * s, fill=(*color, 255))
-        for k in range(-1, 5):
-            light = tuple(min(255, int(v * 1.12) + 8) for v in color)
-            d.polygon([(min(max(v, x + 3), x + 125) * s, w * s) for v, w in ((x + k * 32, 59), (x + k * 32 + 16, 59), (x + k * 32 + 40, 7), (x + k * 32 + 24, 7))], fill=(*light, 255))
-        first, _, second = name.partition(" ")
-        lettering(img, x + 78, 21, first, 24 if len(first) < 6 else 20, (CREAM,), 3, 0.03, 2)
-        lettering(img, x + 78, 45, second, 24 if len(second) < 5 else 19, (YELLOW,), 3, 0.03, 2)
-        if picture:
-            picture(d, x + 25, 33, 32)
-        elif i == 1:
-            mug(d, x + 26, 36, 38, (90, 140, 236, 255))
-        else:  # a cloud
-            for px, py, r in ((-10, 4, 9), (0, -2, 12), (11, 4, 9), (0, 8, 9)):
-                ellipse(d, x + 25 + px, 32 + py, r + 1.5, r + 1.5, INK)
-            for px, py, r in ((-10, 4, 9), (0, -2, 12), (11, 4, 9), (0, 8, 9)):
-                ellipse(d, x + 25 + px, 32 + py, r, r, (255, 255, 255, 255))
-        d.rectangle([v * s for v in (x, 0, x + 128, 4)], fill=(246, 190, 62, 255))
     return shrink(img)
 
 
 def flag():
-    """A pennant with a mug."""
+    """A pennant with a star."""
     img, d = canvas(64, 32, (*RED[:3], 255))
     s = SCALE
     d.rectangle([v * s for v in (0, 0, 64, 5)], fill=YELLOW)
     d.rectangle([v * s for v in (0, 27, 64, 32)], fill=YELLOW)
-    mug(d, 31, 18, 21)
+    star(d, 32, 16, 19)
     return shrink(img)
 
 
@@ -840,13 +730,13 @@ def sail(color):
 
 def own_textures(icons=None):
     return {
-        "barrel_wall": barrel_wall(), "foam": foam(), "foam_drip": foam_drip(), "monster": monster(),
-        "scoreboard": scoreboard(), "beer_menu": beer_menu(icons), "coaster": coaster(), "bottle_cap": bottle_cap(), "floor": floor(), "lid": lid(), "sign": sign(),
+        "barrel_wall": barrel_wall(), "foam": foam(), "monster": monster(),
+        "scoreboard": scoreboard(), "beer_menu": beer_menu(icons), "coaster": coaster(), "floor": floor(), "lid": lid(), "sign": sign(),
         "timber": timber(), "thatch": thatch(), "beer": beer(), "glass": glass(), "keg_head": keg_head(),
         "bunting": bunting(), "brass": metal((226, 172, 62)), "steel": metal((176, 180, 190)),
         "red": paint((232, 40, 36)), "green": paint((38, 176, 62)), "blue": paint((34, 112, 226)), "yellow": paint((255, 204, 24)),
         "hills": hills(),
-        "stalls": stalls(), "suites": suites(), "dugout": dugout(), "ads": ads(), "flag": flag(), "lamps": lamps(), "foam_line": foam_line(),
+        "suites": suites(), "dugout": dugout(), "flag": flag(), "lamps": lamps(), "foam_line": foam_line(),
         "awning": awning(), "cap_red": spots(RED), "cap_green": spots(GREEN), "cap_blue": spots(BLUE), "cap_yellow": spots(YELLOW),
         "pipe": metal((52, 196, 70)), "bulb": bulb(), "grass_edge": grass_edge(),
         "sail_yellow": sail((248, 196, 56, 255)), "sail_orange": sail((240, 128, 44, 255)),
