@@ -37,7 +37,6 @@
 enum {
     ICON_TEAMS = 30,
     PICTURE_FACES = 153, // + CHAR_ID
-    ELEMENT_LABEL_SUPERSTARS = 182,
     ELEMENT_BACKGROUND = 301,
     ELEMENT_BACKGROUND_EDGE = 302,
 };
@@ -66,12 +65,15 @@ enum {
 #define POSITION_X 306.0f
 #define FACE_SIZE 25.0f
 
-// The words at the top, left of the game's own
-#define HINT_RIGHT 444.0f
-#define HINT_Y 24.0f
 #define HINT_SIZE 9.0f
-#define SUPERSTARS_SCALE 0.78f
-#define SUPERSTARS_X 347.0f
+#define HINT_SPACE 6.0f
+// Select Team Captain: at the top, left of the game's own words
+#define PICK_HINT_RIGHT 444.0f
+#define PICK_HINT_Y 24.0f
+// Select Batting Order: below the team's name, as the top has no room
+#define SAVE_HINT_X 160.0f // the middle
+#define SAVE_HINT_TEAM_WIDTH 315.0f
+#define SAVE_HINT_Y 76.0f
 
 #define MOST_PICK_FRAMES 300 // the captain's model takes a moment to load
 
@@ -102,10 +104,19 @@ typedef struct SavedTeamsMenu {
 
 static SavedTeamsMenu menu;
 static BOOL isDrawing; // drawTask is running
-static int hintAlpha;
+static int hintAlpha[TEAMS_PER_GAME];
 
 static BOOL isExhibition(void) {
     return g_d_GameSettings.GameModeSelected == GAME_TYPE_EXHIBITION_GAME;
+}
+
+static int getPortCount(void) {
+    return g_d_GameSettings.p2_CPU_match_code == P2_CPU_CODE_2_PLAYER_GAME ? TEAMS_PER_GAME : 1;
+}
+
+// On Select Batting Order, one player sets up both teams.
+static int getEditedTeam(void) {
+    return g_TeamManagement.onePlayerEditingTeam != 0;
 }
 
 static BOOL isPageShown(void) {
@@ -114,32 +125,38 @@ static BOOL isPageShown(void) {
 
 // ---- Drawing ----
 
-static void drawWords(const char* words, f32 right) {
-    f32 width = menuDraw_textWidth(words, HINT_SIZE, &menuValueText);
-
-    menuDraw_text(words, right - width, HINT_Y, HINT_SIZE, &menuValueText, MENU_TEXT_LEFT, 0.0f);
-    menuDraw_text("START", right - width - 6.0f, HINT_Y, HINT_SIZE, &menuSelectedText, MENU_TEXT_RIGHT, 0.0f);
+static f32 getHintWidth(const char* words) {
+    return menuDraw_textWidth("START", HINT_SIZE, &menuSelectedText) + HINT_SPACE +
+           menuDraw_textWidth(words, HINT_SIZE, &menuValueText);
 }
 
-// There is no room for the game's own Superstars label beside another one, so the header has none on Select Batting Order
-// and this draws it smaller.
+static void drawHint(const char* words, f32 x, f32 y) {
+    menuDraw_text("START", x, y, HINT_SIZE, &menuSelectedText, MENU_TEXT_LEFT, 0.0f);
+    menuDraw_text(words, x + getHintWidth(words), y, HINT_SIZE, &menuValueText, MENU_TEXT_RIGHT, 0.0f);
+}
+
+// What START does: for both teams at once on Select Team Captain, and in each team's panel on Select Batting Order.
 static void drawHints(void) {
     BOOL isLineup = menuControlVariables->currentScreen == MENU_SCREEN_TEAM_MANAGEMENT;
-    BOOL isShown = menuNumber.screen == (isLineup ? MENU_HEADER_BATTING_ORDER_SUPERSTARS : MENU_HEADER_CAPTAIN_SELECT) &&
-                   menuNumber.headerAnimState == MENU_HEADER_ANIM_IDLE && !menuNumber.closing;
+    BOOL isHeaderReady =
+        menuNumber.screen == (isLineup ? MENU_HEADER_BATTING_ORDER_SUPERSTARS : MENU_HEADER_CAPTAIN_SELECT) &&
+        menuNumber.headerAnimState == MENU_HEADER_ANIM_IDLE && !menuNumber.closing;
+    int team;
 
-    hintAlpha += isShown ? FADE_STEP : -FADE_STEP;
-    hintAlpha = hintAlpha < 0 ? 0 : hintAlpha > 255 ? 255 : hintAlpha;
-    if (hintAlpha == 0) {
-        return;
-    }
-    screenDraw_setAlpha(hintAlpha);
-    if (isLineup) {
-        screenDraw_element(GLYPHS, ELEMENT_LABEL_SUPERSTARS, 0, SUPERSTARS_X, HINT_Y, SUPERSTARS_SCALE, SUPERSTARS_SCALE,
-                           COLOR_WHITE);
-        drawWords("Save", SUPERSTARS_X - 17.0f);
-    } else {
-        drawWords("Saved Teams", HINT_RIGHT);
+    for (team = 0; team < (isLineup ? TEAMS_PER_GAME : 1); team++) {
+        BOOL isShown = isHeaderReady && (!isLineup || getPortCount() == TEAMS_PER_GAME || team == getEditedTeam());
+
+        hintAlpha[team] += isShown ? FADE_STEP : -FADE_STEP;
+        hintAlpha[team] = hintAlpha[team] < 0 ? 0 : hintAlpha[team] > 255 ? 255 : hintAlpha[team];
+        if (hintAlpha[team] == 0) {
+            continue;
+        }
+        screenDraw_setAlpha(hintAlpha[team]);
+        if (isLineup) {
+            drawHint("Save Team", SAVE_HINT_X + team * SAVE_HINT_TEAM_WIDTH - 0.5f * getHintWidth("Save Team"), SAVE_HINT_Y);
+        } else {
+            drawHint("Saved Teams", PICK_HINT_RIGHT - getHintWidth("Saved Teams"), PICK_HINT_Y);
+        }
     }
 }
 
@@ -294,7 +311,7 @@ static void drawTask(void) {
 static void keepDrawing(void) {
     if (!isDrawing) {
         isDrawing = TRUE;
-        hintAlpha = 0;
+        memset(hintAlpha, 0, sizeof(hintAlpha));
         memset(&menu, 0, sizeof(menu));
         menuDraw_init();
         insertSceneTask(drawTask, SCREEN_DRAW_PRIORITY);
@@ -484,10 +501,6 @@ static BOOL isStartPressed(int port) {
     return (Static_Stats_Tables.controllerInputs[port].newInput & INPUT_BUTTON_START) != 0;
 }
 
-static int getPortCount(void) {
-    return g_d_GameSettings.p2_CPU_match_code == P2_CPU_CODE_2_PLAYER_GAME ? TEAMS_PER_GAME : 1;
-}
-
 static BOOL canPickCaptain(int team) {
     return capSelectState.initialModelsLoaded && !capSelectState.captainLocked[team] && !cssWork.zMenuOpen[team] &&
            !g_TeamManagement.capSS_isRandomizingCursor[team] && !gameSetUpStep.preventCursorMovement[team] &&
@@ -531,7 +544,7 @@ void savedTeamsMenu_lineupScreen(void) {
     keepDrawing();
     savedTeams_isMenuOpen = updatePage();
     for (port = 0; port < getPortCount() && !savedTeams_isMenuOpen; port++) {
-        int team = getPortCount() == TEAMS_PER_GAME ? port : g_TeamManagement.onePlayerEditingTeam != 0;
+        int team = getPortCount() == TEAMS_PER_GAME ? port : getEditedTeam();
 
         if (isStartPressed(port) && canSave(team)) {
             openPage(TRUE, port, team);
