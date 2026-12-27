@@ -1,0 +1,330 @@
+"""Writes a stadium file: the layouts, models, textures and collision that initStadiumFile in
+src/game/stadium/stadium_draw.c loads. The game's y points down, so y is turned around here."""
+
+import math
+import struct
+
+import numpy as np
+from PIL import Image
+
+HEADER_SIZE = 0x40
+CI8, CMPR = 9, 14
+RGB565, RGB5A3 = 1, 2
+CELL = 32.0  # size of a collision box on the ground
+FOUL = 0x80
+GRASS, WALL, STRUCTURE, FOUL_LINE, UNCLIMBABLE, DIRT = 1, 2, 3, 4, 5, 6
+
+
+def align(data, size=32):
+    data.extend(bytes(-len(data) % size))
+    return len(data)
+
+
+# Textures
+
+def rgb565(c):
+    c = np.asarray(c).astype(int)
+    return (c[..., 0] * 31 + 127) // 255 << 11 | (c[..., 1] * 63 + 127) // 255 << 5 | (c[..., 2] * 31 + 127) // 255
+
+
+def from565(v):
+    v = np.asarray(v)
+    return np.stack([(v >> 11) * 255 // 31, (v >> 5 & 63) * 255 // 63, (v & 31) * 255 // 31], -1)
+
+
+def encode_cmpr(img):
+    """DXT1 in the GameCube's order. Pixels under half alpha become clear."""
+    a = np.asarray(img.convert("RGBA")).astype(np.float32)
+    h, w = a.shape[:2]
+    blocks = a.reshape(h // 4, 4, w // 4, 4, 4).transpose(0, 2, 1, 3, 4).reshape(-1, 16, 4)
+    rgb, clear = blocks[..., :3], blocks[..., 3] < 128
+    keep = (~clear).astype(np.float32)[..., None]
+    count = np.maximum(keep.sum(1), 1)
+    mean = (rgb * keep).sum(1) / count
+    d = (rgb - mean[:, None]) * keep
+    cov = np.einsum("nki,nkj->nij", d, d)
+    axis = np.linalg.eigh(cov)[1][..., -1]
+    along = np.einsum("nki,ni->nk", d, axis)
+    low, high = along.min(1), along.max(1)
+    best = None
+    for inset in (0.0, 1 / 16, 1 / 8):
+        span = (high - low) * inset
+        e0 = rgb565(np.clip(mean + axis * (high - span)[:, None], 0, 255))
+        e1 = rgb565(np.clip(mean + axis * (low + span)[:, None], 0, 255))
+        big, small = np.maximum(e0, e1), np.minimum(e0, e1)
+        cut = clear.any(1)
+        c0, c1 = np.where(cut, small, big), np.where(cut, big, small)  # c0 > c1 picks four colors, else three and clear
+        p0, p1 = from565(c0).astype(np.float32), from565(c1).astype(np.float32)
+        three = (c0 <= c1)[:, None]
+        palette = np.stack([p0, p1, np.where(three, (p0 + p1) / 2, (2 * p0 + p1) / 3), np.where(three, 1e6, (p0 + 2 * p1) / 3)], 1)
+        dist = ((rgb[:, :, None] - palette[:, None]) ** 2).sum(-1)
+        index = dist.argmin(-1)
+        error = (dist.min(-1) * keep[..., 0]).sum(-1)
+        index = np.where(clear, 3, index)
+        if best is None:
+            best = [c0, c1, index, error]
+        else:
+            better = error < best[3]
+            best = [np.where(better if v.ndim == 1 else better[:, None], v, o) for v, o in zip((c0, c1, index, error), best)]
+    c0, c1, index, _ = best
+    bits = (index.astype(np.uint64) << np.arange(30, -2, -2, dtype=np.uint64)).sum(1)
+    out = np.zeros(len(c0), np.dtype([("a", ">u2"), ("b", ">u2"), ("i", ">u4")]))
+    out["a"], out["b"], out["i"] = c0, c1, bits
+    return out.reshape(h // 8, 2, w // 8, 2).transpose(0, 2, 1, 3).tobytes()
+
+
+def encode_ci8(img):
+    """256 colors. Pictures with see-through parts use RGB5A3 colors, the others RGB565."""
+    img = img.convert("RGBA")
+    a = np.asarray(img).astype(int)
+    solid = a[..., 3].min() == 255
+    if solid:
+        colors = rgb565(a)
+    else:
+        opaque = 0x8000 | (a[..., 0] * 31 + 127) // 255 << 10 | (a[..., 1] * 31 + 127) // 255 << 5 | (a[..., 2] * 31 + 127) // 255
+        see = (a[..., 3] * 7 + 127) // 255 << 12 | (a[..., 0] * 15 + 127) // 255 << 8 | (a[..., 1] * 15 + 127) // 255 << 4 | (a[..., 2] * 15 + 127) // 255
+        colors = np.where(a[..., 3] >= 240, opaque, see)
+    palette, index = np.unique(colors, return_inverse=True)
+    index = index.reshape(colors.shape)
+    if len(palette) > 256:
+        # Colors first, then alpha on its own, so that edges keep their shape.
+        levels = np.zeros(a.shape[:2], int) if solid else np.round(a[..., 3] / 255 * 7).astype(int)
+        flat = img.convert("RGB")
+        share = {v: (levels == v).sum() for v in np.unique(levels)}
+        edge = [v for v in share if 0 < v < 7]
+        budget = 256 - 1 - 12 * len(edge) if not solid else 256
+        palette, index = [], np.zeros(a.shape[:2], int)
+        rgb = np.asarray(flat)
+        for v in share:
+            mask = levels == v
+            n = 1 if (v == 0 and not solid) else 12 if v in edge else budget
+            q = Image.fromarray(rgb[mask][None]).quantize(n, Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
+            colors = np.array(q.getpalette()).reshape(-1, 3)[:n]
+            index[mask] = np.asarray(q)[0] + len(palette)
+            if solid:
+                palette += rgb565(colors).tolist()
+            elif v == 7:
+                palette += [int(0x8000 | r * 31 // 255 << 10 | g * 31 // 255 << 5 | b * 31 // 255) for r, g, b in colors]
+            else:
+                palette += [int(v << 12 | r * 15 // 255 << 8 | g * 15 // 255 << 4 | b * 15 // 255) for r, g, b in colors]
+    h, w = index.shape
+    tiles = index.astype(np.uint8).reshape(h // 4, 4, w // 8, 8).transpose(0, 2, 1, 3).tobytes()
+    return tiles, struct.pack(">%dH" % len(palette), *[int(v) for v in palette]), RGB565 if solid else RGB5A3, len(palette)
+
+
+def write_textures(images):
+    """images: a list of (picture, format, mipmaps)."""
+    out = bytearray(struct.pack(">HH", len(images), 0) + bytes(32 * len(images)))
+    for i, (img, fmt, mipmaps) in enumerate(images):
+        w, h = img.size
+        levels = 0
+        tlut_at = entries = tlut_format = 0
+        at = align(out)
+        if fmt == CMPR:
+            while True:
+                out += encode_cmpr(img)
+                if not mipmaps or min(img.size) <= 16 or levels == 4:
+                    break
+                img = img.resize((img.width // 2, img.height // 2), Image.BOX)
+                levels += 1
+        else:
+            data, tlut, tlut_format, entries = encode_ci8(img)
+            out += data
+            tlut_at = align(out)
+            out += tlut
+        # Wrap modes come from the model. Filter 5 blends between the smaller copies.
+        struct.pack_into(">IIHHBBBBfBBBBHB", out, 4 + 32 * i, at, tlut_at, h, w, 1, 1, 5 if levels else 1, 1,
+                         -0.5 if levels else 0.0, 0, 0, levels, fmt, entries, tlut_format)
+    align(out)
+    return bytes(out)
+
+
+# Models
+
+def write_layout(part, texture_ids):
+    """One model, and where its middle is."""
+    vertices = [v for group in part.groups.values() for v in group]
+    points = np.array([v[0] for v in vertices], float) * (1, -1, 1)
+    middle = np.round((points.min(0) + points.max(0)) / 2, 3)
+    reach = np.abs(points - middle).max(0)
+    frac = min(12, int(math.floor(math.log2(32767 / max(reach.max(), 0.01)))))
+    tables = [{}, {}, {}]
+
+    def index(table, key):
+        return tables[table].setdefault(key, len(tables[table]))
+    lists = []
+    for (tex, wrap_s, wrap_t), group in part.groups.items():
+        corners = []
+        for p, uv, c in group:
+            q = tuple(int(round((v - m) * (1 << frac))) for v, m in zip((p[0], -p[1], p[2]), middle))
+            corners.append((index(0, q), index(1, c), index(2, (round(float(uv[0]), 5), round(float(uv[1]), 5)))))
+        quads, triangles, i = [], [], 0
+        while i < len(corners):
+            t, n = corners[i:i + 3], corners[i + 3:i + 6]
+            # Two triangles that share a side are one four-cornered shape, whichever way round they go.
+            if len(n) == 3 and t[0] == n[0] and t[2] == n[1]:
+                quads += [t[0], t[1], t[2], n[2]]
+                i += 6
+            elif len(n) == 3 and t[0] == n[0] and t[1] == n[2]:
+                quads += [t[0], n[1], t[1], t[2]]
+                i += 6
+            else:
+                triangles += t
+                i += 3
+        commands = bytearray()
+        for op, run, size in ((0x80, quads, 4), (0x90, triangles, 3)):
+            most = 65535 // size * size
+            for k in range(0, len(run), most):
+                piece = run[k:k + most]
+                commands += struct.pack(">BH", op, len(piece)) + b"".join(struct.pack(">3H", *v) for v in piece)
+        align(commands)
+        lists.append((wrap_s << 16 | wrap_t << 20, texture_ids[tex], bytes(commands)))
+    positions, colors, uvs = (list(t) for t in tables)
+    assert max(map(len, tables)) < 65536
+    out = bytearray(0x34)
+
+    def block(header_size):
+        at = align(out)
+        out.extend(bytes(header_size))
+        return at
+    pos_at = block(8)
+    data = align(out)
+    struct.pack_into(">IHBB", out, pos_at, data, len(positions), 3 << 4 | frac, 3)
+    out += b"".join(struct.pack(">3h", *p) for p in positions)
+    col_at = block(8)
+    data = align(out)
+    if len(colors) == 1:
+        colors *= 2  # a single color would be read as a material instead
+    struct.pack_into(">IHBB", out, col_at, data, len(colors), 5 << 4, 4)
+    out += b"".join(bytes(c) for c in colors)
+    tex_at = block(16)
+    data = align(out)
+    struct.pack_into(">IHBB", out, tex_at, data, len(uvs), 4 << 4, 2)
+    out += b"".join(struct.pack(">2f", *t) for t in uvs)
+    display_at = block(12)
+    count = 2 + len(lists)
+    states_at = align(out)
+    out.extend(bytes(16 * count))
+    first = align(out)
+    states = []
+    for k, (wrap, tex, commands) in enumerate(lists):
+        at = align(out)
+        out += commands
+        texture = 0x11 << 24 | wrap | tex  # 0x11: linear filters
+        if k == 0:
+            states += [(1, texture, 0, 0), (3, 1, 0, 0), (2, 0xCCC, at, len(commands))]
+        else:
+            states.append((1, texture, at, len(commands)))
+    for k, (kind, setting, at, size) in enumerate(states):
+        struct.pack_into(">BBBBIII", out, states_at + 16 * k, kind, 0, 0, 0, setting, at, size)
+    struct.pack_into(">IIH", out, display_at, first, states_at, len(states))
+    align(out)
+    box = [v for r in reach for v in (-r - 0.01, r + 0.01)]
+    struct.pack_into(">5IBBHI6f", out, 0, pos_at, col_at, tex_at, 0, display_at, 1, 0xFF, 0, 0, *box)
+    return bytes(out), middle
+
+
+def write_models(parts, texture_ids):
+    """A layout with one bone for each model, and the palette with the models."""
+    layouts = [write_layout(p, texture_ids) for p in parts]
+    geometry = bytearray(0x14 + 8 * len(parts))
+    struct.pack_into(">5I", geometry, 0, 0x005BBC61, 0, 0, len(parts), 0x14)
+    for i, (part, (data, _)) in enumerate(zip(parts, layouts)):
+        at = align(geometry)
+        geometry += data
+        struct.pack_into(">I", geometry, 0x14 + 8 * i, at)
+    for i, part in enumerate(parts):
+        struct.pack_into(">I", geometry, 0x18 + 8 * i, len(geometry))
+        geometry += part.name.encode() + b"\0"
+    align(geometry)
+
+    bones = len(parts)
+    controls = 0x20 + 28 * bones
+    layout = bytearray(controls + 0x34 * bones)
+    struct.pack_into(">IHHIIIHHII", layout, 0, 0x007B7960, 0, bones, 0, 0x20, 0, 0xFFFF, 0, 0, 0)
+    for i, (part, (_, middle)) in enumerate(zip(parts, layouts)):
+        at = controls + 0x34 * i
+        # The bones are a plain list of siblings: previous, next, parent, children.
+        links = (0x20 + 28 * (i - 1) if i else 0, 0x20 + 28 * (i + 1) if i + 1 < bones else 0, 0, 0)
+        struct.pack_into(">I4IHHBBH", layout, 0x20 + 28 * i, at, *links, i, i, 1, 0, 8 if part.shadow else 0)
+        struct.pack_into(">B3x3f4f3f", layout, at, 8, 1, 1, 1, 0, 0, 0, 0, *middle)
+    align(layout)
+    return bytes(layout), bytes(geometry)
+
+
+# Collision
+
+class Collision:
+    """What the ball and the players run into. Points are like the models': y up."""
+
+    def __init__(self):
+        self.triangles = []
+
+    def triangle(self, points, kind, normal):
+        """normal: the side that stops the ball. The other side lets it through."""
+        a, b, c = (np.array(p, float) for p in points)
+        n = np.cross(b - a, c - a)
+        if np.linalg.norm(n) < 1e-6:
+            return
+        # The collision code wants the corners the other way round than the models.
+        self.triangles.append(((a, c, b) if np.dot(n, normal) > 0 else (a, b, c), kind))
+
+    def quad(self, a, b, c, d, kind, normal):
+        self.triangle((a, b, c), kind, normal)
+        self.triangle((a, c, d), kind, normal)
+
+    def write(self):
+        cells = {}
+        for corners, kind in self.triangles:
+            p = np.array(corners) * (1, -1, 1)
+            low, high = np.floor(p.min(0) / CELL).astype(int), np.floor(p.max(0) / CELL).astype(int)
+            for x in range(low[0], high[0] + 1):
+                for z in range(low[2], high[2] + 1):
+                    if touches(p[:, [0, 2]], x * CELL, z * CELL):
+                        cells.setdefault((x, z), []).append((p, kind))
+        # The ball is checked against at most 256 boxes.
+        assert len(cells) <= 200, len(cells)
+        out = bytearray(4 + 4 * (len(cells) + 1))
+        struct.pack_into(">H", out, 0, len(cells))
+        struct.pack_into(">I", out, 4, align(out, 4))
+        for (x, z), triangles in cells.items():
+            y = np.concatenate([p[:, 1] for p, _ in triangles])
+            out += struct.pack(">6f", x * CELL - 0.01, y.min() - 0.1, z * CELL - 0.01, (x + 1) * CELL + 0.01, y.max() + 0.1, (z + 1) * CELL + 0.01)
+        for i, triangles in enumerate(cells.values()):
+            struct.pack_into(">I", out, 8 + 4 * i, len(out))
+            out += struct.pack(">BBH", 0, 0, len(triangles))
+            for p, kind in triangles:
+                for q in p:
+                    out += struct.pack(">3fHH", *q, kind, 0)
+            out += bytes(4)
+        align(out)
+        return bytes(out)
+
+
+def touches(p, x, z):
+    """Whether a triangle seen from above touches a collision box (separating axis test)."""
+    box = np.array([(x, z), (x + CELL, z), (x + CELL, z + CELL), (x, z + CELL)])
+    axes = [(1, 0), (0, 1)] + [(-(b - a)[1], (b - a)[0]) for a, b in zip(p, np.roll(p, -1, 0))]
+    for axis in axes:
+        s, t = p @ axis, box @ axis
+        if s.max() < t.min() - 1e-6 or s.min() > t.max() + 1e-6:
+            return False
+    return True
+
+
+def write_stadium(parts, images, collision, sun_textures):
+    """images: name -> (picture, format, mipmaps). sun_textures: the block of another stadium file."""
+    used = []
+    for part in parts:
+        used += [k[0] for k in part.groups if k[0] not in used]
+    ids = {name: i for i, name in enumerate(used)}
+    layout, geometry = write_models([p for p in parts if not p.sky], ids)
+    sky_layout, sky_geometry = write_models([p for p in parts if p.sky], ids)
+    blocks = {0x00: layout, 0x04: sky_layout, 0x08: collision.write(), 0x0C: geometry, 0x10: sky_geometry,
+              0x14: write_textures([images[n] for n in used]), 0x28: sun_textures}
+    out = bytearray(HEADER_SIZE)
+    for at, block in blocks.items():
+        struct.pack_into(">I", out, at, align(out))
+        out += block
+    align(out)
+    return bytes(out), ids

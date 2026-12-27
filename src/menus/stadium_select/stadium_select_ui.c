@@ -53,7 +53,7 @@ static u8 lbl_2_data_2DC5C[40] = {
 };
 static E(u8, STADIUM_ID) stadiumCursorToStadiumID[8] = {
     STADIUM_ID_MARIO_STADIUM, STADIUM_ID_PEACH_GARDEN, STADIUM_ID_WARIO_PALACE,
-    STADIUM_ID_YOHSI_PARK, STADIUM_ID_DK_JUNGLE, STADIUM_ID_BOWSERS_CASTLE,
+    STADIUM_ID_YOHSI_PARK, STADIUM_ID_DK_JUNGLE, STADIUM_ID_BOWSERS_CASTLE, STADIUM_PIANTA_PINTHOUSE,
 };
 // Rows of stadiumSelectLayout.
 enum {
@@ -62,19 +62,22 @@ enum {
     REC_STADIUM_CELL = 6,         // 6 + i: the grid cell of stadium i
 };
 
+#define CELL_PITCH 75.0f
+
 static UIRecordDescriptor stadiumSelectLayout[] = {
     UI_DESC(31, UI_DESC_STOPPED, 20, UI_NO_PARENT, 6, 0),  // REC_STADIUM_PREVIEW_IN
     { 0, 31, { 0.0f, 0.0f }, 0xFFFFFF00, UI_DESC_STOPPED, 20, UI_NO_PARENT, 6, 0.0f, FALSE, 1, 0 },  // REC_STADIUM_PREVIEW_OUT
     UI_DESC(33, UI_DESC_PLAYING, 7, UI_NO_PARENT, 6, 0),
     UI_DESC(35, UI_DESC_PLAYING, 7, UI_NO_PARENT, 6, 0),
     UI_DESC(38, UI_DESC_STOPPED, 7, UI_NO_PARENT, 6, 0),
-    UI_DESC(29, UI_DESC_PLAYING, 6, UI_NO_PARENT, 6, 0),
+    { 0, 29, { -CELL_PITCH / 2, 0.0f }, 0xFFFFFFFF, UI_DESC_PLAYING, 6, UI_NO_PARENT, 6, 0.0f, FALSE, 1, 0 },
     { 0, 27, { 0.0f, 0.0f }, 0xFFFFFF00, UI_DESC_STOPPED, 5, 5, 6, 0.0f, FALSE, 1, 5 },  // REC_STADIUM_CELL
     { 0, 27, { 0.0f, 0.0f }, 0xFFFFFF00, UI_DESC_STOPPED, 5, 5, 6, 0.0f, FALSE, 1, 4 },
     { 0, 27, { 0.0f, 0.0f }, 0xFFFFFF00, UI_DESC_STOPPED, 5, 5, 6, 0.0f, FALSE, 1, 3 },
     { 0, 27, { 0.0f, 0.0f }, 0xFFFFFF00, UI_DESC_STOPPED, 5, 5, 6, 0.0f, FALSE, 1, 2 },
     { 0, 27, { 0.0f, 0.0f }, 0xFFFFFF00, UI_DESC_STOPPED, 5, 5, 6, 0.0f, FALSE, 1, 1 },
     { 0, 27, { 0.0f, 0.0f }, 0xFFFFFF00, UI_DESC_STOPPED, 5, 5, 6, 0.0f, FALSE, 1, 0 },
+    { 0, 27, { CELL_PITCH, 0.0f }, 0xFFFFFF00, UI_DESC_STOPPED, 5, 5, 6, 0.0f, FALSE, 1, 0 },  // the new park, next to it
     { UI_DESC_END },
     UI_DESC(31, UI_DESC_PLAYING, 8, UI_NO_PARENT, 6, 0),
     UI_DESC(31, UI_DESC_PLAYING, 8, UI_NO_PARENT, 6, 0),
@@ -139,8 +142,14 @@ static s8 stadiumCursorPrevious = -1;
 
 #define PREVIEW_TIMER(scene) (((StadiumScene *)(scene))->previewTimer)
 
+// Mod: the new park has the pictures of a locked stadium, as everything is unlocked. tools/mods/stadiums/menu_pictures.py
+// puts its own pictures there.
+static inline BOOL isNewPark(s32 cursor) {
+    return stadiumCursorToStadiumID[cursor] >= STADIUM_PIANTA_PINTHOUSE;
+}
+
 static inline s16 stadiumPreviewIcon(s32 current, s16 special) {
-    BOOL locked = FALSE;
+    BOOL locked = isNewPark(current);
 
     if (stadiumCursorToStadiumID[menuCursors.stadium] == STADIUM_ID_BOWSERS_CASTLE && superstarUnlocked[UNLOCK_BOWSERS_CASTLE] == 0) {
         locked = TRUE;
@@ -311,14 +320,14 @@ void stadiumSelect_initSceneTask(void) {
 #endif
             icon = STADIUM_ICON_LOCKED_THUMB;
         } else {
-            icon = stadiumCursorToStadiumID[i];
+            icon = isNewPark(i) ? STADIUM_ICON_LOCKED_THUMB : stadiumCursorToStadiumID[i];
         }
         overrideUIPartTexture(node, i + REC_STADIUM_CELL, 2, 0x1E, icon);
     }
     if (superstarUnlocked[UNLOCK_BOWSERS_CASTLE] == 0 && stadiumCursorToStadiumID[menuCursors.stadium] == STADIUM_ID_BOWSERS_CASTLE) {
         icon = STADIUM_ICON_LOCKED_PREVIEW;
     } else {
-        icon = stadiumCursorToStadiumID[menuCursors.stadium];
+        icon = isNewPark(menuCursors.stadium) ? STADIUM_ICON_LOCKED_PREVIEW : stadiumCursorToStadiumID[menuCursors.stadium];
     }
     if (menuCursors.stadium != 0) {
         overrideUIPartTexture(node, REC_STADIUM_PREVIEW_IN, 1, 0x20, icon);
@@ -377,7 +386,7 @@ void stadiumSelect_updateScene(void) {
         current = menuCursors.stadium;
         if (menuControlVariables->currentScreen != MENU_SCREEN_GAME_SETTINGS && cssWork.stadiumChosen == 0 && stadiumCursorShown == current &&
             stadiumCursorPrevious == -1) {
-            if (superstarUnlocked[UNLOCK_BOWSERS_CASTLE] == 0 && stadiumCursorToStadiumID[current] == STADIUM_ID_BOWSERS_CASTLE) {
+            if (isNewPark(current) || superstarUnlocked[UNLOCK_BOWSERS_CASTLE] == 0 && stadiumCursorToStadiumID[current] == STADIUM_ID_BOWSERS_CASTLE) {
                 overrideUIPartTexture(scene, REC_STADIUM_PREVIEW_IN, 1, 0x20, STADIUM_ICON_LOCKED_PREVIEW);
                 overrideUIPartTexture(scene, REC_STADIUM_PREVIEW_OUT, 1, 0x20, STADIUM_ICON_LOCKED_PREVIEW);
                 return;
@@ -427,7 +436,7 @@ void stadiumSelect_updateEnterAnim(MenuScene *scene) {
         cursor = menuCursors.stadium;
         UI_RECORD(scene, 4)->frame = 0;
         UI_RECORD(scene, 4)->playMode = UI_PLAY_FORWARD;
-        for (i = REC_STADIUM_CELL; i < REC_STADIUM_CELL + 6; i++) {
+        for (i = REC_STADIUM_CELL; i < REC_STADIUM_CELL + STADIUM_SELECT_CURSOR_COUNT; i++) {
             UI_RECORD(scene, i)->rgba = (UI_RECORD(scene, i)->rgba & ~0xFF) | 0xFF;
         }
         CHANNEL_RECORD(scene, cursor, REC_STADIUM_CELL)->frame = UI_FRAME(1);
@@ -505,11 +514,11 @@ void stadiumSelect_updateCursorMoveAnim(MenuScene *scene, s32 current) {
                 UI_RECORD(scene, REC_STADIUM_PREVIEW_OUT)->rgba = (UI_RECORD(scene, REC_STADIUM_PREVIEW_OUT)->rgba & 0xFFFFFF00) | 0xFF;
                 UI_RECORD(scene, REC_STADIUM_PREVIEW_IN)->frame = 0;
                 UI_RECORD(scene, REC_STADIUM_PREVIEW_OUT)->frame = UI_FRAME(10);
-                overrideUIPartTexture(scene, REC_STADIUM_PREVIEW_IN, 1, 0x20, stadiumCursorToStadiumID[current]);
+                overrideUIPartTexture(scene, REC_STADIUM_PREVIEW_IN, 1, 0x20, stadiumPreviewIcon(current, STADIUM_ICON_LOCKED_PREVIEW));
                 if (stadiumCursorShown == -1) {
-                    overrideUIPartTexture(scene, REC_STADIUM_PREVIEW_OUT, 1, 0x20, stadiumCursorToStadiumID[current]);
+                    overrideUIPartTexture(scene, REC_STADIUM_PREVIEW_OUT, 1, 0x20, stadiumPreviewIcon(current, STADIUM_ICON_LOCKED_PREVIEW));
                 } else {
-                    overrideUIPartTexture(scene, REC_STADIUM_PREVIEW_OUT, 1, 0x20, stadiumCursorToStadiumID[stadiumCursorShown]);
+                    overrideUIPartTexture(scene, REC_STADIUM_PREVIEW_OUT, 1, 0x20, stadiumPreviewIcon(stadiumCursorShown, STADIUM_ICON_LOCKED_PREVIEW));
                 }
                 UI_RECORD(scene, REC_STADIUM_PREVIEW_IN)->playMode = UI_PLAY_FORWARD;
                 UI_RECORD(scene, REC_STADIUM_PREVIEW_OUT)->playMode = UI_PLAY_FORWARD;
@@ -525,7 +534,7 @@ void stadiumSelect_updateCursorMoveAnim(MenuScene *scene, s32 current) {
                 overrideUIPartTexture(scene, REC_STADIUM_PREVIEW_OUT, 1, 0x20, stadiumPreviewIcon(current, STADIUM_ICON_LOCKED_PREVIEW));
             } else {
                 previousIcon = stadiumCursorToStadiumID[stadiumCursorShown];
-                if (previousIcon == STADIUM_ID_BOWSERS_CASTLE && superstarUnlocked[UNLOCK_BOWSERS_CASTLE] == 0) {
+                if (isNewPark(stadiumCursorShown) || previousIcon == STADIUM_ID_BOWSERS_CASTLE && superstarUnlocked[UNLOCK_BOWSERS_CASTLE] == 0) {
                     icon = STADIUM_ICON_LOCKED_PREVIEW;
                 } else {
                     icon = previousIcon;

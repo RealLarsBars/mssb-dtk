@@ -50,6 +50,7 @@
 #include "main/mods/mod_settings.h"
 #include "game/mods/match_mods.h"
 #include "game/mods/fielding_mods.h"
+#include "game/mods/pinthouse.h"
 #include "game/animation/character_anims.h"
 #include "game/match_setup/gameplay_tables.h"
 #include "game/match_setup/character_constants.h"
@@ -1727,6 +1728,7 @@ void fielding_updateAllFieldersPostMovement(void) {
         g_Fielders[i].attachedKlaptrapCount = 0;
     }
 
+    pinthouse_moveFielders();
     fielding_handleCollisionsAndSpecialActions();
 
     if (g_d_GameSettings.minigamesEnabled) {
@@ -14581,7 +14583,7 @@ int wallJumpInitialization(int fielderIndex) {
                 inVec.dst.z = dz * fielderActionConstants[VIDEO_RATE][4] + fielder->pos.z;
 
                 type = checkCollision(&inVec, &collision, 0, 0) & BALL_COLLISION_KIND_MASK;
-                if (type != BALL_COLLISION_TYPE_WALL) {
+                if (type != BALL_COLLISION_TYPE_WALL || pinthouse_isMonster(&collision.position)) {
                     return 0;
                 }
 

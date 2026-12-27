@@ -7,7 +7,7 @@
 
 #define STADIUM_RANDOM (-1)
 
-// The name of a STADIUM_ID, or of STADIUM_RANDOM.
+// The name of a STADIUM_ID, a new park (new_parks.h) or STADIUM_RANDOM.
 const char* stadiumNames_get(int stadium);
 
 // The one before or after it (-1 or 1), in the order of the stadium select screen. RANDOM is in the list too.

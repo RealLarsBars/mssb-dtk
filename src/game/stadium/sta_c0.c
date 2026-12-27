@@ -542,6 +542,11 @@ void marioStadium_updateCrowdForCamera(void) {
     }
 }
 
+void marioStadium_startSounds(void) { // Mod: for the new park by the sea
+    emitterPaused = TRUE;
+    stadiumObjectCollision.updateFunc = marioStadium_updateSoundEmitters;
+}
+
 // .text:0x000C9744 size:0x134 mapped:0x807087D8
 void marioStadium_updateSoundEmitters(void) {
     if (g_d_GameSettings.GameModeSelected != GAME_TYPE_PRACTICE &&

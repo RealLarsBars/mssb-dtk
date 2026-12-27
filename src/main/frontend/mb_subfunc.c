@@ -1,5 +1,6 @@
 #define SQRT2_LINKAGE extern // this file's data starts with dolsqrtf2's constants
 #include "main/frontend/mb_subfunc.h"
+#include "main/mods/new_parks.h"
 #include "main/challenge/unlocks.h"
 #include "main/team_management/orderchange.h"
 #include "game/math/vec_math.h"
@@ -1109,13 +1110,17 @@ void selectRandomStadium(void) {
     u8 stadium;
 
     if (superstarUnlocked[0xF5]) {
-        stadium = randRangeInclusive(STADIUM_ID_MARIO_STADIUM, STADIUM_ID_DK_JUNGLE);
+        // Mod: with the new parks. They come after Toy Field, which stands for the first of them here.
+        stadium = randRangeInclusive(STADIUM_ID_MARIO_STADIUM, STADIUM_ID_DK_JUNGLE + NEW_PARK_COUNT);
+        if (stadium >= STADIUM_ID_TOY_FIELD) {
+            stadium++;
+        }
     } else {
         do {
             stadium = randRangeInclusive(STADIUM_ID_MARIO_STADIUM, STADIUM_ID_DK_JUNGLE);
         } while (stadium == STADIUM_ID_BOWSERS_CASTLE);
     }
-    g_d_GameSettings.StadiumID = stadium;
+    newParks_choose(stadium);
 }
 #else // the trial picks between Mario Stadium and Peach Garden
 void selectRandomStadium(void) {

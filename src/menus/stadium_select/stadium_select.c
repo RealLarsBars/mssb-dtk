@@ -33,7 +33,7 @@
 #include "main/system/main.h"
 #include "main/team_management/team_management.h"
 #include "main/ui/spani_default.h"
-#include "main/mods/mod_settings.h"
+#include "main/mods/new_parks.h"
 #include "menus/stadium_select/stadium_select_ui.h"
 #include "menus/system/menu_boot.h"
 #include "static/menu_control.h"
@@ -87,7 +87,7 @@ u8 lbl_2_data_12C4[0x28] = {
 u8 lbl_2_data_12EC[0x20] = { 0, 3 };
 
 /* Stadium-select cursor slot -> STADIUM_ID. */
-u8 cursorToStadIDMapping[STADIUM_SELECT_CURSOR_COUNT] = { 0, 4, 2, 3, 5, 1 };
+u8 cursorToStadIDMapping[STADIUM_SELECT_CURSOR_COUNT] = { 0, 4, 2, 3, 5, 1, STADIUM_PIANTA_PINTHOUSE };
 
 /* Unreferenced copy of the 16 common menu texture files (MenuCommonTexFiles_* in docs/file_descriptor_tables.md). */
 MatchFileDescriptor MenuCommonTexFiles_stadiumSelect[16] = {
@@ -540,10 +540,7 @@ void stadiumSelectControls(u8 port) {
                 sndFXStartEx(MENU_SFX_DENIED, menuFxVolumes[MENU_SFX_DENIED - MENU_SFX_CURSOR], SOUND_PAN_CENTER, 0);
 #if VERSION >= VERSION_JP // the demos do not wait for the last step
             } else if (gameSetUpStep.currentCharacterSelectProcess[0] == 0) {
-                g_d_GameSettings.StadiumID = cursorToStadIDMapping[menuCursors.stadium];
-                // The night version is the one that Bob-omb Derby uses.
-                g_d_GameSettings.miniGameStadiumIndicator =
-                    g_d_GameSettings.StadiumID == STADIUM_ID_MARIO_STADIUM && MOD_ON(MOD_MARIO_STADIUM);
+                newParks_choose(cursorToStadIDMapping[menuCursors.stadium]);
                 cssWork.stadiumChosen = TRUE;
                 stadiumLoadQueue_pushLoad();
 #else

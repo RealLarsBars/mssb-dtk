@@ -2,10 +2,11 @@
 #define __MENUS_STADIUM_SELECT_STADIUM_SELECT_H_
 
 #include "mssbTypes.h"
+#include "main/mods/new_parks.h"
 #include "main/text/text.h"
 
-// The stadium cursor slots. cursorToStadIDMapping has one entry per slot.
-#define STADIUM_SELECT_CURSOR_COUNT 6
+// The stadium cursor slots. cursorToStadIDMapping has one entry per slot. Mod: the new parks come after the stadiums.
+#define STADIUM_SELECT_CURSOR_COUNT (6 + NEW_PARK_COUNT)
 // The cursor moves of one roulette spin.
 #define STADIUM_ROULETTE_CURSOR_MOVES 6
 // gameSetUpStep.stepFlags rows of the stadium screen animations, and of its exit animation.
