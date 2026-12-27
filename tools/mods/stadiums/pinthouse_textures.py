@@ -6,8 +6,10 @@ from pathlib import Path
 
 import numpy as np
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
+from scipy.ndimage import distance_transform_edt, gaussian_filter
 
 FONT = Path(__file__).parent / "fonts/TitanOne-Regular.ttf"  # Titan One, under the SIL Open Font License
+BEER_HALL = Path(__file__).parent / "fonts/GermaniaOne-Regular.ttf"  # Germania One, also under the SIL Open Font License
 SCALE = 4  # textures are drawn this many times larger, then shrunk
 
 INK = (44, 22, 16, 255)
@@ -123,6 +125,57 @@ def lettering(img, x, y, text, size, colors=(RED, BLUE, YELLOW, GREEN), tilt=5, 
         img.paste(Image.fromarray(fill.astype(np.uint8)), at, mask)
 
 
+GOLD = ((96, 44, 8), (190, 108, 20), (240, 176, 52), (255, 226, 128))  # from shadow to light
+LEAF = ((20, 66, 26), (40, 122, 44), (86, 176, 62), (176, 226, 120))
+
+
+def carve(img, mask, depth, colors=GOLD, ink=2.2, drop=2.0):
+    """Lays a carved shape on the picture: slanted edges that catch the light from above on the left, and a dark outline."""
+    s = SCALE
+    solid = np.asarray(mask) > 127
+    height = np.minimum(distance_transform_edt(solid), depth * s)
+    slope_y, slope_x = np.gradient(gaussian_filter(height, 0.35 * s))
+    light = 0.6 + 0.34 * (slope_x * 0.6 + slope_y)
+    rows = np.flatnonzero(solid.any(1))
+    fade = np.clip((np.arange(img.height) - rows[0]) / max(rows[-1] - rows[0], 1), 0, 1)[:, None]
+    light = np.clip(light + 0.12 - 0.24 * fade + (noise(img.width, img.height, img.width // (5 * s), img.height // (3 * s), 77) - 0.5) * 0.1, 0, 1)
+    face = np.stack([np.interp(light, np.linspace(0, 1, len(colors)), [c[k] for c in colors]) for k in range(3)], -1).astype(np.uint8)
+    away = distance_transform_edt(~solid)
+    edge = Image.fromarray((np.clip(ink * s - away + 0.5, 0, 1) * 255).astype(np.uint8))
+    for k in range(int(drop * s), -1, -2):
+        img.paste(INK, (0, 0), ImageChops.offset(edge, 0, k))
+    img.paste(Image.fromarray(face), (0, 0), mask)
+
+
+def word(size, x, y, text, height, initial=1.0, arch=0.0, spacing=0.03, weight=0.02, wide=1.0):
+    """The shape of a word in the park's own lettering. x, y: the middle of its foot. initial: how much larger the first letter is.
+    arch: how much higher the middle is than the ends."""
+    s = SCALE
+    full = Image.new("L", size)
+    letters = []
+    for i, c in enumerate(text):
+        tall = height * (initial if i == 0 else 1)
+        face = ImageFont.truetype(str(BEER_HALL), int(tall * 1.42 * s))
+        stroke = int(tall * weight * s)
+        box = face.getbbox(c, anchor="ls", stroke_width=stroke)
+        if c == " ":
+            letters.append((None, tall * 0.34 * s, 0))
+            continue
+        cell = Image.new("L", (box[2] - box[0], box[3] - box[1]))
+        ImageDraw.Draw(cell).text((-box[0], -box[1]), c, font=face, fill=255, anchor="ls", stroke_width=stroke)
+        cell = cell.resize((max(1, int(cell.width * wide)), cell.height), Image.LANCZOS)
+        letters.append((cell, cell.width + height * spacing * s, box[3]))
+    length = sum(width for _, width, _ in letters)
+    at = x * s - length / 2
+    for cell, width, below in letters:
+        if cell:
+            part = (at + width / 2 - x * s) / (length / 2)
+            top = y * s - arch * s * (1 - part * part) + below - cell.height
+            full.paste(255, (int(at), int(top)), cell)
+        at += width
+    return full
+
+
 def barrel_wall():
     """Fat barrel staves with two hoops and their big rivets."""
     img = planks(256, 128, 8, [(236, 146, 62), (220, 126, 46), (244, 160, 76)], 5)
@@ -193,32 +246,35 @@ LAMPS = {"BALL": (150, 3), "STRIKE": (280, 2), "OUT": (400, 2)}  # where the fir
 SLATE_COLOR, TOTAL_COLOR, BOARD_COLOR = (255, 248, 226, 255), (255, 226, 120, 255), (16, 104, 74, 255)
 
 
+PAINT = ((150, 116, 62), (236, 214, 160), (255, 246, 214), (255, 255, 250))  # cream
+
+
 def scoreboard():
     """The hand-run scoreboard, with a slate for every inning, and what the game writes on it."""
     width, height = SCOREBOARD
     img, d = board(width, height, BOARD_COLOR, 11)
     s = SCALE
     for i, (x, label) in enumerate(zip(SLATES, "123456789RHE")):
-        lettering(img, x + SLATE[0] / 2, 22, label, 16, ((255, 220, 60, 255) if i < 9 else (255, 150, 60, 255),), 0, 0, 1.6)
-    for y, name, color in zip(SLATE_ROWS, ("GUEST", "HOME"), ((110, 206, 255, 255), (255, 130, 176, 255))):
-        lettering(img, 82, y + SLATE[1] / 2, name, 27, (color,), 3, 0.03, 2.2)
+        carve(img, word(img.size, x + SLATE[0] / 2, 28, label, 12), 1.2, PAINT, 1.2, 0.8)
+    for y, name in zip(SLATE_ROWS, ("GUEST", "HOME")):
+        carve(img, word(img.size, 82, y + 23, name, 19, 1.0, spacing=0.1), 1.6, PAINT, 1.6, 1.2)
         for i, x in enumerate(SLATES):
             d.rounded_rectangle([v * s for v in (x, y, x + SLATE[0], y + SLATE[1])], 4 * s, fill=INK)
             d.rounded_rectangle([v * s for v in (x + 1.2, y + 1.2, x + SLATE[0] - 1.2, y + SLATE[1] - 1.2)], 3 * s,
                                 fill=TOTAL_COLOR if i > 8 else SLATE_COLOR)
     for label, (x, _) in LAMPS.items():
-        lettering(img, x - {"BALL": 32, "STRIKE": 40, "OUT": 28}[label], LAMP_Y + LAMP / 2, label, 15, (CREAM,), 0, 0, 1.4)
+        carve(img, word(img.size, x - {"BALL": 32, "STRIKE": 40, "OUT": 28}[label], LAMP_Y + LAMP / 2 + 6, label, 12, spacing=0.08), 1.2, PAINT, 1.2, 0.8)
 
     out = Image.new("RGBA", (width, height + DIGIT_HEIGHT), BOARD_COLOR)
     out.paste(shrink(img), (0, 0))
+    face = ImageFont.truetype(str(BEER_HALL), 26 * s)
     x = 0
     for size in (DIGIT, NARROW_DIGIT):
-        for ink, paper in (((40, 48, 96, 255), SLATE_COLOR), ((206, 40, 30, 255), TOTAL_COLOR)):
+        for ink, paper in ((INK, SLATE_COLOR), ((150, 30, 20, 255), TOTAL_COLOR)):
             for digit in "0123456789":
                 cell, pen = canvas(20, DIGIT_HEIGHT, paper)
-                pen.text((10 * s, DIGIT_HEIGHT / 2 * s), digit, font=font(23), fill=ink, anchor="mm")
-                left = 10 - 7.5
-                cell = cell.crop((int(left * s), 0, int((left + 15) * s), DIGIT_HEIGHT * s))
+                pen.text((10 * s, 21 * s), digit, font=face, fill=ink, anchor="ms", stroke_width=s // 3)
+                cell = cell.crop((3 * s, 0, 17 * s, DIGIT_HEIGHT * s))
                 out.paste(cell.resize((size, DIGIT_HEIGHT), Image.LANCZOS), (x, height))
                 x += size
     for k, color in enumerate(((10, 58, 44, 255), (90, 232, 90, 255), (255, 214, 40, 255), (255, 70, 50, 255))):
@@ -315,29 +371,42 @@ def brew(name, color, icons):
     return cut_out(img, 2.6)
 
 
+def oak(w, h, seed):
+    """Dark planks from side to side, as the ground of the park's signs."""
+    img = planks(w, h, max(2, h // 42), ((104, 56, 26), (92, 48, 22), (112, 62, 30)), seed, vertical=False, gap=(52, 24, 12))
+    return img if img.size == (w * SCALE, h * SCALE) else img.resize((w * SCALE, h * SCALE), Image.LANCZOS)
+
+
+def framed(w, h, shape, seed, rim):
+    """A sign of dark oak, cut to a shape, with a carved gold rim."""
+    img, _ = canvas(w, h)
+    s = SCALE
+    inside = distance_transform_edt(np.asarray(shape) > 127)
+    img.paste(oak(w, h, seed), (0, 0), shape)
+    shadow = np.clip(1 - (inside / s - rim) / 9, 0, 1) * 0.45
+    img = shade(img, 1 - shadow)
+    ring = Image.fromarray(((inside > 2 * s) & (inside < rim * s)).astype(np.uint8) * 255)
+    carve(img, ring, rim / 3, ink=1.8, drop=0)
+    return img
+
+
 def beer_menu(icons):
     """What is on tap: food and drinks from the Paper Mario games."""
-    img, d = board(256, 256, (250, 226, 170, 255), 14)
+    shape, d = canvas(256, 256)
     s = SCALE
-    for y in range(24, 240, 9):
-        d.line((22 * s, y * s, 234 * s, y * s), fill=(242, 212, 148, 255), width=2 * s)
-    ribbon = Image.new("RGBA", img.size)
-    r = ImageDraw.Draw(ribbon)
+    d.rounded_rectangle((2 * s, 2 * s, 254 * s, 254 * s), 16 * s, fill=(255,) * 4)
+    img = framed(256, 256, shape.getchannel("A"), 41, 11)
+    carve(img, word(img.size, 128, 56, "On Tap", 33, 1.12, spacing=0.06), 3.4, ink=2.2, drop=2)
+    d = ImageDraw.Draw(img)
     for side in (-1, 1):
-        r.polygon([((128 + side * px) * s, py * s) for px, py in ((80, 24), (108, 24), (98, 39), (108, 54), (80, 54))], fill=(170, 22, 26, 255))
-    r.rounded_rectangle([v * s for v in (36, 17, 220, 50)], 5 * s, fill=RED)
-    img.alpha_composite(cut_out(ribbon, 2.6))
-    lettering(img, 128, 34, "ON TAP", 35, tilt=5, hop=0.04, line=2.6, rim=1.6)
-    rows = (("Koopa Tea", (96, 160, 110, 255), (24, 112, 60)), ("Fire Pop", (255, 104, 30, 255), (200, 40, 24)),
-            ("Honey Syrup", (240, 190, 30, 255), (190, 110, 6)), ("Tasty Tonic", (74, 150, 226, 255), (24, 92, 180)),
-            ("Whacka Bump", (250, 200, 90, 255), (150, 84, 20)))
-    for i, (name, color, ink) in enumerate(rows):
-        y, width = 76 + i * 37, 35
-        drink = brew(name, color, icons).resize((width * s,) * 2, Image.BICUBIC)
+        d.line(((128 + side * 100) * s, 45 * s, (128 + side * 80) * s, 45 * s), fill=GOLD[2] + (255,), width=2 * s)
+    for i, name in enumerate(("Koopa Tea", "Fire Pop", "Honey Syrup", "Tasty Tonic", "Whacka Bump")):
+        y, width = 86 + i * 35, 34
+        drink = brew(name, (255, 176, 28, 255), icons).resize((width * s,) * 2, Image.BICUBIC)
         img.alpha_composite(drink, (22 * s, int((y - width / 2) * s)))
-        size = 21
-        length = sum(font(size).getlength(c) / s - size * 0.01 if c != " " else size * 0.32 for c in name.upper())
-        lettering(img, 64 + length / 2, y + 2, name.upper(), size, ((*ink, 255),), 3, 0.03, 0, 2.2)
+        line = word(img.size, 128, y + 9, name, 18, 1.1, spacing=0.07)
+        left = line.getbbox()[0]
+        carve(img, ImageChops.offset(line, 66 * s - left, 0), 1.6, PAINT, 1.4, 1)
     return shrink(img)
 
 
@@ -419,17 +488,33 @@ def coaster():
     return shrink(img)
 
 
+def leaf(d, x, y, side, length):
+    """Half of the palm that grows on a Pianta's head."""
+    for turn, reach in ((-62, 0.78), (-24, 1.0), (16, 0.86)):
+        a = math.radians(turn)
+        points = []
+        for k in range(21):
+            u = k / 20
+            points.append((u, 0.2 * math.sin(math.pi * u ** 0.8)))
+        points += [(u, -v * 0.75) for u, v in reversed(points)]
+        d.polygon([((x + side * reach * length * (u * math.cos(a) - v * math.sin(a))) * SCALE,
+                    (y + reach * length * (u * math.sin(a) + v * math.cos(a) + 0.28 * u * u)) * SCALE) for u, v in points], fill=(255,) * 4)
+
+
 def sign():
-    """The park's name, cut out like a logo, on a slab of wood with a mug."""
-    img, d = canvas(512, 256)
+    """The park's name, carved and gilded on dark oak, under the palm of a Pianta."""
+    shape, d = canvas(512, 256)
     s = SCALE
-    for inset, r, fill in ((0, 44, INK), (4, 40, (255, 196, 40, 255)), (12, 34, INK), (15, 32, (196, 92, 34, 255))):
-        d.rounded_rectangle(((22 + inset) * s, (34 + inset) * s, (490 - inset) * s, (246 - inset) * s), r * s, fill=fill)
-    for y in (96, 146, 196):
-        d.line((40 * s, y * s, 472 * s, y * s), fill=(140, 60, 20, 255), width=3 * s)
-    mug(d, 418, 74, 124)
-    lettering(img, 196, 84, "PIANTA", 92, line=5, rim=4)
-    lettering(img, 256, 184, "PINTHOUSE", 78, (YELLOW, YELLOW), 4, 0.03, line=5, rim=4)
+    d.rounded_rectangle((14 * s, 84 * s, 498 * s, 250 * s), 26 * s, fill=(255,) * 4)
+    d.ellipse((66 * s, 22 * s, 446 * s, 240 * s), fill=(255,) * 4)
+    img = framed(512, 256, shape.getchannel("A"), 23, 12)
+    carve(img, word(img.size, 256, 141, "Pianta", 66, 1.12, 10, spacing=0.05), 5.5, ink=4, drop=4)
+    carve(img, word(img.size, 256, 227, "Pinthouse", 66, 1.12, 4, spacing=0.05), 5.5, ink=4, drop=4)
+    palm, d = canvas(512, 256)
+    for side in (-1, 1):
+        leaf(d, 256, 26, side, 46)
+    ellipse(d, 256, 28, 7, 7, (255,) * 4)
+    carve(img, palm.getchannel("A"), 2.4, LEAF, 2.6, 2)
     out = np.asarray(shrink(img)).copy()
     out[out[..., 3] < 8, :3] = INK[:3]
     return Image.fromarray(out)

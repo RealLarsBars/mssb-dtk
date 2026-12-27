@@ -585,7 +585,7 @@ def build_stands(b):
         p = middle + side * k * 14.5 - f * 1.5
         b.lathe("pipe", (p[0], 0, p[1]), [(1.7, 0), (1.7, y + 6.0)], 14, (2, 1))
         b.lathe("pipe", (p[0], y + 6.0, p[1]), [(1.7, 0), (2.2, 0), (2.2, 2.2), (1.6, 2.2)], 14, (2, 1), cap="dark_wood", cap_color=(20, 60, 20))
-    b.card("sign", (middle[0] + f[0] * 0.3, y + 1.6, middle[1] + f[1] * 0.3), 25.0, 12.5, f)
+    b.card("sign", (middle[0] + f[0] * 0.3, y + 3.8, middle[1] + f[1] * 0.3), 25.0, 12.5, f)
     return [(p[0], y + 7, p[1]) for p in (left, right)], y
 
 
