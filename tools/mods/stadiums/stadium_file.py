@@ -167,8 +167,10 @@ def write_textures(images, together=0):
 def write_layout(part, texture_ids):
     """One model, and where its middle is."""
     vertices = [v for group in part.groups.values() for v in group]
+    if part.turning:
+        vertices = [((x + turn, y, z + turn), None, None) for (x, y, z), _, _ in vertices for turn in (-part.turning, part.turning)]
     points = np.array([v[0] for v in vertices], float) * (1, -1, 1)
-    middle = np.round((points.min(0) + points.max(0)) / 2, 3)
+    middle = np.round((points.min(0) + points.max(0)) / 2, 3) if part.origin is None else np.array(part.origin, float) * (1, -1, 1)
     reach = np.abs(points - middle).max(0)
     frac = min(12, int(math.floor(math.log2(32767 / max(reach.max(), 0.01)))))
     tables = [{}, {}, {}]
@@ -178,8 +180,17 @@ def write_layout(part, texture_ids):
     lists = []
     for (tex, wrap_s, wrap_t), group in part.groups.items():
         corners = []
-        for p, uv, c in group:
-            q = tuple(int(round((v - m) * (1 << frac))) for v, m in zip((p[0], -p[1], p[2]), middle))
+        places = [tuple(int(round((v - m) * (1 << frac))) for v, m in zip((p[0], -p[1], p[2]), middle)) for p, _, _ in group]
+        for i, (q, (_, uv, c)) in enumerate(zip(places, group)):
+            if part.turning:
+                # The game moves these: four of their own for each shape, first the two on the left.
+                q = (i // 6, q)
+                if i % 6 == 0:
+                    four = sorted({(i // 6, p) for p in places[i:i + 6]}, key=lambda v: v[1][0])
+                    assert len(four) == 4 and four[0][1][0] == four[1][1][0] < four[2][1][0] == four[3][1][0]
+                    for v in four:
+                        index(0, (tex, *v))
+                q = (tex, *q)
             corners.append((index(0, q), index(1, c), index(2, (round(float(uv[0]), 5), round(float(uv[1]), 5)))))
         quads, triangles, i = [], [], 0
         while i < len(corners):
@@ -194,16 +205,19 @@ def write_layout(part, texture_ids):
             else:
                 triangles += t
                 i += 3
-        commands = bytearray()
+        commands = []
         for op, run, size in ((0x80, quads, 4), (0x90, triangles, 3)):
             most = 65535 // size * size
-            for k in range(0, len(run), most):
-                piece = run[k:k + most]
-                commands += struct.pack(">BH", op, len(piece)) + b"".join(struct.pack(">3H", *v) for v in piece)
-        align(commands)
-        lists.append((wrap_s << 16 | wrap_t << 20, texture_ids[tex], bytes(commands)))
+            commands += [(op, run[k:k + most]) for k in range(0, len(run), most)]
+        lists.append((wrap_s << 16 | wrap_t << 20, texture_ids[tex], commands))
     positions, colors, uvs = (list(t) for t in tables)
+    if part.turning:
+        positions = [p[2] for p in positions]
     assert max(map(len, tables)) < 65536
+    # Short tables get along with one byte for each number.
+    small = [len(t) <= 256 for t in tables[1:]]
+    corner = struct.Struct(">H" + "".join("B" if s else "H" for s in small))
+    kinds = 3 << 2 | (2 if small[0] else 3) << 6 | (2 if small[1] else 3) << 10
     out = bytearray(0x34)
 
     def block(header_size):
@@ -232,12 +246,14 @@ def write_layout(part, texture_ids):
     states = []
     for k, (wrap, tex, commands) in enumerate(lists):
         at = align(out)
-        out += commands
+        for op, run in commands:
+            out += struct.pack(">BH", op, len(run)) + b"".join(corner.pack(*v) for v in run)
+        size = align(out) - at
         texture = 0x11 << 24 | wrap | tex  # 0x11: linear filters
         if k == 0:
-            states += [(1, texture, 0, 0), (3, 1, 0, 0), (2, 0xCCC, at, len(commands))]
+            states += [(1, texture, 0, 0), (3, 1, 0, 0), (2, kinds, at, size)]
         else:
-            states.append((1, texture, at, len(commands)))
+            states.append((1, texture, at, size))
     for k, (kind, setting, at, size) in enumerate(states):
         struct.pack_into(">BBBBIII", out, states_at + 16 * k, kind, 0, 0, 0, setting, at, size)
     struct.pack_into(">IIH", out, display_at, first, states_at, len(states))
@@ -248,7 +264,7 @@ def write_layout(part, texture_ids):
 
 
 def write_models(parts, texture_ids):
-    """A layout with one bone for each model, and the palette with the models."""
+    """A layout with one bone for each place where a model stands, and the palette with the models."""
     layouts = [write_layout(p, texture_ids) for p in parts]
     geometry = bytearray(0x14 + 8 * len(parts))
     struct.pack_into(">5I", geometry, 0, 0x005BBC61, 0, 0, len(parts), 0x14)
@@ -261,16 +277,18 @@ def write_models(parts, texture_ids):
         geometry += part.name.encode() + b"\0"
     align(geometry)
 
-    bones = len(parts)
+    places = [(i, np.array(p, float) * (1, -1, 1)) for i, part in enumerate(parts) for p in part.copies]
+    places = [(i, middle) for i, (part, (_, middle)) in enumerate(zip(parts, layouts)) if not part.copies] + places
+    bones = len(places)
     controls = 0x20 + 28 * bones
     layout = bytearray(controls + 0x34 * bones)
     struct.pack_into(">IHHIIIHHII", layout, 0, 0x007B7960, 0, bones, 0, 0x20, 0, 0xFFFF, 0, 0, 0)
-    for i, (part, (_, middle)) in enumerate(zip(parts, layouts)):
+    for i, (model, place) in enumerate(places):
         at = controls + 0x34 * i
         # The bones are a plain list of siblings: previous, next, parent, children.
         links = (0x20 + 28 * (i - 1) if i else 0, 0x20 + 28 * (i + 1) if i + 1 < bones else 0, 0, 0)
-        struct.pack_into(">I4IHHBBH", layout, 0x20 + 28 * i, at, *links, i, i, 1, 0, 8 if part.shadow else 0)
-        struct.pack_into(">B3x3f4f3f", layout, at, 8, 1, 1, 1, 0, 0, 0, 0, *middle)
+        struct.pack_into(">I4IHHBBH", layout, 0x20 + 28 * i, at, *links, model, i, 1, 0, 8 if parts[model].shadow else 0)
+        struct.pack_into(">B3x3f4f3f", layout, at, 8, 1, 1, 1, 0, 0, 0, 0, *place)
     align(layout)
     return bytes(layout), bytes(geometry)
 

@@ -2,6 +2,7 @@
 #include "C3/actor.h"
 #include "C3/control.h"
 #include "C3/geoPalette.h"
+#include "Dolphin/gx.h"
 #include "Dolphin/stl.h"
 #include "HugeAnimStruct.h"
 #include "game/ball/ball_physics.h"
@@ -17,6 +18,7 @@
 #include "game/sound/m_sound.h"
 #include "game/stadium/sta_c0.h"
 #include "game/stadium/stadium_framework.h"
+#include "main/graphics/camera_projection.h"
 #include "main/mods/new_parks.h"
 #include "main/sound/sound_ids.h"
 #include "main/system/input_types.h"
@@ -27,9 +29,12 @@
 #include "string.h"
 
 #define COASTER_COUNT 2
-#define COASTER_RADIUS 7.5f
-#define COASTER_TURN 0.8f // degrees a frame. At the edge that is about as fast as a slow fielder
+#define COASTER_RADIUS 11.0f
+#define COASTER_TURN 0.6f // degrees a frame. At the edge that is about as fast as a slow fielder
 #define COASTER_PUSH (COASTER_TURN * 0.0174532925f)
+#define COASTER_BALL_HEIGHT 0.4f // a ball lower than this touches the coaster
+#define COASTER_GRIP 0.06f       // how much of the coaster's speed a rolling ball takes over in a frame
+#define COASTER_BOUNCE_GRIP 0.6f // and a bouncing one, each time it comes down
 
 #define MONSTER_END_X -29.0f
 
@@ -37,7 +42,7 @@
 #define ROWDY_CORNERS 3
 #define ROWDY_FIRST_ROW 3.6f
 #define ROWDY_RISE (8.0f / 13.2f)
-#define ROWDY_REACH 3.0f        // from a row's floor to their hands
+#define ROWDY_REACH 4.9f          // from a row's floor to their hands
 #define ROWDY_SHALLOW_DEPTH 9.0f // only the front rows throw the ball back
 // 1 for a build to test the rowdy Piantas: they throw every shallow home run back, and a hit with Z held goes to them.
 #define ROWDY_TEST 0
@@ -48,7 +53,12 @@
 #endif
 #define ROWDY_LOOK_AHEAD 180
 
-#define ROWDY_WIND_UP 40
+#define ROWDY_WIND_UP 24 // before they get ready to throw, at least
+#define ROWDY_PITCH 20   // from then until the ball leaves the hand
+#define ROWDY_AIM 14     // of those: the arm goes back, then it comes forward fast
+#define ROWDY_GRAB 6     // the ball goes from where it was caught to the hand
+#define ROWDY_FOLLOW 40  // after the throw, before the way back
+#define ROWDY_LEAP 26    // the way back
 #define ROWDY_WAIT 150 // for somebody to get to first base. After that they keep the ball
 #define ROWDY_THROW_SPEED 1.4f // a fielder's best throws are about 1.2
 #define ROWDY_THROW_FRAMES 240
@@ -68,11 +78,47 @@ static const VecXZ rowdyFront[ROWDY_CORNERS] = {
     { 22.8f, 114.0f },
 };
 
-// The crowd: three pictures of a row, put together again and again from a sheet with four pictures of each fan.
+// Those who throw stand among the crowd, two or three of each color. Models of their own with a right arm that moves.
+// tools/mods/stadiums/pinthouse.py builds them, and has the same sizes.
+#define ROWDY_COLORS 3
+#define ROWDY_MOST 10
+#define ROWDY_SHOULDER_SIDE 1.15f
+#define ROWDY_SHOULDER_HEIGHT 2.5f
+#define ROWDY_ARM 2.9f
+#define TO_DEGREES 57.29578f
+// How far the arm leans forward from straight up, in degrees.
+#define ARM_CATCH 0.0f
+#define ARM_BACK -80.0f
+#define ARM_FORWARD 45.0f // where the ball leaves
+#define ARM_END 125.0f
+
+typedef struct _RowdyPianta {
+    Control* body;
+    Control* arm;
+    Vec home; // y up, like the ball's place
+} RowdyPianta;
+
+static const char* const rowdyNames[ROWDY_COLORS][2] = {
+    { "rowdy_blue", "rowdy_blue_arm" },
+    { "rowdy_pink", "rowdy_pink_arm" },
+    { "rowdy_yellow", "rowdy_yellow_arm" },
+};
+
+static RowdyPianta rowdies[ROWDY_MOST];
+static u8 rowdyCount;
+static s8 catcher;       // who of them has to do with the ball, or -1
+static s16 catcherTime;  // frames since they set off, or since they have thrown
+static s16 catcherLeap;  // frames that the ball needs to get to them
+static s16 catcherPitch; // frames since they got ready to throw
+static Vec catcherPlace; // where they catch it
+static Vec catchPoint;
+static Vec catcherHand;
+
+// The crowd: three pictures with four places for fans, put together again and again from a sheet with four pictures of each fan.
 // tools/mods/stadiums/pinthouse.py puts these four textures first in the file.
 #define CROWD_ROW_COUNT 3
 #define CROWD_SHEET 3 // the texture after the rows
-#define FANS_PER_ROW 7
+#define FANS_PER_ROW 5
 #define CROWD_WIDTH 256
 #define FAN_HEIGHT 64
 #define FAN_POSES 6
@@ -94,10 +140,19 @@ typedef enum _FAN_KIND {
     FAN_KIND_COUNT
 } FAN_KIND;
 
+// The fans are upright shapes that face the camera: four points each, the two on the left first.
+typedef struct _CrowdModel {
+    const char* name;
+    f32 width;
+} CrowdModel;
+
+#define CROWD_MODELS 2
+#define POINTS_PER_FAN 4
+
 typedef struct _FanSprite {
     s16 x;
     s16 y;
-    s16 width; // of one of its four pictures, which are side by side. 0: nobody
+    s16 width; // of one of its four pictures, which are side by side
 } FanSprite;
 
 typedef struct _Fan {
@@ -111,28 +166,28 @@ static const FanSprite fanSprites[FAN_KIND_COUNT] = {
 };
 
 static const Fan crowdRows[CROWD_ROW_COUNT][FANS_PER_ROW] = {
-    { { -11, FAN_KIND_PINK_PIANTA, 0 },
-      { 38, FAN_KIND_SHY_GUY, 40 },
-      { 68, FAN_KIND_BLUE_PIANTA, 21 },
-      { 113, FAN_KIND_YELLOW_PIANTA, 52 },
-      { 158, FAN_KIND_PINK_PIANTA, 33 },
-      { 199, FAN_KIND_BLUE_PIANTA, 9 },
-      { 0, FAN_KIND_COUNT, 0 } },
-    { { -9, FAN_KIND_BLUE_PIANTA, 44 },
-      { 30, FAN_KIND_PINK_PIANTA, 15 },
-      { 84, FAN_KIND_RED_TOAD, 3 },
-      { 111, FAN_KIND_YELLOW_PIANTA, 28 },
-      { 160, FAN_KIND_BLUE_PIANTA, 58 },
-      { 201, FAN_KIND_PINK_PIANTA, 36 },
-      { 0, FAN_KIND_COUNT, 0 } },
-    { { -6, FAN_KIND_YELLOW_PIANTA, 12 },
-      { 33, FAN_KIND_BLUE_PIANTA, 50 },
-      { 74, FAN_KIND_PINK_PIANTA, 25 },
-      { 128, FAN_KIND_BLUE_TOAD, 60 },
-      { 156, FAN_KIND_YELLOW_PIANTA, 41 },
-      { 204, FAN_KIND_NOKI, 18 },
-      { 218, FAN_KIND_BLUE_PIANTA, 5 } },
+    { { 0, FAN_KIND_PINK_PIANTA, 0 },
+      { 64, FAN_KIND_BLUE_PIANTA, 21 },
+      { 128, FAN_KIND_YELLOW_PIANTA, 52 },
+      { 192, FAN_KIND_SHY_GUY, 40 },
+      { 224, FAN_KIND_RED_TOAD, 3 } },
+    { { 0, FAN_KIND_PINK_PIANTA, 36 },
+      { 64, FAN_KIND_BLUE_PIANTA, 58 },
+      { 128, FAN_KIND_YELLOW_PIANTA, 28 },
+      { 192, FAN_KIND_BLUE_TOAD, 60 },
+      { 224, FAN_KIND_NOKI, 18 } },
+    { { 0, FAN_KIND_PINK_PIANTA, 15 },
+      { 64, FAN_KIND_BLUE_PIANTA, 44 },
+      { 128, FAN_KIND_YELLOW_PIANTA, 12 },
+      { 192, FAN_KIND_RED_TOAD, 33 },
+      { 224, FAN_KIND_SHY_GUY, 9 } },
 };
+
+static const CrowdModel crowdModels[CROWD_MODELS] = { { "crowd_2.3", 2.3f }, { "crowd_3.9", 3.9f } };
+
+static PositionData* crowdPoints[CROWD_MODELS];
+static s16 crowdHalfX[CROWD_MODELS]; // from a fan's middle to its right side, as it is now
+static s16 crowdHalfZ[CROWD_MODELS];
 
 static const u8 fanPoses[FAN_POSES] = { 0, 1, 2, 3, 2, 1 };
 
@@ -186,21 +241,28 @@ static const f32 coasterTurns[COASTER_COUNT] = { COASTER_TURN, -COASTER_TURN };
 static Control* coasters[COASTER_COUNT];
 static f32 coasterAngle;
 
-static Control* findModel(const char* name) {
+// The place of a model in the park, or of its next copy. NULL: there are no more.
+static ActorBone* findBone(const char* name, int copy) {
     u8* file = (u8*)hugeAnimStruct.stadiumFileHeader;
     ActorLayoutFile* layout = (ActorLayoutFile*)(file + *(u32*)file);
     DODisplayDataPtr models = (DODisplayDataPtr)layout->header.geoPaletteName;
     int i;
 
     for (i = 0; i < layout->header.totalBones; i++) {
-        if (strcmp(models->descriptorArray[layout->bones[i].geoFileID].name, name) == 0) {
-            return layout->bones[i].orientationCtrl;
+        if (strcmp(models->descriptorArray[layout->bones[i].geoFileID].name, name) == 0 && copy-- == 0) {
+            return &layout->bones[i];
         }
     }
     return NULL;
 }
 
-static void turnCoasters(StadiumObject* object) {
+static Control* findModel(const char* name, int copy) {
+    ActorBone* bone = findBone(name, copy);
+
+    return bone != NULL ? bone->orientationCtrl : NULL;
+}
+
+static void turnCoasters(void) {
     int i;
 
     coasterAngle += COASTER_TURN;
@@ -214,7 +276,162 @@ static void turnCoasters(StadiumObject* object) {
     }
 }
 
-// Puts one picture of a fan in a row. The row goes around: what sticks out on one side comes back on the other.
+static f32 wave(int time) {
+    f32 x, y;
+
+    getComponentsFromRad((f32)(time & 63) * (2.0f * 3.14159265f / 64.0f), &x, &y);
+    return y;
+}
+
+// Puts a rowdy Pianta somewhere, looking toward a point. Angle: of the arm. Gives the place of the hand.
+static void poseRowdy(const RowdyPianta* pianta, const Vec* place, f32 lookX, f32 lookZ, f32 angle, Vec* hand) {
+    f32 x = place->x - lookX;
+    f32 z = place->z - lookZ;
+    f32 distance = dolsqrtf2(x * x + z * z);
+    f32 turn = game_atan2(z, x) * TO_DEGREES;
+    f32 up, forward, shoulderX, shoulderZ;
+
+    x /= distance;
+    z /= distance;
+    getComponentsFromRad(angle / TO_DEGREES, &up, &forward);
+    shoulderX = place->x + ROWDY_SHOULDER_SIDE * z;
+    shoulderZ = place->z - ROWDY_SHOULDER_SIDE * x;
+    // The models' y is down.
+    CTRLSetTranslation(pianta->body, place->x, -place->y, place->z);
+    CTRLSetRotation(pianta->body, 0.0f, turn, 0.0f);
+    CTRLSetTranslation(pianta->arm, shoulderX, -(place->y + ROWDY_SHOULDER_HEIGHT), shoulderZ);
+    CTRLSetRotation(pianta->arm, angle, turn, 0.0f);
+    if (hand != NULL) {
+        hand->x = shoulderX - ROWDY_ARM * forward * x;
+        hand->y = place->y + ROWDY_SHOULDER_HEIGHT + ROWDY_ARM * up;
+        hand->z = shoulderZ - ROWDY_ARM * forward * z;
+    }
+}
+
+static void poseCatcher(void) {
+    const RowdyPianta* pianta = &rowdies[catcher];
+    const VecXZ* base = &base_MoundCoordinates[COVER_LOCATION_FIRST];
+    Vec place;
+    f32 way = 1.0f; // from home to where they catch the ball
+    f32 angle;
+
+    if (rowdyState == ROWDY_STATE_REACH || rowdyState == ROWDY_STATE_HOLD) {
+        if (rowdyState == ROWDY_STATE_REACH) {
+            catcherTime++;
+            way = catcherTime < catcherLeap ? (f32)catcherTime / (f32)catcherLeap : 1.0f;
+        }
+        if (catcherPitch == 0) {
+            angle = ARM_CATCH + (rowdyState == ROWDY_STATE_HOLD ? 12.0f * wave(rowdyFrames * 2) : 0.0f);
+        } else if (catcherPitch < ROWDY_AIM) {
+            angle = ARM_BACK * (f32)catcherPitch / (f32)ROWDY_AIM;
+        } else {
+            angle = ARM_BACK + (ARM_FORWARD - ARM_BACK) * (f32)(catcherPitch - ROWDY_AIM) / (f32)(ROWDY_PITCH - ROWDY_AIM);
+        }
+    } else {
+        // The ball is gone: follow through, then back home.
+        if (catcherTime > 0) {
+            catcherTime = 0;
+        }
+        catcherTime--;
+        angle = ARM_FORWARD - 16.0f * (f32)catcherTime;
+        if (angle > ARM_END) {
+            angle = ARM_END;
+        }
+        if (catcherTime < -ROWDY_FOLLOW) {
+            way = 1.0f - (f32)(-catcherTime - ROWDY_FOLLOW) / (f32)ROWDY_LEAP;
+            if (way <= 0.0f) {
+                catcher = -1;
+                return;
+            }
+        }
+    }
+    place.x = pianta->home.x + (catcherPlace.x - pianta->home.x) * way;
+    place.z = pianta->home.z + (catcherPlace.z - pianta->home.z) * way;
+    place.y = pianta->home.y + (catcherPlace.y - pianta->home.y) * way + 6.0f * way * (1.0f - way);
+    poseRowdy(pianta, &place, base->x, base->z, angle, &catcherHand);
+}
+
+// They bounce with the crowd, and wave their arms while the ball is in play.
+static void moveRowdies(void) {
+    int i;
+
+    if (catcher >= 0) {
+        poseCatcher();
+    }
+    for (i = 0; i < rowdyCount; i++) {
+        int time = crowdTime + i * 23;
+        BOOL isLive = g_GameLogic.gameStatus == GAME_STATUS_LIVE_BALL || g_GameLogic.gameStatus == GAME_STATUS_HOMERUN_END ||
+                      g_GameLogic.gameStatus == GAME_STATUS_HOMERUN_LAP;
+        Vec place = rowdies[i].home;
+        f32 hop = wave(time);
+
+        if (i == catcher) {
+            continue;
+        }
+        if (hop > 0.0f) {
+            place.y += (isLive ? 0.5f : 0.2f) * hop;
+        }
+        poseRowdy(&rowdies[i], &place, 0.0f, 0.0f, isLive ? 20.0f + 25.0f * wave(time * 2) : 110.0f + 15.0f * wave(time), NULL);
+    }
+}
+
+static void updateModels(StadiumObject* object) {
+    turnCoasters();
+    moveRowdies();
+}
+
+// Turns the fans toward the camera around their middles, so that nobody looks flat from the side.
+static void turnCrowd(void) {
+    const camera_803c639c_s* camera = getDrawCamera(0);
+    f32 x = camera->target.x - camera->eye.x;
+    f32 z = camera->target.z - camera->eye.z;
+    f32 length = dolsqrtf2(x * x + z * z);
+    BOOL hasTurned = FALSE;
+    int i, k;
+
+    if (length < 0.01f) {
+        return; // it looks straight down
+    }
+    for (i = 0; i < CROWD_MODELS; i++) {
+        PositionData* points = crowdPoints[i];
+        f32 half;
+        s16 halfX, halfZ, moveX, moveZ;
+        s16* point;
+
+        if (points == NULL) {
+            continue;
+        }
+        half = 0.5f * crowdModels[i].width * (f32)(1 << (points->quantizeInfo & 0xF)) / length;
+        halfX = half * z;
+        halfZ = -half * x;
+        moveX = halfX - crowdHalfX[i];
+        moveZ = halfZ - crowdHalfZ[i];
+        if (moveX == 0 && moveZ == 0) {
+            continue;
+        }
+        crowdHalfX[i] = halfX;
+        crowdHalfZ[i] = halfZ;
+        point = (s16*)points->positionArray;
+        for (k = points->numPositions / POINTS_PER_FAN; k > 0; k--) {
+            point[0] -= moveX;
+            point[2] -= moveZ;
+            point[3] -= moveX;
+            point[5] -= moveZ;
+            point[6] += moveX;
+            point[8] += moveZ;
+            point[9] += moveX;
+            point[11] += moveZ;
+            point += 3 * POINTS_PER_FAN;
+        }
+        DCStoreRange(points->positionArray, points->numPositions * 3 * sizeof(s16));
+        hasTurned = TRUE;
+    }
+    if (hasTurned) {
+        GXInvalidateVtxCache();
+    }
+}
+
+// Puts one picture of a fan into a row.
 static void drawFan(u8* row, const u8* sheet, int sheetX, int sheetY, int width, int x, int top) {
     int y;
 
@@ -224,13 +441,7 @@ static void drawFan(u8* row, const u8* sheet, int sheetX, int sheetY, int width,
         int i;
 
         for (i = 0; i < width; i++) {
-            u8 color = from[BLOCK_COLUMN(sheetX + i)];
-
-            if (color != 0) {
-                int column = (x + i) & (CROWD_WIDTH - 1);
-
-                to[BLOCK_COLUMN(column)] = color;
-            }
+            to[BLOCK_COLUMN(x + i)] = from[BLOCK_COLUMN(sheetX + i)];
         }
     }
 }
@@ -370,6 +581,7 @@ static void updateTextures(void) {
         break;
     }
     crowdTime += speed;
+    turnCrowd();
 
     textures = (TextureBody*)g_StadiumDetails.textures;
     sheet = textures[CROWD_SHEET].pixels;
@@ -377,21 +589,57 @@ static void updateTextures(void) {
     memset(row, 0, CROWD_WIDTH * FAN_HEIGHT);
     for (i = 0; i < FANS_PER_ROW; i++) {
         const Fan* fan = &crowdRows[crowdRow][i];
+        const FanSprite* sprite = &fanSprites[fan->kind];
+        int time = crowdTime + fan->phase;
+        int hop = time & (2 * HOP_LENGTH - 1);
+        int top = FAN_FLOOR - (hop < HOP_LENGTH ? HOP_HEIGHT(hop, height) : 0);
+        int pose = fanPoses[(time >> 3) % FAN_POSES];
 
-        if (fan->kind != FAN_KIND_COUNT) {
-            const FanSprite* sprite = &fanSprites[fan->kind];
-            int time = crowdTime + fan->phase;
-            int hop = time & (2 * HOP_LENGTH - 1);
-            int top = FAN_FLOOR - (hop < HOP_LENGTH ? HOP_HEIGHT(hop, height) : 0);
-            int pose = fanPoses[(time >> 3) % FAN_POSES];
-
-            drawFan(row, sheet, sprite->x + pose * sprite->width, sprite->y, sprite->width, fan->x, top);
-        }
+        drawFan(row, sheet, sprite->x + pose * sprite->width, sprite->y, sprite->width, fan->x, top);
     }
     DCStoreRange(row, CROWD_WIDTH * FAN_HEIGHT);
     crowdRow = (crowdRow + 1) % CROWD_ROW_COUNT;
 
     updateBoard(textures[BOARD_TEXTURE].pixels);
+}
+
+static void findRowdies(void) {
+    int color, copy;
+
+    rowdyCount = 0;
+    for (color = 0; color < ROWDY_COLORS; color++) {
+        for (copy = 0; rowdyCount < ROWDY_MOST; copy++) {
+            RowdyPianta* pianta = &rowdies[rowdyCount];
+
+            pianta->body = findModel(rowdyNames[color][0], copy);
+            pianta->arm = findModel(rowdyNames[color][1], copy);
+            if (pianta->body == NULL || pianta->arm == NULL) {
+                break;
+            }
+            CTRLGetTranslation(pianta->body, &pianta->home.x, &pianta->home.y, &pianta->home.z);
+            pianta->home.y = -pianta->home.y;
+            rowdyCount++;
+        }
+    }
+}
+
+static void findCrowd(void) {
+    u8* file = (u8*)hugeAnimStruct.stadiumFileHeader;
+    ActorLayoutFile* layout = (ActorLayoutFile*)(file + *(u32*)file);
+    DODisplayDataPtr models = (DODisplayDataPtr)layout->header.geoPaletteName;
+    int i;
+
+    for (i = 0; i < CROWD_MODELS; i++) {
+        ActorBone* bone = findBone(crowdModels[i].name, 0);
+
+        crowdPoints[i] = NULL;
+        if (bone != NULL) {
+            crowdPoints[i] = models->descriptorArray[bone->geoFileID].layout->positionData;
+            // The file has them looking toward -z.
+            crowdHalfX[i] = 0.5f * crowdModels[i].width * (f32)(1 << (crowdPoints[i]->quantizeInfo & 0xF));
+            crowdHalfZ[i] = 0;
+        }
+    }
 }
 
 void pinthouse_load(void) {
@@ -409,10 +657,14 @@ void pinthouse_load(void) {
     stadiumObjectCollision.preUpdateFunc = updateGameStatusFlag;
     marioStadium_startSounds();
 
-    coasters[0] = findModel("coaster0");
-    coasters[1] = findModel("coaster1");
+    coasters[0] = findModel("coaster0", 0);
+    coasters[1] = findModel("coaster1", 0);
     coasterAngle = 0.0f;
-    object->update = turnCoasters;
+    findRowdies();
+    findCrowd();
+    catcher = -1;
+    rowdyState = ROWDY_STATE_LET_GO;
+    object->update = updateModels;
 
     crowdTime = 0;
     crowdRow = 0;
@@ -441,6 +693,28 @@ void pinthouse_moveFielders(void) {
                 fielder->pos.x += push * z;
                 fielder->pos.z -= push * x;
             }
+        }
+    }
+}
+
+// The coasters take a ball that rolls or bounces on them along.
+static void turnBall(void) {
+    int k;
+
+    if (g_Ball.ballPosition.y > COASTER_BALL_HEIGHT || g_Ball.deadBallReason != DEAD_BALL_REASON_NONE ||
+        !newParks_isIn(STADIUM_PIANTA_PINTHOUSE)) {
+        return;
+    }
+    for (k = 0; k < COASTER_COUNT; k++) {
+        f32 x = g_Ball.ballPosition.x - coasterPlaces[k].x;
+        f32 z = g_Ball.ballPosition.z - coasterPlaces[k].z;
+
+        if (x * x + z * z < COASTER_RADIUS * COASTER_RADIUS) {
+            f32 push = coasterTurns[k] > 0.0f ? COASTER_PUSH : -COASTER_PUSH;
+            f32 grip = g_Ball.framesSinceLastBounce == 0 ? COASTER_BOUNCE_GRIP : COASTER_GRIP;
+
+            g_Ball.physicsSubstruct.velocity.x += grip * (push * z - g_Ball.physicsSubstruct.velocity.x);
+            g_Ball.physicsSubstruct.velocity.z += grip * (-push * x - g_Ball.physicsSubstruct.velocity.z);
         }
     }
 }
@@ -477,7 +751,7 @@ static f32 getAirFactor(void) {
     return 1.0f - (f32)g_Ball.airResistance / 10000.0f;
 }
 
-// Whether the ball comes down in the front rows.
+// Whether the ball comes down in the front rows. Sets catchPoint and catcherLeap.
 static BOOL isShallowHomeRun(void) {
     Vec position = *(Vec*)&g_Ball.ballPosition;
     Vec velocity = *(Vec*)&g_Ball.physicsSubstruct.velocity;
@@ -486,6 +760,8 @@ static BOOL isShallowHomeRun(void) {
 
     for (i = 0; i < ROWDY_LOOK_AHEAD; i++) {
         if (isInRowdyHands(position.x, position.y, position.z)) {
+            catchPoint = position;
+            catcherLeap = i;
             return TRUE;
         }
         velocity.x *= air;
@@ -545,9 +821,43 @@ static int getFirstBaseFielder(void) {
     return g_FieldingLogic.fielderAssignedLocationIndex[COVER_LOCATION_FIRST];
 }
 
+// The nearest of them sets off to be there with a hand up when the ball comes down.
+static void sendCatcher(void) {
+    const VecXZ* base = &base_MoundCoordinates[COVER_LOCATION_FIRST];
+    f32 x = catchPoint.x - base->x;
+    f32 z = catchPoint.z - base->z;
+    f32 distance = dolsqrtf2(x * x + z * z);
+    f32 best = 0.0f;
+    f32 floor;
+    int i;
+
+    catcher = -1;
+    for (i = 0; i < rowdyCount; i++) {
+        f32 awayX = rowdies[i].home.x - catchPoint.x;
+        f32 awayZ = rowdies[i].home.z - catchPoint.z;
+        f32 away = awayX * awayX + awayZ * awayZ;
+
+        if (catcher < 0 || away < best) {
+            catcher = i;
+            best = away;
+        }
+    }
+    catcherTime = 0;
+    catcherPitch = 0;
+    // The shoulder is beside the body.
+    catcherPlace.x = catchPoint.x - ROWDY_SHOULDER_SIDE * z / distance;
+    catcherPlace.z = catchPoint.z + ROWDY_SHOULDER_SIDE * x / distance;
+    catcherPlace.y = catchPoint.y - ROWDY_SHOULDER_HEIGHT - ROWDY_ARM;
+    floor = ROWDY_FIRST_ROW + getRowdyDepth(catchPoint.x, catchPoint.z) * ROWDY_RISE;
+    if (catcherPlace.y < floor) {
+        catcherPlace.y = floor;
+    }
+}
+
 static void catchHomeRun(void) {
     rowdyState = ROWDY_STATE_HOLD;
     rowdyFrames = 0;
+    catchPoint = *(Vec*)&g_Ball.ballPosition;
     setValsForPlantCatches();
     g_Ball.physicsSubstruct.velocity.x = 0.0f;
     g_Ball.physicsSubstruct.velocity.y = 0.0f;
@@ -570,6 +880,7 @@ BOOL pinthouse_keepsHomeRun(BOOL hasLanded) {
         if (g_Ball.numFieldersWhoHandledBallDuringPlay == 0 && getFirstBaseFielder() >= 0 && isShallowHomeRun() &&
             RandomInt_Game(100) < ROWDY_CHANCE) {
             rowdyState = ROWDY_STATE_REACH;
+            sendCatcher();
         }
     }
     if (rowdyState != ROWDY_STATE_REACH) {
@@ -660,6 +971,7 @@ void pinthouse_updateBall(void) {
         rowdyState = ROWDY_STATE_WATCH;
     }
     if (rowdyState != ROWDY_STATE_HOLD) {
+        turnBall();
         return;
     }
     if (!g_Ball.pauseBallMovementWhenInPlant || g_Ball.deadBallReason != DEAD_BALL_REASON_NONE) {
@@ -667,10 +979,22 @@ void pinthouse_updateBall(void) {
         return;
     }
     rowdyFrames++;
+    if (catcher >= 0) {
+        f32 grab = rowdyFrames < ROWDY_GRAB ? (f32)rowdyFrames / (f32)ROWDY_GRAB : 1.0f;
+
+        g_Ball.ballPosition.x = catchPoint.x + (catcherHand.x - catchPoint.x) * grab;
+        g_Ball.ballPosition.y = catchPoint.y + (catcherHand.y - catchPoint.y) * grab;
+        g_Ball.ballPosition.z = catchPoint.z + (catcherHand.z - catchPoint.z) * grab;
+    }
     receiver = getFirstBaseFielder();
     if (rowdyFrames >= ROWDY_WIND_UP && receiver >= 0 && g_Fielders[receiver].baseCurrentlyOn == BASE_FIRST) {
-        throwToFirstBase(receiver);
-    } else if (rowdyFrames >= ROWDY_WAIT) {
+        if (++catcherPitch >= ROWDY_PITCH) {
+            throwToFirstBase(receiver);
+        }
+        return;
+    }
+    catcherPitch = 0;
+    if (rowdyFrames >= ROWDY_WAIT) {
         rowdyState = ROWDY_STATE_LET_GO;
         g_Ball.pauseBallMovementWhenInPlant = 0;
         setDeadBall_homeRun();

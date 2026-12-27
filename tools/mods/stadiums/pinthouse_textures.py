@@ -343,25 +343,94 @@ def beer_menu():
     return shrink(img)
 
 
+def bottle_cap():
+    """The pitcher's mound."""
+    img, d = canvas(128, 128, (150, 20, 22, 255))
+    s, c = SCALE, 64 * SCALE
+    for k in range(24):
+        d.pieslice((0, 0, 2 * c, 2 * c), k * 15, k * 15 + 7.5, fill=(255, 88, 70, 255))
+    ellipse(d, 64, 64, 53, 53, RED, 2)
+    ellipse(d, 64, 64, 47, 47, CREAM)
+    ellipse(d, 64, 64, 43, 43, RED)
+    star(d, 64, 65, 60)
+    return shrink(img)
+
+
+def floor():
+    """The boards of a beer hall's floor, each row with its ends somewhere else."""
+    w, h, rows = 256, 128, 6
+    img, d = canvas(w, h)
+    s = SCALE
+    rng = np.random.default_rng(141)
+    ends = [(20, 150), (84, 214), (40, 176), (110, 240), (4, 132), (66, 196)]
+    for r in range(rows):
+        y0, y1 = round(h * r / rows), round(h * (r + 1) / rows)
+        for a, b in (ends[r], (ends[r][1], ends[r][0] + w)):
+            color = tuple(int(v * (0.92 + rng.random() * 0.14)) for v in ((232, 164, 92), (218, 146, 76))[rng.integers(2)]) + (255,)
+            for ox in (0, -w):
+                box = ((a + ox) * s, y0 * s, (b + ox) * s, y1 * s)
+                d.rectangle(box, fill=color, outline=(120, 66, 28, 255), width=int(0.9 * s))
+                d.line((box[0] + 2 * s, box[1] + 2 * s, box[2] - 2 * s, box[1] + 2 * s), fill=(255, 206, 140, 255), width=int(1.2 * s))
+                for x in (a + 5, b - 5):
+                    for y in (y0 + 6, y1 - 6):
+                        ellipse(d, x + ox, y, 1.2, 1.2, (120, 66, 28, 255))
+    return shade(shrink(img), grain(w, h, 142, False, 0.16))
+
+
+def lid():
+    """The lid of a barrel, around home plate and the bases."""
+    size = 128
+    img, d = canvas(size, size, (120, 66, 28, 255))
+    s, half = SCALE, size / 2
+    boards = planks(size, size, 6, [(196, 118, 56), (180, 102, 44)], 151).resize(img.size, Image.BICUBIC)
+    ellipse(d, half, half, half - 1, half - 1, INK)
+    ellipse(d, half, half, half - 2, half - 2, (250, 200, 74, 255))
+    ellipse(d, half, half, half - 4, half - 4, (214, 146, 40, 255))
+    ellipse(d, half, half, half - 9, half - 9, INK)
+    mask = Image.new("L", img.size)
+    r = half - 10
+    ImageDraw.Draw(mask).ellipse(((half - r) * s, (half - r) * s, (half + r) * s, (half + r) * s), fill=255)
+    img.paste(boards, (0, 0), mask)
+    for k in range(12):
+        t = math.pi * (k + 0.5) / 6
+        ellipse(d, half + math.sin(t) * (half - 6.5), half + math.cos(t) * (half - 6.5), 1.6, 1.6, (255, 240, 170, 255), 0.6)
+    return shrink(img)
+
+
 def coaster():
-    img, d = canvas(256, 256, (214, 150, 80, 255))
+    """The turning lids in the outfield: a barrel's lid with wedges of wood that show the turning, and arrows that show
+    which way, around a bottle cap with a mug."""
+    img, d = canvas(256, 256, (120, 62, 24, 255))
     s, c = SCALE, 128 * SCALE
-    for r, color in ((127, (120, 62, 24, 255)), (122, RED), (116, CREAM)):
-        ellipse(d, 128, 128, r, r, color)
-    # A wheel of colors makes the turning easy to see.
-    for k in range(16):
-        d.pieslice((c - 114 * s, c - 114 * s, c + 114 * s, c + 114 * s), k * 22.5, (k + 1) * 22.5, fill=RED if k % 2 else YELLOW)
-    ellipse(d, 128, 128, 84, 84, CREAM, 4)
-    face = font(23)
-    text = "PIANTA PINTHOUSE  "
-    text += text
-    ring = Image.new("RGBA", img.size)
-    for i, ch in enumerate(text):
-        layer = Image.new("RGBA", img.size)
-        ImageDraw.Draw(layer).text((c, 28 * s), ch, font=face, fill=(255, 255, 255, 255), anchor="mm", stroke_width=int(2.4 * s), stroke_fill=INK)
-        ring.alpha_composite(layer.rotate(-360 * i / len(text), resample=Image.BICUBIC))
-    img.alpha_composite(ring)
-    mug(ImageDraw.Draw(img), 128, 132, 124, face=True)
+
+    def pie(r, a0, a1, color):
+        d.pieslice((c - r * s, c - r * s, c + r * s, c + r * s), a0, a1, fill=color)
+    ellipse(d, 128, 128, 127, 127, INK)
+    ellipse(d, 128, 128, 125, 125, (252, 204, 80, 255))
+    ellipse(d, 128, 128, 120, 120, (214, 146, 40, 255))
+    ellipse(d, 128, 128, 112, 112, INK)
+    for k in range(24):
+        t = math.pi * k / 12
+        ellipse(d, 128 + math.sin(t) * 116, 128 + math.cos(t) * 116, 2.4, 2.4, (255, 240, 170, 255), 0.8)
+    for k in range(12):
+        pie(109, k * 30, k * 30 + 30, (236, 164, 86, 255) if k % 2 else (176, 96, 42, 255))
+        for a in (10, 20):
+            t = math.radians(k * 30 + a)
+            d.line((c, c, c + math.cos(t) * 109 * s, c + math.sin(t) * 109 * s), fill=(132, 68, 28, 255), width=int(1.2 * s))
+    # The arrows run clockwise.
+    for k in range(4):
+        start = k * 90 + 8
+        for grow, color in ((3.0, INK), (0, CREAM)):
+            box = [c - (92 + grow) * s, c - (92 + grow) * s, c + (92 + grow) * s, c + (92 + grow) * s]
+            d.arc(box, start - grow * 0.6, start + 48, fill=color, width=int((14 + 2 * grow) * s))
+            tip = [(start + 46 - grow * 0.5, 72 - 1.7 * grow), (start + 46 - grow * 0.5, 98 + 1.7 * grow), (start + 68 + grow, 85)]
+            d.polygon([(c + math.cos(math.radians(a)) * r * s, c + math.sin(math.radians(a)) * r * s) for a, r in tip], fill=color)
+    for k in range(20):
+        pie(60, k * 18, k * 18 + 9, (255, 96, 76, 255))
+        pie(60, k * 18 + 9, k * 18 + 18, (170, 22, 24, 255))
+    ellipse(d, 128, 128, 53, 53, RED, 3)
+    ellipse(d, 128, 128, 45, 45, CREAM)
+    mug(d, 126, 132, 66, face=True)
     return shrink(img)
 
 
@@ -426,9 +495,9 @@ def thatch():
 
 
 def beer():
-    """Beer in a glass: darker at the bottom, with bubbles and a bright streak."""
+    """Beer with bubbles and bright streaks."""
     w, h = 128, 128
-    y = np.linspace(0, 1, h, dtype=np.float32)[:, None]
+    y = 0.4 - 0.2 * np.cos(np.linspace(0, 2 * math.pi, h, dtype=np.float32))[:, None]  # ends as it starts
     x = np.linspace(0, 1, w, dtype=np.float32)[None]
     base = np.array([255, 186, 44]) * (1 - y[..., None]) + np.array([222, 124, 16]) * y[..., None]
     a = np.repeat(base, w, 1).astype(np.float32)
@@ -628,7 +697,7 @@ def sail(color):
 def own_textures():
     return {
         "barrel_wall": barrel_wall(), "foam": foam(), "foam_drip": foam_drip(), "monster": monster(),
-        "scoreboard": scoreboard(), "beer_menu": beer_menu(), "coaster": coaster(), "sign": sign(),
+        "scoreboard": scoreboard(), "beer_menu": beer_menu(), "coaster": coaster(), "bottle_cap": bottle_cap(), "floor": floor(), "lid": lid(), "sign": sign(),
         "timber": timber(), "thatch": thatch(), "beer": beer(), "glass": glass(), "keg_head": keg_head(),
         "bunting": bunting(), "brass": metal((226, 172, 62)), "steel": metal((176, 180, 190)),
         "red": paint((232, 40, 36)), "green": paint((38, 176, 62)), "blue": paint((34, 112, 226)), "yellow": paint((255, 204, 24)),

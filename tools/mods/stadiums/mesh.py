@@ -16,8 +16,12 @@ WHITE = (255, 255, 255)
 class Part:
     """One model in the file: its triangles, grouped by texture."""
 
-    def __init__(self, name, sky=False, shadow=False):
-        self.name, self.sky, self.shadow = name, sky, shadow
+    def __init__(self, name, sky=False, shadow=False, turning=0.0, origin=None, copies=()):
+        """turning: this wide are its upright shapes with four corners, which the game turns toward the camera.
+        origin: the point that the game turns the model around, and copies: where the model stands, both (x, y, z).
+        Without them it stands once where it was built, and turns around its middle."""
+        self.name, self.sky, self.shadow, self.turning = name, sky, shadow, turning
+        self.origin, self.copies = origin, copies
         self.groups = defaultdict(list)  # (texture, wrap s, wrap t) -> [(position, uv, color)]
 
 
@@ -146,6 +150,20 @@ class Builder:
             a, b, d = corner(0), corner(k), corner(k + 1)
             self.triangle(tex, (a[0], b[0], d[0]), (a[1], b[1], d[1]), (c, c, c), (0, 0), axis)
 
+    def dome(self, tex, center, profile, sides=16, color=WHITE, mirrored=False):
+        """Like a lathe with an upright axis, but with one picture laid over it from above."""
+        reach, way = profile[0][0], -1 if mirrored else 1
+        for (r0, h0), (r1, h1) in zip(profile, profile[1:]):
+            slope = math.hypot(r0 - r1, h1 - h0) or 1
+            for k in range(sides):
+                corners = []
+                for r, h, t in ((r0, h0, k), (r0, h0, k + 1), (r1, h1, k + 1), (r1, h1, k)):
+                    s, c = math.sin(2 * math.pi * t / sides), math.cos(2 * math.pi * t / sides)
+                    lit = np.array(color) * self.light(np.array((s * (h1 - h0), r0 - r1, c * (h1 - h0))) / slope)
+                    corners.append(((center[0] + s * r, center[1] + h, center[2] + c * r), (0.5 + way * s * r / reach / 2, 0.5 - c * r / reach / 2), tuple(lit)))
+                for i in ((0, 1, 2), (0, 2, 3)) if r1 else ((0, 1, 2),):
+                    self.triangle(tex, *zip(*(corners[n] for n in i)), wrap=(0, 0), normal=(0, 1, 0))
+
     def card(self, tex, center, width, height, facing, uv=(0, 0, 1, 1), color=WHITE, wrap=(0, 0), lit=False):
         """A flat upright picture; center is the middle of its bottom edge, facing the way it looks (x, z)."""
         f = np.array((facing[0], 0, facing[1]), float)
@@ -185,7 +203,7 @@ class Builder:
 
     def ground(self, regions, shadows, stripes=(), shadow_level=0.6):
         """Flat ground without any overlap: regions is a list of (polygon, texture, meters per texture, color, y),
-        the first that covers a spot wins. shadows is an area; stripes is a list of (area, brightness)."""
+        the first that covers a spot wins. In place of meters, (x, z, radius) lays one texture over a circle. shadows is an area; stripes is a list of (area, brightness)."""
         areas = [r[0] for r in regions]
         edges = unary_union([a.boundary for a in areas] + [shadows.boundary] + [s.boundary for s, _ in stripes])
         for face in polygonize(edges):
@@ -201,8 +219,12 @@ class Builder:
             c = tuple(np.array(color) * self.light((0, 1, 0)) * level)
             for t in shapely.constrained_delaunay_triangles(face).geoms:
                 pts = list(t.exterior.coords)[:3]
+                if isinstance(tile, tuple):
+                    uvs = [(0.5 + (x - tile[0]) / tile[2] / 2, 0.5 - (z - tile[1]) / tile[2] / 2) for x, z in pts]
+                else:
+                    uvs = [(x / tile, z / tile) for x, z in pts]
                 if t.area > 1e-5:
-                    self.triangle(tex, [(x, y, z) for x, z in pts], [(x / tile, z / tile) for x, z in pts], (c, c, c), normal=(0, 1, 0))
+                    self.triangle(tex, [(x, y, z) for x, z in pts], uvs, (c, c, c), normal=(0, 1, 0))
 
     def shadow_of(self, points):
         """The ground area shaded by the convex shape around some points."""
