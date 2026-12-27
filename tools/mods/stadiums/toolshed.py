@@ -5,7 +5,7 @@ import random
 
 import numpy as np
 import shapely
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFilter
 from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import unary_union
 
@@ -14,7 +14,7 @@ from character import turn_to
 from mesh import Builder, offset, resample
 from pinthouse import soften
 from stadium_file import CI8, CMPR, DIRT, FOUL as FOUL_SIDE, FOUL_LINE, GRASS, STRUCTURE, UNCLIMBABLE, WALL, Collision
-from toolshed_textures import ARCH, DIGIT_HEIGHT, SCOREBOARD, own_textures
+from toolshed_textures import HEAD, ARCH, DIGIT_HEIGHT, SCOREBOARD, own_textures
 
 FT = 0.3048 * 0.85  # one foot of the real park
 
@@ -233,9 +233,114 @@ def crowd_textures(game):
     return out
 
 
+CREST = 256  # pixels
+CREST_INK = (44, 34, 28)
+
+
+def grass_crest(game, over=4):
+    """The crest painted on the grass in center field: a Hammer Bro, as the game has it, who leans out of a saw blade and swings.
+    All of it is flat paint with one dark outline."""
+    size, middle = CREST * over, (CREST * over * 0.5, CREST * over * 0.54)
+    unit = size / 256
+    out = Image.new("RGBA", (size, size))
+    d = ImageDraw.Draw(out)
+
+    def round_shape(radius, count=96, teeth=0.0, spin=0.0):
+        points = []
+        for k in range(count):
+            t = 2 * math.pi * k / count + spin
+            points.append((middle[0] + radius * unit * math.cos(t), middle[1] + radius * unit * math.sin(t)))
+            if teeth:
+                t += 2 * math.pi / count * 0.62
+                points.append((middle[0] + (radius - teeth) * unit * math.cos(t), middle[1] + (radius - teeth) * unit * math.sin(t)))
+        return points
+    d.polygon(round_shape(115, 20, 17, 0.1), fill=(*CREST_INK, 255))
+    d.polygon(round_shape(109, 20, 15, 0.1), fill=(206, 204, 190, 255))
+    d.polygon(round_shape(86), fill=(*CREST_INK, 255))
+    # The glow of the forge in rays.
+    disc = Image.new("RGBA", out.size, (212, 104, 44, 255))
+    pen = ImageDraw.Draw(disc)
+    for k in range(14):
+        t = 2 * math.pi * k / 14 + 0.12
+        pen.polygon([middle, *((middle[0] + 100 * unit * math.cos(t + v), middle[1] + 100 * unit * math.sin(t + v)) for v in (0, 0.23))], fill=(238, 154, 62, 255))
+    inside = Image.new("L", out.size)
+    ImageDraw.Draw(inside).polygon(round_shape(82), fill=255)
+    out.paste(disc, (0, 0), inside)
+
+    model = Bro(game.file("hammer_bro/model_lod"))
+    images = {n: np.asarray(game("hammer_bro/model_lod", n)) for n in {t[0][0] for t in model.triangles}}
+    big = round(size * 1.36)
+    bro, joints = picture(model, images, big, {THROWING_ARM[0]: turn_to((1, 0, 0), (0.62, -0.78, 0.1)),
+                                               HOLDING_ARM[0]: turn_to((-1, 0, 0), (-0.9, 0.25, -0.5))}, 0.62, -0.08, over=1)
+    hand, shoulder = np.array(joints[THROWING_ARM[2]]), np.array(joints[THROWING_ARM[0]])
+    # Without the small edges of the model.
+    alpha = bro.getchannel("A").filter(ImageFilter.GaussianBlur(1.5 * unit)).point(lambda v: 255 * (v > 127))
+    paint = np.asarray(bro.convert("RGB")).copy()
+    # The model has a hole under the arm.
+    y, x = np.mgrid[0:big, 0:big]
+    paint[(np.hypot(x - shoulder[0], y - shoulder[1]) < 32 * unit) & (paint.max(-1) < 150)] = (214, 190, 120)
+    bro = Image.fromarray(paint).filter(ImageFilter.MedianFilter(15)).convert("RGBA")
+    bro.putalpha(alpha)
+    # The hammer in the hand, larger than life.
+    way = (hand - shoulder) / np.linalg.norm(hand - shoulder)
+    hand = hand + way * 12 * unit
+    swing, long = -0.5, 122 * unit
+    hammer = Image.new("RGBA", bro.size)
+    pen = ImageDraw.Draw(hammer)
+    c, sn = math.cos(swing), math.sin(swing)
+
+    def placed(points):
+        return [(hand[0] + (x * c - (y - 0.22) * sn) * long, hand[1] + (x * sn + (y - 0.22) * c) * long) for x, y in points]
+    pen.polygon(placed(((-0.06, -0.3), (0.06, -0.3), (0.075, 0.5), (-0.075, 0.5))), fill=(178, 118, 66, 255))
+    pen.polygon(placed(((-0.06, -0.3), (-0.01, -0.3), (-0.01, 0.5), (-0.075, 0.5))), fill=(206, 148, 90, 255))
+    pen.polygon(placed(HEAD), fill=(150, 152, 156, 255))
+    pen.polygon(placed(((-0.31, -0.5), (-0.24, -0.5), (-0.22, -0.47), (0.22, -0.47), (0.24, -0.5), (0.31, -0.5), (0.31, -0.36), (-0.31, -0.36))), fill=(208, 210, 210, 255))
+    fist = Image.new("RGBA", bro.size)
+    ImageDraw.Draw(fist).ellipse([hand[0] - 12 * unit, hand[1] - 11 * unit, hand[0] + 12 * unit, hand[1] + 11 * unit], fill=(222, 160, 24, 255))
+    figure = Image.new("RGBA", bro.size)
+    for layer in (hammer, bro, fist):
+        edge = layer.getchannel("A").filter(ImageFilter.GaussianBlur(2.2 * unit)).point(lambda v: 255 * (v > 14))
+        figure.paste((*CREST_INK, 255), (0, 0), edge)
+        figure.paste(layer, (0, 0), layer)
+    figure = figure.rotate(-9, Image.BICUBIC, center=(big / 2, big * 0.5))
+    head = np.array((big * 0.5, big * 0.17))
+    at = (round(middle[0] - head[0] + 14 * unit), round(middle[1] - head[1] - 62 * unit))
+
+    # The swing of the hammer: a streak that gets wider toward it.
+    for radius, wide, a0, a1 in ((103, 20, 136, 208),):
+        for grow, color in ((3, CREST_INK), (0, (244, 234, 204))):
+            points = []
+            for side in (-1, 1):
+                turns = np.linspace(a0 - 2 * grow, a1, 24)[::side]
+                points += [(middle[0] + (radius + side * (wide * (t - a0 + 6) / (a1 - a0 + 6) / 2 + grow)) * unit * math.cos(math.radians(t)),
+                            middle[1] + (radius + side * (wide * (t - a0 + 6) / (a1 - a0 + 6) / 2 + grow)) * unit * math.sin(math.radians(t))) for t in turns]
+            ImageDraw.Draw(out).polygon(points, fill=(*color, 255))
+    # The Bro is cut off by the lower part of the ring, and comes out of its upper part.
+    front = Image.new("RGBA", out.size)
+    front.paste(figure, at)
+    window = Image.new("L", out.size)
+    pen = ImageDraw.Draw(window)
+    pen.polygon(round_shape(82), fill=255)
+    pen.rectangle([0, 0, size, middle[1]], fill=255)
+    front.putalpha(Image.fromarray(np.minimum(np.asarray(front.getchannel("A")), np.asarray(window))))
+    out.alpha_composite(front)
+
+    a = np.asarray(out.resize((CREST, CREST), Image.LANCZOS)).astype(float)
+    # The blades of grass show through the paint.
+    blades = np.random.default_rng(5).random((CREST, CREST))
+    blades = 0.5 * blades + 0.5 * np.roll(blades, 1, 0)
+    rgb = a[..., :3] * (0.8 + 0.22 * blades)[..., None]
+    green = np.array((86, 122, 40))
+    rgb = rgb * 0.84 + green * 0.16
+    solid = a[..., 3] > 90 + 70 * blades
+    rgb[~solid] = green
+    return Image.fromarray(np.dstack([rgb, solid * 255.0]).clip(0, 255).astype(np.uint8))
+
+
 def textures(game):
     out = own_textures()
     out.update(crowd_textures(game))
+    out["crest"] = grass_crest(game)
     for name, (stadium, number) in {
         "grass": ("mario_stadium", 12), "plate": ("mario_stadium", 21), "base": ("mario_stadium", 22), "chalk": ("mario_stadium", 20),
         "clouds": ("yoshi_park", 1), "waves": ("mario_stadium", 127), "paving": ("peach_garden", 44),
@@ -275,17 +380,7 @@ def bar(x0, z0, x1, z1, width):
     return LineString([(x0, z0), (x1, z1)]).buffer(width / 2, cap_style=2)
 
 
-def painted_tools(x, z, size):
-    """A hammer and a wrench that cross, painted on the grass in chalk."""
-    def turned(shape, way):
-        return shapely.affinity.translate(shapely.affinity.scale(shapely.affinity.rotate(shape, way, origin=(0, 0)), size, size, origin=(0, 0)), x, z)
-    handle = turned(rect(-0.09, -1.05, 0.09, 0.5), 42)
-    head = turned(rect(-0.46, 0.5, 0.46, 0.98), 42)
-    jaw = Point(0, 0.78).buffer(0.32, 6).difference(rect(-0.13, 0.76, 0.13, 1.3))
-    eye = Point(0, -0.86).buffer(0.24, 6).difference(Point(0, -0.86).buffer(0.1, 4))
-    wrench = turned(unary_union([jaw, eye, rect(-0.1, -0.7, 0.1, 0.6)]), -42)
-    front = unary_union([handle, head])
-    return unary_union([front, wrench.difference(front.buffer(0.06 * size, 2))])
+CREST_Z, CREST_WIDTH, CREST_LENGTH = 73.0, 22.0, 28.0
 
 
 def build_field(b, shadows):
@@ -297,11 +392,9 @@ def build_field(b, shadows):
     rings = [(Point(0, 0).buffer(r + 7, 48).difference(Point(0, 0).buffer(r, 48)).intersection(FIELD), 0.84) for r in (50, 64, 78, 92)]
     rings = [(ring.simplify(0.12), v) for ring, v in rings]
     white = (255, 255, 255)
-    tools = painted_tools(0.0, 80.0, 8.5)
     edge = FIELD.buffer(-3.8, join_style=2).difference(FIELD.buffer(-4.4, join_style=2)).difference(infield)
     grass = (255, 232, 190)
     b.ground([(infield, "sawdust", 5.5, white, 0), (turf, "grass", 5.0, tuple(int(v * 0.9) for v in grass), 0),
-              (tools, "chalk_white", 3.0, (238, 232, 214), 0),
               (track, "tread_plate", 4.0, white, 0), (lawn.difference(edge), "grass", 5.0, grass, 0), (edge, "grass", 5.0, grass, 0)],
              shadows, rings)
 
@@ -336,6 +429,11 @@ def build_field(b, shadows):
         spots = [(x + r * v * math.sqrt(2) * math.cos(math.pi * (k + 0.5) / 2), 0.02, z + r * v * math.sqrt(2) * math.sin(math.pi * (k + 0.5) / 2)) for k, v in enumerate((1,) * 4)]
         for tri in ((0, 1, 2), (0, 2, 3)):
             b.triangle("saw_blade", [spots[k] for k in tri], [uv[k] for k in tri], (c, c, c), (0, 0), (0, 1, 0))
+
+    # The crest in center field, a little longer than it is wide, because everybody sees it from low above the ground.
+    b.part("field_crest", shadow=True)
+    x, z0, z1 = CREST_WIDTH / 2, CREST_Z - CREST_LENGTH / 2, CREST_Z + CREST_LENGTH / 2
+    b.quad("crest", (-x, 0.035, z0), (x, 0.035, z0), (x, 0.035, z1), (-x, 0.035, z1), wrap=(0, 0), normal=(0, 1, 0), color=(225, 222, 216))
 
     b.part("field_lines", shadow=True)
     y, chalk = 0.03, (255, 255, 255)
@@ -1112,8 +1210,8 @@ def build_collision():
 
 
 FORMATS = {name: (CI8, False) for name in ("scoreboard", "crowd0", "crowd1", "crowd2", "fans", "saw_edge", "glow", "bulb", "grass_edge", "chalk",
-                                           "plate", "houses", "pennant", "flame", "jet")}
-MIPMAPS = ("grass", "sawdust", "tread_plate", "dark_wood", "paving", "bricks", "lumber", "shed_wall", "siding", "shingles", "roof_iron", "waves", "bench", "seat", "foundry", "plates", "ruler")
+                                           "plate", "pennant", "flame", "jet")}
+MIPMAPS = ("grass", "sawdust", "tread_plate", "dark_wood", "paving", "bricks", "lumber", "shed_wall", "siding", "shingles", "roof_iron", "waves", "bench", "seat", "foundry", "plates", "ruler", "crest")
 
 # The pictures that the game changes come first in the file, as in src/game/mods/toolshed.c.
 CROWD = ("crowd0", "crowd1", "crowd2", "fans")
