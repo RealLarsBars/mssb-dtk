@@ -3,6 +3,7 @@
 #include "main/mods/doubles.h"
 #include "main/mods/mod_settings.h"
 #include "main/mods/profiles.h"
+#include "main/mods/start_point.h"
 #include "main/mods/tournament.h"
 #include "main/system/input_types.h"
 #include "main/system/scene_task_list.h"
@@ -485,6 +486,7 @@ void sideSelectScreen(void) {
         break;
     case SIDE_SELECT_STEP_OPEN:
         isClosing = isDone = FALSE;
+        startPoint_reset();
         updateNew();
         for (port = 0; port < PAD_MAX_CONTROLLERS; port++) {
             tagX[port] = getSideX(getSide(port));

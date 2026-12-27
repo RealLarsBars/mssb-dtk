@@ -53,6 +53,7 @@ typedef enum _GAME_SETTINGS_STEP {
     GAME_SETTINGS_STEP_CONTROLS_INPUT = 3,   // runs controlOptionsScreen for each port
     GAME_SETTINGS_STEP_LOAD_SKY = 4,         // loads the sky only
     GAME_SETTINGS_STEP_EXIT = 5,             // exitGameSettings
+    GAME_SETTINGS_STEP_START_POINT = 6,      // waits while menus/mods_menu/start_point_menu.c has a page open
 } GAME_SETTINGS_STEP;
 
 /* GameSettingsScreenState.exitStep: exitGameSettings runs from BEGIN; the challenge path starts at APPLY. */
