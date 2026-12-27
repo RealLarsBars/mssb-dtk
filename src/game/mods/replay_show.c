@@ -1,9 +1,9 @@
 #include "game/mods/replay_show.h"
-#include "game/baserunning/runner.h"
 #include "game/camera/camera.h"
 #include "game/camera/camera_script.h"
 #include "game/hud/hud_scoreboard.h"
 #include "game/hud/match_hud_state.h"
+#include "game/baserunning/runner.h"
 #include "game/match_setup/game_logic_types.h"
 #include "game/match_setup/match_loading.h"
 #include "game/mods/hit_log.h"
@@ -12,7 +12,6 @@
 #include "game/replay/replay_inputs.h"
 #include "main/mods/menu_draw.h"
 #include "main/mods/screen_draw.h"
-#include "main/system/controller.h"
 #include "main/system/scene_task_list.h"
 #include "string.h"
 
@@ -48,55 +47,6 @@ static int numbersFrames;
 static u8 shownTeam;
 static E(u8, BOOL) isSecondAngle;
 static E(u8, BOOL) isBannerRestarted;
-static E(u8, BOOL) isFrameHeld;
-
-// ---- Slow motion ----
-
-// The play frames around `frame` that are slow. A frame of 0 didn't happen.
-static BOOL isAround(int frame, int before, int after) {
-    int now = g_Stats.playFrameCounter;
-
-    return frame != 0 && now >= frame - before && now < frame + after;
-}
-
-static BOOL isBigMoment(void) {
-    const CamScript* marks = &g_pCamera->scripts[0];
-
-    switch (g_Stats.replayReason) {
-        case REPLAY_REASON_HOME_RUN:
-        case REPLAY_REASON_LONG_HOME_RUN:
-            return isAround(marks->contactFrame, 10, 18);
-        case REPLAY_REASON_RBI_HIT:
-        case REPLAY_REASON_RBI_HIT_BATTER_SAFE:
-            return isAround(marks->contactFrame, 6, 10) || isAround(marks->runnerScoredFrame, 24, 6);
-        case REPLAY_REASON_SAC_FLY:
-        case REPLAY_REASON_WALK_OFF_SAC_FLY:
-            return isAround(marks->ballHeldFrame, 14, 6) || isAround(marks->runnerScoredFrame, 24, 6);
-        case REPLAY_REASON_STRIKEOUT:
-            return isAround(marks->strikeoutFrame, 14, 8);
-        case REPLAY_REASON_BIG_CATCH:
-            return isAround(marks->ballHeldFrame, 24, 10);
-        default:
-            return FALSE;
-    }
-}
-
-BOOL replayShow_holdsFrame(void) {
-    int pad;
-
-    if (g_Stats.replayInd == 0 || !mods_isMatch() || !isBigMoment()) {
-        isFrameHeld = FALSE;
-        return FALSE;
-    }
-    // Half speed. A press that skips the replay is only noticed in a frame that isn't held.
-    isFrameHeld = !isFrameHeld;
-    for (pad = 0; pad < PAD_MAX_CONTROLLERS; pad++) {
-        if (g_PadInput[pad].trg & (PAD_BUTTON_A | PAD_BUTTON_START)) {
-            isFrameHeld = FALSE;
-        }
-    }
-    return isFrameHeld;
-}
 
 // ---- Second angle ----
 

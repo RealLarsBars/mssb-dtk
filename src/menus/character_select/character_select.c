@@ -317,6 +317,23 @@ static void css_emptySlot(u8 team, s32 slot) {
     cursorPositions.roster.chemWCaptain[team][slot] = 0;
 }
 
+// A random team without a strong pitcher gets one, in place of one of the random players.
+static void css_addPitcher(u8 team, const u8* picked) {
+    s32 id = mods_chooseMissingPitcher(team);
+    s32 slot;
+
+    if (id == CHAR_ID_NONE) {
+        return;
+    }
+    do {
+        slot = randRangeInclusive(0, PLAYERS_PER_TEAM - 1);
+    } while (picked[slot]);
+    css_emptySlot(team, slot);
+    cursorPositions.roster.rosterCharID[team][slot] = id;
+    Static_Stats_Tables.charOnCharacterGridSelected[id] = TRUE;
+    css_setGridTeam(team, id, TRUE);
+}
+
 // The captain's place, which stays filled when a team starts over unless the captain is optional.
 static void css_emptyCaptainSlot(u8 team) {
     if (mods_isCaptainOptional()) {
@@ -573,6 +590,7 @@ void cssRandomFillRoster(u8 port) {
             css_randomFillByClass(port);
             break;
         }
+        css_addPitcher(port, picked);
         teamLogoDetermination(port);
         mods_arrangeRandomTeam(port, picked);
         updateCharacterSelectProcessCode(port, CHAR_SELECT_PROCESS_CSS_RANDOM_FILL);
