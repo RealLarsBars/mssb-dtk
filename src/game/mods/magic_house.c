@@ -64,9 +64,10 @@ typedef struct _PipeBlast {
 static const PipeBlast pipeBlasts[PIPE_COUNT] = {
     { 4, 30 }, { 6, 34 },               // a puff
     { 30, 46 }, { 36, 52 }, { 42, 58 }, // a line drive toward the infield
-    { 9, 150 }, { 11, 170 }, { 13, 190 } // up in the air
+    { 14, 165 }, { 16, 180 }, { 18, 195 } // up in the air
 };
 
+#define FIRST_TALL_PIPE 5
 #define PIPE_SHAKE_FRAMES 36 // before the ball comes out
 #define PIPE_RING_FRAMES 26  // after that
 #define PIPE_SLOT_HEIGHT 1.0f // over the foot of the pipe
@@ -98,7 +99,8 @@ static const PipeBlast pipeBlasts[PIPE_COUNT] = {
 #define FAKE_ROLL_KEPT 0.975f
 #define BALL_WAIT 3 // setBallInactiveVariables
 
-static const VecXZ hatLandings[HAT_WAYS] = { { -11.0f, 93.0f }, { 0.0f, 89.0f }, { 11.0f, 93.0f } };
+// So close together that the camera, which follows the real one, shows all of them.
+static const VecXZ hatLandings[HAT_WAYS] = { { -6.0f, 94.0f }, { 0.0f, 90.0f }, { 6.0f, 94.0f } };
 
 typedef struct _FakeBall {
     Control* model;
@@ -126,6 +128,7 @@ static FakeBall fakes[FAKE_COUNT];
 #define DARK_COMES 10 // frames
 #define DARK_GOES 45
 #define DARK_MOST 0.86f
+#define DARK_EDGES 0.4f // the floor around the bases
 #define CEILING_DARK 0.7f
 #define FOG_NEAR 1.0f // the numbers that setStadiumFog has
 #define FOG_FAR 512.0f
@@ -137,9 +140,9 @@ static s16 chandelierSwing; // frames that it still swings
 static f32 chandelierWayX;
 static f32 chandelierWayZ;
 
-// Models that glow, a bit for each bone of the park's file.
+// How dark each bone of the park's file gets.
 #define MOST_BONES 320
-static u32 glowing[MOST_BONES / 32];
+static f32 shades[MOST_BONES];
 static const ActorLayoutFile* parkLayout;
 
 static const char* const glowNames[] = { "field_lines", "crystal_ball", "fake_ball", "puff", "shine" };
@@ -484,21 +487,27 @@ static void moveModels(StadiumObject* object) {
     }
 }
 
-static void findGlowing(void) {
+static void findShades(void) {
     u8* file = (u8*)hugeAnimStruct.stadiumFileHeader;
     ActorLayoutFile* layout = (ActorLayoutFile*)(file + *(u32*)file);
     DODisplayDataPtr models = (DODisplayDataPtr)layout->header.geoPaletteName;
     int i, k;
 
     parkLayout = layout;
-    memset(glowing, 0, sizeof(glowing));
     for (i = 0; i < layout->header.totalBones && i < MOST_BONES; i++) {
+        const char* name;
+
+        shades[i] = DARK_MOST;
         if (layout->bones[i].geoFileID == U16_MAX) {
             continue;
         }
+        name = models->descriptorArray[layout->bones[i].geoFileID].name;
+        if (strcmp(name, "field_edges") == 0) {
+            shades[i] = DARK_EDGES;
+        }
         for (k = 0; k < ARRAY_COUNT(glowNames); k++) {
-            if (strcmp(models->descriptorArray[layout->bones[i].geoFileID].name, glowNames[k]) == 0) {
-                glowing[i / 32] |= 1u << (i % 32);
+            if (strcmp(name, glowNames[k]) == 0) {
+                shades[i] = 0.0f;
             }
         }
     }
@@ -549,7 +558,7 @@ void magicHouse_load(void) {
     for (i = 0; i < FAKE_COUNT; i++) {
         fakes[i].model = parkShow_findModel("fake_ball", i);
     }
-    findGlowing();
+    findShades();
     parkShow_start(moveModels);
 }
 
@@ -567,10 +576,8 @@ void magicHouse_shadeModel(const ActorLayoutFile* layout, int model) {
     color.a = 0;
     if (layout != parkLayout) {
         share = CEILING_DARK;
-    } else if (model < MOST_BONES && (glowing[model / 32] & (1u << (model % 32)))) {
-        share = 0.0f;
     } else {
-        share = DARK_MOST;
+        share = model < MOST_BONES ? shades[model] : DARK_MOST;
     }
     share *= darkness;
     if (share == 0.0f) {
@@ -861,6 +868,24 @@ static void updateHomer(void) {
     }
 }
 
+// After the chimney or a tall pipe: smoke shows where the ball is.
+static void followHighBall(void) {
+    const Spot* spot = &spots[lastSpot];
+    const Vec* ball = (const Vec*)&g_Ball.ballPosition;
+    int flight = lastSpot == SPOT_FIREPLACE ? CHIMNEY_FLIGHT : pipeBlasts[lastSpot].frames;
+
+    if (++sinceOut < flight && sinceOut % SMOKE_APART == 0) {
+        startPuff(ball->x, ball->y, ball->z, 0.7f);
+    }
+    // The chimney stands behind the wall. A ball that has landed and is over the seats for two frames
+    // would be a ground rule double.
+    if ((ball->x - spot->middle.x) * spot->out.x + (ball->z - spot->middle.z) * spot->out.z < SPOT_IN_FRONT &&
+        sinceOut < flight) {
+        g_Ball.collisionCode = BALL_COLLISION_TYPE_GRASS;
+        g_Ball.matchFramesAndBallAngle.ballOverWallFrames = 0;
+    }
+}
+
 void magicHouse_updateBall(void) {
     int spot;
 
@@ -887,8 +912,8 @@ void magicHouse_updateBall(void) {
     if (g_Ball.ballState != BALL_STATE_HIT) {
         return;
     }
-    if (lastSpot == SPOT_FIREPLACE && ++sinceOut < CHIMNEY_FLIGHT && sinceOut % SMOKE_APART == 0) {
-        startPuff(g_Ball.ballPosition.x, g_Ball.ballPosition.y, g_Ball.ballPosition.z, 0.7f);
+    if (lastSpot == SPOT_FIREPLACE || (lastSpot >= FIRST_TALL_PIPE && lastSpot < PIPE_COUNT)) {
+        followHighBall();
     }
     if (g_Ball.AtBat_ContactResult == BALL_RESULT_TYPE_IN_AIR) {
         updateChandelier();
@@ -906,7 +931,7 @@ void magicHouse_updateBall(void) {
 
 #if PARK_TEST
 #define SPOT_TEST_FRAMES 85
-#define CHANDELIER_TEST_FRAMES 80
+#define CHANDELIER_TEST_FRAMES 180 // like a real hit of about 345 feet
 #define TEST_COUNT 6
 
 // Into a short pipe, a middle one, a tall one, the fireplace, the hat and the chandelier, one after the other.
