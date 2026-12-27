@@ -43,12 +43,14 @@ def decompress(data, size, length_bits, repeat_bits):
 
 
 class GameFiles:
-    def __init__(self, pieces):
-        """pieces: (path, start) of ZZZZ.dat with start 0, or of parts of it that begin at start."""
+    def __init__(self, pieces, icons=None):
+        """pieces: (path, start) of ZZZZ.dat with start 0, or of parts of it that begin at start.
+        icons: a folder with pictures from other games, for the parks that use some."""
+        self.icons = icons
         self.pieces, self.files = pieces, {}
         self.entries = {}
         for line in open(ASSETS):
-            m = re.match(r"(?:stadium/|char/(?=\w+/model))([\w/]+)\.dat (\w+) (\w+) (\w+) (\d+) (\d+)", line)
+            m = re.match(r"(?:stadium/|char/(?=\w+/(?:model|anim_fielding)))([\w/]+)\.dat (\w+) (\w+) (\w+) (\d+) (\d+)", line)
             if m:
                 self.entries[m[1]] = [int(v, 0) for v in m.groups()[1:]]
 
