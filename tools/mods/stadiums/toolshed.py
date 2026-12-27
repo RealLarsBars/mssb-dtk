@@ -1271,9 +1271,10 @@ def build(game):
     images = textures(game)
     for number in {t[0][0] for t in bro.triangles}:
         images[f"bro{number}"] = game("hammer_bro/model_lod", number)
-        images[f"grandpa{number}"] = brassy(images[f"bro{number}"], 128 if number == 14 else 32)
-        images[f"bro{number}_red"] = game("fire_bro/model_lod", number)
-        images[f"bro{number}_blue"] = game("boomerang_bro/model_lod", number)
+        images[f"grandpa{number}"] = brassy(images[f"bro{number}"], 64 if number == 14 else 32)
+        for name, folder in (("red", "fire_bro"), ("blue", "boomerang_bro")):  # small, since they stand far out in the bay
+            img = game(f"{folder}/model_lod", number)
+            images[f"bro{number}_{name}"] = img.resize((64, 64), Image.BOX) if number == 14 else img
     for number in koopa_textures:
         images[f"koopa{number}"] = game("magikoopa_blue/model_lod", number)
         for name in KAYAKS if number in ROBES else ():
