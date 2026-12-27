@@ -840,6 +840,10 @@ def game_libs(config: ProjectConfig, version_num: int, cflags_base: List[str],
 # settings a new file in it gets.
 NEW_SOURCE_LIBS = {"main": "unk", "game": "game", "menus": "menus", "debug": "debug"}
 
+# The menus have little memory to spare. Without automatic inlining, new files
+# take half the room, and a menu doesn't need the speed.
+NEW_SOURCE_FLAGS = {"menus": ["-inline noauto,deferred"]}
+
 
 def add_new_sources(config: ProjectConfig) -> Dict[str, List[str]]:
     """Add the files in src/ that game_libs() doesn't list, which a mod added.
@@ -867,6 +871,7 @@ def add_new_sources(config: ProjectConfig) -> Dict[str, List[str]]:
         if module not in NEW_SOURCE_LIBS:
             sys.exit(f"src/{name} must be in one of these folders of src/: {', '.join(NEW_SOURCE_LIBS)}")
         lib = next(lib for lib in config.libs if lib["lib"] == NEW_SOURCE_LIBS[module])
-        lib["objects"].append(Object(True, name))
+        extra_cflags = NEW_SOURCE_FLAGS.get(module, [])
+        lib["objects"].append(Object(True, name, extra_cflags=extra_cflags))
         sources.setdefault(module, []).append(name)
     return sources
