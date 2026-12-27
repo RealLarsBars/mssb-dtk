@@ -66,6 +66,11 @@ void initSpriteSystem(u8* buf, s32 size, Mtx44 proj, s32 projType, s32 count, u3
 void setCurrentSpriteProjection(Mtx44 m, GXProjectionType type);
 void setSpriteTexCoordShift(s32 shift);
 void flushSpriteLayers(void);
+
+// For a page that covers the whole screen: leaves out what the screen behind it draws in the next frame, at `layer` or
+// further back, up to uncoverSprites. The buffer has no room for two screens at once.
+void coverNextSprites(s32 layer);
+void uncoverSprites(void);
 void selectSpriteRenderState(s32 idx);
 void drawTexturedSpriteQuad(Vec* pos, u32 color, SpriteTexObj* tex);
 void drawColoredSpriteFan(Vec* pos, u32* colors, s32 count);

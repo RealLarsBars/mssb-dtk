@@ -14,18 +14,17 @@
 #include "menus/mods_menu/mods_menu.h"
 #include "menus/system/menu_screen.h"
 #include "static/menu_control.h"
+#include "string.h"
 
 #define GLYPHS UI_TAG_GLYPH_SHEETS
 #define PAGE_LAYER 3 // in front of the match settings
-#define FADE_STEP 32
+#define HINT_FADE_STEP 32
 
 // Pictures and layout elements of GLYPHS
 enum {
     ICON_INNINGS = 31,
     PICTURE_FACES = 153, // + CHAR_ID
     ICON_ARROW_UP = 346,
-    ELEMENT_BACKGROUND = 301,
-    ELEMENT_BACKGROUND_EDGE = 302,
 };
 
 #define ROW_PITCH 32.0f
@@ -35,7 +34,7 @@ enum {
 #define FACE_DISTANCE 98.0f
 #define HINT_SIZE 9.5f
 #define HINT_SPACE 6.0f
-#define HINT_Y 426.0f
+#define HINT_Y 270.0f // between the START GAME button and the settings; the help line runs along the bottom
 
 typedef enum _ROW {
     // Score
@@ -62,7 +61,7 @@ static BOOL isDrawing; // drawTask is running
 static BOOL isOpen;
 static int row;
 static int port;
-static int alpha;
+static PageFade pageFade;
 static int hintAlpha;
 
 // The team that bats first is on top. `side` 0 is that one.
@@ -282,10 +281,6 @@ static void drawPage(void) {
     int page = row / ROWS_PER_PAGE;
     int i;
 
-    screenDraw_setAlpha(alpha);
-    screenDraw_rect(0.0f, 0.0f, 640.0f, 448.0f, 0x0C1430FF);
-    screenDraw_element(GLYPHS, ELEMENT_BACKGROUND, 0, 0.0f, 0.0f, 1.0f, 1.0f, COLOR_WHITE);
-    screenDraw_element(GLYPHS, ELEMENT_BACKGROUND_EDGE, 0, 0.0f, 0.0f, 1.0f, 1.0f, COLOR_WHITE);
     menuFrame_drawHeader(page == 0 ? "Start Mid-Game - Score" : "Start Mid-Game - Bases", ICON_INNINGS);
     menuFrame_drawPageArrows();
     menuFrame_drawPanel(ROWS_PER_PAGE * ROW_PITCH + 12.0f);
@@ -322,11 +317,6 @@ static void drawHint(void) {
     menuDraw_text(text, x + buttonWidth, HINT_Y, HINT_SIZE, &menuValueText, MENU_TEXT_LEFT, 0.0f);
 }
 
-static int fade(int value, BOOL isShown) {
-    value += isShown ? FADE_STEP : -FADE_STEP;
-    return value < 0 ? 0 : value > 255 ? 255 : value;
-}
-
 static void drawTask(void) {
     if (menuControlVariables->currentScreen != MENU_SCREEN_GAME_SETTINGS) {
         isDrawing = FALSE;
@@ -334,13 +324,13 @@ static void drawTask(void) {
         return;
     }
     screenDraw_begin(PAGE_LAYER);
-    hintAlpha = fade(hintAlpha, isOpen || canOpen());
-    if (hintAlpha != 0 && alpha != 255) {
+    hintAlpha += isOpen || canOpen() ? HINT_FADE_STEP : -HINT_FADE_STEP;
+    hintAlpha = hintAlpha < 0 ? 0 : hintAlpha > 255 ? 255 : hintAlpha;
+    if (hintAlpha != 0) {
         screenDraw_setAlpha(hintAlpha);
         drawHint();
     }
-    alpha = fade(alpha, isOpen);
-    if (alpha != 0) {
+    if (menuFrame_drawPage(&pageFade, isOpen, PAGE_LAYER)) {
         drawPage();
     }
 }
@@ -357,7 +347,8 @@ void startPointMenu_settingsScreen(void) {
     if (!isDrawing) {
         isDrawing = TRUE;
         isOpen = FALSE;
-        alpha = hintAlpha = 0;
+        hintAlpha = 0;
+        memset(&pageFade, 0, sizeof(pageFade));
         menuDraw_init();
         insertSceneTask(drawTask, SCREEN_DRAW_PRIORITY);
     }

@@ -22,6 +22,7 @@
 #define PICK_ROW_FRAMES 45            // presses of R this close together go down the list, a later one starts again
 #define PICK_WORSE_FRAMES 100         // R leaves out fielders who get to the ball this much later than the first
 #define PICK_REACTION_FRAMES 12       // the game switched so shortly before R that the player hadn't seen it
+#define PICK_CLOSE_FRAMES 20          // for a ball between two fielders, who get to it this close together
 #define PICK_RUNS_BACK_FRAMES 60      // an infielder who has to chase the ball into the outfield counts as this much later
 #define PICK_RUNS_BACK_DISTANCE 8.0f
 
@@ -160,6 +161,7 @@ static int findNextFielder(void) {
     int frames[PLAYERS_PER_TEAM];
     int selected = g_FieldingLogic.selectedFielder;
     int current = selected >= 0 ? 1 << selected : 0;
+    BOOL isFirstPress;
     int first;
     int next;
     int i;
@@ -168,14 +170,17 @@ static int findNextFielder(void) {
         frames[i] = getFramesToBall(i);
     }
     first = findFirstToBall(frames, 0);
-    if (!isPicked && selected == first && framesSinceSwitch < PICK_REACTION_FRAMES) {
-        return selected; // R asked for this one, and the game was a moment faster
-    }
     if (framesSincePick > PICK_ROW_FRAMES) {
         triedFielders = 0;
     }
+    isFirstPress = triedFielders == 0;
     triedFielders |= current;
     next = findFirstToBall(frames, triedFielders);
+    // The first press asks for the fielder who gets there first, so it doesn't leave them for one who is much later.
+    if (isFirstPress && selected == first &&
+        (framesSinceSwitch < PICK_REACTION_FRAMES || frames[next] > frames[first] + PICK_CLOSE_FRAMES)) {
+        return selected;
+    }
     if (next < 0 || frames[next] > frames[first] + PICK_WORSE_FRAMES) {
         // Everyone who has a chance had a turn. The two best always take turns, however far the second one is.
         triedFielders = current;

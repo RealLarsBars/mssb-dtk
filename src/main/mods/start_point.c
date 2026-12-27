@@ -7,6 +7,7 @@
 static const StartPoint normalStart = { 1, FALSE, { 0, 0 }, { 1, 1 }, { 0, 0, 0 }, 0, 0, 0 };
 
 StartPoint startPoint = { 1, FALSE, { 0, 0 }, { 1, 1 }, { 0, 0, 0 }, 0, 0, 0 };
+u8 startPoint_fieldingTeam;
 
 void startPoint_reset(void) {
     startPoint = normalStart;

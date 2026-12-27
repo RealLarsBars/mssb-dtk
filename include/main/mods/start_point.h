@@ -23,6 +23,9 @@ typedef struct StartPoint {
 
 extern StartPoint startPoint;
 
+// The team whose models are loaded at the start of a match. The game always takes the one that bats second.
+extern u8 startPoint_fieldingTeam;
+
 void startPoint_reset(void); // to the start of a normal game
 BOOL startPoint_isSet(void); // it isn't a normal start
 

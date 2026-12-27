@@ -16,6 +16,7 @@
 #include "main/system/input_types.h"
 #include "main/team_management/character_tables.h"
 #include "main/team_management/roster_data.h"
+#include "main/mods/start_point.h"
 #include "game/match_setup/inning_phase.h"
 #include "game/animation/animation_dispatch.h"
 #include "game/animation/scene_effects.h"
@@ -366,6 +367,7 @@ void gameStartMovie_update(void) {
         }
         matchStart_setInning();
         matchResume_setInning();
+        startPoint_fieldingTeam = g_GameLogic.teamFielding;
         initNewInning();
         matchStart_setBases();
         matchResume_setPlay();

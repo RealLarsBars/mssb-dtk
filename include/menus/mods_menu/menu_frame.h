@@ -17,6 +17,17 @@ extern UIRecordDescriptor menuFrame_background[];
 extern const MenuTextStyle menuValueText;
 extern const MenuTextStyle menuSelectedText;
 
+// A page that opens over a screen of the game. First its background fades in, then its contents; the screen behind isn't
+// drawn while the contents are, as both at once are too much for the sprite buffer.
+typedef struct PageFade {
+    int background; // 0 to 255
+    int contents;
+    BOOL isCovering; // the screen behind isn't drawn in this frame
+} PageFade;
+
+// Call it once a frame after screenDraw_begin(layer). FALSE: the contents don't show yet.
+BOOL menuFrame_drawPage(PageFade* fade, BOOL isOpen, int layer);
+
 // Each writes at `end` and returns the new end.
 char* menuFrame_append(char* end, const char* text);
 char* menuFrame_writeNumber(char* end, int number);
