@@ -1,4 +1,5 @@
 #include "main/mods/innings_picture.h"
+#include "main/mods/match_names.h"
 #include "main/frontend/game_setup_screen.h"
 #include "main/system/scene_task_list.h"
 #include "main/ui/ui_records.h"
@@ -653,6 +654,7 @@ void gameSetup_update(void) {
     }
     if (gameSetupScreenState.removeRequested != 0) {
         gameSetupScreenState.removeRequested = FALSE;
+        matchNames_stop();
         removeGraphicsElementFromScene(item);
         removeCurrentDrawingItem();
     }
@@ -770,5 +772,6 @@ void gameSetup_init(void) {
         setupRecord(scene, 0x57)->flags &= ~UI_FLAG_VISIBLE;
     }
     gameSetupScreenState.removeRequested = FALSE;
+    matchNames_start(scene);
     currentDrawingItem->func = gameSetup_update;
 }
