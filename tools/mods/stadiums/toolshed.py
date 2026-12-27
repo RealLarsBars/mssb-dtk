@@ -330,7 +330,7 @@ def build_base_blade(b, x, z, spin, level):
         # Under the clay that has blown over one side, the edge can't be seen.
         p, q = shape[k]
         buried = min(1, 1.7 * (0.5 + 0.5 * math.cos(math.atan2(q, p) - BLADE_DRIFT)) ** 3)
-        color = tuple(np.minimum(255, 255 * up * level * (b.light(out * 0.85 + (0, 0.53, 0)) / up) ** (2.6 * (1 - buried))))
+        color = tuple(np.minimum(255, 255 * up * level * (b.light(out * 0.85 + (0, 0.53, 0)).mean() / up.mean()) ** (3.0 * (1 - buried))))
         for tri in ((low[k], low[n], top[n]), (low[k], top[n], top[k])):
             b.triangle("base_blade", [spot(p, 0.0 if p in low else BLADE_THICK) for p in tri], [uv(p) for p in tri], (color,) * 3, normal=out + (0, 1, 0))
 
@@ -387,10 +387,11 @@ def build_field(b, shadows):
     b.part("field_lines", shadow=True)
     y, chalk = 0.03, (255, 255, 255)
 
-    def line(x0, z0, x1, z1, width, tex="chalk", tile=2.0, uv=(0.1, 0.9), y=y, start=0.0):
+    def line(x0, z0, x1, z1, width, tex="chalk", tile=2.0, uv=(0.1, 0.9), y=y, y_end=None, start=0.0):
         length = math.hypot(x1 - x0, z1 - z0)
         nx, nz = -(z1 - z0) / length * width / 2, (x1 - x0) / length * width / 2
-        b.quad(tex, (x0 - nx, y, z0 - nz), (x1 - nx, y, z1 - nz), (x1 + nx, y, z1 + nz), (x0 + nx, y, z0 + nz),
+        y_end = y if y_end is None else y_end
+        b.quad(tex, (x0 - nx, y, z0 - nz), (x1 - nx, y_end, z1 - nz), (x1 + nx, y_end, z1 + nz), (x0 + nx, y, z0 + nz),
                (start / tile, uv[0], (start + length) / tile, uv[1]), chalk, wrap=(1, 0), normal=(0, 1, 0))
     for s in (1, -1):
         pole = RIGHT_POLE if s > 0 else LEFT_POLE
@@ -399,9 +400,10 @@ def build_field(b, shadows):
         start, end, middle = np.array((s * 1.55, 1.55)), np.array(pole), np.array((s * BASE, BASE))
         way = (end - start) / np.linalg.norm(end - start)
         at = float((middle - start) @ way)
-        stops = [0.0, at - CORNER_RADIUS * 0.95, at + CORNER_RADIUS * 0.95, float((end - start) @ way)]
-        for k, (p, q) in enumerate(zip(stops, stops[1:])):
-            line(*(start + way * p), *(start + way * q), 0.42, "ruler", 4.0, (0.02, 0.98) if s > 0 else (0.98, 0.02), BLADE_THICK + 0.01 if k == 1 else y, p)
+        high, edge = BLADE_THICK + 0.01, CORNER_RADIUS * 0.94
+        stops = [(0.0, y), (at - edge - 0.9, y), (at - edge, high), (at + edge, high), (at + edge + 0.9, y), (float((end - start) @ way), y)]
+        for (p, low), (q, top) in zip(stops, stops[1:]):
+            line(*(start + way * p), *(start + way * q), 0.42, "ruler", 4.0, (0.02, 0.98) if s > 0 else (0.98, 0.02), low, top, p)
         # The boxes of the batter and the catcher, as large as in the game's own stadiums.
         for x in (0.84, 2.69):
             line(s * x, -1.51, s * x, 1.51, 0.17)
