@@ -28,6 +28,13 @@ void series_endGame(int winner) {
     }
 }
 
+void series_resume(int seriesLength, int wins0, int wins1) {
+    isGoingOn = TRUE;
+    length = seriesLength;
+    wins[0] = wins0;
+    wins[1] = wins1;
+}
+
 void series_goOn(void) {
     isGoingOn = TRUE;
     g_d_GameSettings.home_AwaySetting ^= 1;

@@ -3,6 +3,7 @@
 #include "main/mods/doubles.h"
 #include "main/mods/mod_settings.h"
 #include "main/mods/profiles.h"
+#include "main/mods/resume_game.h"
 #include "main/mods/start_point.h"
 #include "main/mods/tournament.h"
 #include "main/system/input_types.h"
@@ -14,6 +15,7 @@
 #include "menus/mods_menu/menu_frame.h"
 #include "menus/mods_menu/menu_keyboard.h"
 #include "menus/mods_menu/mods_menu.h"
+#include "menus/mods_menu/resume_menu.h"
 #include "menus/system/menu_screen.h"
 #include "menus/system/yd_step.h"
 
@@ -54,6 +56,7 @@ typedef enum _SIDE { SIDE_LEFT, SIDE_NONE, SIDE_RIGHT, SIDE_COUNT } SIDE;
 typedef enum _SIDE_SELECT_STEP {
     SIDE_SELECT_STEP_ENTER,
     SIDE_SELECT_STEP_OPEN,
+    SIDE_SELECT_STEP_RESUME,
     SIDE_SELECT_STEP_INPUT,
     SIDE_SELECT_STEP_NAME,
     SIDE_SELECT_STEP_LEAVE,
@@ -64,6 +67,8 @@ static const MenuTextStyle titleText = { 0xECF0F8FF, 0x96A5BEFF, FALSE, TRUE };
 static SIDE_SELECT_STEP step;
 static BOOL isClosing; // tells the drawing tasks to end
 static BOOL isDone;    // the players picked everything, and didn't go back
+static BOOL isResuming; // they go on with the unfinished game
+static BOOL isResumeShown;
 static int namingPort; // the controller whose profile gets a name
 static int namingProfile;
 static int lastPort; // the controller that did something last. The help is about its profile
@@ -219,6 +224,26 @@ static void updateName(void) {
         /* fall through */
     case MENU_KEYBOARD_CANCELLED:
         step = SIDE_SELECT_STEP_INPUT;
+        break;
+    }
+}
+
+static void updateResume(void) {
+    switch (resumeMenu_update()) {
+    case RESUME_CHOICE_RESUME:
+        isResuming = TRUE;
+        isDone = FALSE;
+        step = SIDE_SELECT_STEP_LEAVE;
+        playModsMenuSound(MENU_SFX_CONFIRM);
+        changeScene(SCENE_TRANSITION_TO_MATCH, MENU_SCENE_DURATION);
+        break;
+    case RESUME_CHOICE_NEW_GAME:
+        step = SIDE_SELECT_STEP_INPUT;
+        isResumeShown = FALSE;
+        playModsMenuSound(MENU_SFX_OPEN);
+        break;
+    case RESUME_CHOICE_BACK:
+        leave(FALSE);
         break;
     }
 }
@@ -446,6 +471,10 @@ static void drawTask(void) {
         drawKeyboard();
         return;
     }
+    if (isResumeShown) {
+        resumeMenu_draw();
+        return;
+    }
     menuFrame_drawHeader("Play Ball", ICON_TEAMS);
     screenDraw_element(GLYPHS, ELEMENT_RULES_PANEL, LAST_FRAME, PANEL_X, PANEL_Y, 1.0f,
                        (ROW_FIRST_Y + getRowPitch() * (countShown() + (tournament_getWantedTeams() == 0 ? 1.5f : 0.5f)) + 4.0f - PANEL_Y) / PANEL_ELEMENT_HEIGHT, COLOR_WHITE);
@@ -509,7 +538,7 @@ void sideSelectScreen(void) {
         }
         break;
     case SIDE_SELECT_STEP_OPEN:
-        isClosing = isDone = FALSE;
+        isClosing = isDone = isResuming = FALSE;
         startPoint_reset();
         updateNew();
         for (port = 0; port < PAD_MAX_CONTROLLERS; port++) {
@@ -519,7 +548,13 @@ void sideSelectScreen(void) {
         insertSceneTask(openBackgroundTask, 0x3000);
         insertSceneTask(drawTask, SCREEN_DRAW_PRIORITY);
         changeScene(SCENE_TRANSITION_FADE_IN, MENU_SCENE_DURATION);
-        step = SIDE_SELECT_STEP_INPUT;
+        isResumeShown = resumeGame_isThere();
+        step = isResumeShown ? SIDE_SELECT_STEP_RESUME : SIDE_SELECT_STEP_INPUT;
+        break;
+    case SIDE_SELECT_STEP_RESUME:
+        if (sceneTransition.state == SCENE_TRANSITION_NONE) {
+            updateResume();
+        }
         break;
     case SIDE_SELECT_STEP_INPUT:
         if (sceneTransition.state == SCENE_TRANSITION_NONE) {
@@ -537,6 +572,9 @@ void sideSelectScreen(void) {
                 if (isDone) {
                     startDoubles();
                 }
+            }
+            if (isResuming) {
+                resumeMenu_prepareMatch();
             }
             isClosing = TRUE;
             step = SIDE_SELECT_STEP_ENTER;
@@ -556,4 +594,11 @@ BOOL sideSelect_takeResult(void) {
 // A tournament has its own teams.
 BOOL sideSelect_hasCardPacks(void) {
     return isCardPacks && tournament_getWantedTeams() == 0;
+}
+
+BOOL sideSelect_takeResume(void) {
+    BOOL result = isResuming;
+
+    isResuming = FALSE;
+    return result;
 }

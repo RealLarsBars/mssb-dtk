@@ -7,6 +7,8 @@
 #define HOT_LEVEL_HOT 1
 #define HOT_LEVEL_ON_FIRE 2
 
+extern u8 hotStreakHits[TEAMS_PER_GAME][PLAYERS_PER_TEAM]; // hits in a row
+
 void mods_resetHotStreaks(void);
 
 // Counts a finished at bat of the current batter. `result` is an AT_BAT_RESULT_*.

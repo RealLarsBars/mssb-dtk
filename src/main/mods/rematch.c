@@ -38,6 +38,14 @@ void rematch_rememberTeams(void) {
     memcpy(pickedLineups, lineUpInfoStruct, sizeof(pickedLineups));
 }
 
+const StatTable* rematch_getStats(int team, int slot) {
+    return &pickedRosters[team][slot].stats;
+}
+
+const LineUpInfo* rematch_getLineup(void) {
+    return (const LineUpInfo*)pickedLineups;
+}
+
 void rematch_restoreTeams(void) {
     memcpy(inMemRoster, pickedRosters, sizeof(pickedRosters));
     memcpy(lineUpInfoStruct, pickedLineups, sizeof(pickedLineups));

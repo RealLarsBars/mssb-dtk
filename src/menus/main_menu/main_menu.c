@@ -41,6 +41,7 @@
 #include "main/system/system_state.h"
 #include "main/mods/doubles.h"
 #include "main/mods/mod_settings.h"
+#include "main/mods/resume_game.h"
 #include "main/mods/tournament.h"
 #include "menus/mods_menu/side_select.h"
 #include "menus/mods_menu/tournament_menu.h"
@@ -590,12 +591,13 @@ static inline void clearGameSetupState(void) {
 void mainMenu_update(void) {
     switch (menuControlVariables->currentState) {
     case MAIN_MENU_RESET:
-        if (tournamentScreen_takeResult() || cardPacksScreen_takeResult()) {
+        if (tournamentScreen_takeResult() || cardPacksScreen_takeResult() || sideSelect_takeResume()) {
             menuControlVariables->currentState = MAIN_MENU_LEAVE_FOR_GAME;
             break;
         }
         tournament_stopGame();
         cardBox_stopGame();
+        resumeGame_stop();
         if (sideSelect_takeResult()) {
             if (tournament_getWantedTeams() != 0) {
                 menuControlVariables->currentState = MAIN_MENU_OPEN_TOURNAMENT;
@@ -810,7 +812,7 @@ void mainMenu_update(void) {
         g_d_GameSettings.exhibitionMatchInd = TRUE;
 
         if (g_d_GameSettings.GameModeSelected == GAME_TYPE_EXHIBITION_GAME && !tournament_isPlaying() &&
-            !cardBox_isPlaying()) {
+            !cardBox_isPlaying() && !resumeGame_isStarting()) {
             changeScreenVariables(MENU_SCREEN_CAPTAIN_SELECT);
         } else if (g_d_GameSettings.GameModeSelected == GAME_TYPE_CHALLENGE) {
             if (cardCheck.cardDeclined != 0) {

@@ -8,6 +8,13 @@
 // In the field, the jobs move to the next player every inning. With two players, one pitches and the other has every
 // fielder once the ball is live. With three, the infield and the outfield have a player each. A fourth player rests.
 
+typedef struct BattingTurn {
+    int batterCount; // of the team so far, without the one who is up
+    int batter;      // who is up, or was last: roster ID
+} BattingTurn;
+
+extern BattingTurn doublesBattingTurns[TEAMS_PER_GAME];
+
 void doubles_resetTurns(void);
 
 // Called when a batter comes up.

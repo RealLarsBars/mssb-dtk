@@ -6,6 +6,7 @@
 #include "main/mods/always_on.h"
 #include "main/mods/mod_settings.h"
 #include "main/mods/profiles.h"
+#include "main/mods/resume_game.h"
 #include "main/mods/save_layout.h"
 #include "main/mods/saved_teams.h"
 #include "main/mods/stat_edits.h"
@@ -19,7 +20,6 @@
 #define SLOT_A 0
 #define ANY_CARD 0 // in place of a serial number
 #define SAVE_MAGIC 'MODS'
-#define SAVED_MODS 96 // room for more
 #define SAVED_PRESETS (MOD_PRESET_COUNT - MOD_PRESET_SLOT_1)
 
 // The choices are in the order of modsByAge.
@@ -58,15 +58,15 @@ static u16 getCrc(ModSave* save) {
     return mcardCrc16((u8*)&save->modCount, sizeof(*save) - ((u8*)&save->modCount - (u8*)save));
 }
 
-static void packChoices(SavedSetup* setup, const u8* settings) {
+void modSave_packChoices(u8* choices, const u8* settings) {
     int i;
 
     for (i = 0; i < MODS_EVER_MADE; i++) {
-        setup->choices[i] = modsByAge[i] == MOD_BUILT_IN ? 0 : settings[modsByAge[i]];
+        choices[i] = modsByAge[i] == MOD_BUILT_IN ? 0 : settings[modsByAge[i]];
     }
 }
 
-static void unpackChoices(const SavedSetup* setup, int count, u8* settings) {
+void modSave_unpackChoices(const u8* choices, int count, u8* settings) {
     int i;
 
     for (i = 0; i < MODS_EVER_MADE; i++) {
@@ -76,7 +76,7 @@ static void unpackChoices(const SavedSetup* setup, int count, u8* settings) {
         if (mod == MOD_BUILT_IN) {
             continue;
         }
-        choice = i < count ? setup->choices[i] : mods_getNormalChoice(mod);
+        choice = i < count ? choices[i] : mods_getNormalChoice(mod);
         settings[mod] = choice < mods_getChoiceCount(mod) ? choice : mods_getNormalChoice(mod);
     }
 }
@@ -87,13 +87,13 @@ static void packAll(ModSave* save) {
     memset(save, 0, sizeof(*save));
     save->magic = SAVE_MAGIC;
     save->modCount = MODS_EVER_MADE;
-    packChoices(&save->setups[0], modSettings);
+    modSave_packChoices(save->setups[0].choices, resumeGame_getOwnSettings());
     for (i = 1; i <= SAVED_PRESETS; i++) {
         MOD_PRESET preset = (MOD_PRESET)(MOD_PRESET_SLOT_1 + i - 1);
 
         if (mods_isPresetSaved(preset)) {
             strcpy(save->setups[i].name, mods_getPresetName(preset));
-            packChoices(&save->setups[i], mods_getPreset(preset));
+            modSave_packChoices(save->setups[i].choices, mods_getPreset(preset));
         }
     }
     save->crc = getCrc(save);
@@ -105,11 +105,11 @@ static void unpackAll(ModSave* save) {
 
     for (i = 1; i <= SAVED_PRESETS; i++) {
         if (save->setups[i].name[0] != '\0') {
-            unpackChoices(&save->setups[i], save->modCount, settings);
+            modSave_unpackChoices(save->setups[i].choices, save->modCount, settings);
             mods_storePreset((MOD_PRESET)(MOD_PRESET_SLOT_1 + i - 1), save->setups[i].name, settings);
         }
     }
-    unpackChoices(&save->setups[0], save->modCount, settings);
+    modSave_unpackChoices(save->setups[0].choices, save->modCount, settings);
     mods_loadSettings(settings);
 }
 
@@ -143,6 +143,7 @@ static void loadFrom(SaveImage* image) {
         savedTeams_load(image->padding);
         tournament_load(image->padding);
         statEdits_load(image->padding);
+        resumeGame_load(image->padding);
     } else { // of the game without mods, or of a version with three Challenge files
         loadSetups(&image->padding[OLD_SAVE_MODS_OFFSET]);
         profiles_loadOldTotals(image->padding);
@@ -158,6 +159,7 @@ void modSave_store(SaveImage* save) {
     savedTeams_store(save->padding);
     tournament_store(save->padding);
     statEdits_store(save->padding);
+    resumeGame_store(save->padding);
 }
 
 BOOL modSave_isPossible(void) {
