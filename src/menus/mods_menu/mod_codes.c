@@ -12,36 +12,31 @@
 #define NUMBER_LENGTH (MOD_CODE_LENGTH - CHECK_LENGTH)
 #define CHECK_RANGE (BASE * BASE)
 
-// How many choices a code has room for, per mod: the ones there are now, and some to grow.
-static const u8 codeRooms[MOD_COUNT] = {
-    9, 21, 3, 3, 7, 2, 2, 3, // Rules
-    3, 3, 2, 3, 2,           // Batting
-    3, 3, 2, 2,              // Pitching
-    4, 3, 2, 3,              // Fielding
-    2, 2, 5, 2, 2, 2,        // Teams
-    2, 5, 2, 2,              // Stadiums
-    2, 2, 2,                 // Extras
+// How many choices a code has room for, in the order of modsByAge: the ones there are now, and some to grow.
+static const u8 codeRooms[MODS_EVER_MADE] = {
+    9, 21, 3, 3, 7, 2, 2, 3, 3, 3, 2, 3, 3, 3, 2, 2, 4, 3, 2, 3, 2, 5, 2, 2, 2, 2, 5, 2, 2, 2, 2, 2, 2, 2, 2,
 };
 
 static const char codeCharacters[] = MOD_CODE_CHARACTERS;
 
-static int getDistance(int mod, int choice) {
-    int room = codeRooms[mod];
+// How far the mod that was made as number `age` is from its normal choice.
+static int getDistance(int age, const u8* settings) {
+    int mod = modsByAge[age];
 
-    return (choice - mods_getNormalChoice((MOD)mod) + room) % room;
+    if (mod == MOD_BUILT_IN) {
+        return 0;
+    }
+    return (settings[mod] - mods_getNormalChoice((MOD)mod) + codeRooms[age]) % codeRooms[age];
 }
 
-static int getCheck(const u8* settings) {
+static int getCheck(const u8* distances) {
     u32 check = 0x155;
     int i;
 
-    for (i = 0; i < MOD_COUNT; i++) {
+    for (i = 0; i < MODS_EVER_MADE; i++) {
         // Mods at their normal choice don't count, for the codes from before a mod was added.
-        int mod = modsByAge[i];
-        int distance = getDistance(mod, settings[mod]);
-
-        if (distance != 0) {
-            check = (check * 37 + i * 53 + distance * 7 + 11) % 1021;
+        if (distances[i] != 0) {
+            check = (check * 37 + i * 53 + distances[i] * 7 + 11) % 1021;
         }
     }
     return check;
@@ -49,19 +44,19 @@ static int getCheck(const u8* settings) {
 
 void modCodes_make(const u8* settings, char* code) {
     u8 digits[NUMBER_LENGTH];
+    u8 distances[MODS_EVER_MADE];
     char plain[MOD_CODE_LENGTH + 1];
-    int check = getCheck(settings);
+    int check;
     int length = 0;
     int i;
     int j;
 
     memset(digits, 0, sizeof(digits));
-    for (i = MOD_COUNT - 1; i >= 0; i--) {
-        int mod = modsByAge[i];
-        int carry = getDistance(mod, settings[mod]);
+    for (i = MODS_EVER_MADE - 1; i >= 0; i--) {
+        int carry = distances[i] = getDistance(i, settings);
 
         for (j = 0; j < NUMBER_LENGTH; j++) {
-            carry += digits[j] * codeRooms[mod];
+            carry += digits[j] * codeRooms[i];
             digits[j] = carry % BASE;
             carry /= BASE;
             if (digits[j] != 0 && length <= j) {
@@ -69,6 +64,7 @@ void modCodes_make(const u8* settings, char* code) {
             }
         }
     }
+    check = getCheck(distances);
     plain[0] = codeCharacters[check / BASE];
     plain[1] = codeCharacters[check % BASE];
     for (i = 0; i < length; i++) {
@@ -92,6 +88,7 @@ static int getDigit(char character) {
 BOOL modCodes_read(const char* code, u8* settings) {
     u8 digits[MOD_CODE_LENGTH];
     u8 result[MOD_COUNT];
+    u8 distances[MODS_EVER_MADE];
     int length = 0;
     int i;
     int j;
@@ -113,16 +110,20 @@ BOOL modCodes_read(const char* code, u8* settings) {
         return FALSE;
     }
 
-    for (i = 0; i < MOD_COUNT; i++) {
+    for (i = 0; i < MODS_EVER_MADE; i++) {
         int mod = modsByAge[i];
         int rest = 0;
 
         for (j = MOD_CODE_LENGTH - 1; j >= CHECK_LENGTH; j--) {
             rest = rest * BASE + digits[j];
-            digits[j] = rest / codeRooms[mod];
-            rest %= codeRooms[mod];
+            digits[j] = rest / codeRooms[i];
+            rest %= codeRooms[i];
         }
-        result[mod] = (rest + mods_getNormalChoice((MOD)mod)) % codeRooms[mod];
+        distances[i] = rest;
+        if (mod == MOD_BUILT_IN) {
+            continue; // an old code can have it at any choice
+        }
+        result[mod] = (rest + mods_getNormalChoice((MOD)mod)) % codeRooms[i];
         if (result[mod] >= mods_getChoiceCount((MOD)mod)) {
             return FALSE;
         }
@@ -132,7 +133,7 @@ BOOL modCodes_read(const char* code, u8* settings) {
             return FALSE; // it has mods that this version doesn't know
         }
     }
-    if (getCheck(result) != digits[0] * BASE + digits[1]) {
+    if (getCheck(distances) != digits[0] * BASE + digits[1]) {
         return FALSE;
     }
     memcpy(settings, result, sizeof(result));

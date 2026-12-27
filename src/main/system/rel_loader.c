@@ -128,11 +128,23 @@ static MatchFileDescriptor loaderFileTable[62] = {
 FileEntry aaaaDatFileDescriptor = {(char*)aaaaDatPath};
 FileEntry zzzzDatFileDescriptor = {(char*)zzzzDatPath};
 
-// Links the REL that was just loaded and runs its first function.
+#define BSS_ALIGNMENT 0x20
+
+// Where _OSAllocFromHeap will put the next block.
+#define NEXT_HEAP_BLOCK(alignment) \
+    ((void*)(((u32)g_MemoryStack.lo + sizeof(MemoryStackHeader) + (alignment)-1) & ~((alignment)-1)))
+
+// Links the REL that was just loaded and runs its first function. The end of a REL is a list of relocations that only
+// OSLink needs, half a megabyte of it in the match's. Its bss goes over that list, which OSLink clears it after reading.
+// That makes up for the memory that the mods take. The bss block gets its header last, as that is on the list too.
 #define LINK_REL(node) {                                            \
     OSModuleHeader* module = node->module;                          \
+    void* bss;                                                      \
     g_DiskLoader.entryNum = s32DataId;                              \
-    OSLink(&module->info, _OSAllocFromHeap(0x20, module->bssSize)); \
+    setMemoryStackLo((u8*)module + module->fixSize);                \
+    bss = NEXT_HEAP_BLOCK(BSS_ALIGNMENT);                           \
+    OSLink(&module->info, bss);                                     \
+    _OSAllocFromHeap(BSS_ALIGNMENT, module->bssSize);               \
     ICInvalidateRange(node->module, node->moduleSize);              \
     g_System.heapLoAfterRel = (u32)g_MemoryStack.lo;                \
     ((void (*)(void))module->prolog)();                             \

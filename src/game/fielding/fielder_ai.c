@@ -130,8 +130,10 @@ void makeThrowVariables(int fielderIndex) {
         targetX = base_MoundCoordinates[g_FieldingLogic.locationThrownTo].x;
         targetZ = base_MoundCoordinates[g_FieldingLogic.locationThrownTo].z;
         g_Ball.fielderBeingThrownTo = g_FieldingLogic.fielderAssignedLocationIndex[g_FieldingLogic.locationThrownTo];
-        chem = fielderChemistry(fielderIndex, g_Ball.fielderBeingThrownTo);
-        if (chem >= chemThresholds[0] &&
+        // Nobody may be there: then no chemistry, neither good nor bad. The game reads past the start of the fielders.
+        chem = g_Ball.fielderBeingThrownTo >= 0 ? fielderChemistry(fielderIndex, g_Ball.fielderBeingThrownTo)
+                                                : chemThresholds[1];
+        if (chem >= chemThresholds[0] && g_Ball.fielderBeingThrownTo >= 0 &&
             g_FieldingLogic.locationThrownTo == g_Fielders[g_Ball.fielderBeingThrownTo].baseCurrentlyOn) {
             g_FieldingLogic.IsChemistryThrow = 1;
         }
@@ -195,7 +197,7 @@ void makeThrowVariables(int fielderIndex) {
     }
     throwSpeed = armSpeed / 200.0f;
     loc = g_FieldingLogic.locationThrownTo;
-    if (loc == COVER_LOCATION_CUTOFF || loc == COVER_LOCATION_MOUND_CUTOFF) {
+    if (loc == COVER_LOCATION_CUTOFF || loc == COVER_LOCATION_MOUND_CUTOFF || g_Ball.fielderBeingThrownTo < 0) {
         initializeThrowAngle_Speed_Length(0, &throwAngle, &throwSpeed);
     } else {
         initializeThrowAngle_Speed_Length(

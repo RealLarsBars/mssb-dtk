@@ -3,7 +3,7 @@
 #include "main/system/scene_task_list.h"
 #include "main/team_management/roster_data.h"
 #include "menus/character_select/scene_anim.h"
-#include "menus/mods_menu/menu_draw.h"
+#include "main/mods/menu_draw.h"
 
 // The records of the team panels, one for each team
 #define REC_PANEL 0

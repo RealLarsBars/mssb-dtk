@@ -29,6 +29,10 @@ void mods_startPitch(void);
 // Counts the time the pitcher waits. TRUE once the pitch clock runs out.
 BOOL mods_isPitchClockUp(void);
 
+// Whether the pitcher may start a pitch. Not while the batter is still in an early swing, when
+// they could do nothing about it.
+BOOL mods_canPitch(void);
+
 // Whether the pitch that was just thrown is an eephus: a very slow pitch, thrown with Up held.
 BOOL mods_isEephus(void);
 

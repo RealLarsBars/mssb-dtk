@@ -1,5 +1,5 @@
-#ifndef __MENUS_MODS_MENU_MENU_DRAW_H_
-#define __MENUS_MODS_MENU_MENU_DRAW_H_
+#ifndef __MODS_MENU_DRAW_H_
+#define __MODS_MENU_DRAW_H_
 
 #include "main/mods/screen_draw.h"
 
@@ -29,4 +29,4 @@ f32 menuDraw_text(const char* text, f32 x, f32 centerY, f32 size, const MenuText
                   f32 maxWidth);
 f32 menuDraw_textWidth(const char* text, f32 size, const MenuTextStyle* style);
 
-#endif // !__MENUS_MODS_MENU_MENU_DRAW_H_
+#endif // !__MODS_MENU_DRAW_H_

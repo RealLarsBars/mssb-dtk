@@ -452,7 +452,7 @@ void waitingForPitch(void) {
         }
     }
     pitcherMovementOnMound();
-    if ((controls->newButtonInput & INPUT_BUTTON_A) || mods_isPitchClockUp()) {
+    if (((controls->newButtonInput & INPUT_BUTTON_A) && mods_canPitch()) || mods_isPitchClockUp()) {
         if (!g_d_GameSettings.minigamesEnabled && (controls->buttonInput & INPUT_TRIGGER_R)) {
             g_Pitcher.starPitchInd = 1;
         }

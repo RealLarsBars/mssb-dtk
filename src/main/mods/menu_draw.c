@@ -1,4 +1,4 @@
-#include "menus/mods_menu/menu_draw.h"
+#include "main/mods/menu_draw.h"
 #include "Dolphin/os.h"
 #include "main/graphics/sprt.h"
 #include "main/mods/screen_draw.h"

@@ -1,3 +1,4 @@
+#include "game/mods/rematch_menu.h"
 #include "game/stats/stat_book.h"
 #include "game/match_setup/match_end.h"
 #include "game/match_setup/match_loading.h"
@@ -277,6 +278,8 @@ void mvpScoreboard_init(void) {
         UI_RECORD(scene, MVP_SCOREBOARD_OPTION_0)->elementIndex = 0x10;
     }
 #endif
+    rematchMenu_start(UI_RECORD(scene, MVP_SCOREBOARD_MENU), UI_RECORD(scene, MVP_SCOREBOARD_OPTION_0),
+                      UI_RECORD(scene, MVP_SCOREBOARD_OPTION_1));
     scene->state = 0;
     currentDrawingItem->func = mvpScoreboard_update;
 }
@@ -300,7 +303,14 @@ void mvpScoreboard_update(void) {
         if (UI_FRAME_NUMBER(UI_RECORD(scene, MVP_SCOREBOARD_OPTION_0)->frame) > 10) {
             UI_RECORD(scene, MVP_SCOREBOARD_OPTION_0)->frame = UI_FRAME(10);
         }
-        UI_RECORD(scene, MVP_SCOREBOARD_OPTION_1)->playMode = UI_PLAY_FORWARD;
+        if (rematchMenu_hasCursor()) {
+            UI_RECORD(scene, MVP_SCOREBOARD_OPTION_1)->playMode = UI_PLAY_BACKWARD;
+            if (UI_FRAME_NUMBER(UI_RECORD(scene, MVP_SCOREBOARD_OPTION_1)->frame) > 10) {
+                UI_RECORD(scene, MVP_SCOREBOARD_OPTION_1)->frame = UI_FRAME(10);
+            }
+        } else {
+            UI_RECORD(scene, MVP_SCOREBOARD_OPTION_1)->playMode = UI_PLAY_FORWARD;
+        }
     }
     if (g_MatchHudState[MATCH_HUD_SCOREBOARD_CLOSE] != 0) {
         UI_RECORD(scene, MVP_SCOREBOARD_MENU)->playMode = UI_PLAY_BACKWARD;
@@ -313,6 +323,7 @@ void mvpScoreboard_update(void) {
     }
     return;
 remove:
+    rematchMenu_stop();
     removeGraphicsElementFromScene((DrawingSceneStruct*)scene);
     removeCurrentDrawingItem();
 }

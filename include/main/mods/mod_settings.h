@@ -17,7 +17,6 @@ typedef enum _MOD {
     MOD_BATTER_PAUSING, // MOD_BATTER_PAUSING_*
     // Batting
     MOD_BATS,         // MOD_BATS_*
-    MOD_SLICE_HITS,   // MOD_SLICE_HITS_*
     MOD_BUNTING,      // 0: on, 1: off
     MOD_STAR_SWING,   // 0: normal, 1: random
     MOD_HOT_STREAKS,  // on or off
@@ -29,7 +28,6 @@ typedef enum _MOD {
     // Fielding
     MOD_BOBBLES,      // MOD_BOBBLES_*
     MOD_BAD_THROWS,   // MOD_BAD_THROWS_*
-    MOD_BUNT_DEFENSE, // 0: normal, 1: only while Z is held
     MOD_DROP_SPOT,    // MOD_DROP_SPOT_*
     // Teams
     MOD_DUPLICATES,    // on or off
@@ -47,6 +45,7 @@ typedef enum _MOD {
     MOD_REPLAYS,    // 0: on, 1: off
     MOD_BALL_TRAIL, // 0: on, 1: off
     MOD_HOMER_DISTANCE, // on or off
+    MOD_INTROS,         // 0: on, 1: off
     MOD_COUNT,
     MOD_NONE = MOD_COUNT
 } MOD;
@@ -55,7 +54,6 @@ enum { MOD_EXTRA_INNINGS_NORMAL, MOD_EXTRA_INNINGS_NO_LIMIT, MOD_EXTRA_INNINGS_R
 enum { MOD_STAR_SKILLS_OFF, MOD_STAR_SKILLS_NORMAL, MOD_STAR_SKILLS_UNLIMITED };
 enum { MOD_BATTER_PAUSING_ON, MOD_BATTER_PAUSING_LIMITED, MOD_BATTER_PAUSING_OFF };
 enum { MOD_BATS_NORMAL, MOD_BATS_LEFTY, MOD_BATS_RIGHTY };
-enum { MOD_SLICE_HITS_NORMAL, MOD_SLICE_HITS_NO_LATE, MOD_SLICE_HITS_OFF };
 enum { MOD_STAMINA_NORMAL, MOD_STAMINA_LOW, MOD_STAMINA_ENDLESS };
 enum { MOD_BOBBLES_NORMAL, MOD_BOBBLES_LESS, MOD_BOBBLES_OFF, MOD_BOBBLES_ALWAYS };
 enum { MOD_BAD_THROWS_NORMAL, MOD_BAD_THROWS_HALF, MOD_BAD_THROWS_ALWAYS };
@@ -76,7 +74,10 @@ typedef enum _MOD_PRESET {
 extern u8 modSettings[MOD_COUNT];
 
 // The mods in the order they were made. The save file and the share codes go by it, so both stay good when MOD changes.
-extern const u8 modsByAge[MOD_COUNT];
+// MOD_BUILT_IN has the place of one that is always on now.
+#define MODS_EVER_MADE (MOD_COUNT + 2)
+#define MOD_BUILT_IN 0xFF
+extern const u8 modsByAge[MODS_EVER_MADE];
 
 #define MOD_IS(mod, choice) (modSettings[mod] == (choice))
 #define MOD_ON(mod) (modSettings[mod] != 0)

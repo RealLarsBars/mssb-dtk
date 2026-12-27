@@ -54,18 +54,22 @@ static u16 getCrc(ModSave* save) {
 static void packChoices(SavedSetup* setup, const u8* settings) {
     int i;
 
-    for (i = 0; i < MOD_COUNT; i++) {
-        setup->choices[i] = settings[modsByAge[i]];
+    for (i = 0; i < MODS_EVER_MADE; i++) {
+        setup->choices[i] = modsByAge[i] == MOD_BUILT_IN ? 0 : settings[modsByAge[i]];
     }
 }
 
 static void unpackChoices(const SavedSetup* setup, int count, u8* settings) {
     int i;
 
-    for (i = 0; i < MOD_COUNT; i++) {
+    for (i = 0; i < MODS_EVER_MADE; i++) {
         MOD mod = (MOD)modsByAge[i];
-        u8 choice = i < count ? setup->choices[i] : mods_getNormalChoice(mod);
+        u8 choice;
 
+        if (mod == MOD_BUILT_IN) {
+            continue;
+        }
+        choice = i < count ? setup->choices[i] : mods_getNormalChoice(mod);
         settings[mod] = choice < mods_getChoiceCount(mod) ? choice : mods_getNormalChoice(mod);
     }
 }
@@ -75,7 +79,7 @@ static void packAll(ModSave* save) {
 
     memset(save, 0, sizeof(*save));
     save->magic = SAVE_MAGIC;
-    save->modCount = MOD_COUNT;
+    save->modCount = MODS_EVER_MADE;
     packChoices(&save->setups[0], modSettings);
     for (i = 1; i <= SAVED_PRESETS; i++) {
         MOD_PRESET preset = (MOD_PRESET)(MOD_PRESET_SLOT_1 + i - 1);

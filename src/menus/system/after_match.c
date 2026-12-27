@@ -1,3 +1,4 @@
+#include "menus/mods_menu/rematch_teams.h"
 #include "menus/system/after_match.h"
 #include "menus/system/menu_screen.h"
 #define REP_HEADER_DATA_FN getRepHeaderData_menus_challenge_file_select
@@ -169,6 +170,10 @@ void afterMatchScreen(void) {
         afterMatchStep = AFTER_MATCH_STEP_DONE;
         break;
     case AFTER_MATCH_STEP_DONE:
+        if (rematch_prepareTeams()) {
+            changeScreenVariables(MENU_SCREEN_EXIT); // straight into the match, with the screen still covered
+            break;
+        }
         changeScene(SCENE_TRANSITION_FADE_OUT, MENU_SCENE_DURATION);
         if (g_d_GameSettings.GameModeSelected != GAME_TYPE_CHALLENGE) {
             changeScreenVariables(MENU_SCREEN_MAIN_MENU);

@@ -2,7 +2,7 @@
 #define __MENUS_MODS_MENU_MENU_FRAME_H_
 
 #include "main/ui/ui_records.h"
-#include "menus/mods_menu/menu_draw.h"
+#include "main/mods/menu_draw.h"
 
 // What every page of the Mods menu has around its rows: the background, the header, the help and the footer.
 

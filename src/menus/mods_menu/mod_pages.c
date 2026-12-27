@@ -15,17 +15,17 @@ const ModPage modPages[MOD_PAGE_COUNT] = {
     { "Presets", { "Save your setups, load them", "and share them as codes." }, BLUE_TITLE, 50, 25, 74, 50, 0, 0 },
     { "Rules", { "Innings, mercy, star", "skills and pausing." }, ORANGE_TITLE, 31, 38, MOD_PAGE_NO_CHARACTER, 0,
       MOD_INNINGS, MOD_BATS - MOD_INNINGS },
-    { "Batting", { "Bats, slice hits, bunts,", "star swings and streaks." }, RED_TITLE, 226, 42, 95, 0, MOD_BATS,
+    { "Batting", { "Bats, bunting, star", "swings and streaks." }, RED_TITLE, 226, 42, 95, 0, MOD_BATS,
       MOD_STAR_PITCH - MOD_BATS },
     { "Pitching", { "Stamina, slow pitches,", "star pitches and a clock." }, PURPLE_TITLE, 397, 39, 94, 50, MOD_STAR_PITCH,
       MOD_BOBBLES - MOD_STAR_PITCH },
-    { "Fielding", { "Bobbles, bad throws, bunt", "defense and the drop spot." }, GREEN_TITLE, 227, 28, 91, 70, MOD_BOBBLES,
+    { "Fielding", { "Bobbles, bad throws", "and the drop spot." }, GREEN_TITLE, 227, 28, 91, 70, MOD_BOBBLES,
       MOD_DUPLICATES - MOD_BOBBLES },
     { "Teams", { "Copies, player stats,", "chemistry and captains." }, YELLOW_TITLE, 30, 41, 86, 60, MOD_DUPLICATES,
       MOD_MARIO_STADIUM - MOD_DUPLICATES },
     { "Stadiums", { "Night games, blocks,", "shaking ground and wind." }, BLUE_TITLE, 287, 34, MOD_PAGE_NO_CHARACTER, 0,
       MOD_MARIO_STADIUM, MOD_REPLAYS - MOD_MARIO_STADIUM },
-    { "Extras", { "Replays, ball trails", "and homer distance." }, ORANGE_TITLE, 135, 26, 90, 0, MOD_REPLAYS, MOD_COUNT - MOD_REPLAYS },
+    { "Extras", { "Replays, intros, ball", "trails and homer distance." }, ORANGE_TITLE, 135, 26, 90, 0, MOD_REPLAYS, MOD_COUNT - MOD_REPLAYS },
 };
 
 // In the order of MOD. A help text has one or two lines, and each line has to fit the help panel.
@@ -87,14 +87,6 @@ const ModText modTexts[MOD_COUNT] = {
           "has its sweet spot on the wrong side.",
         "Fixes the mistake for lefties, so every bat\n"
           "has its sweet spot in the right place." } },
-    { "Slice Hits",
-      { "NORMAL", "NO LATE", "OFF" },
-      { "A star swing timed as early or as late as possible\n"
-          "hits the ball straight up the middle.",
-        "The latest possible star swing goes foul.\n"
-          "The earliest still goes straight up the middle.",
-        "The earliest and the latest possible star swings\n"
-          "go foul, not straight up the middle." } },
     { "Bunting",
       { "ON", "OFF" },
       { "Hold B to bunt.",
@@ -151,12 +143,6 @@ const ModText modTexts[MOD_COUNT] = {
           "with bad chemistry miss their target.",
         "Every throw between teammates\n"
           "with bad chemistry misses its target." } },
-    { "Bunt Defense",
-      { "NORMAL", "HOLD Z" },
-      { "The first and third basemen run in on their own\n"
-          "when the batter gets ready to bunt.",
-        "The first and third basemen run in for a bunt\n"
-          "only while you hold Z. CPU teams don't change." } },
     { "Drop Spot",
       { "LANDING", "SHADOW", "OFF" },
       { "The marker on the ground shows\n"
@@ -248,4 +234,10 @@ const ModText modTexts[MOD_COUNT] = {
       { "Home runs don't show how far they went.",
         "After a home run, the screen shows how many feet\n"
           "from home plate the ball lands." } },
+    { "Intros",
+      { "ON", "OFF" },
+      { "A stadium tour plays before the game. In key moments,\n"
+          "the batter and pitcher face off in a short scene.",
+        "The game starts as soon as the teams have loaded.\n"
+          "The batter and pitcher have no face-off scenes." } },
 };

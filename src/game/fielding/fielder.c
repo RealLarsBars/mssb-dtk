@@ -49,6 +49,7 @@
 #include "main/system/video_rate.h"
 #include "main/mods/mod_settings.h"
 #include "game/mods/match_mods.h"
+#include "game/mods/fielding_mods.h"
 #include "game/animation/character_anims.h"
 #include "game/match_setup/gameplay_tables.h"
 #include "game/match_setup/character_constants.h"
@@ -1110,6 +1111,7 @@ void liveBallUpdateFieldingValues(void) {
         g_FieldingLogic.tagAnimationCountdown--;
     }
 
+    mods_handOverDash();
     updateFielderDash();
 
     for (i = 0; i < PLAYERS_PER_TEAM; i++) {
@@ -1117,6 +1119,7 @@ void liveBallUpdateFieldingValues(void) {
         autoMovementFunctions[g_Fielders[i].autoMovementFunctionIndex].fn(i);
         fielderUpdateChasingRunnerValues(i);
     }
+    mods_followThrow();
 
     if (g_GameLogic.fieldingAIInd[g_GameLogic.fieldingTeamIsHome] != 0) {
         aISetFielderAboutToGetBall();
@@ -9171,9 +9174,22 @@ void fielder_resetVelocity(int fielderIndex) {
  * ============================================================================ */
 
 // .text:0x00039EB0 size:0x34C mapped:0x80678F44
+static void switchToPickedFielder(int fielder) {
+    s16 angle = fielderControlStick_continuousAngleHistory[0];
+
+    // Without a direction, as the game doesn't switch to the catcher while the stick points at the field.
+    fielderControlStick_continuousAngleHistory[0] = -1;
+    setNewSelectedFielder_determinePriorSelectedFielder_sAutoMovement(fielder, FALSE);
+    fielderControlStick_continuousAngleHistory[0] = angle;
+    g_FieldingLogic.secondaryFielder = FIELDING_POSITION_NONE;
+    g_FieldingLogic.tertiaryFielder = FIELDING_POSITION_NONE;
+    g_FieldingLogic.secondaryFielderActiveInd = FALSE;
+}
+
 void updateFielderSelection(void) {
     s16 selectedFielder;
     BOOL cooldownOver = TRUE;
+    int pickedFielder;
 
     if (g_d_GameSettings.GameModeSelected == GAME_TYPE_PRACTICE &&
         g_GameLogic.secondaryGameMode == SECONDARY_GAME_MODE_PRACTICE_BATTING) {
@@ -9184,6 +9200,13 @@ void updateFielderSelection(void) {
         return;
     }
     if (g_Ball.ballState == BALL_STATE_HELD) {
+        return;
+    }
+
+    if (mods_pickFielder(&pickedFielder)) {
+        if (pickedFielder != MODS_FIELDER_KEPT) {
+            switchToPickedFielder(pickedFielder);
+        }
         return;
     }
 

@@ -26,6 +26,7 @@
 #include "game/stats/at_bat_types.h"
 #include "game/stats/score_types.h"
 #include "main/frontend/game_settings_types.h"
+#include "main/mods/mod_settings.h"
 #include "main/system/input_types.h"
 #include "main/team_management/character_tables.h"
 #include "main/team_management/roster_data.h"
@@ -810,6 +811,11 @@ void homeRunTrot(void) {
     }
 }
 
+// Challenge mode shows its scout missions on this screen, so there it stays.
+static BOOL areFaceOffsOff(void) {
+    return MOD_ON(MOD_INTROS) && g_d_GameSettings.exhibitionMatchInd != 0;
+}
+
 // .text:0x000234BC size:0x3D4 mapped:0x80662550
 void vsScreen_update(void) {
     GameInitVariables *settings = &g_d_GameSettings;
@@ -818,7 +824,7 @@ void vsScreen_update(void) {
     switch (g_GameLogic.gameStatusStep) {
     case VS_SCREEN_STEP_WAIT_FOR_LOAD:
         if (g_DiskLoader.loadStatus.bytes[1] == DISK_LOAD_NONE_RUNNING) {
-            if (g_GameLogic.pitcherChangedInd == 0 && chooseVsScreenSituation() == 0) {
+            if (g_GameLogic.pitcherChangedInd == 0 && (areFaceOffsOff() || chooseVsScreenSituation() == 0)) {
                 g_pCutsceneState->activeInd = FALSE;
                 changeScene(SCENE_TRANSITION_FADE_IN, 6);
                 camScript_releaseFov();

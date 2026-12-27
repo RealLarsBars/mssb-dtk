@@ -1,6 +1,7 @@
 #include "game/mods/match_mods.h"
 #include "game/baserunning/runner.h"
 #include "game/baserunning/runner_types.h"
+#include "game/baserunning/runner_tables.h"
 #include "game/batting/batter_types.h"
 #include "game/match_setup/character_constants.h"
 #include "game/match_setup/game_logic_types.h"
@@ -53,17 +54,15 @@ static void giveToadsTheSameReach(void) {
     FielderHitboxConsts[CHAR_ID_TOAD_RED] = FielderHitboxConsts[CHAR_ID_TOAD_BLUE];
 }
 
-// Slice hits come from star swings at the edge of the timing window. Their angles become foul.
-static void removeSliceHits(BOOL onlyLate) {
+// Always on. Slice hits come from star swings at the edge of the timing window. Their angles become foul.
+static void removeSliceHits(void) {
     setBattingAngle(0, 1, LATE_SLICE_FRAME, -600);
     setBattingAngle(1, 1, LATE_SLICE_FRAME, -600);
     setBattingAngle(2, 1, LATE_SLICE_FRAME, -550);
     setBattingAngle(2, 0, EARLY_SLICE_FRAME, 700);
-    if (!onlyLate) {
-        setBattingAngle(0, 1, EARLY_SLICE_FRAME, 600);
-        setBattingAngle(1, 1, EARLY_SLICE_FRAME, 700);
-        setBattingAngle(2, 1, EARLY_SLICE_FRAME, 650);
-    }
+    setBattingAngle(0, 1, EARLY_SLICE_FRAME, 600);
+    setBattingAngle(1, 1, EARLY_SLICE_FRAME, 700);
+    setBattingAngle(2, 1, EARLY_SLICE_FRAME, 650);
 }
 
 void mods_changeMatchTables(void) {
@@ -73,9 +72,7 @@ void mods_changeMatchTables(void) {
     if (!mods_isMatch()) {
         return;
     }
-    if (!MOD_IS(MOD_SLICE_HITS, MOD_SLICE_HITS_NORMAL)) {
-        removeSliceHits(MOD_IS(MOD_SLICE_HITS, MOD_SLICE_HITS_NO_LATE));
-    }
+    removeSliceHits();
     if (MOD_ON(MOD_CAPTAIN_COST)) {
         starPowerCosts.nonCaptain_CaptainStarCost = 1;
     }
@@ -94,6 +91,10 @@ void mods_changeMatchTables(void) {
     }
     if (MOD_ON(MOD_TOADS)) {
         giveToadsTheSameReach();
+    }
+    // After a turn, runners ignored the player for half a second.
+    for (i = 0; i < VIDEO_RATES; i++) {
+        runnerTimingConsts[i].directionChangeCooldown = 1;
     }
 }
 
@@ -176,6 +177,10 @@ BOOL mods_isPitchClockUp(void) {
     return TRUE;
 }
 
+BOOL mods_canPitch(void) {
+    return !mods_isMatch() || g_Batter.swingInd == 0;
+}
+
 BOOL mods_isEephus(void) {
     return MOD_ON(MOD_EEPHUS) && mods_isMatch() && g_Pitcher.AIInd == 0 && g_Pitcher.starPitchType == CAPTAIN_STAR_TYPE_NONE &&
            g_Pitcher.nonCaptainStarPitchTriggeredType == 0 &&
@@ -193,7 +198,7 @@ BOOL mods_canBatterPause(void) {
 }
 
 BOOL mods_isBuntDefenseCalled(void) {
-    if (!MOD_ON(MOD_BUNT_DEFENSE) || g_GameLogic.teamIsCPU[g_GameLogic.teamFielding]) {
+    if (!mods_isMatch() || g_GameLogic.teamIsCPU[g_GameLogic.teamFielding]) {
         return TRUE;
     }
     return (g_Controls[g_GameLogic.teamPort[g_GameLogic.teamFielding]].buttonInput & INPUT_TRIGGER_Z) != 0;

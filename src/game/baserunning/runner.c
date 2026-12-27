@@ -3,6 +3,7 @@
 #include "game/challenge/scout_state.h"
 #define REP_HEADER_DATA_FN getRepHeaderData_runner
 #include "header_rep_data.h"
+#include "game/mods/base_award.h"
 #include "game/mods/match_mods.h"
 #include "game/math/spline.h"
 #include "game/fielding/fielder.h"
@@ -319,6 +320,11 @@ void running_transferRunnerToNextIndex(void) {
         }
         order[1] = 0;
         running_transferRunnerIdentity(0, 1);
+    } else if (baseAward_isGiven()) {
+        for (i = RUNNER_SLOT_COUNT - 1; i >= 1; i--) {
+            order[i] = baseAward_getRunner(i);
+            running_transferRunnerIdentity(order[i], i);
+        }
     } else if (g_Ball.deadBallReason == DEAD_BALL_REASON_GROUND_RULE_DOUBLE) {
         order[3] = 1;
         running_transferRunnerIdentity(1, 3);

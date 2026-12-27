@@ -41,12 +41,12 @@ static const ModConflict conflicts[] = {
 
 static const u8 choiceCounts[MOD_COUNT] = {
     MODS_MOST_INNINGS, MODS_MOST_MERCY_RUNS + 1, 3, 3, 7, 2, 2, 3, // Rules
-    3, 3, 2, 2, 2,                                                 // Batting
+    3, 2, 2, 2,                                                    // Batting
     2, 3, 2, 2,                                                    // Pitching
-    4, 3, 2, 3,                                                    // Fielding
+    4, 3, 3,                                                       // Fielding
     2, 2, 4, 2, 2, 2,                                              // Teams
     2, 5, 2, 2,                                                    // Stadiums
-    2, 2, 2,                                                       // Extras
+    2, 2, 2, 2,                                                    // Extras
 };
 
 // The choices that aren't here are 0.
@@ -55,13 +55,13 @@ static const u8 normalSettings[MOD_COUNT] = {
 };
 
 // Only ever add to the end.
-const u8 modsByAge[MOD_COUNT] = {
+const u8 modsByAge[MODS_EVER_MADE] = {
     MOD_INNINGS, MOD_MERCY, MOD_EXTRA_INNINGS, MOD_STAR_SKILLS, MOD_STARTING_STARS, MOD_CAPTAIN_COST,
-    MOD_STAR_CHANCES, MOD_BATTER_PAUSING, MOD_BATS, MOD_SLICE_HITS, MOD_BUNTING, MOD_STAR_SWING, MOD_STAR_PITCH,
-    MOD_STAMINA, MOD_PITCH_CLOCK, MOD_EEPHUS, MOD_BOBBLES, MOD_BAD_THROWS, MOD_BUNT_DEFENSE, MOD_DROP_SPOT,
+    MOD_STAR_CHANCES, MOD_BATTER_PAUSING, MOD_BATS, MOD_BUILT_IN /* slice hits */, MOD_BUNTING, MOD_STAR_SWING, MOD_STAR_PITCH,
+    MOD_STAMINA, MOD_PITCH_CLOCK, MOD_EEPHUS, MOD_BOBBLES, MOD_BAD_THROWS, MOD_BUILT_IN /* bunt defense */, MOD_DROP_SPOT,
     MOD_RANDOM_STATS, MOD_CHEMISTRY, MOD_CAPTAIN_STARS, MOD_MONTY_SPEED, MOD_TOADS, MOD_MARIO_STADIUM,
     MOD_GARDEN_BLOCKS, MOD_CASTLE_SHAKE, MOD_REPLAYS, MOD_BALL_TRAIL,
-    MOD_DUPLICATES, MOD_HOT_STREAKS, MOD_WIND, MOD_HOMER_DISTANCE,
+    MOD_DUPLICATES, MOD_HOT_STREAKS, MOD_WIND, MOD_HOMER_DISTANCE, MOD_INTROS,
 };
 
 static u8 competitiveSettings[MOD_COUNT];

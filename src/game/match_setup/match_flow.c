@@ -72,6 +72,8 @@
 #include "game/mods/hot_streaks.h"
 #include "game/mods/match_mods.h"
 #include "game/mods/wind.h"
+#include "main/mods/mod_settings.h"
+#include "main/mods/rematch.h"
 
 
 // Lockout frames at the start of an at-bat, counted down in atBatScreen (set when a new at-bat or inning starts)
@@ -237,6 +239,7 @@ void baseballMatchSimulation(void) {
 void initializeGame(void) {
     s32 i;
 
+    rematch_rememberTeams();
     initRosterForMatch();
     mods_changeRosterStats();
     g_GameLogic.currentBatterPerTeam[0] = 1;
@@ -418,7 +421,7 @@ void gameStartMovie_update(void) {
                 g_GameLogic.gameStatusStep = GAME_START_MOVIE_STEP_FADE_OUT;
             }
         }
-        if (camScript_isFinished() != 0) {
+        if (camScript_isFinished() != 0 || MOD_ON(MOD_INTROS)) {
             g_GameLogic.gameStatusStep = GAME_START_MOVIE_STEP_FADE_OUT;
         }
         break;

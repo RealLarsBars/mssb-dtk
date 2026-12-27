@@ -2,6 +2,8 @@
 #include "game/match_setup/match_loading.h"
 #include "game/match_setup/match_main.h"
 #include "main/mods/mod_save.h"
+#include "main/mods/rematch.h"
+#include "game/mods/rematch_menu.h"
 #include "game/match_setup/match_flow.h"
 #include "game/challenge/scout_state.h"
 #include "mem.h"
@@ -175,6 +177,8 @@ void matchEndGameScreenFunction(void) {
             } else {
                 changeSceneWithPortrait(SCENE_TRANSITION_PORTRAIT_OUT, challengeTransitionPortraitIDs[g_Challenge.opponentCaptain]);
             }
+        } else if (rematch_isRequested()) {
+            changeScene(SCENE_TRANSITION_TO_MATCH, 6);
         } else {
             changeScene(SCENE_TRANSITION_RANDOM_OUT, 6);
         }
@@ -213,7 +217,11 @@ void endOfGame_menuControl(void) {
             g_GameLogic.gameStatusStep = MVP_END_GAME_STEP_FADE_OUT;
         } else
 #endif
-        if (input->newButtonInput & INPUT_BUTTON_A) {
+        if (rematchMenu_hasCursor()) {
+            if (rematchMenu_control(input->newButtonInput)) {
+                g_GameLogic.gameStatusStep = MVP_END_GAME_STEP_FADE_OUT;
+            }
+        } else if (input->newButtonInput & INPUT_BUTTON_A) {
             if (pauseControl.cursor == 0) {
                 g_GameLogic.gameStatusStep = MVP_END_GAME_STEP_FADE_OUT;
                 sndFXStartEx(MENU_SFX_CONFIRM,menuFxVolumes[1], SOUND_PAN_CENTER, 0);
@@ -228,6 +236,9 @@ void endOfGame_menuControl(void) {
             if (pauseControl.cursor == 0) {
                 pauseControl.cursor = 1;
                 sndFXStartEx(MENU_SFX_CURSOR,menuFxVolumes[0], SOUND_PAN_CENTER, 0);
+            } else if (rematchMenu_isOffered()) {
+                pauseControl.cursor = REMATCH_CURSOR;
+                sndFXStartEx(MENU_SFX_CURSOR, menuFxVolumes[0], SOUND_PAN_CENTER, 0);
             }
         } else if (input->newButtonInput & INPUT_BUTTON_LEFT) {
             if (pauseControl.cursor == 1) {
