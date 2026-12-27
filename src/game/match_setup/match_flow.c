@@ -71,6 +71,7 @@
 #include "game/mods/doubles_turns.h"
 #include "game/mods/hot_streaks.h"
 #include "game/mods/match_mods.h"
+#include "game/mods/match_start.h"
 #include "game/mods/walk_off.h"
 #include "game/mods/wind.h"
 #include "main/mods/mod_settings.h"
@@ -361,7 +362,9 @@ void gameStartMovie_update(void) {
         if (g_d_GameSettings.GameModeSelected == GAME_TYPE_CHALLENGE) {
             startChallengeModeMatch();
         }
+        matchStart_setInning();
         initNewInning();
+        matchStart_setBases();
         g_GameLogic.framesInGameStatusStep = 0;
         g_GameLogic.gameStatusStep = GAME_START_MOVIE_STEP_LOAD_LINEUP_MODELS;
         changeScene(US_JP_DEMO(SCENE_TRANSITION_LOADING_IN, SCENE_TRANSITION_LOADING_IN, SCENE_TRANSITION_FADE_IN), 6);

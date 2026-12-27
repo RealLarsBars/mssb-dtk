@@ -12,6 +12,7 @@
 #include "main/mods/tournament.h"
 #include "main/sound/sound_setup.h"
 #include "main/system/scene_task_list.h"
+#include "main/system/main.h"
 #include "main/system/system_state.h"
 #include "string.h"
 
@@ -179,6 +180,10 @@ static void finishLoad(BOOL canSave) {
     cardCheck.startupCheckDone = TRUE;
     cardCheck.cardDeclined = !canSave;
     mods_unlockEverything();
+    // The Reset button and its button combination work from here on. The game switches them on in the logos and the
+    // health warning, which don't come up any more. A reset starts the game again, which now goes to the main menu.
+    enableReset();
+    g_System.resetAllowed = 1;
     removeCurrentDrawingItem();
     loadCallback();
 }

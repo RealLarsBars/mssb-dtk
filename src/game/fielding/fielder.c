@@ -9175,7 +9175,6 @@ void fielder_resetVelocity(int fielderIndex) {
  * fielder choosers.
  * ============================================================================ */
 
-// .text:0x00039EB0 size:0x34C mapped:0x80678F44
 static void switchToPickedFielder(int fielder) {
     s16 angle = fielderControlStick_continuousAngleHistory[0];
 
@@ -9188,6 +9187,7 @@ static void switchToPickedFielder(int fielder) {
     g_FieldingLogic.secondaryFielderActiveInd = FALSE;
 }
 
+// .text:0x00039EB0 size:0x34C mapped:0x80678F44
 void updateFielderSelection(void) {
     s16 selectedFielder;
     BOOL cooldownOver = TRUE;

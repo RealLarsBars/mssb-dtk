@@ -3,6 +3,7 @@
 #include "menus/mods_menu/mods_menu.h"
 #include "menus/mods_menu/saved_teams_menu.h"
 #include "menus/mods_menu/side_select.h"
+#include "menus/mods_menu/start_point_menu.h"
 #include "menus/mods_menu/tournament_menu.h"
 #include "header_rep_data.h"
 #include "main/system/scene_task_list.h"
@@ -15,7 +16,6 @@
 #include "menus/captain_select/teamselect.h"
 #include "menus/character_select/character_select.h"
 #include "menus/stadium_select/stadium_select.h"
-#include "main/frontend/game_settings_screen.h"
 #include "menus/system/after_match.h"
 #include "menus/challenge/challenge_save_select.h"
 #include "menus/challenge/challenge_screen.h"
@@ -38,7 +38,7 @@ void (*pCurrentScreenControlFunction[])(void) = {
     teamSelectScreenMain,
     savedTeamsMenu_lineupScreen,
     selectStadiumScreen,
-    gameSettingsScreen,
+    startPointMenu_settingsScreen,
     afterMatchScreen,
     challengeSaveSelectScreen,
     challengeModeScreen,

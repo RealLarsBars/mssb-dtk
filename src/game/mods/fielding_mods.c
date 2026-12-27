@@ -5,6 +5,7 @@
 #include "game/fielding/fielder_types.h"
 #include "game/match_setup/game_logic_types.h"
 #include "game/replay/replay_inputs.h"
+#include "game/math/saturating_increment.h"
 #include "game/math/vec_math.h"
 #include "game/mods/match_mods.h"
 #include "main/system/input_types.h"
@@ -14,13 +15,22 @@
 #define THROW_STOPPED_SPEED 0.18f
 
 #define PICK_FIRST_FRAME 15
-#define PICK_PATH_FRAMES 240
+#define PICK_PATH_FRAMES 360 // all of futureCoordsAndDist
 #define PICK_PATH_STEP 5
 #define PICK_REACH_ABOVE_HEAD 1.0f
+#define PICK_NEVER 10000              // for a fielder who can't move
+#define PICK_ROW_FRAMES 45            // presses of R this close together go down the list, a later one starts again
+#define PICK_WORSE_FRAMES 100         // R leaves out fielders who get to the ball this much later than the first
+#define PICK_REACTION_FRAMES 12       // the game switched so shortly before R that the player hadn't seen it
+#define PICK_RUNS_BACK_FRAMES 60      // an infielder who has to chase the ball into the outfield counts as this much later
+#define PICK_RUNS_BACK_DISTANCE 8.0f
 
 static BOOL isPicked;
 static u8 throwsWhenPicked;
-static u16 triedFielders; // a bit for each one that R has given, until all have been tried
+static u16 triedFielders; // a bit for each one that R has given in this row of presses
+static s16 framesSincePick;
+static s16 lastSelected;
+static s16 framesSinceSwitch;
 
 static BOOL isHumanFielding(void) {
     return g_GameLogic.fieldingAIInd[g_GameLogic.fieldingTeamIsHome] == 0;
@@ -93,53 +103,85 @@ void mods_handOverDash(void) {
     }
 }
 
-// The frames until this fielder can have the ball, if it goes on as it does now.
+// The frames until this fielder can have the ball, if it goes on as it does now. The ball's path has no walls in it, so
+// from the wall on the ball counts as lying there.
 static int getFramesToBall(int index) {
     InMemFielder* fielder = &g_Fielders[index];
+    CoordAndDist* ball = &g_Ball.physicsSubstruct.futureCoordsAndDist[0];
+    BOOL isAtWall = FALSE;
+    f32 distance;
+    int frames;
     int frame;
 
     if (fielder->onFire != 0 || fielder->knockoutStatus != KNOCKOUT_STATUS_NONE) {
-        return 2 * PICK_PATH_FRAMES;
+        return PICK_NEVER;
     }
     for (frame = 0; frame < PICK_PATH_FRAMES; frame += PICK_PATH_STEP) {
-        CoordAndDist* ball = &g_Ball.physicsSubstruct.futureCoordsAndDist[frame];
+        CoordAndDist* next = &g_Ball.physicsSubstruct.futureCoordsAndDist[frame];
 
-        if (ball->pos.y <= fielder->hitbox[3] + PICK_REACH_ABOVE_HEAD &&
+        if (next->dist > g_Ball.wallAndBallIntersectionDistFromHome) {
+            isAtWall = TRUE;
+        }
+        if (!isAtWall) {
+            ball = next;
+        }
+        if ((isAtWall || ball->pos.y <= fielder->hitbox[3] + PICK_REACH_ABOVE_HEAD) &&
             VEC_DISTANCE_XZ(&ball->pos, &fielder->pos) <= fielder->hitbox[0] + frame * fielder->joggingSpeed) {
             break;
         }
     }
-    return frame;
+    frames = frame;
+    if (frame >= PICK_PATH_FRAMES) {
+        distance = VEC_DISTANCE_XZ(&ball->pos, &fielder->pos) - fielder->hitbox[0];
+        if (distance > frame * fielder->joggingSpeed) {
+            frames = distance / fielder->joggingSpeed;
+        }
+    }
+    if (index < FIELDING_POSITION_LEFT_FIELD &&
+        VEC_LENGTH_XZ(&ball->pos) > fielder->distanceFromHomePlate + PICK_RUNS_BACK_DISTANCE) {
+        frames += PICK_RUNS_BACK_FRAMES;
+    }
+    return frames;
 }
 
-static int findNextFielder(void) {
-    int selected = g_FieldingLogic.selectedFielder;
+static int findFirstToBall(int* frames, int skipped) {
     int best = FIELDING_POSITION_NONE;
-    int bestFrames = 0;
-    f32 bestDistance = 0.0f;
     int i;
 
-    if (selected >= 0) {
-        triedFielders |= 1 << selected;
-    }
-    if (triedFielders == (1 << PLAYERS_PER_TEAM) - 1) {
-        triedFielders = 1 << selected;
-    }
     for (i = 0; i < PLAYERS_PER_TEAM; i++) {
-        int frames;
-
-        if (triedFielders & (1 << i)) {
-            continue;
-        }
-        frames = getFramesToBall(i);
-        if (best < 0 || frames < bestFrames ||
-            (frames == bestFrames && g_Fielders[i].distanceFromBall < bestDistance)) {
+        if (!(skipped & (1 << i)) && (best < 0 || frames[i] < frames[best])) {
             best = i;
-            bestFrames = frames;
-            bestDistance = g_Fielders[i].distanceFromBall;
         }
     }
     return best;
+}
+
+static int findNextFielder(void) {
+    int frames[PLAYERS_PER_TEAM];
+    int selected = g_FieldingLogic.selectedFielder;
+    int current = selected >= 0 ? 1 << selected : 0;
+    int first;
+    int next;
+    int i;
+
+    for (i = 0; i < PLAYERS_PER_TEAM; i++) {
+        frames[i] = getFramesToBall(i);
+    }
+    first = findFirstToBall(frames, 0);
+    if (!isPicked && selected == first && framesSinceSwitch < PICK_REACTION_FRAMES) {
+        return selected; // R asked for this one, and the game was a moment faster
+    }
+    if (framesSincePick > PICK_ROW_FRAMES) {
+        triedFielders = 0;
+    }
+    triedFielders |= current;
+    next = findFirstToBall(frames, triedFielders);
+    if (next < 0 || frames[next] > frames[first] + PICK_WORSE_FRAMES) {
+        // Everyone who has a chance had a turn. The two best always take turns, however far the second one is.
+        triedFielders = current;
+        next = findFirstToBall(frames, current);
+    }
+    return next;
 }
 
 BOOL mods_pickFielder(int* fielder) {
@@ -149,6 +191,12 @@ BOOL mods_pickFielder(int* fielder) {
     *fielder = MODS_FIELDER_KEPT;
     if (!mods_isMatch() || !isHumanFielding()) {
         return FALSE;
+    }
+    SATURATING_INCREMENT(framesSincePick);
+    SATURATING_INCREMENT(framesSinceSwitch);
+    if (g_FieldingLogic.selectedFielder != lastSelected) {
+        lastSelected = g_FieldingLogic.selectedFielder;
+        framesSinceSwitch = 0;
     }
     // A throw, a catch or a fielder who drops the ball ends the choice.
     if (g_Ball.framesSinceHit < PICK_FIRST_FRAME || g_Ball.numberOfThrowsDuringPlay != throwsWhenPicked ||
@@ -166,6 +214,7 @@ BOOL mods_pickFielder(int* fielder) {
         triedFielders = 0;
     } else if (buttons & INPUT_TRIGGER_R) {
         picked = findNextFielder();
+        framesSincePick = 0;
     } else if (buttons & INPUT_BUTTON_Y) {
         picked = g_FieldingLogic.selectedFielder == FIELDING_POSITION_PITCHER ? FIELDING_POSITION_CATCHER
                                                                               : FIELDING_POSITION_PITCHER;
