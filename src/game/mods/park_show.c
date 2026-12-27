@@ -1,5 +1,7 @@
 #include "game/mods/park_show.h"
 #include "HugeAnimStruct.h"
+#include "game/baserunning/runner.h"
+#include "main/system/input_types.h"
 #include "game/math/game_math.h"
 #include "game/math/vec_math.h"
 #include "game/replay/replay_inputs.h"

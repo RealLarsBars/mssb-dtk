@@ -54,6 +54,7 @@ static u8 lbl_2_data_2DC5C[40] = {
 static E(u8, STADIUM_ID) stadiumCursorToStadiumID[8] = {
     STADIUM_ID_MARIO_STADIUM, STADIUM_ID_PEACH_GARDEN, STADIUM_ID_WARIO_PALACE,
     STADIUM_ID_YOHSI_PARK, STADIUM_ID_DK_JUNGLE, STADIUM_ID_BOWSERS_CASTLE, STADIUM_PIANTA_PINTHOUSE,
+    STADIUM_HAMMER_TOOLSHED,
 };
 // Rows of stadiumSelectLayout.
 enum {
@@ -70,14 +71,15 @@ static UIRecordDescriptor stadiumSelectLayout[] = {
     UI_DESC(33, UI_DESC_PLAYING, 7, UI_NO_PARENT, 6, 0),
     UI_DESC(35, UI_DESC_PLAYING, 7, UI_NO_PARENT, 6, 0),
     UI_DESC(38, UI_DESC_STOPPED, 7, UI_NO_PARENT, 6, 0),
-    { 0, 29, { -CELL_PITCH / 2, 0.0f }, 0xFFFFFFFF, UI_DESC_PLAYING, 6, UI_NO_PARENT, 6, 0.0f, FALSE, 1, 0 },
+    { 0, 29, { -CELL_PITCH * NEW_PARK_COUNT / 2, 0.0f }, 0xFFFFFFFF, UI_DESC_PLAYING, 6, UI_NO_PARENT, 6, 0.0f, FALSE, 1, 0 },
     { 0, 27, { 0.0f, 0.0f }, 0xFFFFFF00, UI_DESC_STOPPED, 5, 5, 6, 0.0f, FALSE, 1, 5 },  // REC_STADIUM_CELL
     { 0, 27, { 0.0f, 0.0f }, 0xFFFFFF00, UI_DESC_STOPPED, 5, 5, 6, 0.0f, FALSE, 1, 4 },
     { 0, 27, { 0.0f, 0.0f }, 0xFFFFFF00, UI_DESC_STOPPED, 5, 5, 6, 0.0f, FALSE, 1, 3 },
     { 0, 27, { 0.0f, 0.0f }, 0xFFFFFF00, UI_DESC_STOPPED, 5, 5, 6, 0.0f, FALSE, 1, 2 },
     { 0, 27, { 0.0f, 0.0f }, 0xFFFFFF00, UI_DESC_STOPPED, 5, 5, 6, 0.0f, FALSE, 1, 1 },
     { 0, 27, { 0.0f, 0.0f }, 0xFFFFFF00, UI_DESC_STOPPED, 5, 5, 6, 0.0f, FALSE, 1, 0 },
-    { 0, 27, { CELL_PITCH, 0.0f }, 0xFFFFFF00, UI_DESC_STOPPED, 5, 5, 6, 0.0f, FALSE, 1, 0 },  // the new park, next to it
+    { 0, 27, { CELL_PITCH, 0.0f }, 0xFFFFFF00, UI_DESC_STOPPED, 5, 5, 6, 0.0f, FALSE, 1, 0 },  // the new parks, next to it
+    { 0, 27, { 2.0f * CELL_PITCH, 0.0f }, 0xFFFFFF00, UI_DESC_STOPPED, 5, 5, 6, 0.0f, FALSE, 1, 0 },
     { UI_DESC_END },
     UI_DESC(31, UI_DESC_PLAYING, 8, UI_NO_PARENT, 6, 0),
     UI_DESC(31, UI_DESC_PLAYING, 8, UI_NO_PARENT, 6, 0),
@@ -142,19 +144,47 @@ static s8 stadiumCursorPrevious = -1;
 
 #define PREVIEW_TIMER(scene) (((StadiumScene *)(scene))->previewTimer)
 
-// Mod: the new park has the pictures of a locked stadium, as everything is unlocked. tools/mods/stadiums/menu_pictures.py
-// puts its own pictures there.
+// The elements of the menu pictures with a frame for each stadium.
+#define PICTURES_THUMBNAIL 0x1E
+#define PICTURES_VIEW 0x20
+#define PICTURES_VIEW_NAME 0x22
+#define PICTURES_TEXT 0x24
+#define PICTURES_TITLE 0x25
+
+// The frames for a locked stadium, and those of the big view.
+#define STADIUM_ICON_LOCKED_PREVIEW 0x12
+#define STADIUM_ICON_LOCKED_THUMB 6
+
 static inline BOOL isNewPark(s32 cursor) {
     return stadiumCursorToStadiumID[cursor] >= STADIUM_PIANTA_PINTHOUSE;
 }
 
-static inline s16 stadiumPreviewIcon(s32 current, s16 special) {
-    BOOL locked = isNewPark(current);
-
-    if (stadiumCursorToStadiumID[menuCursors.stadium] == STADIUM_ID_BOWSERS_CASTLE && superstarUnlocked[UNLOCK_BOWSERS_CASTLE] == 0) {
-        locked = TRUE;
+// Mod: the Pinthouse has the pictures of a locked stadium, as everything is unlocked. The Toolshed has those textures of the
+// other two views of Bowser's Castle, and three more. tools/mods/stadiums/menu_pictures.py puts them there.
+static u16 getToolshedPicture(u32 element) {
+    switch (element) {
+    case PICTURES_VIEW:
+        return 32;
+    case PICTURES_THUMBNAIL:
+        return 33;
+    case PICTURES_TITLE:
+        return 122;
+    case PICTURES_TEXT:
+        return 123;
+    default:
+        return 124;
     }
-    return locked ? special : stadiumCursorToStadiumID[current];
+}
+
+// Shows one of the pictures of the stadium that a cursor is on.
+static void showPicture(void* scene, s32 record, u32 part, u32 element, s32 cursor) {
+    if (stadiumCursorToStadiumID[cursor] == STADIUM_HAMMER_TOOLSHED) {
+        UI_RECORD((MenuScene*)scene, record)->textureOverride[part] = getToolshedPicture(element);
+    } else if (isNewPark(cursor)) {
+        overrideUIPartTexture(scene, record, part, element, element == PICTURES_VIEW ? STADIUM_ICON_LOCKED_PREVIEW : STADIUM_ICON_LOCKED_THUMB);
+    } else {
+        overrideUIPartTexture(scene, record, part, element, stadiumCursorToStadiumID[cursor]);
+    }
 }
 
 // Process codes that twoChoicePrompt writes to gameSetUpStep.currentCharacterSelectProcess[0].
@@ -167,11 +197,6 @@ typedef enum _TWO_CHOICE_PROMPT_PROCESS {
     TWO_CHOICE_PROMPT_PROCESS_DECIDED = 3,            // A, or B on the second choice, or the timer ran out
     TWO_CHOICE_PROMPT_PROCESS_CLOSE = 4,              // the prompt closes
 } TWO_CHOICE_PROMPT_PROCESS;
-
-// The stadium icon shown while Bowser's Castle is locked. The big preview uses one texture
-// (parts 0 and 1), and the grid cells and the small thumbnails (parts 2 and 3) use another.
-#define STADIUM_ICON_LOCKED_PREVIEW 0x12
-#define STADIUM_ICON_LOCKED_THUMB 6
 
 #define PROMPT_TIMEOUT US_JP(600, 1200) /* idle frames until the prompt confirms by itself */
 #define PROMPT_TIMER US_JP(menuCursors.mainMenuPrev, menuCursors.promptTimer)
@@ -307,30 +332,14 @@ void stadiumSelect_startScene(void) {
 // .text:0x00084FA8 size:0x160 mapped:0x806C403C
 void stadiumSelect_initSceneTask(void) {
     s32 i;
-    s8 icon;
     DrawingSceneStruct *node;
 
     addGraphicsElementToScene(node = currentDrawingItem, stadiumSelectLayout);
     for (i = 0; i < STADIUM_SELECT_CURSOR_COUNT; i++) {
-#if VERSION >= VERSION_JP
-        if (superstarUnlocked[UNLOCK_BOWSERS_CASTLE] == 0 && stadiumCursorToStadiumID[i] == STADIUM_ID_BOWSERS_CASTLE) {
-#else // the demos only offer Mario Stadium and Peach Garden
-        if (stadiumCursorToStadiumID[i] == STADIUM_ID_YOHSI_PARK || stadiumCursorToStadiumID[i] == STADIUM_ID_BOWSERS_CASTLE ||
-            stadiumCursorToStadiumID[i] == STADIUM_ID_WARIO_PALACE || stadiumCursorToStadiumID[i] == STADIUM_ID_DK_JUNGLE) {
-#endif
-            icon = STADIUM_ICON_LOCKED_THUMB;
-        } else {
-            icon = isNewPark(i) ? STADIUM_ICON_LOCKED_THUMB : stadiumCursorToStadiumID[i];
-        }
-        overrideUIPartTexture(node, i + REC_STADIUM_CELL, 2, 0x1E, icon);
-    }
-    if (superstarUnlocked[UNLOCK_BOWSERS_CASTLE] == 0 && stadiumCursorToStadiumID[menuCursors.stadium] == STADIUM_ID_BOWSERS_CASTLE) {
-        icon = STADIUM_ICON_LOCKED_PREVIEW;
-    } else {
-        icon = isNewPark(menuCursors.stadium) ? STADIUM_ICON_LOCKED_PREVIEW : stadiumCursorToStadiumID[menuCursors.stadium];
+        showPicture(node, i + REC_STADIUM_CELL, 2, PICTURES_THUMBNAIL, i);
     }
     if (menuCursors.stadium != 0) {
-        overrideUIPartTexture(node, REC_STADIUM_PREVIEW_IN, 1, 0x20, icon);
+        showPicture(node, REC_STADIUM_PREVIEW_IN, 1, PICTURES_VIEW, menuCursors.stadium);
     }
     stadiumSelectFlags[STADIUM_SELECT_REMOVE_SCENE] = 0;
     PREVIEW_TIMER(node) = 0;
@@ -386,9 +395,10 @@ void stadiumSelect_updateScene(void) {
         current = menuCursors.stadium;
         if (menuControlVariables->currentScreen != MENU_SCREEN_GAME_SETTINGS && cssWork.stadiumChosen == 0 && stadiumCursorShown == current &&
             stadiumCursorPrevious == -1) {
-            if (isNewPark(current) || superstarUnlocked[UNLOCK_BOWSERS_CASTLE] == 0 && stadiumCursorToStadiumID[current] == STADIUM_ID_BOWSERS_CASTLE) {
-                overrideUIPartTexture(scene, REC_STADIUM_PREVIEW_IN, 1, 0x20, STADIUM_ICON_LOCKED_PREVIEW);
-                overrideUIPartTexture(scene, REC_STADIUM_PREVIEW_OUT, 1, 0x20, STADIUM_ICON_LOCKED_PREVIEW);
+            // These have one view.
+            if (isNewPark(current) || stadiumCursorToStadiumID[current] == STADIUM_ID_BOWSERS_CASTLE) {
+                showPicture(scene, REC_STADIUM_PREVIEW_IN, 1, PICTURES_VIEW, current);
+                showPicture(scene, REC_STADIUM_PREVIEW_OUT, 1, PICTURES_VIEW, current);
                 return;
             }
             for (i = 0; i < 3; i++) {
@@ -405,8 +415,8 @@ void stadiumSelect_updateScene(void) {
                     }
                     UI_RECORD(scene, REC_STADIUM_PREVIEW_IN)->frame = 0;
                     UI_RECORD(scene, REC_STADIUM_PREVIEW_OUT)->frame = UI_FRAME(10);
-                    overrideUIPartTexture(scene, REC_STADIUM_PREVIEW_IN, 1, 0x20, first);
-                    overrideUIPartTexture(scene, REC_STADIUM_PREVIEW_OUT, 1, 0x20, icon);
+                    overrideUIPartTexture(scene, REC_STADIUM_PREVIEW_IN, 1, PICTURES_VIEW, first);
+                    overrideUIPartTexture(scene, REC_STADIUM_PREVIEW_OUT, 1, PICTURES_VIEW, icon);
                     UI_RECORD(scene, REC_STADIUM_PREVIEW_IN)->rgba = (UI_RECORD(scene, REC_STADIUM_PREVIEW_IN)->rgba & 0xFFFFFF00) | 0xFF;
                     UI_RECORD(scene, REC_STADIUM_PREVIEW_OUT)->rgba = (UI_RECORD(scene, REC_STADIUM_PREVIEW_OUT)->rgba & 0xFFFFFF00) | 0xFF;
                     UI_RECORD(scene, REC_STADIUM_PREVIEW_IN)->playMode = UI_PLAY_FORWARD;
@@ -498,8 +508,6 @@ void stadiumSelect_updateExitAnim(MenuScene *scene) {
 // .text:0x00083B34 size:0x660 mapped:0x806C2BC8
 void stadiumSelect_updateCursorMoveAnim(MenuScene *scene, s32 current) {
     s32 i;
-    s16 icon;
-    u8 previousIcon;
     s32 ready;
     s32 expected;
 
@@ -514,11 +522,11 @@ void stadiumSelect_updateCursorMoveAnim(MenuScene *scene, s32 current) {
                 UI_RECORD(scene, REC_STADIUM_PREVIEW_OUT)->rgba = (UI_RECORD(scene, REC_STADIUM_PREVIEW_OUT)->rgba & 0xFFFFFF00) | 0xFF;
                 UI_RECORD(scene, REC_STADIUM_PREVIEW_IN)->frame = 0;
                 UI_RECORD(scene, REC_STADIUM_PREVIEW_OUT)->frame = UI_FRAME(10);
-                overrideUIPartTexture(scene, REC_STADIUM_PREVIEW_IN, 1, 0x20, stadiumPreviewIcon(current, STADIUM_ICON_LOCKED_PREVIEW));
+                showPicture(scene, REC_STADIUM_PREVIEW_IN, 1, PICTURES_VIEW, current);
                 if (stadiumCursorShown == -1) {
-                    overrideUIPartTexture(scene, REC_STADIUM_PREVIEW_OUT, 1, 0x20, stadiumPreviewIcon(current, STADIUM_ICON_LOCKED_PREVIEW));
+                    showPicture(scene, REC_STADIUM_PREVIEW_OUT, 1, PICTURES_VIEW, current);
                 } else {
-                    overrideUIPartTexture(scene, REC_STADIUM_PREVIEW_OUT, 1, 0x20, stadiumPreviewIcon(stadiumCursorShown, STADIUM_ICON_LOCKED_PREVIEW));
+                    showPicture(scene, REC_STADIUM_PREVIEW_OUT, 1, PICTURES_VIEW, stadiumCursorShown);
                 }
                 UI_RECORD(scene, REC_STADIUM_PREVIEW_IN)->playMode = UI_PLAY_FORWARD;
                 UI_RECORD(scene, REC_STADIUM_PREVIEW_OUT)->playMode = UI_PLAY_FORWARD;
@@ -529,34 +537,22 @@ void stadiumSelect_updateCursorMoveAnim(MenuScene *scene, s32 current) {
             UI_RECORD(scene, REC_STADIUM_PREVIEW_OUT)->rgba = (UI_RECORD(scene, REC_STADIUM_PREVIEW_OUT)->rgba & 0xFFFFFF00) | 0xFF;
             UI_RECORD(scene, REC_STADIUM_PREVIEW_IN)->frame = 0;
             UI_RECORD(scene, REC_STADIUM_PREVIEW_OUT)->frame = UI_FRAME(10);
-            overrideUIPartTexture(scene, REC_STADIUM_PREVIEW_IN, 1, 0x20, stadiumPreviewIcon(current, STADIUM_ICON_LOCKED_PREVIEW));
+            showPicture(scene, REC_STADIUM_PREVIEW_IN, 1, PICTURES_VIEW, current);
             if (stadiumCursorShown == -1) {
-                overrideUIPartTexture(scene, REC_STADIUM_PREVIEW_OUT, 1, 0x20, stadiumPreviewIcon(current, STADIUM_ICON_LOCKED_PREVIEW));
+                showPicture(scene, REC_STADIUM_PREVIEW_OUT, 1, PICTURES_VIEW, current);
             } else {
-                previousIcon = stadiumCursorToStadiumID[stadiumCursorShown];
-                if (isNewPark(stadiumCursorShown) || previousIcon == STADIUM_ID_BOWSERS_CASTLE && superstarUnlocked[UNLOCK_BOWSERS_CASTLE] == 0) {
-                    icon = STADIUM_ICON_LOCKED_PREVIEW;
-                } else {
-                    icon = previousIcon;
-                }
-                overrideUIPartTexture(scene, REC_STADIUM_PREVIEW_OUT, 1, 0x20, icon);
+                showPicture(scene, REC_STADIUM_PREVIEW_OUT, 1, PICTURES_VIEW, stadiumCursorShown);
             }
             UI_RECORD(scene, REC_STADIUM_PREVIEW_IN)->playMode = UI_PLAY_FORWARD;
             UI_RECORD(scene, REC_STADIUM_PREVIEW_OUT)->playMode = UI_PLAY_BACKWARD;
         }
         CHANNEL_RECORD(scene, current, REC_STADIUM_CELL)->frame = UI_FRAME(1);
         CHANNEL_RECORD(scene, current, REC_STADIUM_CELL)->playMode = UI_PLAY_FORWARD;
-        icon = stadiumPreviewIcon(current, STADIUM_ICON_LOCKED_THUMB);
         UI_RECORD(scene, 2)->frame = 0;
-        overrideUIPartTexture(scene, 2, 1, 0x22, icon);
-#if VERSION >= VERSION_JP
-        icon = stadiumPreviewIcon(current, STADIUM_ICON_LOCKED_THUMB);
-#else // the demos don't show the lock on the second picture
-        icon = stadiumCursorToStadiumID[current];
-#endif
+        showPicture(scene, 2, 1, PICTURES_VIEW_NAME, current);
         UI_RECORD(scene, 3)->frame = 0;
-        overrideUIPartTexture(scene, 3, 1, 0x25, icon);
-        overrideUIPartTexture(scene, 3, 3, 0x24, icon);
+        showPicture(scene, 3, 1, PICTURES_TITLE, current);
+        showPicture(scene, 3, 3, PICTURES_TEXT, current);
         UI_RECORD(scene, 3)->playMode = UI_PLAY_FORWARD;
         gameSetUpStep.stepFlags[STADIUM_SELECT_STEP_ROW][0] = SET_UP_STEP_PLAYING;
     }

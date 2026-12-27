@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """Pack a modded build into the two disc files that hold the game's code.
 
-    python tools/mods/pack_code.py OUTPUT_DIR MENU_PICTURES PINTHOUSE [--version GYQE01]
+    python tools/mods/pack_code.py OUTPUT_DIR MENU_PICTURES PINTHOUSE TOOLSHED [--version GYQE01]
 
 Reads main.dol and the RELs from build/<VERSION>, compresses each REL the way the game expects, and writes main.dol and
 aaaa.dat to OUTPUT_DIR. A REL that equals the original keeps its original compressed data. Then put both files in a
 disc image with patch_iso.py.
 
-The mods' own files go at the end of aaaa.dat: MENU_PICTURES from tools/mods/stadiums/menu_pictures.py and PINTHOUSE from
-tools/mods/stadiums/build_stadium.py. Their records are in src/main/mods/new_parks.c.
+The mods' own files go at the end of aaaa.dat: MENU_PICTURES from tools/mods/stadiums/menu_pictures.py, and PINTHOUSE
+and TOOLSHED from tools/mods/stadiums/build_stadium.py. Their records are in src/main/mods/new_parks.c.
 """
 
 import argparse
@@ -135,6 +135,7 @@ def main() -> None:
     parser.add_argument("output", type=Path)
     parser.add_argument("menu_pictures", type=Path)
     parser.add_argument("pinthouse", type=Path)
+    parser.add_argument("toolshed", type=Path)
     parser.add_argument("--version", default="GYQE01")
     args = parser.parse_args()
 
@@ -164,10 +165,10 @@ def main() -> None:
         packed += stored
         packed += bytes(-len(packed) % SECTOR)
 
-    for number, path in enumerate((args.menu_pictures, args.pinthouse)):
+    for number, path in enumerate((args.menu_pictures, args.pinthouse, args.toolshed)):
         new = path.read_bytes()
         stored = compress_checked(path.name, new)
-        if path == args.pinthouse and len(stored) > PRELOAD_SIZE:
+        if path != args.menu_pictures and len(stored) > PRELOAD_SIZE:
             raise ValueError(f"{path.name} is {len(stored)} bytes compressed, more than the {PRELOAD_SIZE} for a stadium")
         DESCRIPTOR.pack_into(
             dol,

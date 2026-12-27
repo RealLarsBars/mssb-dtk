@@ -8,7 +8,7 @@
 
 // The parks are in the order of their numbers.
 typedef enum _OWN_FILE {
-    OWN_FILE_MENU_PICTURES, // the game's own, with those of the new parks in place of the ones for a locked stadium
+    OWN_FILE_MENU_PICTURES, // the game's own, with those of the new parks in place of some of them
     OWN_FILE_PIANTA_PINTHOUSE,
     OWN_FILE_HAMMER_TOOLSHED,
     OWN_FILE_COUNT

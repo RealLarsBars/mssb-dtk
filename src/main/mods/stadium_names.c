@@ -15,6 +15,7 @@ static const StadiumName stadiums[] = {
     { STADIUM_ID_DK_JUNGLE, "DK Jungle" },
     { STADIUM_ID_BOWSERS_CASTLE, "Bowser's Castle" },
     { STADIUM_PIANTA_PINTHOUSE, "Pianta Pinthouse" },
+    { STADIUM_HAMMER_TOOLSHED, "Hammer Bros Toolshed" },
 };
 
 static int find(int stadium) {

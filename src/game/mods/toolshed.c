@@ -354,7 +354,6 @@ static void enterArch(int arch) {
     g_Ball.physicsSubstruct.velocity.x = 0.0f;
     g_Ball.physicsSubstruct.velocity.y = 0.0f;
     g_Ball.physicsSubstruct.velocity.z = 0.0f;
-    playSoundEffectAtPosition(SFX_BALL_HIT_STONE, trickStart.x, trickStart.y, trickStart.z);
 }
 
 static void leaveArch(void) {
