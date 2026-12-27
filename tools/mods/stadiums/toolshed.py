@@ -237,16 +237,16 @@ def crowd_textures(game):
 CREST = 256  # pixels
 
 
-def grass_crest():
+def grass_crest(folder):
     """The crest as paint on the grass in center field."""
-    a = np.asarray(draw_crest().resize((CREST, CREST), Image.LANCZOS)).astype(float)
+    a = np.asarray(draw_crest(folder).resize((CREST, CREST), Image.LANCZOS)).astype(float)
     # The blades of grass show through the paint.
     blades = np.random.default_rng(5).random((CREST, CREST))
     blades = 0.5 * blades + 0.5 * np.roll(blades, 1, 0)
-    rgb = a[..., :3] * (0.8 + 0.22 * blades)[..., None]
+    rgb = a[..., :3] * (0.86 + 0.14 * blades)[..., None]
     green = np.array((86, 122, 40))
-    rgb = rgb * 0.84 + green * 0.16
-    solid = a[..., 3] > 90 + 70 * blades
+    rgb = rgb * 0.88 + green * 0.12
+    solid = a[..., 3] > 110 + 30 * blades
     rgb[~solid] = green
     return Image.fromarray(np.dstack([rgb, solid * 255.0]).clip(0, 255).astype(np.uint8))
 
@@ -254,7 +254,7 @@ def grass_crest():
 def textures(game):
     out = own_textures()
     out.update(crowd_textures(game))
-    out["crest"] = grass_crest()
+    out["crest"] = grass_crest(game.art)
     for name, (stadium, number) in {
         "grass": ("mario_stadium", 12), "plate": ("mario_stadium", 21), "base": ("mario_stadium", 22), "chalk": ("mario_stadium", 20),
         "clouds": ("yoshi_park", 1), "waves": ("mario_stadium", 127), "paving": ("peach_garden", 44),

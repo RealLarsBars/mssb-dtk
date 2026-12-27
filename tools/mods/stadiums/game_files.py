@@ -43,8 +43,10 @@ def decompress(data, size, length_bits, repeat_bits):
 
 
 class GameFiles:
-    def __init__(self, pieces):
-        """pieces: (path, start) of ZZZZ.dat with start 0, or of parts of it that begin at start."""
+    def __init__(self, pieces, art=None):
+        """pieces: (path, start) of ZZZZ.dat with start 0, or of parts of it that begin at start.
+        art: a folder with drawings that aren't in the game, for the parks that use some."""
+        self.art = art
         self.pieces, self.files = pieces, {}
         self.entries = {}
         for line in open(ASSETS):
