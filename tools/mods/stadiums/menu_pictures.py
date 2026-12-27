@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Puts the pictures of the new parks in the file with the game's menu pictures, for Stadium Select.
 
-    python tools/mods/stadiums/menu_pictures.py GLYPHS PANORAMA OUTPUT PINTHOUSE_VIEW PINTHOUSE_THUMBNAIL TOOLSHED_VIEW TOOLSHED_THUMBNAIL
+    python tools/mods/stadiums/menu_pictures.py GLYPHS PANORAMA OUTPUT PINTHOUSE_VIEW PINTHOUSE_THUMBNAIL TOOLSHED_VIEW TOOLSHED_THUMBNAIL MAGIC_VIEW MAGIC_THUMBNAIL
 
 The Pinthouse takes the place of the pictures for a locked stadium, as the mods unlock everything. The Toolshed takes that of
-two of the three views of Bowser's Castle, so the file and its memory don't grow. stadium_select_ui.c knows which texture
+two of the three views of Bowser's Castle and the Magic House that of two of Peach Garden, so the file and its memory don't grow. stadium_select_ui.c knows which texture
 is which. GLYPHS and PANORAMA are the two unpacked picture files that build_menu_font.py uses too. The others are pictures
 of the parks. PANORAMA is the game's own file, not an earlier result. The result holds game art: never commit it.
 
@@ -43,9 +43,11 @@ class Park(NamedTuple):
 
 LOCKED = (116, 117, 118, 119, 121)
 CASTLE_VIEWS = (32, 33)  # the second and the third
+GARDEN_VIEWS = (36, 41)
 COUNT = 122  # of the game's own textures; the ones after them are new
 PINTHOUSE = Park("Pianta Pinthouse", ["A beachside beer hall with", "two spinning coasters."], *LOCKED)
 TOOLSHED = Park("Hammer Bros. Toolshed", ["A hit into a brick arch", "pops out of another one."], 33, 122, 123, 32, 124, 12, 0.92)
+MAGIC_HOUSE = Park("Magikoopa Magic House", ["Pipes, a fireplace and a hat", "play with your hits."], 41, 125, 126, 36, 127, 12, 0.92)
 
 # The name on the view is in another font. Each picture with one, its letters, and the brightness that separates them.
 VIEW_NAMES = {4: ("PeachGarden", 120), 2: ("WarioPalace", 120), 1: ("BowserCastle", 210), 5: ("DonkeyKongJungle", 180)}
@@ -66,33 +68,33 @@ def replace(data, index, pixels):
     data[start : start + len(pixels)] = pixels
 
 
-def add_textures(data):
-    """Makes room for the small pictures of the Toolshed where the last view of Bowser's Castle was."""
+def add_textures(data, last):
+    """Makes room for the small pictures of a park where the last view of a stadium was."""
     start = struct.unpack_from(">I", data)[0]
     table = start + 4  # of records of 0x20
-    first, last = CASTLE_VIEWS
+    count = struct.unpack_from(">H", data, start)[0]
     space = struct.unpack_from(">I", data, table + 0x20 * last)[0]
     width, height = size(data, last)
     end = space + (width + 7) // 8 * ((height + 7) // 8) * 32
     new = [bytearray(data[table + 0x20 * index :][:0x20]) for index in (LOCKED[0], LOCKED[1], LOCKED[2], LOCKED[4])]
     grown = 0x20 * (len(new) - 1)  # one of them has the record of the view
-    data[table + 0x20 * COUNT + grown : start + space + grown] = data[table + 0x20 * COUNT : start + space]
+    data[table + 0x20 * count + grown : start + space + grown] = data[table + 0x20 * count : start + space]
     at = space + grown
 
-    for index in range(COUNT):
+    for index in range(count):
         record_at = table + 0x20 * index
         for field in (0, 4):  # the pixels and the colors
             (offset,) = struct.unpack_from(">I", data, record_at + field)
             if 0 < offset < space:
                 struct.pack_into(">I", data, record_at + field, offset + grown)
-    for index, row in zip((last, COUNT, COUNT + 1, COUNT + 2), new):
+    for index, row in zip((last, count, count + 1, count + 2), new):
         colors = struct.unpack_from(">I", row, 4)[0]
         struct.pack_into(">II", row, 0, at, colors + grown if 0 < colors < space else colors)
         data[table + 0x20 * index : table + 0x20 * index + 0x20] = row
         height, width = struct.unpack_from(">HH", row, 8)
         at += (width + 7) // 8 * ((height + 7) // 8) * 32
     assert at <= end
-    struct.pack_into(">H", data, start, COUNT + len(new) - 1)
+    struct.pack_into(">H", data, start, count + len(new) - 1)
 
 
 def put_picture(data, index, picture, frame=None):
@@ -169,10 +171,18 @@ def cut_view_letters(pictures):
         assert len(starts) == len(text), f"{text} fell into {len(starts)} parts"
         for c, start, end in zip(text, starts, ends):
             letters.setdefault(c, picture[:, max(start - 1, 0) : end + 1])
-    # Mario Stadium ends with the only m, and nothing has these three.
+    # Mario Stadium ends with the only m, and nothing has the ones after it.
     picture = pictures.get(0) * 255
     start = np.flatnonzero(np.diff((picture.max(0) > 150).astype(int)) == 1)[-1]
     letters["m"] = picture[:, start:]
+    edges = np.diff(np.r_[0, (picture.max(0) > 150).astype(int), 0])
+    first, end = np.flatnonzero(edges == 1)[0], np.flatnonzero(edges == -1)[0]
+    letters["M"] = picture[:, max(first - 1, 0) : end + 1]
+    # A p is a d upside down, with its bowl where that of an o is.
+    top = np.flatnonzero(letters["o"].max(1) > 120)[0]
+    turned = letters["d"][VIEW_NAME_TOP:VIEW_NAME_BOTTOM + 1][::-1, ::-1]
+    letters["p"] = np.zeros_like(letters["d"])
+    letters["p"][top:] = turned[: picture.shape[0] - top]
     for c, columns in {"H": ((0, 5, 0, 1), (5, 7, 0.38, 0.6), (7, 12, 0, 1)), "T": ((0, 12, 0, 0.2), (3, 9, 0, 1)), ".": ((0, 5, 0.75, 1),)}.items():
         letter = np.zeros((picture.shape[0], columns[-1][1] + 2 if c != "T" else 14))
         for left, right, top, bottom in columns:
@@ -212,7 +222,7 @@ def put_park(data, park, pictures, letters, view, thumbnail):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    names = ("glyphs", "panorama", "output", "pinthouse_view", "pinthouse_thumbnail", "toolshed_view", "toolshed_thumbnail")
+    names = ("glyphs", "panorama", "output", "pinthouse_view", "pinthouse_thumbnail", "toolshed_view", "toolshed_thumbnail", "magic_view", "magic_thumbnail")
     for name in names:
         parser.add_argument(name, type=Path)
     args = parser.parse_args()
@@ -220,9 +230,11 @@ def main():
     pictures = Pictures(args.panorama)
     letters = build_letters(Pictures(args.glyphs), pictures, False)
     data = bytearray(pictures.data)
-    add_textures(data)
+    add_textures(data, CASTLE_VIEWS[1])
+    add_textures(data, GARDEN_VIEWS[1])
     put_park(data, PINTHOUSE, pictures, letters, args.pinthouse_view, args.pinthouse_thumbnail)
     put_park(data, TOOLSHED, pictures, letters, args.toolshed_view, args.toolshed_thumbnail)
+    put_park(data, MAGIC_HOUSE, pictures, letters, args.magic_view, args.magic_thumbnail)
     assert len(data) == len(pictures.data)
     args.output.write_bytes(data)
     print(f"{args.output}: {len(data)} bytes")

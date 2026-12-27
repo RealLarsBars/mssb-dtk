@@ -51,10 +51,10 @@ static u8 lbl_2_data_2DC5C[40] = {
     2, 5, 4, 3, 8, 3, 4, 5, 2, 6, 0, 1, 8, 6, 7, 1, 2, 0, 7, 4,
     4, 3, 1, 2, 5, 1, 2, 4, 6, 8, 7, 6, 8, 5, 3, 3, 5, 7, 4, 6,
 };
-static E(u8, STADIUM_ID) stadiumCursorToStadiumID[8] = {
+static E(u8, STADIUM_ID) stadiumCursorToStadiumID[STADIUM_SELECT_CURSOR_COUNT] = {
     STADIUM_ID_MARIO_STADIUM, STADIUM_ID_PEACH_GARDEN, STADIUM_ID_WARIO_PALACE,
     STADIUM_ID_YOHSI_PARK, STADIUM_ID_DK_JUNGLE, STADIUM_ID_BOWSERS_CASTLE, STADIUM_PIANTA_PINTHOUSE,
-    STADIUM_HAMMER_TOOLSHED,
+    STADIUM_HAMMER_TOOLSHED, STADIUM_MAGIC_HOUSE,
 };
 // Rows of stadiumSelectLayout.
 enum {
@@ -63,7 +63,11 @@ enum {
     REC_STADIUM_CELL = 6,         // 6 + i: the grid cell of stadium i
 };
 
-#define CELL_PITCH 75.0f
+// Mod: the element has places for six cells. The nine are closer together, and each is moved from the place that it hangs on.
+#define PLACE_PITCH 75.0f
+#define CELL_PITCH 67.0f
+#define CELL_MOVE(cell, place) \
+    { CELL_PITCH * ((cell) - (STADIUM_SELECT_CURSOR_COUNT - 1) / 2.0f) - PLACE_PITCH * ((place) - 2.5f), 0.0f }
 
 static UIRecordDescriptor stadiumSelectLayout[] = {
     UI_DESC(31, UI_DESC_STOPPED, 20, UI_NO_PARENT, 6, 0),  // REC_STADIUM_PREVIEW_IN
@@ -71,15 +75,16 @@ static UIRecordDescriptor stadiumSelectLayout[] = {
     UI_DESC(33, UI_DESC_PLAYING, 7, UI_NO_PARENT, 6, 0),
     UI_DESC(35, UI_DESC_PLAYING, 7, UI_NO_PARENT, 6, 0),
     UI_DESC(38, UI_DESC_STOPPED, 7, UI_NO_PARENT, 6, 0),
-    { 0, 29, { -CELL_PITCH * NEW_PARK_COUNT / 2, 0.0f }, 0xFFFFFFFF, UI_DESC_PLAYING, 6, UI_NO_PARENT, 6, 0.0f, FALSE, 1, 0 },
-    { 0, 27, { 0.0f, 0.0f }, 0xFFFFFF00, UI_DESC_STOPPED, 5, 5, 6, 0.0f, FALSE, 1, 5 },  // REC_STADIUM_CELL
-    { 0, 27, { 0.0f, 0.0f }, 0xFFFFFF00, UI_DESC_STOPPED, 5, 5, 6, 0.0f, FALSE, 1, 4 },
-    { 0, 27, { 0.0f, 0.0f }, 0xFFFFFF00, UI_DESC_STOPPED, 5, 5, 6, 0.0f, FALSE, 1, 3 },
-    { 0, 27, { 0.0f, 0.0f }, 0xFFFFFF00, UI_DESC_STOPPED, 5, 5, 6, 0.0f, FALSE, 1, 2 },
-    { 0, 27, { 0.0f, 0.0f }, 0xFFFFFF00, UI_DESC_STOPPED, 5, 5, 6, 0.0f, FALSE, 1, 1 },
-    { 0, 27, { 0.0f, 0.0f }, 0xFFFFFF00, UI_DESC_STOPPED, 5, 5, 6, 0.0f, FALSE, 1, 0 },
-    { 0, 27, { CELL_PITCH, 0.0f }, 0xFFFFFF00, UI_DESC_STOPPED, 5, 5, 6, 0.0f, FALSE, 1, 0 },  // the new parks, next to it
-    { 0, 27, { 2.0f * CELL_PITCH, 0.0f }, 0xFFFFFF00, UI_DESC_STOPPED, 5, 5, 6, 0.0f, FALSE, 1, 0 },
+    { 0, 29, { 0.0f, 0.0f }, 0xFFFFFFFF, UI_DESC_PLAYING, 6, UI_NO_PARENT, 6, 0.0f, FALSE, 1, 0 },
+    { 0, 27, CELL_MOVE(0, 0), 0xFFFFFF00, UI_DESC_STOPPED, 5, 5, 6, 0.0f, FALSE, 1, 5 },  // REC_STADIUM_CELL
+    { 0, 27, CELL_MOVE(1, 1), 0xFFFFFF00, UI_DESC_STOPPED, 5, 5, 6, 0.0f, FALSE, 1, 4 },
+    { 0, 27, CELL_MOVE(2, 2), 0xFFFFFF00, UI_DESC_STOPPED, 5, 5, 6, 0.0f, FALSE, 1, 3 },
+    { 0, 27, CELL_MOVE(3, 3), 0xFFFFFF00, UI_DESC_STOPPED, 5, 5, 6, 0.0f, FALSE, 1, 2 },
+    { 0, 27, CELL_MOVE(4, 4), 0xFFFFFF00, UI_DESC_STOPPED, 5, 5, 6, 0.0f, FALSE, 1, 1 },
+    { 0, 27, CELL_MOVE(5, 5), 0xFFFFFF00, UI_DESC_STOPPED, 5, 5, 6, 0.0f, FALSE, 1, 0 },
+    { 0, 27, CELL_MOVE(6, 5), 0xFFFFFF00, UI_DESC_STOPPED, 5, 5, 6, 0.0f, FALSE, 1, 0 },  // the new parks, next to the last place
+    { 0, 27, CELL_MOVE(7, 5), 0xFFFFFF00, UI_DESC_STOPPED, 5, 5, 6, 0.0f, FALSE, 1, 0 },
+    { 0, 27, CELL_MOVE(8, 5), 0xFFFFFF00, UI_DESC_STOPPED, 5, 5, 6, 0.0f, FALSE, 1, 0 },
     { UI_DESC_END },
     UI_DESC(31, UI_DESC_PLAYING, 8, UI_NO_PARENT, 6, 0),
     UI_DESC(31, UI_DESC_PLAYING, 8, UI_NO_PARENT, 6, 0),
@@ -159,27 +164,40 @@ static inline BOOL isNewPark(s32 cursor) {
     return stadiumCursorToStadiumID[cursor] >= STADIUM_PIANTA_PINTHOUSE;
 }
 
-// Mod: the Pinthouse has the pictures of a locked stadium, as everything is unlocked. The Toolshed has those textures of the
-// other two views of Bowser's Castle, and three more. tools/mods/stadiums/menu_pictures.py puts them there.
-static u16 getToolshedPicture(u32 element) {
+// Mod: the Pinthouse has the pictures of a locked stadium, as everything is unlocked. The other two parks have the textures of
+// the second and the third view of a stadium, and three more. tools/mods/stadiums/menu_pictures.py puts them there.
+typedef struct _ParkPictures {
+    u16 view;
+    u16 thumbnail;
+    u16 title; // and then the text and the name on the view
+} ParkPictures;
+
+static const ParkPictures parkPictures[] = {
+    { 32, 33, 122 }, // Hammer Bros. Toolshed, from Bowser's Castle
+    { 36, 41, 125 }, // Magikoopa Magic House, from Peach Garden
+};
+
+static u16 getParkPicture(int park, u32 element) {
+    const ParkPictures* pictures = &parkPictures[park - STADIUM_HAMMER_TOOLSHED];
+
     switch (element) {
     case PICTURES_VIEW:
-        return 32;
+        return pictures->view;
     case PICTURES_THUMBNAIL:
-        return 33;
+        return pictures->thumbnail;
     case PICTURES_TITLE:
-        return 122;
+        return pictures->title;
     case PICTURES_TEXT:
-        return 123;
+        return pictures->title + 1;
     default:
-        return 124;
+        return pictures->title + 2;
     }
 }
 
 // Shows one of the pictures of the stadium that a cursor is on.
 static void showPicture(void* scene, s32 record, u32 part, u32 element, s32 cursor) {
-    if (stadiumCursorToStadiumID[cursor] == STADIUM_HAMMER_TOOLSHED) {
-        UI_RECORD((MenuScene*)scene, record)->textureOverride[part] = getToolshedPicture(element);
+    if (stadiumCursorToStadiumID[cursor] >= STADIUM_HAMMER_TOOLSHED) {
+        UI_RECORD((MenuScene*)scene, record)->textureOverride[part] = getParkPicture(stadiumCursorToStadiumID[cursor], element);
     } else if (isNewPark(cursor)) {
         overrideUIPartTexture(scene, record, part, element, element == PICTURES_VIEW ? STADIUM_ICON_LOCKED_PREVIEW : STADIUM_ICON_LOCKED_THUMB);
     } else {
@@ -396,7 +414,8 @@ void stadiumSelect_updateScene(void) {
         if (menuControlVariables->currentScreen != MENU_SCREEN_GAME_SETTINGS && cssWork.stadiumChosen == 0 && stadiumCursorShown == current &&
             stadiumCursorPrevious == -1) {
             // These have one view.
-            if (isNewPark(current) || stadiumCursorToStadiumID[current] == STADIUM_ID_BOWSERS_CASTLE) {
+            if (isNewPark(current) || stadiumCursorToStadiumID[current] == STADIUM_ID_BOWSERS_CASTLE ||
+                stadiumCursorToStadiumID[current] == STADIUM_ID_PEACH_GARDEN) {
                 showPicture(scene, REC_STADIUM_PREVIEW_IN, 1, PICTURES_VIEW, current);
                 showPicture(scene, REC_STADIUM_PREVIEW_OUT, 1, PICTURES_VIEW, current);
                 return;
