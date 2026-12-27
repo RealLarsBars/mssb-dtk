@@ -880,23 +880,54 @@ def brassy(img, size):
 
 
 def build_moving(b):
-    """The lamp over the arch where the ball comes out, and the rafts in the bay."""
+    """The lamp over the arch where the ball comes out."""
     b.part("arch_lamp", origin=(0, 0, 0), copies=[(0, HIDDEN, 0)] * 2)
     b.lathe("lamp", (0, 0.3, 0), [(0.36, 0), (0.34, 0.35), (0, 0.6)], 8, axis=(0, -1, 0), color=(420, 400, 300), lit=False)
     f = 2.3
     b.quad("glow", (f, -f, -0.5), (-f, -f, -0.5), (-f, f, -0.5), (f, f, -0.5), lit=False, wrap=(0, 0), normal=(0, 0, -1), both_sides=True)
-    b.part("raft", origin=(0, 0, 0), copies=[(79.0, WATER - 0.3, 84.0), (69.0, WATER - 0.3, 106.0), (90.0, WATER - 0.3, 100.0), (78.0, WATER - 0.3, 124.0)])
-    for k in range(5):
-        r = 0.85 + 0.1 * (k % 2)
-        start = (-1.7 * 2 + 1.7 * k, 0.45, 3.6)
-        b.lathe("bark", start, [(r, 0), (r, 7.2)], 8, (2, 3), axis=(0, 0, -1), color=WARM)
-        b.disc("log_end", (start[0], 0.45, -3.62), r, (0, 0, -1), 8)
-        b.disc("log_end", (start[0], 0.45, 3.62), r, (0, 0, 1), 8)
-    for z in (-2.0, 2.0):
-        b.beam("dark_wood", (-4.3, 1.4, z), (4.3, 1.4, z), 0.22)
-    b.lathe("post", (0, 1.0, 0.6), [(0.16, 0), (0.13, 6.4)], 6)
-    for back in (-1, 1):
-        b.triangle("leather", ((0, 7.2, 0.6), (0, 4.9, 0.6), (3.6, 6.05, 0.6)), ((0, 0), (0, 1), (1, 0.5)), (WARM,) * 3, normal=(0, 0, back))
+
+
+# The Magikoopas in the bay, as in src/game/mods/toolshed.c: who sits where. They look toward x, so that the game can roll their
+# paddles, and wait for balls that fall into the water, like the boats at the real park.
+KAYAKS = {"blue": [(76.0, 92.0), (80.0, 74.0)], "red": [(67.0, 104.0)], "green": [(90.0, 88.0)], "yellow": [(79.0, 110.0)]}
+KAYAK_HULLS = {"blue": (226, 112, 52), "red": (240, 196, 84), "green": (214, 92, 70), "yellow": (92, 160, 156)}
+KAYAK_SIZE, KAYAK_SINK = 2.1, 0.3
+PADDLE_AHEAD, PADDLE_HEIGHT = 1.25, 1.55
+KOOPA_ARMS = {17: turn_to((1, 0, 0), (0.55, 0.55, -0.75)), 23: turn_to((-1, 0, 0), (-0.55, 0.55, -0.75))}
+KOOPA_WAIST, KOOPA_TRIANGLES = 0.42, 420
+
+
+def build_kayaks(b, koopa):
+    points, normals, _ = koopa.pose(KOOPA_ARMS)
+    # What is under the waist sits in the boat.
+    koopa.triangles = [t for t in koopa.triangles if -points[t[1], 1].mean() > KOOPA_WAIST]
+    glasses = [t for t in koopa.triangles if t[0][0] == GLASSES]  # these would fall apart
+    koopa.triangles = [t for t in koopa.triangles if t[0][0] != GLASSES]
+    koopa.simplify(KOOPA_TRIANGLES)
+    koopa.triangles += glasses
+    forward = np.array(((0, 0, -1), (0, -1, 0), (1, 0, 0)), float)  # from y down and toward -z
+    places, normals = points @ forward.T, normals @ forward.T
+    copies = {name: [(x, WATER, z) for x, z in spots] for name, spots in KAYAKS.items()}
+    numbers = sorted({t[0][0] for t in koopa.triangles})
+    for name in KAYAKS:
+        if name != "blue":
+            b.part(f"kayak_{name}", origin=(0, 0, 0), copies=copies[name], like="kayak_blue",
+                   swap={"hull_blue": f"hull_{name}", **{f"koopa{t}": f"koopa{t}_{name}" for t in numbers if t in ROBES}})
+            continue
+        b.part("kayak_blue", origin=(0, 0, 0), copies=copies[name])
+        for (texture, wrap_s, wrap_t), corners, uvs in koopa.triangles:
+            at = [(places[k] - (0, KOOPA_WAIST, 0)) * KAYAK_SIZE + (0, 0.6, 0) for k in corners]
+            colors = [np.full(3, 236.0) * np.minimum(1.12, b.light(normals[k])) for k in corners]
+            b.triangle(f"koopa{texture}", at, uvs, colors, (wrap_s, wrap_t), np.cross(at[1] - at[0], at[2] - at[0]))
+        b.lathe("hull_blue", (-4.6, 0.1 - KAYAK_SINK, 0), [(0, 0), (0.42, 0.9), (0.86, 2.6), (1.02, 4.6), (0.86, 6.6), (0.42, 8.3), (0, 9.2)], 8, axis=(1, 0, 0))
+        b.lathe("dark_wood", (0, 0.62, 0), [(1.02, 0), (1.12, 0.24), (0.84, 0.3)], 10, color=(150, 120, 104))
+    b.part("paddle", origin=(0, 0, 0), copies=[(x + PADDLE_AHEAD, PADDLE_HEIGHT, z) for spots in copies.values() for x, _, z in spots])
+    b.beam("post", (0, 0, -2.7), (0, 0, 2.7), 0.15)
+    for side in (-1, 1):
+        b.box("hull_yellow", (0, -0.34, side * 3.1), (0.12, 0.68, 1.3), tile=2, color=(255, 246, 226))
+
+
+ROBES, GLASSES = (3, 9, 12), 5  # textures: those with the color of the robe, and the glasses
 
 
 def build_surroundings(b, shadows):
@@ -1157,7 +1188,7 @@ def build_collision():
 
 
 FORMATS = {name: (CI8, False) for name in ("scoreboard", "crowd0", "crowd1", "crowd2", "fans", "saw_edge", "glow", "bulb", "grass_edge", "chalk",
-                                           "plate", "pennant", "flame", "jet")}
+                                           "plate", "flame", "jet")}
 MIPMAPS = ("grass", "sawdust", "tread_plate", "dark_wood", "paving", "bricks", "lumber", "shed_wall", "siding", "shingles", "roof_iron", "waves", "bench", "seat", "foundry", "plates", "ruler", "crest")
 
 # The pictures that the game changes come first in the file, as in src/game/mods/toolshed.c.
@@ -1204,6 +1235,9 @@ def build(game):
     build_bros(b, bro)
     build_grandpa(b, bro)
     build_moving(b)
+    koopa = Bro(game.file("magikoopa_blue/model_lod"))
+    koopa_textures = {t[0][0] for t in koopa.triangles}
+    build_kayaks(b, koopa)
     lay_ground(b.parts)
     images = textures(game)
     for number in {t[0][0] for t in bro.triangles}:
@@ -1211,6 +1245,12 @@ def build(game):
         images[f"grandpa{number}"] = brassy(images[f"bro{number}"], 128 if number == 14 else 32)
         images[f"bro{number}_red"] = game("fire_bro/model_lod", number)
         images[f"bro{number}_blue"] = game("boomerang_bro/model_lod", number)
+    for number in koopa_textures:
+        images[f"koopa{number}"] = game("magikoopa_blue/model_lod", number)
+        for name in KAYAKS if number in ROBES else ():
+            images[f"koopa{number}" + (f"_{name}" if name != "blue" else "")] = game(f"magikoopa_{name}/model_lod", number).resize((32, 32), Image.BOX)
+    for name, color in KAYAK_HULLS.items():
+        images[f"hull_{name}"] = Image.new("RGBA", (8, 8), (*color, 255))
     for name, amounts in SOFT.items():
         images[name] = soften(images[name], *amounts)
     clouds = np.asarray(images["clouds"].convert("RGBA")).astype(float)

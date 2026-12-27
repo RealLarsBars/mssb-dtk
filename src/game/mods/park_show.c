@@ -194,6 +194,10 @@ f32 parkShow_getAirFactor(void) {
 }
 
 #if PARK_TEST
+BOOL parkShow_isTestHit(void) {
+    return (g_Controls[g_GameLogic.teamPort[g_GameLogic.teamBatting]].buttonInput & INPUT_TRIGGER_Z) != 0;
+}
+
 void parkShow_aimTestHit(f32 x, f32 y, f32 z, int frames) {
     f32 air = parkShow_getAirFactor();
     f32 kept = 1.0f;
@@ -202,7 +206,7 @@ void parkShow_aimTestHit(f32 x, f32 y, f32 z, int frames) {
     f32 fall = 0.0f;
     int i;
 
-    if (!(g_Controls[g_GameLogic.teamPort[g_GameLogic.teamBatting]].buttonInput & INPUT_TRIGGER_Z)) {
+    if (!parkShow_isTestHit()) {
         return;
     }
     for (i = 0; i < frames; i++) {
