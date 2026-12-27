@@ -53,7 +53,7 @@ typedef enum _ROWDY_STATE {
 } ROWDY_STATE;
 
 static const VecXZ rowdyFront[ROWDY_CORNERS] = {
-    { 56.2f, 89.4f },
+    { 54.5f, 90.5f }, // 2 m in, so that no throw goes through the seats around the foul pole
     { 36.8f, 102.3f },
     { 22.8f, 114.0f },
 };

@@ -41,12 +41,24 @@ FOUL = FOUL_LEFT + [(-x, z) for x, z in reversed(FOUL_LEFT[1:])] + [RIGHT_POLE]
 FENCE = [LEFT_POLE, MONSTER_END, CENTER, TRIANGLE, BULLPEN, RIGHT_CENTER, RIGHT, RIGHT_POLE]
 FIELD = Polygon(FOUL + FENCE[-2:0:-1])
 
+CORNER_ROWS = 7  # of the seats around the foul poles
+CORNER_SLANT = 0.72  # how much further each meter of rows reaches, beside the path of the rowdy seats' throws
+MUG = (-7.0, 122.0)
+PIANTA = (-32.0, 116.0)
+
 BASE = 19.4  # x and z of first base
 COASTER = (-2.0, 74.0)
 COASTER_RADIUS = 9.0
 
 FOAM = (330, 318, 290)  # over 255, so that foam stays bright in the shade
 WOOD, AMBER, PLASTER = (255, 226, 190), (255, 214, 160), (318, 298, 262)
+
+
+def corner_paths():
+    """The seats that go on from the stands beside the bases, around the foul poles: (right field, left field).
+    The right ones follow the wall like at Fenway, up to where the rowdy seats' throws to first base pass."""
+    end = tuple(np.array(RIGHT) * 0.45 + np.array(RIGHT_CENTER) * 0.55)
+    return [FOUL[-2], RIGHT_POLE, RIGHT, end], [LEFT_POLE, FOUL[1]]
 
 
 def crowd_textures(game):
@@ -100,8 +112,7 @@ def textures(game):
         "grass": ("mario_stadium", 12), "dirt": ("mario_stadium", 11), "sand": ("mario_stadium", 115),
         "chalk": ("mario_stadium", 20), "plate": ("mario_stadium", 21), "base": ("mario_stadium", 22),
         "clouds": ("yoshi_park", 1), "sea": ("mario_stadium", 116),
-        "waves": ("mario_stadium", 127), "hills": ("mario_stadium", 130), "island": ("mario_stadium", 131),
-        "palm_leaf": ("mario_stadium", 70), "palm_trunk": ("mario_stadium", 71),
+        "waves": ("mario_stadium", 127), "palm_leaf": ("mario_stadium", 70), "palm_trunk": ("mario_stadium", 71),
         "paving": ("peach_garden", 44),
     }.items():
         out[name] = game(stadium, number)
@@ -190,6 +201,20 @@ def build_field(b, shadows):
         b.box("base", (x, 0, z), (0.55, 0.14, 0.55), math.pi / 4, tile=0.55)
 
 
+def ball(b, tex, center, radius, stretch=1.0, sides=8, rings=4, axis=(0, 1, 0), color=(255, 255, 255), uv=(1, 1)):
+    """A ball, or an egg along the axis."""
+    profile = [(radius * math.sin(math.pi * i / rings), -radius * stretch * math.cos(math.pi * i / rings)) for i in range(rings + 1)]
+    b.lathe(tex, center, profile, sides, uv, color, axis)
+
+
+def foam_puffs(b, path, y, size, step):
+    rng = random.Random(len(path))
+    for p in resample(path, step):
+        r = size * rng.uniform(0.75, 1.3)
+        profile = [(r, 0), (r * 0.8, r * 0.55), (0, r * 0.85)]
+        b.lathe("foam", (p[0], y, p[1]), profile, 8, (1, 0.5), FOAM)
+
+
 def barrel_fence(b, path, top):
     """Barrel staves with a head of foam that runs over the edge."""
     b.strip("barrel_wall", path, 0, top, top * 2, dark=(0.72, 1.05), color=(255, 240, 220))
@@ -199,6 +224,7 @@ def barrel_fence(b, path, top):
     for (o0, y0), (o1, y1) in zip(ring, ring[1:]):
         b.band("foam", offset(path, o0), offset(path, o1), top + y0, top + y1, 3.0, FOAM, both_sides=y1 - y0 > 0.2)
     b.strip("dark_wood", offset(path, 0.9)[::-1], 0, top, 4)
+    foam_puffs(b, offset(path, 0.4), top + 0.25, 0.75, 3.4)
 
 
 def build_walls(b):
@@ -211,6 +237,7 @@ def build_walls(b):
     for (o0, y0), (o1, y1) in zip(ring, ring[1:]):
         b.band("foam", offset(monster, o0), offset(monster, o1), MONSTER_TOP + y0, MONSTER_TOP + y1, 3.0, FOAM, both_sides=y1 - y0 > 0.2)
     b.strip("dark_wood", offset(monster, 5.5)[::-1], 0, MONSTER_TOP + 0.6, 4)
+    foam_puffs(b, offset(monster, 0.35), MONSTER_TOP + 0.35, 0.95, 4.2)
     b.band("bench", offset(monster, 0.6), offset(monster, 5.5), MONSTER_TOP + 0.7, MONSTER_TOP + 0.7, 4.0)
     # The ends of the Monster.
     for end, back in ((MONSTER_END, offset(monster, 5.5)[0]), (LEFT_POLE, offset(monster, 5.5)[1])):
@@ -226,8 +253,8 @@ def build_walls(b):
     def board(tex, middle, y, width, height, out=0.12):
         c = az + along * middle
         b.card(tex, (c[0] + facing[0] * out, y, c[1] + facing[1] * out), width, height, facing, color=(255, 255, 255))
-    board("scoreboard", 17.0, 1.0, 22.0, 5.5)
-    board("beer_menu", 36.5, 1.0, 9.0, 9.0)
+    board("scoreboard", 16.2, 1.6, 26.0, 6.5)
+    board("beer_menu", 37.0, 0.7, 9.6, 9.6)
     # The ladder that Fenway has on its wall.
     for o in (-0.35, 0.35):
         c = az + along * (30.2 + o)
@@ -250,26 +277,34 @@ def build_walls(b):
     b.band("brass", FOUL, offset(FOUL, 0.35), FOUL_TOP, FOUL_TOP, 2.0)
 
 
-def stand(b, path, rows, low, rise, run, setback, crowd_height, seed, extra_dark=1.0):
+def slanted(path, distance, slant):
+    """offset(), with the far end moved on by slant meters for each meter back."""
+    out = offset(path, distance)
+    way = np.subtract(path[-1], path[-2])
+    out[-1] = tuple(np.array(out[-1]) + way / np.linalg.norm(way) * slant * distance)
+    return out
+
+
+def stand(b, path, rows, low, rise, run, setback, crowd_height, seed, extra_dark=1.0, slant=0.0):
     """Rows of long beer hall benches with a crowd. Returns the path and height of the top row's back."""
     rng = random.Random(seed)
     y, d = low, setback
     for row in range(rows):
-        front, back = offset(path, d), offset(path, d + run)
+        front, back = slanted(path, d, slant), slanted(path, d + run, slant)
         level = extra_dark * (0.86 + 0.14 * row / max(1, rows - 1))
         tint = tuple(int(v * level) for v in WOOD)
         b.strip("bench", front, y - rise, y, 4.0, color=tint, dark=(0.6, 0.95))
         b.band("bench", front, back, y, y, 4.0, tint)
         bright = int(250 * level)
         # Each stretch of a row gets another picture, so that no pattern shows.
-        seats = resample(offset(path, d + run * 0.55), crowd_height * 4)
+        seats = resample(slanted(path, d + run * 0.55, slant), crowd_height * 4)
         for p, q in zip(seats, seats[1:]):
             tile = math.dist(p, q)
             b.strip(f"crowd{rng.randrange(3)}", [p, q], y - 0.05, y + crowd_height, tile, color=(bright,) * 3, lit=False,
                     start=rng.random(), wrap=(1, 0), dark=(0.8, 1.0))
         y += rise
         d += run
-    return offset(path, d), y - rise
+    return slanted(path, d, slant), y - rise
 
 
 def build_stands(b):
@@ -289,7 +324,7 @@ def build_stands(b):
     roof = y + 3.0
     b.band("thatch", eave, ridge, roof, roof + 4.6, 5.0, (255, 246, 224))
     b.band("dark_wood", offset(foul, 5.65), ridge, roof - 0.35, roof + 4.2, 4, color=(120, 104, 92), lit=False, under=True)
-    b.strip("thatch", eave, roof - 0.8, roof + 0.02, 5.0, uv_v=(0, 0.25), dark=(0.7, 1))
+    b.strip("awning", offset(foul, 5.5), roof - 1.9, roof + 0.1, 4.0, wrap=(1, 0), lit=False)
     b.strip("timber", ridge[::-1], 0, roof + 4.6, 14, uv_v=(0, 1.6))
     b.band("thatch", ridge, offset(foul, 22), roof + 4.6, roof + 1, 5.0, (240, 226, 200))
     for p in resample(offset(foul, 6.6), 11):
@@ -305,6 +340,24 @@ def build_stands(b):
         shift = [offset(foul, 7.2)[i], back[i]]
         b.strip("timber", (shift[1], shift[0]) if facing > 0 else shift, deck, hi, 9.0, dark=(0.9, 1), color=PLASTER, both_sides=True)
 
+    # The lower rows go on around both foul poles.
+    for path, seed in zip(corner_paths(), (11, 12)):
+        b.strip("bench", path, FOUL_TOP - 0.4, 2.2, 4.0)
+        top, y = stand(b, path, CORNER_ROWS, 2.2, 0.95, 1.5, 0.6, 2.3, seed, slant=CORNER_SLANT if seed == 11 else 0)
+        b.strip("barrel_wall", top, y, y + 2.6, 5.2, dark=(0.8, 1.05))
+        b.strip("dark_wood", offset(top, 0.8)[::-1], 0, y + 2.6, 4)
+        b.band("foam", top, offset(top, 0.8), y + 2.6, y + 2.6, 3, FOAM)
+        foam_puffs(b, offset(top, 0.4), y + 2.5, 0.8, 3.6)
+        b.strip("bunting", offset(top, -0.12), y + 0.9, y + 2.6, 6.8, wrap=(1, 0), lit=False)
+        ends = (path[-1], top[-1]) if seed == 11 else (top[0], path[0])
+        b.strip("bench", ends if seed == 12 else ends[::-1], 0, (y + 2.6, 2.6), 5.0, both_sides=True)
+        # Giant tap handles stand along the back.
+        spots = resample(offset(top, 0.6), 12)[1:-1]
+        for i, p in enumerate(spots):
+            color = ("red", "yellow", "green", "blue")[i % 4]
+            b.lathe("brass", (p[0], y + 2.4, p[1]), [(1.0, 0), (1.0, 0.7), (0.55, 1.1), (0.55, 2.0)], 10)
+            b.lathe(color, (p[0], y + 4.2, p[1]), [(0.5, 0), (0.9, 0.7), (1.15, 2.6), (1.0, 3.6), (0, 4.2)], 10)
+
     # The rowdy seats behind the bullpens, with bigger Piantas.
     b.part("bleachers")
     path = rowdy_path()
@@ -317,17 +370,16 @@ def build_stands(b):
         front, back = path[i], top[i]
         ends = (front, back) if i == 0 else (back, front)
         b.strip("dark_wood", ends, 0, (3.4, y + 1.6) if i == 0 else (y + 1.6, 3.4), 4.0)
-    # Two posts with the sign between them, over the last row.
+    # The sign over the last row, between two warp pipes.
     left, right = np.array(top[2]), np.array(top[0])
     middle = np.array(top[1])
     f = -middle / np.linalg.norm(middle)
     side = np.array((-f[1], f[0]))
-    for s in (-1, 1):
-        p = middle + side * s * 11 + f * 0.4 * -1
-        b.box("dark_wood", (p[0], 0, p[1]), (0.9, y + 11.5, 0.9), math.atan2(f[0], f[1]), tile=3, color=(255, 230, 205))
-        b.lathe("foam", (p[0], y + 11.3, p[1]), [(0.2, 0), (0.9, 0.3), (0.8, 1.0), (0, 1.3)], 8, color=FOAM)
-    b.card("sign", (middle[0] + f[0] * 0.3, y + 4.4, middle[1] + f[1] * 0.3), 22.0, 5.5, f)
-    b.card("dark_wood", (middle[0] - f[0] * 0.1, y + 4.4, middle[1] - f[1] * 0.1), 22.0, 5.5, -f, (0, 0, 5, 1), wrap=(1, 1))
+    for k in (-1, 1):
+        p = middle + side * k * 14.5 - f * 1.5
+        b.lathe("pipe", (p[0], 0, p[1]), [(1.7, 0), (1.7, y + 6.0)], 14, (2, 1))
+        b.lathe("pipe", (p[0], y + 6.0, p[1]), [(1.7, 0), (2.2, 0), (2.2, 2.2), (1.6, 2.2)], 14, (2, 1), cap="dark_wood", cap_color=(20, 60, 20))
+    b.card("sign", (middle[0] + f[0] * 0.3, y + 1.6, middle[1] + f[1] * 0.3), 25.0, 12.5, f)
     return [(p[0], y + 7, p[1]) for p in (left, right)], y
 
 
@@ -376,39 +428,95 @@ def keg(b, center, axis, radius=1.0, length=2.6, cap=True):
         b.disc("keg_head", start + axis * length, radius * 0.86, axis, 14)
 
 
-def pint(b, x, z, base, top, height, fill=0.84, head=0.09):
-    """A tapered glass of beer: the beer, its foam, then the clear rim."""
-    def r(t):
-        return base + (top - base) * t
-    b.lathe("beer", (x, 0.4, z), [(r(0.0) * 0.97, 0), (r(fill) * 0.97, height * fill)], 20, (2, 1), lit=False, color=(250, 244, 236))
-    b.lathe("steel", (x, 0, z), [(r(0) * 1.06, 0), (r(0) * 1.06, 0.5), (r(0) * 0.98, 0.9)], 20, (3, 0.5))
-    f, t = height * fill, fill + head
-    b.lathe("foam", (x, 0.4, z), [(r(fill) * 0.975, f), (r(t) * 1.0, height * t), (r(t) * 0.8, height * t + base * 0.55), (r(t) * 0.3, height * t + base * 0.8), (0, height * t + base * 0.8)], 20, (5, 2), color=FOAM)
-    b.lathe("glass", (x, 0.4, z), [(r(t), height * t), (r(1) * 1.02, height)], 20, (2, 1), lit=False)
+def big_mug(b, x, z):
+    """A mug with a face and too much foam."""
+    r, h = 5.6, 17.0
+    b.lathe("beer", (x, 0.6, z), [(r * 0.94, 0), (r * 0.98, h * 0.3), (r, h)], 20, (2, 1), lit=False, color=(255, 250, 242))
+    for y in (0.0, 1.4, h - 1.6):
+        b.lathe("brass", (x, y, z), [(r, 0), (r + 0.55, 0.2), (r + 0.55, 1.3), (r, 1.5)], 20, (4, 0.6))
+    # The handle, a ring of short pipes.
+    turns = [math.radians(-100 + 20 * k) for k in range(11)]
+    points = [np.array((x - r + 0.4 - 4.6 * max(0, math.cos(t)), h * 0.52 + 5.0 * math.sin(t), z)) for t in turns]
+    for p, q in zip(points, points[1:]):
+        if np.linalg.norm(q - p) > 0.1:
+            b.lathe("brass", p, [(1.05, 0), (1.05, np.linalg.norm(q - p) * 1.08)], 10, axis=q - p)
+    # The foam: a cushion with fat puffs, some of them running down the side.
+    b.lathe("foam", (x, h - 0.2, z), [(r * 1.02, 0), (r * 1.2, 1.4), (r * 1.05, 3.2), (r * 0.6, 4.6), (0, 5.0)], 18, (4, 2), color=FOAM)
+    rng = random.Random(3)
+    for k in range(11):
+        t = 2 * math.pi * k / 11
+        size = rng.uniform(1.9, 2.7)
+        ball(b, "foam", (x + r * math.sin(t), h + rng.uniform(0.6, 1.4), z + r * math.cos(t)), size, color=FOAM, sides=10, rings=5)
+    for t, low in ((2.45, 3.2), (3.75, 5.0), (4.3, 2.4)):
+        ball(b, "foam", (x + (r - 0.2) * math.sin(t), h - low / 2, z + (r - 0.2) * math.cos(t)), 1.1, low / 1.5, color=FOAM, sides=8, rings=5)
+    f = np.array((-x, -z)) / math.hypot(x, z)
+    b.card("mug_face", (x + f[0] * (r + 0.35), 5.0, z + f[1] * (r + 0.35)), 8.0, 8.0, f)
+
+
+def big_pianta(b, x, z):
+    """A Pianta as tall as the tap, who cheers for home runs with a mug in one hand."""
+    f = np.array((-x, 0, -z)) / math.hypot(x, z)  # toward home plate
+    side = np.array((-f[2], 0, f[0]))  # to the right for who looks at it
+    base = np.array((x, 0.0, z))
+    up = np.array((0, 1.0, 0))
+    body = [(4.6, 0), (7.0, 3.0), (7.8, 6.5), (7.2, 10.0), (6.0, 12.2), (5.7, 14.0), (6.0, 16.5), (5.9, 19.0), (4.9, 21.6), (2.8, 23.4), (0, 24.0)]
+    b.lathe("skin", base, body, 20, (3, 3))
+    b.lathe("skirt", base, [(9.6, 0.6), (8.8, 4.0), (7.8, 8.0), (7.4, 8.4)], 20, (3, 1), lit=True)
+    b.lathe("cap_yellow", base, [(7.6, 7.9), (8.1, 8.3), (8.0, 9.1), (7.2, 9.5)], 20, (6, 0.3))
+    ball(b, "nose", base + f * 7.0 + up * 16.6, 2.3, 1.25, 14, 7, axis=f)
+    b.card("pianta_face", (*(base + f * 6.4 + up * 11.6),), 10.4, 10.4, (f[0], f[2]))
+    for s in (-1, 1):
+        shoulder = base + side * s * 6.2 + up * 11.4
+        hand = base + side * s * (12.6 if s > 0 else 10.4) + up * (18.5 if s > 0 else 5.4) + f * 1.5
+        elbow = base + side * s * 11.4 + up * 10.4 + f * 0.8
+        for p, q, r0, r1 in ((shoulder, elbow, 2.0, 1.7), (elbow, hand, 1.7, 1.5)):
+            b.lathe("skin", p, [(r0, 0), (r1, np.linalg.norm(q - p))], 10, axis=q - p)
+        ball(b, "skin", shoulder, 2.1, sides=10, rings=5)
+        ball(b, "skin", elbow, 1.75, sides=10, rings=5)
+        ball(b, "skin", hand, 2.3, sides=10, rings=5)
+        if s > 0:
+            mug = hand + f * 1.4 + up * -0.6
+            b.lathe("beer", mug, [(1.9, 0), (2.1, 4.6)], 14, (1, 1), lit=False)
+            b.lathe("brass", mug, [(2.0, -0.2), (2.25, 0), (2.25, 0.6), (2.0, 0.8)], 14, (3, 0.5))
+            b.lathe("foam", mug + up * 4.4, [(2.2, 0), (2.7, 0.8), (2.2, 1.8), (0, 2.5)], 12, (2, 1), color=FOAM)
+    # The palm that grows on every Pianta's head.
+    b.lathe("palm_trunk", base + up * 23.0, [(1.1, 0), (0.8, 2.6)], 8, (2, 1))
+    head = base + up * 25.4
+    for k in range(9):
+        t = 2 * math.pi * k / 9
+        out = np.array((math.cos(t), 0, math.sin(t)))
+        across = np.array((-math.sin(t), 0, math.cos(t))) * 2.3
+        spine = [head + out * 8.5 * d + up * (3.2 * math.sin(d * 2.6) - 4.4 * d * d) for d in (0, 0.35, 0.7, 1.0)]
+        for i, (p, q) in enumerate(zip(spine, spine[1:])):
+            v0, v1 = 1 - (0, 0.35, 0.7, 1.0)[i], 1 - (0, 0.35, 0.7, 1.0)[i + 1]
+            level = (0.85, 1.0, 1.1)[i]
+            b.quad("palm_leaf", p - across, p + across, q + across, q - across, (0, v1, 1, v0), tuple(int(v * level) for v in (245, 255, 200)),
+                   wrap=(0, 0), normal=(0, 0.92, -0.38), both_sides=True)
 
 
 def build_landmarks(b, sign_ends, sign_y):
     b.part("landmarks")
-    # The giant tap that fills a pint behind center field.
-    x, z = -9.0, 121.0
-    pint(b, x, z, 4.0, 5.6, 21.0)
-    px = x + 11.5
-    b.lathe("brass", (px, 0, z), [(2.6, 0), (2.6, 1.0), (1.5, 1.8), (1.25, 28.0), (1.25, 28.0)], 16, (1, 1), cap="brass")
-    b.lathe("brass", (px, 27.0, z), [(1.9, 0), (2.1, 0.9), (1.9, 1.8), (1.9, 3.4), (0.8, 4.0)], 16)
-    b.lathe("brass", (px, 28.6, z), [(1.15, 0), (1.15, 9.4)], 14, axis=(-1, 0, 0))
-    b.lathe("brass", (px - 9.6, 29.8, z), [(1.35, 0), (1.35, 2.4), (0.85, 3.9), (0.7, 5.4)], 14, axis=(-0.12, -1, 0))
-    b.lathe("red", (px, 31.0, z), [(0.6, 0), (0.75, 1.0), (1.5, 6.0), (1.7, 8.0), (1.2, 9.0), (0, 9.3)], 14, color=(255, 255, 255))
-    b.lathe("brass", (px, 30.6, z), [(0.95, 0), (0.95, 0.8), (0.55, 1.1)], 12)
-    b.disc("keg_head", (px, 36.6, z - 1.72), 1.15, (0, 0.05, -1), 14)
+    # The giant tap that fills a mug behind center field.
+    x, z = MUG
+    big_mug(b, x, z)
+    px = x + 12.5
+    b.lathe("brass", (px, 0, z), [(3.0, 0), (3.0, 1.2), (1.9, 2.2), (1.7, 28.0), (1.7, 28.0)], 16, (1, 1), cap="brass")
+    b.lathe("brass", (px, 27.0, z), [(2.3, 0), (2.6, 1.0), (2.6, 2.6), (2.0, 3.6), (1.0, 4.4)], 16)
+    b.lathe("brass", (px, 28.6, z), [(1.5, 0), (1.5, 10.0)], 14, axis=(-1, 0, 0))
+    ball(b, "brass", (px - 10.2, 28.6, z), 1.9, sides=12, rings=6)
+    b.lathe("brass", (px - 10.2, 28.2, z), [(1.5, 0), (1.5, 2.2), (1.15, 3.4), (1.3, 4.0)], 14, axis=(0, -1, 0))
+    b.lathe("red", (px, 31.0, z), [(0.8, 0), (1.0, 1.0), (2.0, 5.0), (2.3, 7.6), (1.7, 9.2), (0, 9.8)], 14)
+    b.lathe("brass", (px, 30.6, z), [(1.3, 0), (1.3, 0.9), (0.8, 1.3)], 12)
+    b.disc("keg_head", (px, 37.4, z - 2.36), 1.7, (0, 0.05, -1), 14)
     # The beer it pours.
-    b.lathe("beer", (px - 10.25, 24.6, z), [(0.42, 0), (0.55, 5.6)], 8, (0.5, 1.5), axis=(0.03, -1, 0), lit=False)
+    b.lathe("beer", (px - 10.2, 24.4, z), [(0.6, 0), (0.75, 4.0)], 8, (0.5, 1.5), axis=(0, -1, 0), lit=False)
+    big_pianta(b, *PIANTA)
 
-    # The right field foul pole is a pint glass, the left one is brass with a foam cap.
-    pint(b, RIGHT_POLE[0] + 1.1, RIGHT_POLE[1] + 0.6, 0.85, 1.35, 9.0)
-    b.lathe("brass", (RIGHT_POLE[0] + 0.1, 0, RIGHT_POLE[1] + 0.1), [(0.16, 0), (0.16, 19)], 8, color=(400, 380, 160))
-    b.lathe("brass", (LEFT_POLE[0] - 0.1, 0, LEFT_POLE[1] + 0.1), [(0.2, 0), (0.2, 24)], 8, color=(400, 380, 160))
-    for p, y in ((RIGHT_POLE, 19), (LEFT_POLE, 24)):
-        b.lathe("foam", (p[0], y - 0.2, p[1]), [(0.2, 0), (0.6, 0.3), (0.55, 0.8), (0, 1.1)], 8, color=FOAM)
+    # The foul poles are brass with a head of foam.
+    for (x, z), low, height in ((RIGHT_POLE, 0, 19), (LEFT_POLE, 0, 24)):
+        k = 0.1 if x > 0 else -0.1
+        b.lathe("brass", (x + k, low, z + 0.1), [(0.26, 0), (0.26, height)], 8, color=(400, 380, 160))
+        b.lathe("foam", (x, height - 0.2, z), [(0.3, 0), (0.95, 0.4), (0.8, 1.2), (0, 1.6)], 8, color=FOAM)
 
     # Kegs stacked in the bullpen.
     a, c = np.array(offset([RIGHT_CENTER, BULLPEN], 5.0)[0]), np.array(offset([RIGHT_CENTER, BULLPEN], 5.0)[1])
@@ -430,58 +538,27 @@ def build_landmarks(b, sign_ends, sign_y):
                 p = a + along * (start + 2.1 * (k + level / 2))
                 keg(b, (p[0], 1.05 + 1.8 * level, p[1]), facing)
 
-    # The outdoor bar behind the right field corner: a long counter with three taps under a thatched roof.
-    a, c = np.array(offset([RIGHT_POLE, RIGHT], 5.0)[0]), np.array(offset([RIGHT_POLE, RIGHT], 5.0)[1])
-    middle, along = (a + c) / 2 + np.array((1.5, 1.5)), (c - a) / np.linalg.norm(c - a)
-    yaw = math.atan2(along[0], along[1])
-    bar = 15.0
-
-    def spot(s, d):  # s along the bar, d toward the field
-        return middle + along * s + np.array((-along[1], along[0])) * d
-    b.box("barrel_wall", (*(lambda p: (p[0], 0, p[1]))(middle),), (1.8, 4.2, bar), yaw, tile=4.2)
-    b.box("bench", (middle[0], 4.2, middle[1]), (2.8, 0.3, bar + 1.0), yaw, tile=4, color=(255, 240, 220))
-    for s, color in ((-4.5, "red"), (0, "green"), (4.5, "blue")):
-        p = spot(s, 0)
-        b.lathe("brass", (p[0], 4.5, p[1]), [(0.45, 0), (0.26, 0.25), (0.26, 2.0), (0.34, 2.1), (0.34, 2.4)], 10)
-        q = spot(s, 0.9)
-        b.beam("brass", (p[0], 6.3, p[1]), (q[0], 6.2, q[1]), 0.28)
-        b.beam("brass", (q[0], 6.3, q[1]), (q[0], 5.7, q[1]), 0.26)
-        b.lathe(color, (p[0], 6.8, p[1]), [(0.12, 0), (0.42, 1.5), (0.3, 1.9), (0, 2.0)], 8)
-    for s in (-6.6, -2.8, -1.7, 1.8, 2.8, 6.5):
-        p = spot(s, 0.8)
-        b.lathe("beer", (p[0], 4.5, p[1]), [(0.36, 0), (0.4, 0.9)], 9, (1, 1), lit=False)
-        b.lathe("foam", (p[0], 5.35, p[1]), [(0.42, 0), (0.5, 0.2), (0.3, 0.45), (0, 0.5)], 9, color=FOAM)
-    for s in (-bar / 2, bar / 2):
-        for d in (-2.6, 1.6):
-            p = spot(s, d)
-            b.box("dark_wood", (p[0], 0, p[1]), (0.4, 9.6, 0.4), yaw, tile=2, color=(255, 230, 205))
-    ends = [spot(s, 0) for s in (-bar / 2 - 1.2, bar / 2 + 1.2)]
-    front, back = [spot(s, 3.0) for s in (-bar / 2 - 1.2, bar / 2 + 1.2)], [spot(s, -3.6) for s in (-bar / 2 - 1.2, bar / 2 + 1.2)]
-    b.band("thatch", front, ends, 9.0, 12.2, 5)
-    b.band("thatch", back, ends, 9.0, 12.2, 5)
-    fans = [spot(s, -2.0) for s in (-bar / 2, bar / 2)]
-    b.strip("crowd1", fans, 1.6, 7.4, 23.0, lit=False, wrap=(1, 0), color=(235, 235, 235))
-
-    # Tables with umbrellas on the Monster, and its row of palms.
+    # Tables under mushroom umbrellas on the Monster, and its row of palms.
     monster = [MONSTER_END, LEFT_POLE]
     seats = resample(offset(monster, 2.0), 7.6)
     rng = random.Random(5)
     deck = MONSTER_TOP + 0.7
     for i, p in enumerate(seats[1:-1]):
-        b.lathe("dark_wood", (p[0], deck, p[1]), [(0.12, 0), (0.12, 3.4)], 6)
+        b.lathe("foam", (p[0], deck, p[1]), [(0.35, 0), (0.28, 3.4)], 8)
         b.lathe("bench", (p[0], deck + 1.0, p[1]), [(0.9, 0), (0.9, 0.12)], 10, cap="bench")
-        b.lathe(("red", "green", "blue")[i % 3], (p[0], deck + 3.0, p[1]), [(1.9, 0), (1.0, 0.7), (0, 1.1)], 10)
+        cap = [(2.2, 0.25), (2.5, 0.6), (2.3, 1.3), (1.4, 2.0), (0, 2.3)]
+        b.lathe(("cap_red", "cap_green", "cap_yellow", "cap_blue")[i % 4], (p[0], deck + 2.7, p[1]), cap, 12, (2, 1))
     line = offset(monster, 1.3)
     for p, q in zip(resample(line, 9.2), resample(line, 9.2)[1:]):
         b.strip(f"crowd{rng.randrange(3)}", [p, q], deck, deck + 2.4, 9.2, lit=False, wrap=(1, 0), start=rng.random())
     for i, p in enumerate(resample(offset(monster, 11.0), 8.0)):
         palm(b, p[0] + rng.uniform(-1.5, 1.5), p[1] + rng.uniform(-1.5, 1.5), rng.uniform(17, 22), i)
-    for i, (px, pz) in enumerate(((-31, 112), (-24, 118), (20, 128), (28, 133), (-44, 116), (74, 92), (82, 82), (78, 66), (86, 60), (-86, 70), (-78, 84), (66, 104))):
+    for i, (px, pz) in enumerate(((16, 131), (24, 134), (-52, 116), (-46, 128), (84, 94), (90, 80), (88, 66), (92, 58), (-86, 70), (-78, 84), (76, 108))):
         palm(b, px, pz, rng.uniform(11, 17), 40 + i)
 
     # Bulbs from the sign to the poles and over the bleachers.
     p, q = sign_ends
-    string_lights(b, (p[0], sign_y + 9, p[2]), (2.5, 24.0, 121.0), 3.5, 14)
+    string_lights(b, (p[0], sign_y + 9, p[2]), (MUG[0] + 12.5, 24.0, MUG[1]), 3.5, 14)
     string_lights(b, (q[0], sign_y + 9, q[2]), (RIGHT_POLE[0], 18.6, RIGHT_POLE[1]), 3.5, 16)
     for post in (p, q):
         b.box("dark_wood", (post[0], 0, post[2]), (0.5, sign_y + 9, 0.5), tile=2)
@@ -496,18 +573,23 @@ def build_coaster(b):
 
 def build_surroundings(b, shadows):
     b.part("beach")
-    outside = rect(-170, -110, 170, 141).difference(FIELD)
+    outside = rect(-170, -240, 170, 141).difference(FIELD)
     lot = Polygon(offset(FOUL, 23) + [(75, 60), (-75, 60)]).buffer(0).difference(FIELD)
     b.ground([(lot, "paving", 7.0, (240, 228, 210), -0.05), (outside, "sand", 9.0, (255, 244, 214), -0.05)], shadows, shadow_level=0.66)
     b.band("sand", [(-170, 141), (170, 141)], [(-170, 152), (170, 152)], -0.05, -1.2, 9.0, (250, 232, 196))
+    for s in (-1, 1):
+        b.band("sand", [(s * 170, -240), (s * 170, 141)][::s], [(s * 181, -240), (s * 181, 152)][::s], -0.05, -1.2, 9.0, (250, 232, 196))
+    # The shallows go around the beach, with the open sea behind them.
     sea = -0.9
-    b.band("sea", [(-320, 146), (0, 143), (320, 146)], [(-320, 200), (0, 200), (320, 200)], sea, sea, 60, lit=False, uv_v=(0.98, 0.0), color=(236, 250, 255))
+    shore = [(-176, -240), (-176, 143), (176, 143), (176, -240)]
+    deep = [(-240, -240), (-240, 200), (240, 200), (240, -240)]
+    b.band("sea", shore, deep, sea, sea, 60, lit=False, uv_v=(0.98, 0.0), color=(236, 250, 255))
     b.band("waves", [(-600, 200), (600, 200)], [(-600, 420), (600, 420)], sea, sea, 26, lit=False, color=(120, 190, 220))
     for s in (-1, 1):
-        b.band("waves", [(s * 170, -110), (s * 170, 146)], [(s * 420, -110), (s * 420, 200)], sea, sea, 26, lit=False, color=(120, 190, 220))
+        b.band("waves", [(s * 240, -240), (s * 240, 200)][::s], [(s * 600, -240), (s * 600, 200)][::s], sea, sea, 26, lit=False, color=(120, 190, 220))
     b.strip("foam", resample([(170, 145), (-170, 145)], 20), sea, sea + 0.4, 9, lit=False)
-    b.card("island", (-150, sea, 330), 170, 48, (0.35, -1), color=(215, 232, 240))
-    b.card("hills", (150, sea, 380), 300, 40, (-0.3, -1), color=(225, 238, 246))
+    for x, z, width, height in ((-165, 330, 190, 47), (150, 345, 230, 57), (330, 215, 200, 50), (-335, 190, 210, 52)):
+        b.card("hills", (x, sea, z), width, height, (-x, -z))
     for x, z, size, tex in ((-52, 190, 17, "sail_yellow"), (38, 215, 15, "sail_orange"), (-100, 230, 15, "sail_orange"), (95, 185, 14, "sail_yellow"), (-24, 260, 13, "sail_yellow")):
         b.card(tex, (x, sea - 0.6, z), size, size, (-x, -z))
 
@@ -590,13 +672,24 @@ def build_collision():
     slope(offset(inner, 5.6), offset(inner, 16.5), 19.5, 24.1, foul)
     wall(offset(inner, 5.6), 18.7, 19.5, foul)
 
-    # The rowdy seats, the pint with its tap, and the bar.
+    # The rows around the poles. What is past the right pole is fair.
+    right, left = corner_paths()
+    depth = 0.6 + 1.5 * CORNER_ROWS
+    high = 2.2 + 0.95 * CORNER_ROWS
+    for path, slant, spans in ((right, CORNER_SLANT, ((0, 2, foul), (1, 4, STRUCTURE))), (left, 0, ((0, 2, foul),))):
+        front, back = slanted(path, 0.95, slant), slanted(path, depth, slant)
+        for first, last, kind in spans:
+            slope(front[first:last], back[first:last], 2.7, high, kind)
+            wall(back[first:last], high, high + 3.0, kind)
+
+    # The rowdy seats, the mug with its tap, and the big Pianta.
     path = rowdy_path()
     wall(path, 0, 3.4, STRUCTURE)
     slope(path, offset(path, 13.2), 3.6, 11.6, STRUCTURE)
     wall(offset(path, 13.2), 11.6, 16.0, STRUCTURE)
-    tower(-9.0, 121.0, 4.8, 23.0, STRUCTURE)
-    tower(2.5, 121.0, 1.4, 31.0, STRUCTURE)
+    tower(*MUG, 6.0, 21.0, STRUCTURE)
+    tower(MUG[0] + 12.5, MUG[1], 1.8, 31.0, STRUCTURE)
+    tower(*PIANTA, 6.5, 23.0, STRUCTURE)
     # The poles, a little inside the corners so that they belong to fair ground.
     for (x, z), low, top in ((LEFT_POLE, MONSTER_TOP, 24.0), (RIGHT_POLE, RIGHT_TOP, 19.0)):
         r = 0.35
@@ -606,9 +699,9 @@ def build_collision():
     return c
 
 
-FORMATS = {name: (CI8, False) for name in ("scoreboard", "beer_menu", "sign", "coaster", "crowd0", "crowd1", "crowd2", "foam_drip", "bunting",
+FORMATS = {name: (CI8, False) for name in ("scoreboard", "beer_menu", "coaster", "crowd0", "crowd1", "crowd2", "foam_drip", "bunting", "awning", "pianta_face", "mug_face",
                                            "keg_head", "bulb", "glass", "sail_yellow", "sail_orange", "grass_edge", "palm_leaf", "clouds",
-                                           "chalk", "plate", "island", "hills", "beer")}
+                                           "chalk", "plate", "hills", "beer")}
 MIPMAPS = ("grass", "dirt", "sand", "paving", "barrel_wall", "thatch", "timber", "monster", "waves")
 
 
@@ -624,6 +717,9 @@ def build(game):
     shapes = []
     for (p, q), (r, s) in zip(zip(foul, foul[1:]), zip(offset(foul, 16.5), offset(foul, 16.5)[1:])):
         shapes.append(b.shadow_of([(*p[:1], 2, p[1]), (q[0], 2, q[1]), (r[0], 24, r[1]), (s[0], 24, s[1]), (r[0], 0, r[1]), (s[0], 0, s[1])]))
+    for path in corner_paths():
+        for p, q in zip(path, path[1:]):
+            shapes.append(b.shadow_of([(v[0], y, v[1]) for v in (p, q) for y in (0, 3.0)]))
     shapes.append(b.shadow_of([(LEFT_POLE[0], y, LEFT_POLE[1]) for y in (0, MONSTER_TOP)] + [(MONSTER_END[0], y, MONSTER_END[1]) for y in (0, MONSTER_TOP)]))
     for path, height in (([TRIANGLE, CENTER, MONSTER_END], CENTER_TOP), ([RIGHT_CENTER, BULLPEN, TRIANGLE], BULLPEN_TOP), ([RIGHT_POLE, RIGHT, RIGHT_CENTER], RIGHT_TOP)):
         for p, q in zip(path, path[1:]):

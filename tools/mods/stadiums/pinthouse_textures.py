@@ -1,16 +1,21 @@
 """The Pianta Pinthouse's own textures, drawn in code. Nothing here comes from the game."""
 
 import math
+from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageChops, ImageDraw, ImageFont
 
-SERIF = "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf"
+FONT = Path(__file__).parent / "fonts/TitanOne-Regular.ttf"  # Titan One, under the SIL Open Font License
 SCALE = 4  # textures are drawn this many times larger, then shrunk
 
+INK = (44, 22, 16, 255)
+CREAM = (255, 246, 214, 255)
+RED, YELLOW, GREEN, BLUE = (232, 40, 36, 255), (255, 204, 24, 255), (38, 176, 62, 255), (34, 112, 226, 255)
 
-def font(size, path=SERIF):
-    return ImageFont.truetype(path, size * SCALE)
+
+def font(size):
+    return ImageFont.truetype(str(FONT), int(size * SCALE))
 
 
 def noise(w, h, cells_x, cells_y, seed):
@@ -51,246 +56,341 @@ def grain(w, h, seed, vertical=True, strength=0.3):
     return 1 - strength / 2 + n * strength
 
 
-def planks(w, h, count, colors, seed, vertical=True, gap=(40, 22, 12)):
-    img, d = canvas(w, h)
-    size = (w if vertical else h) * SCALE / count
+def planks(w, h, count, colors, seed, vertical=True, gap=(74, 34, 14)):
+    """Thick boards with round edges, each one lit like half a log."""
+    size = w if vertical else h
+    t = (np.arange(size) + 0.5) * count / size
+    board, across = t.astype(int), t % 1
     rng = np.random.default_rng(seed)
-    for i in range(count):
-        c = np.array(colors[i % len(colors)]) * (0.88 + rng.random() * 0.24)
-        c = tuple(int(min(255, v)) for v in c)
-        a, b = int(i * size), int((i + 1) * size)
-        dark, light = tuple(int(v * 0.72) for v in c), tuple(min(255, int(v * 1.18)) for v in c)
-        for k, (color, inset) in enumerate(((gap, 0), (dark, SCALE), (light, SCALE * 2), (c, SCALE * 3))):
-            lo, hi = a + inset, b - (inset if k != 2 else SCALE * 2) - 1
-            box = (lo, 0, hi, h * SCALE) if vertical else (0, lo, w * SCALE, hi)
-            d.rectangle(box, fill=color)
-    img = shrink(img)
-    return shade(img, grain(w, h, seed, vertical))
+    base = np.array([np.array(colors[i % len(colors)]) * (0.94 + rng.random() * 0.12) for i in range(count)])
+    light = 0.74 + 0.4 * np.sin(math.pi * np.clip(across * 1.08, 0, 1)) + 0.16 * np.exp(-(((across - 0.3) / 0.12) ** 2))
+    line = base[board] * light[:, None]
+    seam = np.minimum(across, 1 - across) * size / count < 1.3
+    line[seam] = gap
+    a = np.repeat(line[None], h, 0) if vertical else np.repeat(line[:, None], w, 1)
+    img = Image.fromarray(np.dstack([np.clip(a, 0, 255), np.full((h, w), 255)]).astype(np.uint8))
+    return shade(img, grain(w, h, seed, vertical, 0.12))
+
+
+def ellipse(d, x, y, rx, ry, fill, line=0, ink=INK):
+    s = SCALE
+    if line:
+        d.ellipse(((x - rx - line) * s, (y - ry - line) * s, (x + rx + line) * s, (y + ry + line) * s), fill=ink)
+    d.ellipse(((x - rx) * s, (y - ry) * s, (x + rx) * s, (y + ry) * s), fill=fill)
+
+
+def eyes(d, x, y, size):
+    """The tall eyes that hills and clouds have in the Mario games."""
+    for side in (-1, 1):
+        ellipse(d, x + side * size * 0.42, y, size * 0.2, size * 0.5, (20, 14, 20, 255))
+        ellipse(d, x + side * size * 0.42 + size * 0.05, y - size * 0.24, size * 0.08, size * 0.14, (255, 255, 255, 255))
+
+
+def lettering(img, x, y, text, size, colors=(RED, BLUE, YELLOW, GREEN), tilt=5, hop=0.05, line=2.6, rim=0.0, spacing=-0.01):
+    """Fat letters that each have their own color and lean, with a dark outline and a highlight. x, y: the middle."""
+    s = SCALE
+    face = font(size)
+    widths = [face.getlength(c) / s + size * spacing if c != " " else size * 0.32 for c in text]
+    left = x - sum(widths) / 2
+    layers = {"rim": Image.new("L", img.size), "ink": Image.new("L", img.size)}
+    letters = []
+    for i, (c, width) in enumerate(zip(text, widths)):
+        if c != " ":
+            side = int(size * 2.2 * s)
+            cell = [Image.new("L", (side, side)) for _ in range(3)]
+            for layer, stroke in zip(cell, (0, line, line + rim)):
+                ImageDraw.Draw(layer).text((side // 2, side // 2), c, font=face, fill=255, anchor="mm", stroke_width=int(stroke * s))
+            lean = tilt * (1 if i % 2 else -1)
+            cell = [layer.rotate(lean, resample=Image.BICUBIC) for layer in cell]
+            at = (int((left + width / 2) * s) - side // 2, int((y + size * hop * (1 if i % 2 else -1)) * s) - side // 2)
+            letters.append((cell[0], at, colors[len(letters) % len(colors)]))
+            for name, layer in (("ink", cell[1]), ("rim", cell[2])):
+                full = Image.new("L", img.size)
+                full.paste(layer, at)
+                layers[name] = ImageChops.lighter(layers[name], full)
+        left += width
+    if rim:
+        img.paste((255, 255, 255, 255), (0, 0), layers["rim"])
+    drop = ImageChops.offset(layers["ink"], int(size * 0.03 * s), int(size * 0.06 * s))
+    img.paste(INK, (0, 0), drop)
+    img.paste(INK, (0, 0), layers["ink"])
+    for mask, at, color in letters:
+        side = mask.width
+        v = np.clip((np.arange(side) / side - 0.28) / 0.44, 0, 1)[:, None, None]
+        c = np.array(color[:3], float)
+        fill = np.clip((c + (255 - c) * 0.4) * (1 - v) + c * 0.86 * v, 0, 255).repeat(side, 1)
+        img.paste(Image.fromarray(fill.astype(np.uint8)), at, mask)
 
 
 def barrel_wall():
-    """Barrel staves with two iron hoops."""
-    img = planks(256, 128, 12, [(196, 120, 56), (180, 104, 44), (208, 134, 66)], 5)
+    """Fat barrel staves with two hoops and their big rivets."""
+    img = planks(256, 128, 8, [(236, 146, 62), (220, 126, 46), (244, 160, 76)], 5)
     d = ImageDraw.Draw(img)
-    for y in (20, 92):
-        for k in range(15):
-            v = int(62 + 60 * math.sin(math.pi * (k + 1) / 16))
-            d.line((0, y + k, 255, y + k), fill=(v, v, v + 8, 255))
-        d.line((0, y + 15, 255, y + 15), fill=(70, 36, 16, 255))
-        d.line((0, y + 16, 255, y + 16), fill=(110, 62, 28, 255))
+    for y in (16, 90):
+        d.rectangle((0, y - 2, 255, y + 21), fill=(74, 34, 14, 255))
+        for k in range(18):
+            v = 0.62 + 0.5 * math.sin(math.pi * (k + 2) / 19) + (0.18 if k in (4, 5, 6) else 0)
+            d.line((0, y + k, 255, y + k), fill=tuple(int(min(255, c * v)) for c in (246, 190, 62)) + (255,))
         for x in range(16, 256, 64):
-            d.ellipse((x - 3, y + 4, x + 3, y + 10), fill=(170, 170, 176, 255), outline=(50, 50, 54, 255))
-    fall = np.linspace(1.06, 0.8, 128, dtype=np.float32)[:, None].repeat(256, 1)
+            d.ellipse((x - 7, y + 2, x + 7, y + 16), fill=(120, 72, 16, 255))
+            d.ellipse((x - 6, y + 2, x + 5, y + 13), fill=(255, 220, 110, 255))
+            d.ellipse((x - 4, y + 4, x, y + 8), fill=(255, 250, 214, 255))
+    fall = np.linspace(1.06, 0.84, 128, dtype=np.float32)[:, None].repeat(256, 1)
     return shade(img, fall)
 
 
 def foam():
     w, h = 128, 64
-    n = noise(w, h, 16, 8, 3) * 0.5 + noise(w, h, 40, 20, 4) * 0.5
-    img = Image.new("RGBA", (w, h), (255, 248, 228, 255))
-    img = shade(img, 0.9 + n * 0.13)
+    n = noise(w, h, 8, 4, 3) * 0.6 + noise(w, h, 20, 10, 4) * 0.4
+    img = shade(Image.new("RGBA", (w, h), (255, 250, 234, 255)), 0.93 + n * 0.09)
     d = ImageDraw.Draw(img)
     rng = np.random.default_rng(8)
-    for _ in range(46):
-        x, y, r = rng.integers(0, w), rng.integers(0, h), rng.integers(1, 4)
-        d.ellipse((x - r, y - r, x + r, y + r), fill=(255, 253, 244, 255), outline=(232, 214, 178, 255))
+    for _ in range(12):
+        x, y, r = rng.integers(6, w - 6), rng.integers(6, h - 6), rng.integers(2, 5)
+        d.ellipse((x - r, y - r, x + r, y + r), fill=(255, 255, 250, 255), outline=(240, 222, 184, 255))
     return img
 
 
 def foam_drip():
-    """Foam that runs down over a wall's top edge; the lower part is see-through."""
+    """Foam that runs down over a wall's top edge in fat drops; the lower part is see-through."""
     w, h = 256, 64
     img, d = canvas(w, h)
-    rng = np.random.default_rng(12)
-    d.rectangle((0, 0, w * SCALE, 14 * SCALE), fill=(255, 248, 226, 255))
-    x = 0
-    while x < w:
-        dw = int(rng.integers(12, 26))
-        dw = min(dw, w - x) if w - x - dw > 8 else w - x
-        length = int(rng.integers(20, 60))
-        box = [v * SCALE for v in (x, 0, x + dw, length)]
-        d.rounded_rectangle(box, dw * SCALE // 2, fill=(236, 218, 180, 255))
-        box = [v * SCALE for v in (x + 1.5, 0, x + dw - 2.5, length - 3)]
-        d.rounded_rectangle([int(v) for v in box], int(dw * SCALE // 2 - 2 * SCALE), fill=(255, 249, 230, 255))
-        x += dw
-    img = shrink(img)
-    # Clear pixels keep the foam color, so no dark edge shows where the texture is filtered.
-    a = np.asarray(img).copy()
-    a[a[..., 3] < 8, :3] = (244, 230, 198)
+    s = SCALE
+    drops = ((0, 34, 34), (34, 30, 56), (64, 38, 28), (102, 28, 48), (130, 36, 36), (166, 32, 60), (198, 30, 30), (228, 28, 46))
+    for inset, color in ((0, (150, 88, 40, 255)), (2, (240, 214, 168, 255)), (4, CREAM)):
+        d.rectangle((0, 0, w * s, (17 - inset) * s), fill=color)
+        for x, width, length in drops:
+            box = ((x + inset * 0.8) * s, -20 * s, (x + width - inset * 1.1) * s, (length - inset * 1.3) * s)
+            d.rounded_rectangle(box, (width / 2 - inset) * s, fill=color)
+    for x, width, length in drops:
+        ellipse(d, x + width * 0.36, length - 14, 3, 5, (255, 255, 255, 255))
+    a = np.asarray(shrink(img)).copy()
+    a[a[..., 3] < 8, :3] = (190, 140, 90)
     return Image.fromarray(a)
 
 
 def monster():
-    """Green tin panels with rivets."""
-    img, d = canvas(256, 256, (28, 98, 62, 255))
+    """Big shiny panels in the green of a warp pipe, with yellow bolts."""
+    img, d = canvas(256, 256, (8, 84, 34, 255))
     s = SCALE
     for px in range(2):
         for py in range(2):
             x, y = px * 128, py * 128
-            d.rectangle((x * s, y * s, (x + 128) * s, (y + 128) * s), fill=(18, 66, 42, 255))
-            d.rectangle(((x + 1) * s, (y + 1) * s, (x + 126) * s, (y + 126) * s), fill=(58, 142, 94, 255))
-            d.rectangle(((x + 3) * s, (y + 3) * s, (x + 126) * s, (y + 126) * s), fill=(32, 106, 68, 255))
-            for k in range(8, 128, 16):
-                for rx, ry in ((x + k, y + 7), (x + k, y + 121), (x + 7, y + k), (x + 121, y + k)):
-                    d.ellipse(((rx - 2) * s, (ry - 2) * s, (rx + 2) * s, (ry + 2) * s), fill=(20, 72, 46, 255))
-                    d.ellipse(((rx - 2) * s, (ry - 2) * s, (rx + 1) * s, (ry + 1) * s), fill=(76, 160, 110, 255))
+            for inset, r, color in ((2, 16, (10, 108, 44, 255)), (5, 14, (92, 214, 92, 255)), (9, 12, (28, 156, 66, 255))):
+                d.rounded_rectangle(((x + inset) * s, (y + inset) * s, (x + 128 - max(2, inset - 2)) * s, (y + 128 - max(2, inset - 2)) * s), r * s, fill=color)
+            for cx, cy in ((22, 22), (106, 22), (22, 106), (106, 106)):
+                ellipse(d, x + cx, y + cy, 6.5, 6.5, (238, 172, 20, 255), 1.6, (8, 84, 34, 255))
+                ellipse(d, x + cx - 1.5, y + cy - 2, 3, 2.6, (255, 240, 150, 255))
     img = shrink(img)
-    n = noise(256, 256, 6, 6, 21) * 0.5 + noise(256, 256, 24, 24, 22) * 0.3 + noise(256, 256, 64, 6, 23) * 0.2
-    return shade(img, 0.84 + n * 0.32)
+    ramp = 1.1 - 0.2 * (np.arange(256) % 128 / 128)[:, None].repeat(256, 1)
+    return shade(img, (ramp + noise(256, 256, 6, 6, 21) * 0.08 - 0.04).astype(np.float32))
 
 
-def chalk(img, seed):
-    """Smudges the board and roughens the chalk."""
-    w, h = img.size
-    n = noise(w, h, 5, 3, seed) * 0.5 + noise(w, h, 60, 30, seed + 1) * 0.5
-    return shade(img, 0.8 + n * 0.36)
-
-
-def wood_frame(d, w, h, t):
+def board(w, h, color, t):
+    """A slab with a fat wooden frame and a bolt in each corner."""
+    img, d = canvas(w, h, INK)
     s = SCALE
-    for k in range(t):
-        c = (int(150 - 60 * abs(k / t - 0.4)), int(92 - 40 * abs(k / t - 0.4)), 42, 255)
-        d.rectangle((k * s, k * s, (w - k) * s - 1, (h - k) * s - 1), outline=c, width=s)
+    for inset, r, fill in ((2, 14, (168, 92, 34, 255)), (3, 13, (246, 168, 74, 255)), (6, 11, (214, 126, 48, 255)), (t - 3, 9, INK), (t, 7, color)):
+        d.rounded_rectangle((inset * s, inset * s, (w - inset) * s, (h - inset) * s), r * s, fill=fill)
+    for x in (t * 0.62, w - t * 0.62):
+        for y in (t * 0.62, h - t * 0.62):
+            ellipse(d, x, y, t * 0.36, t * 0.36, YELLOW, 1.2)
+            ellipse(d, x - 1, y - 1.2, t * 0.15, t * 0.13, (255, 250, 214, 255))
+    return img, d
 
 
 def scoreboard():
-    """The hand-run scoreboard: chalk names, a slate for every inning."""
-    img, d = canvas(512, 128, (24, 62, 46, 255))
+    """The hand-run scoreboard, with a slate for every inning."""
+    img, d = board(512, 128, (16, 104, 74, 255), 13)
     s = SCALE
-    wood_frame(d, 512, 128, 6)
-    small, big = font(17), font(27)
-    white = (240, 238, 224, 255)
-    columns = [str(i) for i in range(1, 10)] + ["R", "H", "E"]
-    xs = [156 + 26 * i + (12 if i > 8 else 0) for i in range(12)]
-    for x, label in zip(xs, columns):
-        d.text((x * s, 20 * s), label, font=small, fill=(255, 214, 96, 255), anchor="mm")
-    for row, (name, runs) in enumerate((("GUEST", "021004"), ("PIANTA", "00301"))):
-        y = 54 + row * 42
-        d.text((18 * s, y * s), name, font=big if len(name) < 6 else font(24), fill=white, anchor="lm")
+    xs = [168 + 25.5 * i + (10 if i > 8 else 0) for i in range(12)]
+    for i, (x, label) in enumerate(zip(xs, "123456789RHE")):
+        lettering(img, x, 27, label, 19, ((255, 220, 60, 255) if i < 9 else (255, 150, 60, 255),), 0, 0, 1.8)
+    for row, (name, runs, color) in enumerate((("GUEST", "021004", (110, 206, 255, 255)), ("PIANTA", "00301", (255, 130, 176, 255)))):
+        y = 56 + row * 38
+        lettering(img, 84, y, name, 28, (color,), 3, 0.03, 2.4)
         for i, x in enumerate(xs):
-            d.rectangle(((x - 11) * s, (y - 16) * s, (x + 11) * s, (y + 16) * s), fill=(12, 26, 20, 255),
-                        outline=(116, 150, 126, 255), width=s)
+            box = [v * s for v in (x - 11.5, y - 16, x + 11.5, y + 16)]
+            d.rounded_rectangle(box, 5 * s, fill=INK)
+            d.rounded_rectangle([box[0] + 1.5 * s, box[1] + 1.5 * s, box[2] - 1.5 * s, box[3] - 1.5 * s], 4 * s,
+                                fill=(255, 226, 120, 255) if i > 8 else CREAM)
             value = runs[i] if i < len(runs) else {9: str(sum(map(int, runs))), 10: "7", 11: "0"}.get(i, "")
-            d.text((x * s, y * s), value, font=font(24), fill=(255, 226, 120, 255) if i > 8 else white, anchor="mm")
-    return chalk(shrink(img), 31)
+            if value:
+                d.text((x * s, y * s), value, font=font(26), fill=(206, 40, 30, 255) if i > 8 else (40, 48, 96, 255), anchor="mm")
+    return shrink(img)
 
 
-def mug(d, x, y, size, chalk_lines=False):
-    """A foamy mug, size pixels tall, with its middle at x, y (already scaled)."""
-    w, h = size * 0.56, size * 0.72
-    left, top = x - w / 2 - size * 0.08, y - h / 2 + size * 0.1
-    line = max(1, int(size * 0.035))
-    ink = (244, 240, 226, 255) if chalk_lines else (66, 34, 14, 255)
-    d.arc((left + w - size * 0.06, top + h * 0.16, left + w + size * 0.24, top + h * 0.8), -110, 110, fill=ink, width=line * 3)
-    if chalk_lines:
-        d.rectangle((left, top, left + w, top + h), outline=ink, width=line)
-        for k in (0.3, 0.5, 0.7):
-            d.line((left + w * k, top + h * 0.3, left + w * k, top + h * 0.85), fill=ink, width=line)
-    else:
-        d.rounded_rectangle((left, top, left + w, top + h), size * 0.06, fill=(240, 160, 28, 255), outline=ink, width=line)
-        for k in (0.2, 0.45, 0.7):
-            d.rounded_rectangle((left + w * k, top + h * 0.3, left + w * (k + 0.12), top + h * 0.88), size * 0.03, fill=(255, 206, 92, 255))
-    for k, r in ((0.0, 0.15), (0.28, 0.2), (0.58, 0.19), (0.92, 0.15)):
-        cx, r = left + w * k, r * size
-        d.ellipse((cx - r, top - r * 0.8, cx + r, top + r * 1.0), fill=ink)
-    for k, r in ((0.0, 0.15), (0.28, 0.2), (0.58, 0.19), (0.92, 0.15)):
-        cx, r = left + w * k, r * size - line
-        d.ellipse((cx - r, top - (r + line) * 0.8 + line, cx + r, top + r), fill=(32, 36, 38, 255) if chalk_lines else (255, 250, 234, 255))
+def mug(d, x, y, size, beer_color=(255, 176, 28, 255), face=False):
+    """A fat mug with a head of foam, size pixels tall, with its middle at x, y."""
+    s = SCALE
+    w, h = size * 0.66, size * 0.62
+    left, top, line = x - w * 0.6, y - size * 0.12, size * 0.04
+    ring = lambda grow: [v * s for v in (left + w * 0.7 - grow, top + h * 0.14 - grow, left + w * 1.36 + grow, top + h * 0.84 + grow)]
+    d.ellipse(ring(line), fill=INK)
+    d.ellipse(ring(0), fill=(255, 222, 130, 255))
+    d.ellipse(ring(-size * 0.1), fill=INK)
+    d.ellipse(ring(-size * 0.1 - line), fill=(250, 236, 200, 255))
+
+    def body(grow, fill):
+        d.rounded_rectangle([v * s for v in (left - grow, top - grow, left + w + grow, top + h + grow)], size * 0.09 * s, fill=fill)
+    body(line, INK)
+    body(0, beer_color)
+    light = tuple(int(c + (255 - c) * 0.5) for c in beer_color[:3]) + (255,)
+    d.rounded_rectangle([v * s for v in (left + w * 0.08, top + h * 0.2, left + w * 0.2, top + h * 0.86)], size * 0.05 * s, fill=light)
+    if face:
+        eyes(d, left + w * 0.54, top + h * 0.56, size * 0.26)
+    puffs = ((0.02, 0.0, 0.15), (0.27, -0.09, 0.19), (0.58, -0.1, 0.2), (0.9, -0.01, 0.17), (0.4, 0.06, 0.14), (0.7, 0.07, 0.13), (0.16, 0.08, 0.11))
+    for grow, color in ((line, INK), (0, CREAM)):
+        for px, py, r in puffs:
+            ellipse(d, left + w * px, top + size * py, size * r + grow, size * r * 0.92 + grow, color)
+    ellipse(d, left + w * 0.3, top - size * 0.14, size * 0.08, size * 0.05, (255, 255, 255, 255))
+
+
+def mushroom(d, x, y, size, color=RED):
+    ellipse(d, x, y + size * 0.24, size * 0.27, size * 0.24, (255, 232, 196, 255), size * 0.05)
+    ellipse(d, x, y - size * 0.08, size * 0.48, size * 0.36, color, size * 0.05)
+    ellipse(d, x, y - size * 0.2, size * 0.17, size * 0.16, (255, 255, 255, 255))
+    for side in (-1, 1):
+        ellipse(d, x + side * size * 0.36, y, size * 0.09, size * 0.13, (255, 255, 255, 255))
+    ellipse(d, x, y + size * 0.27, size * 0.27, size * 0.2, (255, 232, 196, 255))
+    eyes(d, x, y + size * 0.27, size * 0.22)
+
+
+def star_points(x, y, r, inner=0.52, turn=0.0):
+    s = SCALE
+    return [((x + r * (1 if k % 2 == 0 else inner) * math.sin(math.pi * k / 5 + turn)) * s,
+             (y - r * (1 if k % 2 == 0 else inner) * math.cos(math.pi * k / 5 + turn)) * s) for k in range(10)]
+
+
+def star(d, x, y, size, face=True):
+    s = SCALE
+    points = star_points(x, y, size * 0.46)
+    d.line(points + points[:2], fill=INK, width=int(size * 0.2 * s), joint="curve")
+    d.line(points + points[:2], fill=YELLOW, width=int(size * 0.1 * s), joint="curve")
+    d.polygon(points, fill=YELLOW)
+    if face:
+        eyes(d, x, y + size * 0.04, size * 0.26)
+
+
+def banana(d, x, y, size):
+    s = SCALE
+    for width, color in ((0.36, INK), (0.26, YELLOW)):
+        box = [v * s for v in (x - size * 0.5, y - size * 0.75, x + size * 0.5, y + size * 0.35)]
+        d.arc(box, 25, 155, fill=color, width=int(size * width * s))
+    ellipse(d, x - size * 0.44, y - size * 0.06, size * 0.07, size * 0.07, (120, 70, 20, 255))
+
+
+def shell(d, x, y, size):
+    ellipse(d, x, y + size * 0.22, size * 0.46, size * 0.16, CREAM, size * 0.05)
+    s = SCALE
+    d.pieslice([v * s for v in (x - size * 0.49, y - size * 0.45, x + size * 0.49, y + size * 0.6)], 180, 360, fill=INK)
+    d.pieslice([v * s for v in (x - size * 0.43, y - size * 0.39, x + size * 0.43, y + size * 0.52)], 180, 360, fill=GREEN)
+    ellipse(d, x, y - size * 0.12, size * 0.14, size * 0.15, (130, 226, 110, 255), size * 0.03)
+
+
+def flower(d, x, y, size):
+    for grow, color in ((size * 0.05, INK), (0, (255, 120, 40, 255))):
+        for k in range(6):
+            t = math.pi * k / 3
+            ellipse(d, x + size * 0.27 * math.cos(t), y + size * 0.27 * math.sin(t), size * 0.19 + grow, size * 0.19 + grow, color)
+    ellipse(d, x, y, size * 0.24, size * 0.24, (255, 240, 130, 255))
+    eyes(d, x, y, size * 0.22)
 
 
 def beer_menu():
-    img, d = canvas(256, 256, (32, 36, 38, 255))
-    s = SCALE
-    wood_frame(d, 256, 256, 8)
-    d.text((128 * s, 30 * s), "ON TAP", font=font(30), fill=(255, 214, 96, 255), anchor="mm")
-    d.line((40 * s, 50 * s, 216 * s, 50 * s), fill=(240, 236, 222, 255), width=s)
-    colors = [(244, 240, 226, 255), (250, 176, 196, 255), (150, 214, 250, 255), (178, 234, 160, 255), (255, 206, 130, 255)]
-    for i, (name, price) in enumerate((("Delfino Lager", 5), ("Shroom Stout", 6), ("Banana Wheat", 5), ("Goomba Ale", 4), ("Pokey IPA", 7))):
-        y = 70 + i * 24
-        d.text((22 * s, y * s), name, font=font(17), fill=colors[i], anchor="lm")
-        d.text((234 * s, y * s), str(price), font=font(19), fill=colors[i], anchor="rm")
-    for x in (64, 128, 192):
-        mug(d, x * s, 214 * s, 50 * s, chalk_lines=True)
-    return chalk(shrink(img), 41)
+    """What is on tap: one brew for each thing that Mario would put in it."""
+    img, d = board(256, 256, (40, 60, 126, 255), 14)
+    lettering(img, 128, 40, "ON TAP", 44, tilt=5, hop=0.04, line=3, rim=2)
+    rows = ((mushroom, (226, 92, 60, 255), "SHROOM"), (star, (255, 214, 60, 255), "STAR"), (banana, (255, 186, 40, 255), "BANANA"),
+            (shell, (110, 200, 80, 255), "KOOPA"), (flower, (255, 130, 40, 255), "FIRE"))
+    for i, (icon, color, name) in enumerate(rows):
+        y = 84 + i * 35
+        icon(d, 40, y, 29)
+        lettering(img, 128, y, name, 24, (CREAM,), 0, 0, 2.2)
+        mug(d, 216, y, 32, color)
+    return shrink(img)
 
 
 def coaster():
-    img, d = canvas(256, 256, (232, 214, 172, 255))
+    img, d = canvas(256, 256, (214, 150, 80, 255))
     s, c = SCALE, 128 * SCALE
-    for r, color in ((127, (120, 84, 46, 255)), (123, (240, 224, 184, 255)), (114, (186, 52, 38, 255)), (107, (240, 224, 184, 255)),
-                     (82, (186, 52, 38, 255)), (79, (248, 236, 204, 255))):
-        d.ellipse((c - r * s, c - r * s, c + r * s, c + r * s), fill=color)
-    text = "PIANTA PINTHOUSE  \u2022  PIANTA PINTHOUSE  \u2022  "
-    face = font(17)
+    for r, color in ((127, (120, 62, 24, 255)), (122, RED), (116, CREAM)):
+        ellipse(d, 128, 128, r, r, color)
+    # A wheel of colors makes the turning easy to see.
+    for k in range(16):
+        d.pieslice((c - 114 * s, c - 114 * s, c + 114 * s, c + 114 * s), k * 22.5, (k + 1) * 22.5, fill=RED if k % 2 else YELLOW)
+    ellipse(d, 128, 128, 84, 84, CREAM, 4)
+    face = font(23)
+    text = "PIANTA PINTHOUSE  "
+    text += text
+    ring = Image.new("RGBA", img.size)
     for i, ch in enumerate(text):
-        angle = 360 * i / len(text)
         layer = Image.new("RGBA", img.size)
-        ImageDraw.Draw(layer).text((c, 33 * s), ch, font=face, fill=(120, 60, 30, 255), anchor="mm")
-        img.alpha_composite(layer.rotate(-angle, resample=Image.BICUBIC))
-    mug(ImageDraw.Draw(img), c, c, 118 * s)
-    img = shrink(img)
-    return shade(img, 0.9 + noise(256, 256, 40, 40, 51) * 0.14)
+        ImageDraw.Draw(layer).text((c, 28 * s), ch, font=face, fill=(255, 255, 255, 255), anchor="mm", stroke_width=int(2.4 * s), stroke_fill=INK)
+        ring.alpha_composite(layer.rotate(-360 * i / len(text), resample=Image.BICUBIC))
+    img.alpha_composite(ring)
+    mug(ImageDraw.Draw(img), 128, 132, 124, face=True)
+    return shrink(img)
 
 
 def sign():
-    img, d = canvas(512, 128, (70, 36, 18, 255))
+    """The park's name, cut out like a logo, on a slab of wood with a mug."""
+    img, d = canvas(512, 256)
     s = SCALE
-    d.rounded_rectangle((2 * s, 2 * s, 510 * s, 126 * s), 14 * s, fill=(232, 176, 62, 255))
-    d.rounded_rectangle((9 * s, 9 * s, 503 * s, 119 * s), 10 * s, fill=(92, 46, 22, 255))
-    d.rounded_rectangle((13 * s, 13 * s, 499 * s, 115 * s), 8 * s, fill=(74, 36, 18, 255))
-    face = font(58)
-    for dx, dy, color in ((3, 4, (30, 14, 6, 255)), (0, 0, (255, 206, 72, 255))):
-        d.text(((256 + dx) * s, (64 + dy) * s), "PINTHOUSE", font=face, fill=color, anchor="mm")
-    img = shrink(img)
-    return shade(img, grain(512, 128, 61, vertical=False, strength=0.2))
+    for inset, r, fill in ((0, 44, INK), (4, 40, (255, 196, 40, 255)), (12, 34, INK), (15, 32, (196, 92, 34, 255))):
+        d.rounded_rectangle(((22 + inset) * s, (34 + inset) * s, (490 - inset) * s, (246 - inset) * s), r * s, fill=fill)
+    for y in (96, 146, 196):
+        d.line((40 * s, y * s, 472 * s, y * s), fill=(140, 60, 20, 255), width=3 * s)
+    mug(d, 418, 74, 124, face=True)
+    lettering(img, 196, 84, "PIANTA", 92, line=5, rim=4)
+    lettering(img, 256, 184, "PINTHOUSE", 78, (YELLOW, YELLOW), 4, 0.03, line=5, rim=4)
+    out = np.asarray(shrink(img)).copy()
+    out[out[..., 3] < 8, :3] = INK[:3]
+    return Image.fromarray(out)
 
 
 def timber():
-    """A beer hall front: cream plaster between dark beams, with a window."""
-    img, d = canvas(256, 256, (244, 228, 190, 255))
+    """A beer hall front: cream plaster between fat round beams, with a big window full of light."""
+    img, d = canvas(256, 256, (255, 236, 186, 255))
     s = SCALE
-    beam, edge = (92, 52, 26, 255), (60, 32, 14, 255)
 
-    def bar(x0, y0, x1, y1, w=14):
-        d.line((x0 * s, y0 * s, x1 * s, y1 * s), fill=edge, width=w * s)
-        d.line((x0 * s, y0 * s, x1 * s, y1 * s), fill=beam, width=(w - 4) * s)
-    bar(10, 120, 118, 10), bar(138, 10, 246, 120)
-    bar(10, 140, 60, 250), bar(246, 140, 196, 250)
-    for y in (4, 128, 252):
-        bar(0, y, 256, y, 16)
+    def bar(x0, y0, x1, y1, w=20):
+        for grow, color in ((0, INK), (3, (150, 72, 28, 255)), (8, (196, 104, 44, 255))):
+            d.line((x0 * s, y0 * s, x1 * s, y1 * s), fill=color, width=max(1, w - grow * 1) * s if grow < 8 else int(w * 0.35) * s)
+    bar(8, 122, 122, 8, 18), bar(134, 8, 248, 122, 18)
+    for y in (0, 128, 256):
+        bar(0, y, 256, y, 24)
     for x in (0, 128, 256):
-        bar(x, 0, x, 128, 16)
-    for x in (0, 64, 192, 256):
-        bar(x, 128, x, 256, 16)
-    d.rectangle((72 * s, 136 * s, 184 * s, 244 * s), fill=edge)
-    pane = Image.new("RGBA", (100 * s, 96 * s), (255, 208, 108, 255))
-    lead = ImageDraw.Draw(pane)
-    for k in range(-100, 200, 20):
-        lead.line((k * s, 0, (k + 96) * s, 96 * s), fill=(170, 110, 44, 255), width=2 * s)
-        lead.line((k * s, 0, (k - 96) * s, 96 * s), fill=(170, 110, 44, 255), width=2 * s)
-    img.paste(pane, (78 * s, 142 * s))
-    d.rectangle((64 * s, 236 * s, 192 * s, 256 * s), fill=beam)
-    d.rectangle((64 * s, 128 * s, 72 * s, 244 * s), fill=beam)
-    d.rectangle((184 * s, 128 * s, 192 * s, 244 * s), fill=beam)
+        bar(x, 0, x, 128, 20)
+    for x in (0, 256):
+        bar(x, 128, x, 256, 20)
+    for grow, color in ((12, INK), (9, (232, 60, 44, 255)), (2, INK), (0, (255, 214, 92, 255))):
+        d.rounded_rectangle(((62 - grow) * s, (150 - grow) * s, (194 + grow) * s, (252 + grow) * s), 40 * s, fill=color)
+    ellipse(d, 128, 214, 52, 36, (255, 240, 160, 255))
+    d.rectangle((125 * s, 150 * s, 131 * s, 252 * s), fill=INK)
+    d.rectangle((62 * s, 198 * s, 194 * s, 204 * s), fill=INK)
+    bar(0, 256, 256, 256, 20)
     img = shrink(img)
-    return shade(img, 0.88 + noise(256, 256, 24, 24, 71) * 0.1 + noise(256, 256, 80, 80, 72) * 0.1)
+    return shade(img, 0.95 + noise(256, 256, 10, 10, 71) * 0.08)
 
 
 def thatch():
-    w = 128
-    img = Image.new("RGBA", (w, w), (206, 164, 84, 255))
-    d = ImageDraw.Draw(img)
+    """Straw in thick round tufts, one row over the other."""
+    w, s = 128, SCALE
+    img, d = canvas(w, w, (150, 92, 30, 255))
     rng = np.random.default_rng(81)
-    for row in range(5):
+    for row in range(5, -1, -1):
         y = row * 32 - 32
-        for _ in range(320):
-            x, length = int(rng.integers(0, w)), int(rng.integers(18, 40))
-            v = 0.6 + rng.random() * 0.55 - 0.16 * (row % 2)
-            c = tuple(min(255, int(k * v)) for k in (222, 178, 94)) + (255,)
-            for ox in (-w, 0, w):
-                d.line((x + ox, y, x + ox + int(rng.integers(-3, 4)), y + length), fill=c)
-        d.line((0, y + 34, w, y + 34), fill=(110, 76, 34, 255))
-    return img
+        for k in range(-1, 5):
+            x = k * 32 + 16 * (row % 2)
+            tone = 0.94 + 0.12 * np.random.default_rng((row % 4) * 8 + k % 4).random()
+            for inset, base in ((0, (128, 74, 24)), (2, (236, 176, 70)), (5, (250, 200, 96))):
+                c = tuple(int(min(255, v * tone)) for v in base) + (255,)
+                d.rounded_rectangle(((x + inset * 0.7) * s, (y - 20) * s, (x + 32 - inset * 0.9) * s, (y + 40 - inset * 1.4) * s), 13 * s, fill=c)
+            for _ in range(5):
+                sx = x + 6 + rng.random() * 20
+                d.line((sx * s, (y + 8) * s, (sx + rng.random() * 3 - 1.5) * s, (y + 24 + rng.random() * 9) * s), fill=(206, 140, 48, 255), width=int(1.3 * s))
+    return shrink(img)
 
 
 def beer():
@@ -322,33 +422,123 @@ def glass():
 
 def keg_head():
     img, d = canvas(128, 128)
-    s, c = SCALE, 64 * SCALE
-    wood = planks(128, 128, 7, [(206, 140, 74), (190, 124, 60)], 101)
+    s = SCALE
+    wood = planks(128, 128, 5, [(240, 164, 80), (226, 146, 62)], 101)
+    ellipse(d, 64, 64, 63, 63, INK)
+    ellipse(d, 64, 64, 60, 60, (246, 190, 62, 255))
+    ellipse(d, 64, 64, 52, 52, INK)
     mask = Image.new("L", img.size)
-    ImageDraw.Draw(mask).ellipse((s, s, 127 * s, 127 * s), fill=255)
+    ImageDraw.Draw(mask).ellipse((14 * s, 14 * s, 114 * s, 114 * s), fill=255)
     img.paste(wood.resize(img.size, Image.BICUBIC), (0, 0), mask)
-    d = ImageDraw.Draw(img)
-    for r, w, color in ((63, 8, (70, 70, 78, 255)), (62, 3, (168, 168, 178, 255)), (54, 2, (96, 54, 24, 255))):
-        d.ellipse((c - r * s, c - r * s, c + r * s, c + r * s), outline=color, width=w * s)
-    mug(d, c, c, 66 * s)
+    mug(ImageDraw.Draw(img), 62, 68, 72)
     out = np.asarray(shrink(img)).copy()
-    out[out[..., 3] < 8, :3] = (70, 70, 78)
+    out[out[..., 3] < 8, :3] = INK[:3]
     return Image.fromarray(out)
 
 
 def bunting():
-    """A string of small flags, see-through below."""
+    """A string of round flags, see-through below."""
     img, d = canvas(256, 64)
     s = SCALE
-    for i, color in enumerate(((244, 178, 40), (255, 246, 222), (60, 150, 90), (224, 74, 52)) * 2):
-        x = i * 32
-        dark = tuple(int(v * 0.74) for v in color)
-        d.polygon([(x * s, 4 * s), ((x + 32) * s, 4 * s), ((x + 16) * s, 60 * s)], fill=dark + (255,))
-        d.polygon([((x + 2) * s, 5 * s), ((x + 24) * s, 5 * s), ((x + 15) * s, 52 * s)], fill=color + (255,))
-    d.rectangle((0, 0, 256 * s, 6 * s), fill=(250, 244, 226, 255))
+    for i, (color, icon) in enumerate(((RED, None), (YELLOW, "star"), (GREEN, None), (BLUE, "star"))):
+        x = i * 64
+        for inset, fill in ((1, INK), (4, color)):
+            d.rounded_rectangle(((x + inset) * s, -30 * s, (x + 64 - inset) * s, (61 - inset) * s), 30 * s, fill=fill)
+        if icon:
+            d.polygon(star_points(x + 32, 30, 15), fill=(255, 255, 255, 255) if color == BLUE else RED)
+        else:
+            for px, py, r in ((32, 28, 9), (14, 20, 5), (50, 20, 5), (32, 50, 4)):
+                ellipse(d, x + px, py, r, r, (255, 255, 255, 255))
+    d.rectangle((0, 0, 256 * s, 7 * s), fill=INK)
+    d.rectangle((0, 0, 256 * s, 5 * s), fill=CREAM)
     out = np.asarray(shrink(img)).copy()
-    out[out[..., 3] < 8, :3] = (220, 200, 150)
+    out[out[..., 3] < 8, :3] = INK[:3]
     return Image.fromarray(out)
+
+
+def awning():
+    """Wide stripes that end in round flaps."""
+    img, d = canvas(128, 64)
+    s = SCALE
+    for i, color in enumerate((RED, CREAM, RED, CREAM)):
+        x = i * 32
+        dark = tuple(int(v * 0.8) for v in color[:3]) + (255,)
+        d.rounded_rectangle((x * s, -30 * s, (x + 32) * s, 63 * s), 16 * s, fill=INK)
+        d.rounded_rectangle(((x + 1) * s, -30 * s, (x + 31) * s, 60 * s), 15 * s, fill=dark)
+        d.rounded_rectangle(((x + 1) * s, -30 * s, (x + 31) * s, 55 * s), 15 * s, fill=color)
+        d.rectangle((x * s, 0, (x + 32) * s, 36 * s), fill=color)
+    out = np.asarray(shrink(img)).copy()
+    out[out[..., 3] < 8, :3] = INK[:3]
+    return Image.fromarray(out)
+
+
+def spots(color):
+    """The cap of a mushroom, from its edge up to its middle."""
+    img, d = canvas(128, 64, color)
+    for x in (32, 96):
+        ellipse(d, x, 40, 13, 13, (255, 255, 255, 255))
+    ellipse(d, 64, 14, 11, 9, (255, 255, 255, 255))
+    ellipse(d, 0, 14, 11, 9, (255, 255, 255, 255))
+    ellipse(d, 128, 14, 11, 9, (255, 255, 255, 255))
+    return shrink(img)
+
+
+def pianta_face():
+    """Happy eyes and a wide smile, for a card on the big Pianta. The nose goes between them."""
+    img, d = canvas(128, 128)
+    s = SCALE
+    for side in (-1, 1):
+        ellipse(d, 64 + side * 22, 32, 15, 21, (255, 255, 255, 255), 2.6)
+        ellipse(d, 64 + side * 17, 34, 8, 14, (24, 20, 40, 255))
+        ellipse(d, 64 + side * 15, 27, 3, 4.5, (255, 255, 255, 255))
+        d.arc([v * s for v in (64 + side * 24 - 17, 2, 64 + side * 24 + 17, 30)], 205, 335, fill=INK, width=5 * s)
+    d.chord([v * s for v in (16, 46, 112, 124)], 14, 166, fill=INK)
+    d.chord([v * s for v in (21, 48, 107, 120)], 18, 162, fill=(196, 40, 52, 255))
+    d.chord([v * s for v in (21, 40, 107, 104)], 22, 158, fill=(255, 255, 255, 255))
+    ellipse(d, 64, 113, 18, 5, (255, 132, 132, 255))
+    out = np.asarray(shrink(img)).copy()
+    out[out[..., 3] < 8, :3] = (30, 90, 170)
+    return Image.fromarray(out)
+
+
+def hills():
+    """Round islands with stripes, two of them awake. A little pale, since they are far away."""
+    img, d = canvas(256, 64)
+    s = SCALE
+    line = (30, 92, 92, 255)
+    for x, w, h, light, dark, eyes in ((62, 74, 40, (112, 204, 140), (82, 178, 122), False), (206, 78, 34, (112, 204, 140), (82, 178, 122), False),
+                                       (134, 96, 57, (134, 218, 122), (98, 192, 104), True), (30, 58, 25, (150, 226, 118), (112, 202, 100), False),
+                                       (184, 60, 27, (150, 226, 118), (112, 202, 100), True), (228, 48, 18, (134, 218, 122), (98, 192, 104), False),
+                                       (88, 52, 20, (134, 218, 122), (98, 192, 104), False)):
+        shape = Image.new("L", img.size)
+        ImageDraw.Draw(shape).ellipse([(x - w / 2) * s, (64 - h) * s, (x + w / 2) * s, (64 + h) * s], fill=255)
+        ellipse(d, x, 64, w / 2 + 1.2, h + 1.2, line)
+        bumps = Image.new("RGBA", img.size, (*light, 255))
+        stripes = ImageDraw.Draw(bumps)
+        for k in (-0.8, -0.27, 0.27, 0.8):
+            stripes.ellipse([(x + k * w / 2 - w * 0.075) * s, (64 - h * (1.02 - k * k * 0.5)) * s, (x + k * w / 2 + w * 0.075) * s, 80 * s], fill=(*dark, 255))
+        img.paste(bumps, (0, 0), shape)
+        if eyes:
+            for side in (-1, 1):
+                ellipse(d, x + side * w * 0.075, 64 - h * 0.6, w * 0.035, h * 0.13, (24, 44, 56, 255))
+                ellipse(d, x + side * w * 0.075, 64 - h * 0.65, w * 0.013, h * 0.04, (255, 255, 255, 255))
+    out = np.asarray(shrink(img)).copy()
+    out[out[..., 3] < 8, :3] = line[:3]
+    return Image.fromarray(out)
+
+
+def mug_face():
+    img, d = canvas(64, 64)
+    eyes(d, 32, 26, 40)
+    d.arc([v * SCALE for v in (20, 30, 44, 58)], 20, 160, fill=INK, width=4 * SCALE)
+    out = np.asarray(shrink(img)).copy()
+    out[out[..., 3] < 8, :3] = (150, 90, 20)
+    return Image.fromarray(out)
+
+
+def skirt():
+    img = planks(128, 64, 10, [(120, 196, 60), (150, 214, 70), (96, 176, 50)], 151, gap=(40, 96, 24))
+    return img
 
 
 def metal(color):
@@ -409,9 +599,11 @@ def own_textures():
         "scoreboard": scoreboard(), "beer_menu": beer_menu(), "coaster": coaster(), "sign": sign(),
         "timber": timber(), "thatch": thatch(), "beer": beer(), "glass": glass(), "keg_head": keg_head(),
         "bunting": bunting(), "brass": metal((226, 172, 62)), "steel": metal((176, 180, 190)),
-        "red": paint((206, 48, 38)), "green": paint((44, 132, 76)), "blue": paint((52, 104, 204)),
-        "bulb": bulb(), "grass_edge": grass_edge(),
+        "red": paint((232, 40, 36)), "green": paint((38, 176, 62)), "blue": paint((34, 112, 226)), "yellow": paint((255, 204, 24)),
+        "skin": paint((44, 136, 226)), "nose": paint((104, 190, 255)), "pianta_face": pianta_face(), "mug_face": mug_face(), "skirt": skirt(), "hills": hills(),
+        "awning": awning(), "cap_red": spots(RED), "cap_green": spots(GREEN), "cap_blue": spots(BLUE), "cap_yellow": spots(YELLOW),
+        "pipe": metal((52, 196, 70)), "bulb": bulb(), "grass_edge": grass_edge(),
         "sail_yellow": sail((248, 196, 56, 255)), "sail_orange": sail((240, 128, 44, 255)),
-        "bench": planks(128, 128, 5, [(192, 124, 62), (172, 104, 48)], 121, vertical=False),
-        "dark_wood": planks(128, 128, 4, [(112, 66, 34), (98, 56, 28)], 131),
+        "bench": planks(128, 128, 4, [(236, 160, 78), (222, 138, 58)], 121, vertical=False),
+        "dark_wood": planks(128, 128, 4, [(166, 86, 38), (150, 74, 30)], 131),
     }
