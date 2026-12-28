@@ -61,7 +61,8 @@ SINK = 0.02  # how far the field is drawn under the floor that players stand on,
 HOME_RADIUS, CORNER_RADIUS = 4.2, 3.6  # of the clay at home plate and of the saw blades at the other bases
 SAWDUST_TILE = 5.5
 GAP = 1.3  # of sawdust around them, before the grass begins
-BASES = [(0.0, 0.0), (BASE, BASE), (0.0, 2 * BASE), (-BASE, BASE)]
+# The middle of each base. First and third lie inside the foul lines.
+BASES = [(0.0, 0.0), (BASE - 0.35, BASE), (0.0, 2 * BASE), (-BASE + 0.35, BASE)]
 
 EVENING = (0.96, 0.86, 0.76)  # the light on the crowd
 WOOD, WARM = (255, 236, 212), (255, 244, 226)
@@ -376,8 +377,9 @@ def build_field(b, shadows):
                     b.quad(tex, (p[0] + nx * w, y, p[1] + nz * w), (q[0] + nx * w, y, q[1] + nz * w), (q[0] - nx * 0.1, y, q[1] - nz * 0.1), (p[0] - nx * 0.1, y, p[1] - nz * 0.1),
                            (u, 0.04, u2, 0.95), color, wrap=(1, 0), normal=(0, 1, 0))
                     u = u2
-    for i, (x, z) in enumerate(BASES[1:], 1):
-        build_base_blade(b, x, z, 0.4 * i, 0.6 if shadows.covers(Point(x, z)) else 1.0)
+    # At first and third the blades are turned so that the foul line passes between their holes.
+    for (x, z), spin in zip(BASES[1:], (0.8, 0.8, 0.485)):
+        build_base_blade(b, x, z, spin, 0.6 if shadows.covers(Point(x, z)) else 1.0)
 
     # The crest in center field, a little longer than it is wide, because everybody sees it from low above the ground.
     b.part("field_crest", shadow=True)
@@ -397,7 +399,7 @@ def build_field(b, shadows):
         pole = RIGHT_POLE if s > 0 else LEFT_POLE
         # The outside edge of the tape is on the foul line's outside edge.
         # It goes over the blades at first and third base.
-        start, end, middle = np.array((s * 1.55, 1.55)), np.array(pole), np.array((s * BASE, BASE))
+        start, end, middle = np.array((s * 1.55, 1.55)), np.array(pole), np.array(BASES[1 if s > 0 else 3])
         way = (end - start) / np.linalg.norm(end - start)
         at = float((middle - start) @ way)
         high, edge = BLADE_THICK + 0.01, CORNER_RADIUS * 0.94
@@ -418,7 +420,7 @@ def build_field(b, shadows):
         b.triangle("steel_plate", [(x, 0.04, z) for x, z in tri], [((x + 0.58) / 1.16, (1.17 - z) / 1.15) for x, z in tri], (c, c, c), (0, 0), (0, 1, 0))
     b.dome("mound", (0, 0, 18.4), MOUND, 18)
     b.box("base", (0, 0.21, 18.4), (0.7, 0.05, 0.2), tile=1)
-    for x, z in ((BASE - 0.35, BASE), (0, 2 * BASE), (-BASE + 0.35, BASE)):
+    for x, z in BASES[1:]:
         b.box("base", (x, 0, z), (0.55, 0.14, 0.55), math.pi / 4, tile=0.55)
 
 
