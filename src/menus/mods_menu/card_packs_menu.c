@@ -1196,12 +1196,31 @@ static void drawResult(void) {
 
 // ---- Drawing the matchup ----
 
+#define LEVEL_Y 376.0f
+
+// How well the CPU's team plays
+static void drawLevels(void) {
+    static const char* const levels[] = { "Weak", "Normal", "Strong" };
+    int i;
+
+    menuDraw_text("X", 124.0f, LEVEL_Y, 13.0f, &menuSelectedText, MENU_TEXT_CENTER, 0.0f);
+    menuDraw_text("CPU", 182.0f, LEVEL_Y, 11.0f, &menuValueText, MENU_TEXT_RIGHT, 0.0f);
+    menuDraw_pill(190.0f, LEVEL_Y, 260.0f, 28.0f, 0x10588EFF);
+    for (i = 0; i < ARRAY_COUNT(levels); i++) {
+        f32 x = 320.0f + (i - 1) * 82.0f;
+
+        if (i == cpuLevel) {
+            menuDraw_orangePill(x - 38.0f, LEVEL_Y, 76.0f, 22.0f);
+        }
+        menuDraw_text(levels[i], x, LEVEL_Y, 10.0f, &menuValueText, MENU_TEXT_CENTER, 70.0f);
+    }
+}
+
 static void drawMatchup(void) {
     static const FooterItem footer[] = { { FOOTER_ARROWS, "Stadium" }, { FOOTER_A, "Play Ball" }, { FOOTER_B, "Back" } };
     static const FooterItem cpuFooter[] = {
-        { FOOTER_ARROWS, "Stadium" }, { FOOTER_X, "CPU level" }, { FOOTER_A, "Play Ball" }, { FOOTER_B, "Back" },
+        { FOOTER_ARROWS, "Stadium" }, { FOOTER_X, "CPU Level" }, { FOOTER_A, "Play Ball" }, { FOOTER_B, "Back" },
     };
-    static const char* const levels[] = { "The CPU team plays on Weak.", "The CPU team plays on Normal.", "The CPU team plays on Strong." };
 
     menuFrame_drawHeader("Card Packs", ICON_TEAMS);
     cardTeamMenu_drawTeam(0, 14.0f);
@@ -1214,7 +1233,7 @@ static void drawMatchup(void) {
         menuFrame_drawHelpLines("The game picks the batting order, and who bats first.", "");
         menuFrame_drawFooter(footer, ARRAY_COUNT(footer));
     } else {
-        menuFrame_drawHelpLines(levels[cpuLevel], "");
+        drawLevels();
         menuFrame_drawFooter(cpuFooter, ARRAY_COUNT(cpuFooter));
     }
 }
