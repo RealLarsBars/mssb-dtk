@@ -1,10 +1,12 @@
 #include "game/mods/hit_log.h"
+#include "Dolphin/os.h"
 #include "game/ball/ball_types.h"
 #include "game/baserunning/runner.h"
 #include "game/batting/batter_types.h"
 #include "game/match_setup/game_logic_types.h"
 #include "game/math/game_math.h"
 #include "game/math/vec_math.h"
+#include "game/mods/auto_test.h"
 #include "game/mods/match_mods.h"
 #include "game/replay/replay_inputs.h"
 #include "game/stats/at_bat_types.h"
@@ -40,6 +42,11 @@ int hitLog_getAngle(void) {
 
 void hitLog_endAtBat(int rosterID, int result) {
     HitLog* log = &hitLog[g_GameLogic.teamBatting][rosterID];
+
+#if AUTO_TEST
+    OSReport("AUTO TEST inning %d half %d score %d-%d result %d\n", g_Scores.Inning, g_Scores.halfInning,
+             g_Scores.scores[0].total, g_Scores.scores[1].total, result);
+#endif
 
     if (!mods_isMatch() || g_Batter.isBunting || result == AT_BAT_RESULT_NONE || result == AT_BAT_RESULT_STRIKEOUT ||
         result == AT_BAT_RESULT_WALK || result == AT_BAT_RESULT_HIT_BY_PITCH || result == AT_BAT_RESULT_BUNT) {

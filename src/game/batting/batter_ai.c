@@ -21,6 +21,7 @@
 #include "main/system/video_rate.h"
 #include "game/stadium/sta_c6.h"
 #include "game/practice/fielding_practice.h"
+#include "game/mods/auto_test.h"
 
 // Row of batterAIReadPitchProb for a garlic star pitch, and for a pitch down the middle.
 #define READ_PITCH_ROW_GARLIC 5
@@ -621,6 +622,9 @@ void batterAIFrameToSwingAndStickInput(void) {
         timing = RandomIndexFromWeights(batterAISwingTimingWeights[g_AiLogic.aIBatterDifficulty][1], 9);
         isCharged = TRUE;
     }
+#if AUTO_TEST
+    timing = 4;
+#endif
     g_AiLogic.aIDesiredFrameToSwing = g_AiLogic.frameToStartSwing = g_Pitcher.framesUntilBallReachesBatterZ + g_Ball.pitchHangtimeCounter - swingTimingFrames[VIDEO_RATE][isCharged][1];
     g_AiLogic.frameToStartSwing = timing - 4 + g_AiLogic.aIDesiredFrameToSwing;
     if (g_Pitcher.starPitchType == CAPTAIN_STAR_TYPE_BOWSER || g_Pitcher.starPitchType == CAPTAIN_STAR_TYPE_BOWSERJR) {
@@ -708,6 +712,10 @@ BOOL batterAIRollSwingAtPitch(void) {
     int zone;
     int zoneKind; // 0 middle, 1 edges, 2 outside; then the chance to swing
     int prob;
+
+#if AUTO_TEST
+    return TRUE;
+#endif
     if (g_Pitcher.starPitchType == CAPTAIN_STAR_TYPE_WARIO || g_Pitcher.starPitchType == CAPTAIN_STAR_TYPE_WALUIGI) {
         zoneKind = SWING_ZONE_KIND_MIDDLE;
     } else if (g_Pitcher.starPitchType == CAPTAIN_STAR_TYPE_PEACH || g_Pitcher.starPitchType == CAPTAIN_STAR_TYPE_DAISY) {

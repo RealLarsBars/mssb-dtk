@@ -1,5 +1,6 @@
 #include "game/batting/batter.h"
 #include "HugeAnimStruct.h"
+#include "game/mods/auto_test.h"
 #include "main/system/system_state.h"
 
 /* batter.c never calls dolsqrtf2(), so keep it internal. With the header's
@@ -935,6 +936,13 @@ void calculateIfHitBall(void) {
         ballX = -ballX;
     }
 
+#if AUTO_TEST
+    if (ballX - g_Batter.boxPosition.x < batContactRange[g_Batter.trimmedBat].near) {
+        ballX = g_Batter.boxPosition.x + batContactRange[g_Batter.trimmedBat].near;
+    } else if (ballX - g_Batter.boxPosition.x > batContactRange[g_Batter.trimmedBat].far) {
+        ballX = g_Batter.boxPosition.x + batContactRange[g_Batter.trimmedBat].far;
+    }
+#endif
     if (ballX - g_Batter.boxPosition.x < batContactRange[g_Batter.trimmedBat].near ||
         ballX - g_Batter.boxPosition.x > batContactRange[g_Batter.trimmedBat].far) {
         return;
