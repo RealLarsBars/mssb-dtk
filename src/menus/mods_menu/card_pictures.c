@@ -33,7 +33,6 @@
 // The memory. The wrappers and the poster have the same place.
 #define SWAP_ROOM COMMON_BYTES
 #define CARDS_ROOM (SWAP_ROOM + POSTER_BYTES)
-#define WORK_ROOM (CARDS_ROOM + CARD_PLACES * CARD_BYTES)
 
 // The pictures come in in this order.
 typedef enum _PICTURE {
@@ -201,8 +200,4 @@ const SpriteTexObj* cardPictures_getBall(void) {
 
 const SpriteTexObj* cardPictures_getGlow(void) {
     return &glow;
-}
-
-void* cardPictures_getWorkRoom(void) {
-    return getMemory() + WORK_ROOM;
 }

@@ -1,14 +1,16 @@
 #include "menus/mods_menu/card_team_menu.h"
 #include "main/mods/character_names.h"
+#include "main/mods/menu_frame.h"
+#include "main/mods/smart_batting_order.h"
 #include "main/mods/smart_random_teams.h"
 #include "main/mods/stat_bars.h"
 #include "main/system/input_types.h"
+#include "main/team_management/character_tables.h"
 #include "main/ui/spani_default.h"
 #include "math.h"
 #include "menus/mods_menu/card_draw.h"
 #include "menus/mods_menu/card_packs_menu.h"
 #include "menus/mods_menu/card_pictures.h"
-#include "main/mods/menu_frame.h"
 #include "menus/mods_menu/mods_menu.h"
 #include "string.h"
 
@@ -20,42 +22,67 @@ enum {
     PICTURE_FACES = 153, // + CHAR_ID
 };
 
-#define COLUMNS 5
-#define ROWS (TEAM_CARDS / COLUMNS)
-
 #define WINDOW_Y 34.0f
 #define WINDOW_HEIGHT 350.0f
-#define CARDS_X 13.0f
-#define CARDS_WIDTH 366.0f
-#define COLUMN_PITCH ((CARDS_WIDTH - 2.0f * MENU_WINDOW_SIDE) / COLUMNS)
-#define CARD_PITCH ((WINDOW_HEIGHT - MENU_WINDOW_TOP - MENU_WINDOW_BOTTOM) / ROWS)
-#define CARD_SIZE 91.0f
-#define NINE_X 386.0f
-#define NINE_WIDTH 241.0f
 #define TITLE_Y (WINDOW_Y + 15.0f)
+#define FIELD_X 13.0f
+#define FIELD_WIDTH 440.0f
+#define FIELD_MIDDLE (FIELD_X + 0.5f * FIELD_WIDTH)
+#define FIELD_CARD 75.0f
+#define BENCH_X 460.0f
+#define BENCH_WIDTH 167.0f
+#define BENCH_CARD 91.0f
+#define ORDER_X 13.0f
+#define ORDER_WIDTH 614.0f
+#define ORDER_PITCH ((ORDER_WIDTH - 2.0f * MENU_WINDOW_SIDE) / PLAYERS_PER_TEAM)
+#define ORDER_Y 128.0f
+#define ORDER_CARD 88.0f
+#define BIG_CARD_Y 272.0f
+#define BIG_CARD 176.0f
+#define CARD_SHAPE 0.715f // the width of a card for its height
 #define MATCHUP_HEIGHT 284.0f
 #define HELP_Y 397.0f
 
 static const MenuTextStyle titleText = { 0xFFFFFFFF, 0xFFD27AFF, FALSE, FALSE };
 static const MenuTextStyle positionText = { 0xFFE7A6FF, 0xD98A22FF, FALSE, FALSE };
 static const MenuTextStyle helpText = { 0xEBEBEBFF, 0xCDCDCDFF, FALSE, TRUE };
-static const MenuTextStyle quietText = { 0x9DB6CCFF, 0x86A0B8FF, FALSE, TRUE };
+
+typedef enum _TEAM_PAGE {
+    TEAM_PAGE_FIELD, // the nine at their positions and the others on the bench
+    TEAM_PAGE_ORDER, // the nine as they bat
+} TEAM_PAGE;
+
+// Where the cards of CardTeam.spots lie
+static const Vec2f spotPlaces[TEAM_CARDS] = {
+    { FIELD_MIDDLE, 238.0f },          // pitcher
+    { FIELD_MIDDLE, 322.0f },          // catcher
+    { FIELD_MIDDLE + 160.0f, 246.0f }, // 1st base
+    { FIELD_MIDDLE + 80.0f, 188.0f },  // 2nd base
+    { FIELD_MIDDLE - 160.0f, 246.0f }, // 3rd base
+    { FIELD_MIDDLE - 80.0f, 188.0f },  // shortstop
+    { FIELD_MIDDLE - 146.0f, 112.0f }, // left field
+    { FIELD_MIDDLE, 106.0f },          // center field
+    { FIELD_MIDDLE + 146.0f, 112.0f }, // right field
+    { BENCH_X + 47.0f, 112.0f },
+    { BENCH_X + 120.0f, 112.0f },
+    { BENCH_X + 47.0f, 212.0f },
+    { BENCH_X + 120.0f, 212.0f },
+    { BENCH_X + 47.0f, 312.0f },
+    { BENCH_X + 120.0f, 312.0f },
+};
 
 static CardTeam* team;
 static int teamNumber;
-static int cursor; // on the cards
-static BOOL isInNine; // the cursor is on the nine instead
-static int nineCursor;
-static int moved; // the position whose player is about to trade places, or NO_CARD
+static TEAM_PAGE page;
+static int cursor; // on the spots, or on the batting order
+static int held; // the spot or the batter that the player picked up, or NO_CARD
 static BOOL isLooking; // at one card
-static BOOL isArranged[TEAMS_PER_GAME]; // the player moved someone, so the others stay where they are
-static const char* warning; // about the last button, or NULL
+static BOOL isOrdered[TEAMS_PER_GAME]; // the player changed the batting order, so it stays
 
 // ---- The best positions ----
 
 #define POSITION_SETS (1 << PLAYERS_PER_TEAM) // every set of taken positions, one bit each
 #define RATING_SCALE 16.0f
-#define PLAYER_VALUE 2500 // more than all ratings together, so that nobody stays out while there is a free position
 
 // The best way to fill each set with the first cards, and where the last of those plays
 typedef struct TeamSearch {
@@ -63,227 +90,276 @@ typedef struct TeamSearch {
     s8 positions[TEAM_CARDS + 1][POSITION_SETS];
 } TeamSearch;
 
-static int rate(const Card* card, int position, int pitcherWeight) {
+static int rate(const Card* card, int position) {
     int rating = mods_getPositionRatings(cardBox_getCharacter(card->number))[position];
 
-    return PLAYER_VALUE + (int)RATING_SCALE * (position == FIELDING_POSITION_PITCHER ? pitcherWeight * rating : rating);
+    return (int)RATING_SCALE * (position == FIELDING_POSITION_PITCHER ? PITCHER_WEIGHT * rating : rating);
 }
 
-// Puts as many of the wanted cards on the team as it can.
-static void arrange(CardTeam* cards, const u8* isWanted) {
-    TeamSearch* search = (TeamSearch*)cardPictures_getWorkRoom();
-    int most = 0;
-    int wanted = 0; // until the team is full, everyone goes where they are good
-    int set;
-    int i;
-    int position;
-
-    for (i = 0; i < TEAM_CARDS; i++) {
-        wanted += isWanted[i];
-    }
-    memset(search->best[0], -1, sizeof(search->best[0]));
-    search->best[0][0] = 0;
-    for (i = 0; i < TEAM_CARDS; i++) {
-        const Card* card = &cards->cards[i];
-        StatTable stats;
-        int batting;
-
-        memcpy(search->best[i + 1], search->best[i], sizeof(search->best[0]));
-        memset(search->positions[i + 1], NO_CARD, sizeof(search->positions[0]));
-        if (!isWanted[i]) {
-            continue;
-        }
-        cardDraw_getStats(card, &stats);
-        batting = RATING_SCALE * BATTING_WEIGHT * statBars_rateBatting(&stats);
-        for (position = 0; position < PLAYERS_PER_TEAM; position++) {
-            int value = batting + rate(card, position, wanted < PLAYERS_PER_TEAM ? 1 : PITCHER_WEIGHT);
-
-            for (set = 0; set < POSITION_SETS; set++) {
-                int filled = set | 1 << position;
-
-                if (filled != set && search->best[i][set] >= 0 && search->best[i][set] + value > search->best[i + 1][filled]) {
-                    search->best[i + 1][filled] = search->best[i][set] + value;
-                    search->positions[i + 1][filled] = position;
-                }
-            }
-        }
-    }
-    for (set = 1; set < POSITION_SETS; set++) {
-        if (search->best[TEAM_CARDS][set] > search->best[TEAM_CARDS][most]) {
-            most = set;
-        }
-    }
-    memset(cards->nine, NO_CARD, sizeof(cards->nine));
-    for (i = TEAM_CARDS; i > 0; i--) {
-        position = search->positions[i][most];
-        if (position != NO_CARD) {
-            cards->nine[position] = i - 1;
-            most &= ~(1 << position);
-        }
-    }
-}
-
-void cardTeamMenu_pickBest(int number) {
-    u8 isWanted[TEAM_CARDS];
-
-    memset(isWanted, TRUE, sizeof(isWanted));
-    arrange(&cardTeams[number], isWanted);
-    isArranged[number] = FALSE;
-}
-
-// ---- Changing the team ----
-
-static int findPosition(int card) {
+// The strongest batting order
+static void chooseOrder(CardTeam* cards) {
+    static CharacterStats players[PLAYERS_PER_TEAM];
+    u8 order[PLAYERS_PER_TEAM];
     int i;
 
     for (i = 0; i < PLAYERS_PER_TEAM; i++) {
-        if (team->nine[i] == card) {
+        const Card* card = &cards->cards[cards->spots[i]];
+        int character = cardBox_getCharacter(card->number);
+
+        players[i] = Static_Stats_Tables.characterStats[character / CHAR_STATS_PER_ROW][character % CHAR_STATS_PER_ROW];
+        cardDraw_getStats(card, &players[i].stats);
+    }
+    mods_chooseBattingOrder(players, order);
+    for (i = 0; i < PLAYERS_PER_TEAM; i++) {
+        cards->order[i] = cards->spots[order[i]];
+    }
+}
+
+int cardTeamMenu_getPosition(const CardTeam* cards, int card) {
+    int i;
+
+    for (i = 0; i < PLAYERS_PER_TEAM; i++) {
+        if (cards->spots[i] == card) {
             return i;
         }
     }
     return NO_CARD;
 }
 
-static int countPlayers(void) {
+void cardTeamMenu_pickBest(CardTeam* cards) {
+    static TeamSearch search;
+    int left = POSITION_SETS - 1;
+    int bench = PLAYERS_PER_TEAM;
+    int set;
+    int i;
+    int position;
+
+    memset(search.best[0], -1, sizeof(search.best[0]));
+    search.best[0][0] = 0;
+    for (i = 0; i < TEAM_CARDS; i++) {
+        const Card* card = &cards->cards[i];
+        StatTable stats;
+        int batting;
+
+        memcpy(search.best[i + 1], search.best[i], sizeof(search.best[0]));
+        memset(search.positions[i + 1], NO_CARD, sizeof(search.positions[0]));
+        cardDraw_getStats(card, &stats);
+        batting = RATING_SCALE * BATTING_WEIGHT * statBars_rateBatting(&stats);
+        for (position = 0; position < PLAYERS_PER_TEAM; position++) {
+            int value = batting + rate(card, position);
+
+            for (set = 0; set < POSITION_SETS; set++) {
+                int filled = set | 1 << position;
+
+                if (filled != set && search.best[i][set] >= 0 && search.best[i][set] + value > search.best[i + 1][filled]) {
+                    search.best[i + 1][filled] = search.best[i][set] + value;
+                    search.positions[i + 1][filled] = position;
+                }
+            }
+        }
+    }
+    for (i = TEAM_CARDS; i > 0; i--) {
+        position = search.positions[i][left];
+        if (position != NO_CARD) {
+            cards->spots[position] = i - 1;
+            left &= ~(1 << position);
+        }
+    }
+    for (i = 0; i < TEAM_CARDS; i++) {
+        if (cardTeamMenu_getPosition(cards, i) == NO_CARD) {
+            cards->spots[bench++] = i;
+        }
+    }
+    chooseOrder(cards);
+}
+
+// ---- Chemistry ----
+
+#define GOOD_CHEMISTRY 90
+
+static BOOL areFriends(int first, int second) {
+    const u8* chemistry = Static_Stats_Tables.characterStats[first / CHAR_STATS_PER_ROW][first % CHAR_STATS_PER_ROW].chemistryByCharacter;
+
+    return chemistry[second] >= GOOD_CHEMISTRY;
+}
+
+int cardTeamMenu_countFriends(int number, int character) {
+    const CardTeam* cards = &cardTeams[number];
     int count = 0;
     int i;
 
-    for (i = 0; i < PLAYERS_PER_TEAM; i++) {
-        count += team->nine[i] != NO_CARD;
+    for (i = 0; i < cards->count; i++) {
+        count += areFriends(character, cardBox_getCharacter(cards->cards[i].number));
     }
     return count;
 }
 
-// The others go to new positions around the change, unless the player has moved someone.
-static void toggleCard(int card) {
-    int position = findPosition(card);
-
-    if (position == NO_CARD && countPlayers() == PLAYERS_PER_TEAM) {
-        warning = "Your nine is full. Press A on someone in it to make room.";
-        playModsMenuSound(MENU_SFX_DENIED);
-        return;
-    }
-    if (isArranged[teamNumber]) {
-        if (position != NO_CARD) {
-            team->nine[position] = NO_CARD;
-        } else {
-            int best = NO_CARD;
-            int i;
-
-            for (i = 0; i < PLAYERS_PER_TEAM; i++) {
-                if (team->nine[i] == NO_CARD &&
-                    (best == NO_CARD || rate(&team->cards[card], i, 1) > rate(&team->cards[card], best, 1))) {
-                    best = i;
-                }
-            }
-            team->nine[best] = card;
-        }
-    } else {
-        u8 isWanted[TEAM_CARDS];
-        int i;
-
-        for (i = 0; i < TEAM_CARDS; i++) {
-            isWanted[i] = (findPosition(i) != NO_CARD) != (i == card);
-        }
-        arrange(team, isWanted);
-    }
-    playModsMenuSound(position != NO_CARD ? MENU_SFX_CANCEL : MENU_SFX_CONFIRM);
+static BOOL areCardsFriends(int first, int second) {
+    return first != second && areFriends(cardBox_getCharacter(team->cards[first].number),
+                                         cardBox_getCharacter(team->cards[second].number));
 }
 
-static void tradePlaces(void) {
-    if (moved == NO_CARD) {
-        moved = nineCursor;
-    } else {
-        s8 card = team->nine[moved];
+// How many pairs of the nine have good chemistry
+static int countPairs(void) {
+    int count = 0;
+    int i;
+    int j;
 
-        team->nine[moved] = team->nine[nineCursor];
-        team->nine[nineCursor] = card;
-        moved = NO_CARD;
-        isArranged[teamNumber] = TRUE;
+    for (i = 0; i < PLAYERS_PER_TEAM; i++) {
+        for (j = 0; j < i; j++) {
+            count += areCardsFriends(team->spots[i], team->spots[j]);
+        }
     }
-    playModsMenuSound(MENU_SFX_CONFIRM);
+    return count;
+}
+
+// ---- Changing the team ----
+
+static void swapCards(s8* cards, int first, int second) {
+    s8 card = cards[first];
+
+    cards[first] = cards[second];
+    cards[second] = card;
+}
+
+// Whoever comes in from the bench bats where the other one did, if the player has changed the batting order.
+static void swapSpots(int first, int second) {
+    int i;
+
+    for (i = 0; i < PLAYERS_PER_TEAM; i++) {
+        if (first < PLAYERS_PER_TEAM && second >= PLAYERS_PER_TEAM && team->order[i] == team->spots[first]) {
+            team->order[i] = team->spots[second];
+        } else if (second < PLAYERS_PER_TEAM && first >= PLAYERS_PER_TEAM && team->order[i] == team->spots[second]) {
+            team->order[i] = team->spots[first];
+        }
+    }
+    swapCards(team->spots, first, second);
+    if (!isOrdered[teamNumber]) {
+        chooseOrder(team);
+    }
 }
 
 // ---- Input ----
 
+static void openPage(TEAM_PAGE next) {
+    page = next;
+    cursor = 0;
+    held = NO_CARD;
+}
+
 void cardTeamMenu_open(int number) {
     teamNumber = number;
     team = &cardTeams[number];
-    cursor = nineCursor = 0;
-    moved = NO_CARD;
-    isInNine = isLooking = FALSE;
-    warning = NULL;
-    if (countPlayers() == 0) {
-        isArranged[number] = FALSE;
+    isLooking = FALSE;
+    openPage(TEAM_PAGE_FIELD);
+    if (team->spots[0] == NO_CARD) {
+        cardTeamMenu_pickBest(team);
+        isOrdered[number] = FALSE;
     }
 }
 
 BOOL cardTeamMenu_takesBack(void) {
-    return isLooking || moved != NO_CARD;
+    return isLooking || held != NO_CARD || page == TEAM_PAGE_ORDER;
 }
 
 static int getShownCard(void) {
-    return isInNine ? team->nine[nineCursor] : cursor;
+    return page == TEAM_PAGE_FIELD ? team->spots[cursor] : team->order[cursor];
+}
+
+// The nearest spot in a direction, or the same one.
+static int findSpot(u16 direction) {
+    int found = cursor;
+    f32 nearest = 0.0f;
+    int i;
+
+    for (i = 0; i < TEAM_CARDS; i++) {
+        f32 right = spotPlaces[i].x - spotPlaces[cursor].x;
+        f32 down = spotPlaces[i].y - spotPlaces[cursor].y;
+        f32 ahead;
+        f32 distance;
+
+        if (direction & INPUT_BUTTON_UP) {
+            ahead = -down;
+        } else if (direction & INPUT_BUTTON_DOWN) {
+            ahead = down;
+        } else if (direction & INPUT_BUTTON_LEFT) {
+            ahead = -right;
+        } else {
+            ahead = right;
+        }
+        distance = ahead + 2.0f * fabsf((direction & (INPUT_BUTTON_UP | INPUT_BUTTON_DOWN)) ? right : down);
+        if (ahead > 10.0f && (found == cursor || distance < nearest)) {
+            found = i;
+            nearest = distance;
+        }
+    }
+    return found;
 }
 
 static void moveCursor(u16 repeated) {
-    if (isInNine) {
-        if (repeated & (INPUT_BUTTON_UP | INPUT_BUTTON_DOWN)) {
-            nineCursor = (nineCursor + PLAYERS_PER_TEAM + ((repeated & INPUT_BUTTON_UP) ? -1 : 1)) % PLAYERS_PER_TEAM;
-        } else if (moved == NO_CARD) {
-            isInNine = FALSE;
-            cursor = nineCursor / 3 * COLUMNS + ((repeated & INPUT_BUTTON_LEFT) ? COLUMNS - 1 : 0);
-        } else {
-            return;
-        }
-    } else if (repeated & (INPUT_BUTTON_UP | INPUT_BUTTON_DOWN)) {
-        cursor = (cursor + TEAM_CARDS + ((repeated & INPUT_BUTTON_UP) ? -COLUMNS : COLUMNS)) % TEAM_CARDS;
-    } else {
-        int column = cursor % COLUMNS + ((repeated & INPUT_BUTTON_LEFT) ? -1 : 1);
+    if (page == TEAM_PAGE_FIELD) {
+        cursor = findSpot(repeated);
+    } else if (repeated & (INPUT_BUTTON_LEFT | INPUT_BUTTON_RIGHT)) {
+        int next = cursor + ((repeated & INPUT_BUTTON_LEFT) ? -1 : 1);
 
-        if (column < 0 || column == COLUMNS) {
-            isInNine = TRUE;
-            nineCursor = cursor / COLUMNS * 3 + 1;
-        } else {
-            cursor += (repeated & INPUT_BUTTON_LEFT) ? -1 : 1;
+        if (held != NO_CARD && next >= 0 && next < PLAYERS_PER_TEAM) {
+            swapCards(team->order, cursor, next); // the batter moves along
+            isOrdered[teamNumber] = TRUE;
+            cursor = held = next;
+        } else if (held == NO_CARD) {
+            cursor = (next + PLAYERS_PER_TEAM) % PLAYERS_PER_TEAM;
         }
+    } else {
+        return;
     }
     playModsMenuSound(MENU_SFX_CURSOR);
 }
 
-BOOL cardTeamMenu_update(u16 pressed, u16 repeated) {
-    if (pressed != 0) {
-        warning = NULL;
+static void pickUp(void) {
+    if (held == NO_CARD) {
+        held = cursor;
+    } else {
+        if (page == TEAM_PAGE_FIELD && held != cursor) {
+            swapSpots(held, cursor);
+        }
+        held = NO_CARD;
     }
+    playModsMenuSound(MENU_SFX_CONFIRM);
+}
+
+BOOL cardTeamMenu_update(u16 pressed, u16 repeated) {
     if (isLooking) {
         if (pressed & (INPUT_BUTTON_A | INPUT_BUTTON_B | INPUT_BUTTON_Y)) {
             isLooking = FALSE;
             playModsMenuSound(MENU_SFX_CANCEL);
         }
-        return FALSE;
-    }
-    if (pressed & INPUT_BUTTON_B) {
-        moved = NO_CARD;
+    } else if (pressed & INPUT_BUTTON_B) {
+        if (held != NO_CARD) {
+            held = NO_CARD;
+        } else {
+            openPage(TEAM_PAGE_FIELD);
+        }
         playModsMenuSound(MENU_SFX_CANCEL);
     } else if (pressed & INPUT_BUTTON_START) {
-        if (countPlayers() == PLAYERS_PER_TEAM) {
+        if (page == TEAM_PAGE_ORDER) {
             return TRUE;
         }
-        warning = "Pick 9 cards first. X picks the best nine for you.";
-        playModsMenuSound(MENU_SFX_DENIED);
+        openPage(TEAM_PAGE_ORDER);
+        playModsMenuSound(MENU_SFX_OPEN);
     } else if (pressed & INPUT_BUTTON_X) {
-        cardTeamMenu_pickBest(teamNumber);
-        moved = NO_CARD;
+        if (page == TEAM_PAGE_FIELD) {
+            cardTeamMenu_pickBest(team);
+        } else {
+            chooseOrder(team);
+        }
+        isOrdered[teamNumber] = FALSE;
+        held = NO_CARD;
         playModsMenuSound(MENU_SFX_CONFIRM);
-    } else if ((pressed & INPUT_BUTTON_Y) && getShownCard() != NO_CARD) {
+    } else if (pressed & INPUT_BUTTON_Y) {
         isLooking = TRUE;
         playModsMenuSound(MENU_SFX_OPEN);
     } else if (pressed & INPUT_BUTTON_A) {
-        if (isInNine) {
-            tradePlaces();
-        } else {
-            toggleCard(cursor);
-        }
+        pickUp();
     } else if (repeated & (INPUT_BUTTON_UP | INPUT_BUTTON_DOWN | INPUT_BUTTON_LEFT | INPUT_BUTTON_RIGHT)) {
         moveCursor(repeated);
     }
@@ -292,54 +368,197 @@ BOOL cardTeamMenu_update(u16 pressed, u16 repeated) {
 
 // ---- Drawing ----
 
-static void drawCards(int frame) {
-    char title[32];
+void cardTeamMenu_drawFriendMark(f32 x, f32 y) {
+    menuDraw_pill(x - 22.0f, y, 44.0f, 14.0f, 0x2FA85AFF);
+    menuDraw_text("CHEM", x, y, 8.5f, &menuValueText, MENU_TEXT_CENTER, 0.0f);
+}
+
+// A card with the light of the cursor, or lifted up while the player holds it
+static void drawCard(int card, f32 x, f32 y, f32 height, BOOL isSelected, BOOL isHeld, int frame) {
+    CardPose pose;
+
+    if (isHeld) {
+        screenDraw_rect(x - 0.5f * CARD_SHAPE * height, y - 0.5f * height, CARD_SHAPE * height, height, 0x02040C78);
+        x += 5.0f;
+        y -= 9.0f;
+        height *= 1.1f;
+    }
+    if (isSelected || isHeld) {
+        screenDraw_rect(x - 0.5f * CARD_SHAPE * height - 3.0f, y - 0.5f * height - 3.0f, CARD_SHAPE * height + 6.0f, height + 6.0f,
+                        isHeld ? 0xFFF0B0FF : 0xFF9A20FF);
+    }
+    cardDraw_setPose(&pose, x, y, height);
+    cardDraw_card(&team->cards[card], team->places[card], &pose, frame, 0);
+}
+
+static void drawQuad(f32 x, f32 top, f32 bottom, f32 halfWidth, f32 middle, u32 rgba) {
+    Vec2f points[4];
+
+    points[0].x = points[2].x = x;
+    points[0].y = top;
+    points[1].x = x + halfWidth;
+    points[1].y = points[3].y = middle;
+    points[2].y = bottom;
+    points[3].x = x - halfWidth;
+    screenDraw_quad(points, rgba);
+}
+
+static void drawGrass(void) {
+    f32 left = FIELD_X + MENU_WINDOW_SIDE;
+    f32 top = WINDOW_Y + MENU_WINDOW_TOP;
+    f32 width = FIELD_WIDTH - 2.0f * MENU_WINDOW_SIDE;
+    f32 stripe = (WINDOW_HEIGHT - MENU_WINDOW_TOP - MENU_WINDOW_BOTTOM) / 8;
     int i;
 
-    menuDraw_window(CARDS_X, WINDOW_Y, CARDS_WIDTH, WINDOW_HEIGHT);
-    menuFrame_append(menuFrame_append(title, team->name), " - 15 cards");
-    menuDraw_text(title, CARDS_X + 22.0f, TITLE_Y, 11.0f, &titleText, MENU_TEXT_LEFT, 300.0f);
-    for (i = 0; i < TEAM_CARDS; i++) {
-        f32 x = CARDS_X + MENU_WINDOW_SIDE + (i % COLUMNS + 0.5f) * COLUMN_PITCH;
-        f32 y = WINDOW_Y + MENU_WINDOW_TOP + (i / COLUMNS + 0.5f) * CARD_PITCH;
-        int position = findPosition(i);
-        CardPose pose;
+    for (i = 0; i < 8; i++) {
+        screenDraw_rect(left, top + i * stripe, width, stripe, i % 2 == 0 ? 0x2F7D3CFF : 0x358845FF);
+    }
+    drawQuad(FIELD_MIDDLE, 150.0f, 360.0f, 200.0f, 246.0f, 0xB9824EFF);
+    drawQuad(FIELD_MIDDLE, 182.0f, 322.0f, 136.0f, 246.0f, 0x358845FF);
+}
 
-        if (!isInNine && i == cursor) {
-            screenDraw_rect(x - 34.5f, y - 48.0f, 69.0f, 96.0f, 0xFF9A20FF);
+static void drawField(int frame) {
+    int shown = getShownCard();
+    char text[32];
+    int i;
+
+    menuDraw_window(FIELD_X, WINDOW_Y, FIELD_WIDTH, WINDOW_HEIGHT);
+    menuDraw_text(team->name, FIELD_X + 22.0f, TITLE_Y, 11.0f, &titleText, MENU_TEXT_LEFT, 200.0f);
+    menuFrame_append(menuFrame_writeNumber(text, countPairs()), " pairs with good chemistry");
+    menuDraw_text(text, FIELD_X + FIELD_WIDTH - 22.0f, TITLE_Y, 9.0f, &titleText, MENU_TEXT_RIGHT, 200.0f);
+    menuDraw_window(BENCH_X, WINDOW_Y, BENCH_WIDTH, WINDOW_HEIGHT);
+    menuDraw_text("Bench", BENCH_X + 0.5f * BENCH_WIDTH, TITLE_Y, 11.0f, &titleText, MENU_TEXT_CENTER, 0.0f);
+    drawGrass();
+    for (i = 0; i < TEAM_CARDS; i++) {
+        f32 x = spotPlaces[i].x;
+        f32 y = spotPlaces[i].y;
+        f32 height = i < PLAYERS_PER_TEAM ? FIELD_CARD : BENCH_CARD;
+
+        drawCard(team->spots[i], x, y, height, i == cursor, i == held, frame);
+        if (i < PLAYERS_PER_TEAM) {
+            menuDraw_orangePill(x - 19.0f, y + 0.5f * height - 6.0f, 38.0f, 15.0f);
+            menuDraw_text(positionNames[i], x, y + 0.5f * height - 6.0f, 9.0f, &menuValueText, MENU_TEXT_CENTER, 0.0f);
         }
-        cardDraw_setPose(&pose, x, y, CARD_SIZE);
-        cardDraw_card(&team->cards[i], CARD_PLACE(teamNumber, i), &pose, frame, 0);
-        if (position != NO_CARD) {
-            menuDraw_orangePill(x - 21.0f, y + 32.0f, 42.0f, 16.0f);
-            menuDraw_text(positionNames[position], x, y + 32.0f, 9.0f, &menuValueText, MENU_TEXT_CENTER, 0.0f);
+        if (areCardsFriends(shown, team->spots[i])) {
+            cardTeamMenu_drawFriendMark(x, y - 0.5f * height + 5.0f);
         }
     }
 }
 
-// A line of a list of players: the position, the face and the name
-static void drawPlayer(const CardTeam* cards, int position, f32 x, f32 y, f32 width, f32 height) {
-    int card = cards->nine[position];
-    int character;
+static void drawOrder(int frame) {
+    static const char* const places[PLAYERS_PER_TEAM] = {
+        "Leadoff", "Bats 2nd", "Bats 3rd", "Cleanup", "Bats 5th", "Bats 6th", "Bats 7th", "Bats 8th", "Bats 9th",
+    };
+    int shown = getShownCard();
+    int position = cardTeamMenu_getPosition(team, shown);
+    const Card* card = &team->cards[shown];
+    CardPose pose;
+    char text[48];
+    int i;
 
-    menuDraw_text(positionNames[position], x + 22.0f, y, 11.0f, &positionText, MENU_TEXT_CENTER, 0.0f);
-    if (card == NO_CARD) {
-        menuDraw_text("-", x + 70.0f, y, 11.0f, &quietText, MENU_TEXT_LEFT, 0.0f);
-        return;
+    menuDraw_window(ORDER_X, WINDOW_Y, ORDER_WIDTH, WINDOW_HEIGHT);
+    menuDraw_text(team->name, ORDER_X + 22.0f, TITLE_Y, 11.0f, &titleText, MENU_TEXT_LEFT, 250.0f);
+    for (i = 0; i < PLAYERS_PER_TEAM; i++) {
+        f32 x = ORDER_X + MENU_WINDOW_SIDE + (i + 0.5f) * ORDER_PITCH;
+
+        drawCard(team->order[i], x, ORDER_Y, ORDER_CARD, i == cursor, i == held, frame);
+        menuDraw_orangePill(x - 13.0f, ORDER_Y + 48.0f, 26.0f, 18.0f);
+        menuFrame_writeNumber(text, i + 1);
+        menuDraw_text(text, x, ORDER_Y + 48.0f, 11.0f, &menuValueText, MENU_TEXT_CENTER, 0.0f);
     }
-    character = cardBox_getCharacter(cards->cards[card].number);
-    screenDraw_icon(GLYPHS, PICTURE_FACES + character, x + 54.0f, y, height - 3.0f, 0, COLOR_WHITE);
-    menuDraw_text(characterNames[character], x + 74.0f, y, 10.0f, &menuValueText, MENU_TEXT_LEFT, width - 74.0f - 42.0f);
-    if (cards->cards[card].isFoil) {
+    for (i = 1; i < PLAYERS_PER_TEAM; i++) {
+        if (areCardsFriends(team->order[i - 1], team->order[i])) {
+            cardTeamMenu_drawFriendMark(ORDER_X + MENU_WINDOW_SIDE + i * ORDER_PITCH, ORDER_Y - 38.0f);
+        }
+    }
+    cardDraw_setPose(&pose, 320.0f, BIG_CARD_Y, BIG_CARD);
+    cardDraw_card(card, team->places[shown], &pose, frame, 255);
+    menuDraw_text(places[cursor], 140.0f, BIG_CARD_Y - 14.0f, 22.0f, &positionText, MENU_TEXT_CENTER, 210.0f);
+    menuFrame_append(menuFrame_append(text, "Plays "), positionNames[position]);
+    menuDraw_text(text, 140.0f, BIG_CARD_Y + 18.0f, 12.0f, &menuValueText, MENU_TEXT_CENTER, 210.0f);
+    menuDraw_text(characterNames[cardBox_getCharacter(card->number)], 500.0f, BIG_CARD_Y - 14.0f, 14.0f, &menuValueText,
+                  MENU_TEXT_CENTER, 210.0f);
+    menuDraw_text(cardDraw_getRarityName(cardBox_getRarity(card->number)), 500.0f, BIG_CARD_Y + 12.0f, 11.0f, &positionText,
+                  MENU_TEXT_CENTER, 210.0f);
+}
+
+// A line of the matchup: the position, the face and the name
+static void drawPlayer(const CardTeam* cards, int place, f32 x, f32 y, f32 width, f32 height) {
+    const Card* card = &cards->cards[cards->order[place]];
+    int character = cardBox_getCharacter(card->number);
+    char text[4];
+
+    menuFrame_writeNumber(text, place + 1);
+    menuDraw_text(text, x + 14.0f, y, 11.0f, &menuValueText, MENU_TEXT_CENTER, 0.0f);
+    menuDraw_text(positionNames[cardTeamMenu_getPosition(cards, cards->order[place])], x + 40.0f, y, 11.0f, &positionText,
+                  MENU_TEXT_CENTER, 0.0f);
+    screenDraw_icon(GLYPHS, PICTURE_FACES + character, x + 72.0f, y, height - 3.0f, 0, COLOR_WHITE);
+    menuDraw_text(characterNames[character], x + 92.0f, y, 10.0f, &menuValueText, MENU_TEXT_LEFT, width - 92.0f - 42.0f);
+    if (card->isFoil) {
         menuDraw_text("FOIL", x + width - 8.0f, y, 8.0f, &positionText, MENU_TEXT_RIGHT, 0.0f);
     }
 }
 
-static void drawPlayers(const CardTeam* cards, f32 x, f32 windowWidth, f32 windowHeight, int selected, int picked) {
-    f32 pitch = (windowHeight - MENU_WINDOW_TOP - MENU_WINDOW_BOTTOM) / PLAYERS_PER_TEAM;
-    f32 width = windowWidth - 2.0f * MENU_WINDOW_SIDE;
+static void drawHelp(const char* note) {
+    char text[96];
+
+    if (note[0] != '\0') {
+        menuDraw_text(note, 320.0f, HELP_Y, 10.0f, &menuSelectedText, MENU_TEXT_CENTER, 580.0f);
+    } else if (held != NO_CARD) {
+        menuDraw_text(page == TEAM_PAGE_FIELD ? "Pick the card to swap with." : "Left and right move this batter.", 320.0f, HELP_Y, 10.0f,
+                      &menuSelectedText, MENU_TEXT_CENTER, 580.0f);
+    } else if (page == TEAM_PAGE_ORDER) {
+        menuDraw_text("CHEM links two batters in a row with good chemistry.", 320.0f, HELP_Y, 10.0f, &helpText, MENU_TEXT_CENTER,
+                      580.0f);
+    } else {
+        int character = cardBox_getCharacter(team->cards[getShownCard()].number);
+
+        cardDraw_writePositions(character, menuFrame_append(menuFrame_append(text, characterNames[character]), " plays best at "));
+        strcat(text, ". CHEM marks good chemistry.");
+        menuDraw_text(text, 320.0f, HELP_Y, 10.0f, &helpText, MENU_TEXT_CENTER, 580.0f);
+    }
+}
+
+void cardTeamMenu_drawLook(const Card* card, int place, int frame) {
+    CardPose pose;
+
+    screenDraw_rect(0.0f, 0.0f, 640.0f, 448.0f, 0x02040CDC);
+    cardDraw_glow(320.0f, 218.0f, 300.0f, COLOR_ALPHA(cardDraw_getRarityColor(cardBox_getRarity(card->number)), 110));
+    cardDraw_setPose(&pose, 320.0f, 218.0f, 380.0f);
+    cardDraw_card(card, place, &pose, frame, 255);
+    cardDraw_sheen(&pose, (frame % 170) / 45.0f, 150);
+}
+
+void cardTeamMenu_draw(int frame, const char* note) {
+    static const FooterItem fieldFooter[] = {
+        { FOOTER_A, "Swap" }, { FOOTER_Y, "Look" }, { FOOTER_X, "Best nine" }, { FOOTER_START, "Next" }, { FOOTER_B, "Back" },
+    };
+    static const FooterItem orderFooter[] = {
+        { FOOTER_A, "Move" }, { FOOTER_Y, "Look" }, { FOOTER_X, "Best order" }, { FOOTER_START, "Done" }, { FOOTER_B, "Back" },
+    };
+
+    if (page == TEAM_PAGE_FIELD) {
+        menuFrame_drawHeader("Build Your Team", ICON_TEAMS);
+        drawField(frame);
+        menuFrame_drawFooter(fieldFooter, ARRAY_COUNT(fieldFooter));
+    } else {
+        menuFrame_drawHeader("Batting Order", ICON_TEAMS);
+        drawOrder(frame);
+        menuFrame_drawFooter(orderFooter, ARRAY_COUNT(orderFooter));
+    }
+    drawHelp(note);
+    if (isLooking) {
+        cardTeamMenu_drawLook(&team->cards[getShownCard()], team->places[getShownCard()], frame);
+    }
+}
+
+void cardTeamMenu_drawTeam(int number, f32 x) {
+    f32 pitch = (MATCHUP_HEIGHT - MENU_WINDOW_TOP - MENU_WINDOW_BOTTOM) / PLAYERS_PER_TEAM;
+    f32 width = CARD_TEAM_WIDTH - 2.0f * MENU_WINDOW_SIDE;
     int i;
 
+    menuDraw_window(x, WINDOW_Y, CARD_TEAM_WIDTH, MATCHUP_HEIGHT);
+    menuDraw_text(cardTeams[number].name, x + 22.0f, TITLE_Y, 11.0f, &titleText, MENU_TEXT_LEFT, 250.0f);
     x += MENU_WINDOW_SIDE;
     for (i = 0; i < PLAYERS_PER_TEAM; i++) {
         f32 y = WINDOW_Y + MENU_WINDOW_TOP + (i + 0.5f) * pitch;
@@ -347,81 +566,6 @@ static void drawPlayers(const CardTeam* cards, f32 x, f32 windowWidth, f32 windo
         if (i % 2 == 0) {
             screenDraw_rect(x, y - 0.5f * pitch, width, pitch, MENU_WINDOW_STRIPE);
         }
-        if (i == picked) {
-            menuDraw_pill(x + 3.0f, y, width - 6.0f, pitch - 4.0f, 0x10588EFF);
-        }
-        if (i == selected) {
-            menuDraw_orangePill(x + 3.0f, y, width - 6.0f, pitch - 4.0f);
-        }
-        drawPlayer(cards, i, x, y, width, pitch < 30.0f ? pitch : 30.0f);
+        drawPlayer(&cardTeams[number], i, x, y, width, pitch);
     }
-}
-
-static void drawNine(void) {
-    char count[8];
-
-    menuDraw_window(NINE_X, WINDOW_Y, NINE_WIDTH, WINDOW_HEIGHT);
-    menuDraw_text("Your Nine", NINE_X + 22.0f, TITLE_Y, 11.0f, &titleText, MENU_TEXT_LEFT, 0.0f);
-    menuFrame_append(menuFrame_writeNumber(count, countPlayers()), " of 9");
-    menuDraw_text(count, NINE_X + NINE_WIDTH - 22.0f, TITLE_Y, 11.0f, &titleText, MENU_TEXT_RIGHT, 0.0f);
-    drawPlayers(team, NINE_X, NINE_WIDTH, WINDOW_HEIGHT, isInNine ? nineCursor : NO_CARD, moved);
-}
-
-static void drawHelp(const char* note) {
-    char text[64];
-    int card = getShownCard();
-
-    if (note[0] != '\0') {
-        menuDraw_text(note, 320.0f, HELP_Y, 10.0f, &menuSelectedText, MENU_TEXT_CENTER, 580.0f);
-    } else if (warning != NULL) {
-        menuDraw_text(warning, 320.0f, HELP_Y, 10.0f, &menuSelectedText, MENU_TEXT_CENTER, 580.0f);
-    } else if (moved != NO_CARD) {
-        menuDraw_text("Pick the position to trade places with.", 320.0f, HELP_Y, 10.0f, &helpText, MENU_TEXT_CENTER, 580.0f);
-    } else if (card != NO_CARD) {
-        int character = cardBox_getCharacter(team->cards[card].number);
-
-        cardDraw_writePositions(character, menuFrame_append(menuFrame_append(text, characterNames[character]), " plays best at "));
-        menuDraw_text(text, 320.0f, HELP_Y, 10.0f, &helpText, MENU_TEXT_CENTER, 580.0f);
-    }
-}
-
-static void drawLook(int frame) {
-    int card = getShownCard();
-    CARD_RARITY rarity = cardBox_getRarity(team->cards[card].number);
-    CardPose pose;
-
-    screenDraw_rect(0.0f, 0.0f, 640.0f, 448.0f, 0x02040CDC);
-    cardDraw_glow(320.0f, 218.0f, 300.0f, COLOR_ALPHA(cardDraw_getRarityColor(rarity), 110));
-    cardDraw_setPose(&pose, 320.0f, 218.0f, 380.0f);
-    cardDraw_card(&team->cards[card], CARD_PLACE(teamNumber, card), &pose, frame, 255);
-    cardDraw_sheen(&pose, (frame % 170) / 45.0f, 150);
-}
-
-void cardTeamMenu_draw(int frame, const char* note) {
-    static const FooterItem cardsFooter[] = {
-        { FOOTER_A, "Add" }, { FOOTER_Y, "Look" }, { FOOTER_X, "Best nine" }, { FOOTER_START, "Done" }, { FOOTER_B, "Back" },
-    };
-    static const FooterItem nineFooter[] = {
-        { FOOTER_A, "Move" }, { FOOTER_Y, "Look" }, { FOOTER_X, "Best nine" }, { FOOTER_START, "Done" }, { FOOTER_B, "Back" },
-    };
-    FooterItem items[ARRAY_COUNT(cardsFooter)];
-
-    menuFrame_drawHeader("Build Your Team", ICON_TEAMS);
-    drawCards(frame);
-    drawNine();
-    drawHelp(note);
-    memcpy(items, isInNine ? nineFooter : cardsFooter, sizeof(items));
-    if (!isInNine && findPosition(cursor) != NO_CARD) {
-        items[0].text = "Remove";
-    }
-    menuFrame_drawFooter(items, ARRAY_COUNT(items));
-    if (isLooking) {
-        drawLook(frame);
-    }
-}
-
-void cardTeamMenu_drawTeam(int number, f32 x) {
-    menuDraw_window(x, WINDOW_Y, CARD_TEAM_WIDTH, MATCHUP_HEIGHT);
-    menuDraw_text(cardTeams[number].name, x + 22.0f, TITLE_Y, 11.0f, &titleText, MENU_TEXT_LEFT, 250.0f);
-    drawPlayers(&cardTeams[number], x, CARD_TEAM_WIDTH, MATCHUP_HEIGHT, NO_CARD, NO_CARD);
 }

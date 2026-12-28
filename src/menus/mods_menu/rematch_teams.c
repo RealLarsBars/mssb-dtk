@@ -9,11 +9,13 @@
 #include "main/mods/smart_batting_order.h"
 #include "main/mods/smart_random_teams.h"
 #include "main/mods/stadium_names.h"
+#include "main/mods/tournament.h"
 #include "main/team_management/character_tables.h"
 #include "main/team_management/orderchange.h"
 #include "main/team_management/roster_data.h"
 #include "main/team_management/team_management.h"
 #include "menus/character_select/character_select.h"
+#include "menus/mods_menu/card_packs_menu.h"
 #include "menus/mods_menu/tournament_menu.h"
 #include "string.h"
 
@@ -148,6 +150,10 @@ BOOL rematch_prepareTeams(void) {
         rematch_restoreTeams();
         return TRUE;
     case REMATCH_NEXT_GAME:
+        if (cardBox_isPlaying() && !tournament_isPlaying()) {
+            cardPacksScreen_return();
+            return FALSE;
+        }
         rematch_restoreTeams();
         series_goOn();
         if (rematch_getStadium() == STADIUM_RANDOM) {

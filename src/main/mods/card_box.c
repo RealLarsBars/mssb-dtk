@@ -1,8 +1,9 @@
 #include "main/mods/card_box.h"
 #include "main/frontend/mb_subfunc.h"
 
-#define UPGRADE_PERCENT 25 // of the packs have a second home run
-#define PERFECT_PERCENT 1  // of the packs only have home runs
+#define HOME_RUN_PERCENT 70 // of the packs end with a home run
+#define UPGRADE_PERCENT 20  // have one in the place before
+#define PERFECT_PERCENT 2   // only have home runs
 #define FOIL_PERCENT 5
 #define FOIL_BONUS 10
 
@@ -67,6 +68,8 @@ static u8 box[CARD_COUNT];
 static u8 taken[PILE_COUNT];
 static BOOL isPlaying;
 
+CardTeam cardTeams[TEAMS_PER_GAME];
+
 static const CardGroup* getGroup(int number) {
     const CardGroup* group = groups;
 
@@ -118,17 +121,32 @@ void cardBox_fill(void) {
     }
 }
 
+BOOL cardBox_hasTeam(void) {
+    static const u8 mostPerPack[PILE_COUNT] = { PACK_SIZE, 3, 2 };
+    int i;
+
+    for (i = 0; i < PILE_COUNT; i++) {
+        if (pileStarts[i + 1] - pileStarts[i] - taken[i] < mostPerPack[i] * PACKS_PER_TEAM) {
+            return FALSE;
+        }
+    }
+    return TRUE;
+}
+
 static BOOL happens(int percent) {
     return randRangeInclusive(1, 100) <= percent;
 }
 
 void cardBox_openPack(Card* cards) {
-    u8 piles[PACK_SIZE] = { PILE_OTHERS, PILE_OTHERS, PILE_TRIPLES, PILE_TRIPLES, PILE_HOME_RUNS };
+    u8 piles[PACK_SIZE] = { PILE_OTHERS, PILE_OTHERS, PILE_TRIPLES, PILE_TRIPLES, PILE_TRIPLES };
     BOOL isPerfect = happens(PERFECT_PERCENT);
     Card last;
     int i;
 
     shuffle();
+    if (happens(HOME_RUN_PERCENT)) {
+        piles[PACK_SIZE - 1] = PILE_HOME_RUNS;
+    }
     if (happens(UPGRADE_PERCENT)) {
         piles[PACK_SIZE - 2] = PILE_HOME_RUNS;
     }
@@ -139,11 +157,22 @@ void cardBox_openPack(Card* cards) {
         cards[i].isFoil = happens(FOIL_PERCENT);
     }
     for (i = 0; i < PACK_SIZE - 1; i++) {
-        if (cardBox_getRarity(cards[i].number) == CARD_GRAND_SLAM) {
+        if (cardBox_getRarity(cards[i].number) > cardBox_getRarity(cards[PACK_SIZE - 1].number)) {
             last = cards[PACK_SIZE - 1];
             cards[PACK_SIZE - 1] = cards[i];
             cards[i] = last;
         }
+    }
+}
+
+void cardBox_returnPack(const Card* cards) {
+    int pile;
+    int i;
+
+    for (i = 0; i < PACK_SIZE; i++) {
+        for (pile = 0; cards[i].number >= pileStarts[pile + 1]; pile++) {
+        }
+        taken[pile]--;
     }
 }
 

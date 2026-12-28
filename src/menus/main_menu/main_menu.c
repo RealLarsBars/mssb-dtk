@@ -595,6 +595,15 @@ void mainMenu_update(void) {
             menuControlVariables->currentState = MAIN_MENU_LEAVE_FOR_GAME;
             break;
         }
+        if (cardPacksScreen_isReturning()) {
+            if (menuControlVariables->previousScreen < MENU_SCREEN_MAIN_MENU) {
+                assignPlayerPorts();
+            }
+            clearGameSetupState();
+            g_d_GameSettings.GameModeSelected = GAME_TYPE_EXHIBITION_GAME;
+            menuControlVariables->currentState = MAIN_MENU_OPEN_CARD_PACKS;
+            break;
+        }
         tournament_stopGame();
         cardBox_stopGame();
         resumeGame_stop();

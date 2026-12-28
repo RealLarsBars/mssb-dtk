@@ -16,5 +16,6 @@ BOOL sideSelect_takeResume(void);
 
 // The teams come from card packs (card_packs_menu.h).
 BOOL sideSelect_hasCardPacks(void);
+BOOL sideSelect_isCardDraft(void); // the players take turns picking from all cards
 
 #endif // !__MENUS_MODS_MENU_SIDE_SELECT_H_

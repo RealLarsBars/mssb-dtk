@@ -17,12 +17,12 @@ typedef struct Hitter {
 static Hitter hitters[PLAYERS_PER_TEAM];
 static u8 isLinked[PLAYERS_PER_TEAM][PLAYERS_PER_TEAM]; // whether the first player boosts the second one from base
 
-static void rateHitters(u8 team) {
+static void rateHitters(const CharacterStats* players) {
     s32 i;
     s32 j;
 
     for (i = 0; i < PLAYERS_PER_TEAM; i++) {
-        const StatTable* stats = &inMemRoster[team][i].stats;
+        const StatTable* stats = &players[i].stats;
         f32 charge = stats->ChargeHitPower / 100.0f;
 
         // Contact decides who gets on base. Speed helps a little, curved hits are hard to field and low ones easy.
@@ -40,7 +40,7 @@ static void rateHitters(u8 team) {
         }
         hitters[i].starSwing = statBars_rateStarSwing(stats);
         for (j = 0; j < PLAYERS_PER_TEAM; j++) {
-            isLinked[j][i] = j != i && inMemRoster[team][i].chemistryByCharacter[inMemRoster[team][j].stats.CharID] >= CHEM_HIGH_MIN;
+            isLinked[j][i] = j != i && players[i].chemistryByCharacter[players[j].stats.CharID] >= CHEM_HIGH_MIN;
         }
     }
 }
@@ -150,14 +150,18 @@ static void chooseOrder(u8* order) {
     }
 }
 
+void mods_chooseBattingOrder(const CharacterStats* players, u8* order) {
+    rateHitters(players);
+    chooseOrder(order);
+}
+
 void mods_arrangeBattingOrder(u8 team) {
     static CharacterStats players[PLAYERS_PER_TEAM];
     u8 positions[PLAYERS_PER_TEAM];
     u8 order[PLAYERS_PER_TEAM];
     s32 i;
 
-    rateHitters(team);
-    chooseOrder(order);
+    mods_chooseBattingOrder(inMemRoster[team], order);
     for (i = 0; i < PLAYERS_PER_TEAM; i++) {
         players[i] = inMemRoster[team][i];
         positions[i] = lineUpInfoStruct[team][i].fieldingPosition;

@@ -32,8 +32,4 @@ const SpriteTexObj* cardPictures_getBack(void);
 const SpriteTexObj* cardPictures_getBall(void);
 const SpriteTexObj* cardPictures_getGlow(void); // white, and clear at the edges
 
-// The memory that is left: CARD_WORK_SIZE bytes, all 0 at first.
-#define CARD_WORK_SIZE 0x8000
-void* cardPictures_getWorkRoom(void);
-
 #endif // !__MENUS_MODS_MENU_CARD_PICTURES_H_

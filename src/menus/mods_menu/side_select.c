@@ -73,7 +73,9 @@ static int namingPort; // the controller whose profile gets a name
 static int namingProfile;
 static int lastPort; // the controller that did something last. The help is about its profile
 static f32 tagX[PAD_MAX_CONTROLLERS];
-static BOOL isCardPacks; // or else the players pick from everybody. Kept for the next game
+
+typedef enum _TEAMS_FROM { TEAMS_FROM_ANYONE, TEAMS_FROM_PACKS, TEAMS_FROM_DRAFT, TEAMS_FROM_COUNT } TEAMS_FROM;
+static u8 teamsFrom; // kept for the next game
 
 // Kept for the next game.
 static u8 sides[PAD_MAX_CONTROLLERS] = { SIDE_LEFT, SIDE_NONE, SIDE_NONE, SIDE_NONE };
@@ -295,7 +297,7 @@ static void updateInput(void) {
             sides[port] = countPlayers(SIDE_RIGHT) < countPlayers(SIDE_LEFT) ? SIDE_RIGHT : SIDE_LEFT;
             playModsMenuSound(MENU_SFX_CURSOR);
         } else if ((pad->trg & INPUT_BUTTON_X) && tournament_getWantedTeams() == 0) {
-            isCardPacks = !isCardPacks;
+            teamsFrom = (teamsFrom + 1) % TEAMS_FROM_COUNT;
             playModsMenuSound(MENU_SFX_CURSOR);
         } else if (pad->rep & INPUT_BUTTON_UP) {
             moveProfile(port, -1);
@@ -395,12 +397,12 @@ static void drawSeries(f32 y) {
 }
 
 static void drawTeamsRow(f32 y) {
-    static const char* const choices[] = { "PICK ANYONE", "CARD PACKS" };
+    static const char* const choices[] = { "PICK ANYONE", "CARD PACKS", "CARD DRAFT" };
 
     screenDraw_rect(PANEL_X + 10.0f, y - 0.5f * getRowPitch(), 500.0f, 1.0f, 0x14285A59);
     menuDraw_text("TEAMS", NAME_X, y, 12.5f, &menuValueText, MENU_TEXT_LEFT, NAME_WIDTH);
     menuDraw_text("X", SERIES_L_X, y, 13.0f, &menuSelectedText, MENU_TEXT_CENTER, 0.0f);
-    menuFrame_drawChoices(y, choices, ARRAY_COUNT(choices), isCardPacks, FALSE);
+    menuFrame_drawChoices(y, choices, ARRAY_COUNT(choices), teamsFrom, FALSE);
 }
 
 static void drawKeyboard(void) {
@@ -434,7 +436,8 @@ static void drawHelp(void) {
         end = menuFrame_append(end, "The computer plays the other team. ");
     }
     if (sideSelect_hasCardPacks()) {
-        end = menuFrame_append(end, "Open 3 packs each and play with your cards. ");
+        end = menuFrame_append(end, sideSelect_isCardDraft() ? "Open 6 packs and take turns picking cards. "
+                                                          : "Open 3 packs each and play with your cards. ");
     } else if (tournament_getWantedTeams() == 0) {
         end = menuFrame_append(end, "X switches to card packs. ");
     }
@@ -595,7 +598,11 @@ BOOL sideSelect_takeResult(void) {
 
 // A tournament has its own teams.
 BOOL sideSelect_hasCardPacks(void) {
-    return isCardPacks && tournament_getWantedTeams() == 0;
+    return teamsFrom != TEAMS_FROM_ANYONE && tournament_getWantedTeams() == 0;
+}
+
+BOOL sideSelect_isCardDraft(void) {
+    return teamsFrom == TEAMS_FROM_DRAFT;
 }
 
 BOOL sideSelect_takeResume(void) {
