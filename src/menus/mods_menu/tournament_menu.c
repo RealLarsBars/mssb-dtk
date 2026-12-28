@@ -209,6 +209,8 @@ static void prepareMatch(void) {
 
     if (tournament.hasCardPacks) {
         cardBox_startGame();
+    } else {
+        cardBox_stopGame();
     }
     matchTeams_use(&first->team, &second->team);
     if (tournament.hasCardPacks) {
