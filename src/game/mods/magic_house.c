@@ -93,7 +93,8 @@ static const PipeBlast pipeBlasts[PIPE_COUNT] = {
 #define HAT_FLIGHT 58
 #define FAKE_LIFE 260
 #define FAKE_TOUCH 1.7f // from a fielder
-#define FAKE_BALL_SIZE 0.3f
+#define FAKE_BALL_SIZE 0.22f
+#define FAKE_SHADOW_SIZE 0.55f
 #define FAKE_BOUNCE 0.45f
 #define FAKE_BOUNCE_KEPT 0.75f
 #define FAKE_ROLL_KEPT 0.975f
@@ -104,6 +105,7 @@ static const VecXZ hatLandings[HAT_WAYS] = { { -6.0f, 94.0f }, { 0.0f, 90.0f }, 
 
 typedef struct _FakeBall {
     Control* model;
+    Control* shadow;
     Vec place;
     Vec speed;
     s16 left; // frames, 0: there is none
@@ -127,7 +129,7 @@ static FakeBall fakes[FAKE_COUNT];
 #define CHANDELIER_CHAIN 14.0f
 #define DARK_COMES 10 // frames
 #define DARK_GOES 45
-#define DARK_MOST 0.86f
+#define DARK_MOST 0.78f
 #define DARK_EDGES 0.4f // the floor around the bases
 #define CEILING_DARK 0.7f
 #define FOG_NEAR 1.0f // the numbers that setStadiumFog has
@@ -433,15 +435,18 @@ static void moveFakes(void) {
     int i;
 
     for (i = 0; i < FAKE_COUNT; i++) {
-        if (fakes[i].model == NULL) {
+        if (fakes[i].model == NULL || fakes[i].shadow == NULL) {
             continue;
         }
         if (fakes[i].left > 0) {
+            CTRLSetTranslation(fakes[i].shadow, fakes[i].place.x, -0.05f, fakes[i].place.z);
+            CTRLSetScale(fakes[i].shadow, FAKE_SHADOW_SIZE, 1.0f, FAKE_SHADOW_SIZE);
             CTRLSetTranslation(fakes[i].model, fakes[i].place.x, -fakes[i].place.y, fakes[i].place.z);
             CTRLSetScale(fakes[i].model, FAKE_BALL_SIZE, FAKE_BALL_SIZE, FAKE_BALL_SIZE);
             CTRLSetRotation(fakes[i].model, (f32)((houseTime * 13) % 360), 40.0f * (f32)i, 0.0f);
         } else {
             CTRLSetTranslation(fakes[i].model, 0.0f, HIDDEN_Y, 0.0f);
+            CTRLSetTranslation(fakes[i].shadow, 0.0f, HIDDEN_Y, 0.0f);
         }
     }
 }
@@ -557,6 +562,7 @@ void magicHouse_load(void) {
     }
     for (i = 0; i < FAKE_COUNT; i++) {
         fakes[i].model = parkShow_findModel("fake_ball", i);
+        fakes[i].shadow = parkShow_findModel("fake_shadow", i);
     }
     findShades();
     parkShow_start(moveModels);

@@ -759,6 +759,8 @@ def build_moving(b):
     away = (0, HIDDEN, 0)
     b.part("fake_ball", origin=(0, 0, 0), copies=[away] * 2)
     toolshed.ball(b, "baseball", (0, 0, 0), 1.0, sides=10, rings=6, color=(255, 255, 255))
+    b.part("fake_shadow", origin=(0, 0, 0), copies=[away] * 2)
+    b.quad("glow", (-1, 0, -1), (1, 0, -1), (1, 0, 1), (-1, 0, 1), color=(0, 0, 0), lit=False, wrap=(0, 0), normal=(0, 1, 0), both_sides=True)
     b.part("puff", origin=(0, 0, 0), copies=[away] * 10)
     toolshed.ball(b, "wax", (0, 0, 0), 1.0, sides=7, rings=5, color=(255, 252, 250))
     b.part("shine", origin=(0, 0, 0), copies=[away] * 2)

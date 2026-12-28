@@ -332,13 +332,12 @@ def pages():
 
 
 def baseball():
-    """A ball that only looks like one."""
+    """A ball that only looks like one. The game's own ball shows hardly any red from afar, so the seams are thin and pale."""
     s = Sheet(64, 32)
     y, x = np.mgrid[0:64, 0:128]
     s.color = np.full((64, 128, 3), 246.0)
     seam = np.abs(y - 32 - 17 * np.sin(2 * math.pi * x / 64))
-    s.put(np.clip(2.6 - seam, 0, 1), (206, 44, 40))
-    s.put(np.clip(5 - seam, 0, 1) * ((x // 3) % 2), (206, 44, 40))
+    s.put(np.clip(2.2 - seam, 0, 1), (226, 158, 152))
     return s.done(0)
 
 
