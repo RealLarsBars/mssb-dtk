@@ -4,6 +4,7 @@
 #include "main/frontend/mb_subfunc.h"
 #include "main/frontend/start_game.h"
 #include "main/mods/character_names.h"
+#include "main/mods/duplicates.h"
 #include "main/mods/new_parks.h"
 #include "main/mods/saved_teams.h"
 #include "main/mods/stadium_names.h"
@@ -294,7 +295,8 @@ static void drawChosenTeam(void) {
     }
     savedTeamsMenu_drawWindow(getChoiceName(setups[row].choice));
     drawFace(getCaptain(setups[row].choice), 453.0f, 160.0f, 96.0f, COLOR_WHITE);
-    menuDraw_text("Captain with 8 random teammates", 453.0f, 236.0f, 11.0f, &menuValueText, MENU_TEXT_CENTER, 300.0f);
+    menuDraw_text(mods_isCaptainOptional() ? "9 random players" : "Captain with 8 random teammates", 453.0f, 236.0f, 11.0f,
+                  &menuValueText, MENU_TEXT_CENTER, 300.0f);
     menuDraw_text("They are drafted when you start.", 453.0f, 256.0f, 11.0f, &quietText, MENU_TEXT_CENTER, 300.0f);
 }
 
