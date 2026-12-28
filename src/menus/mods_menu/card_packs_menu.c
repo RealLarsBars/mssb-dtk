@@ -580,33 +580,9 @@ static void startTeam(int team) {
     }
 }
 
-// In a draft the cards are for both, so there is nothing to win by it.
-static BOOL canSwap(void) {
-    return !isDraft && !cardTeams[current].hasSwapped;
-}
-
-static void swapPack(void) {
-    cardBox_returnPack(pack);
-    cardTeams[current].count -= PACK_SIZE;
-    cardTeams[current].hasSwapped = TRUE;
-    playModsMenuSound(MENU_SFX_CONFIRM);
-    startPack();
-}
-
-// The CPU swaps a pack without a home run.
-static BOOL isCpuSwapping(void) {
-    return !cardTeams[current].isHuman && canSwap() && !isHomeRun(PACK_SIZE - 1);
-}
-
 static void updateResult(u16 pressed, u16 repeated) {
     if (pressed & INPUT_BUTTON_B) {
         pressBack();
-    } else if (cardTeams[current].isHuman && (pressed & INPUT_BUTTON_X) && canSwap()) {
-        swapPack();
-    } else if (isCpuSwapping()) {
-        if (timer >= RESULT_CPU_FRAMES || (pressed & (INPUT_BUTTON_A | INPUT_BUTTON_START))) {
-            swapPack();
-        }
     } else if ((pressed & (INPUT_BUTTON_A | INPUT_BUTTON_START)) || (!cardTeams[current].isHuman && timer >= RESULT_CPU_FRAMES)) {
         playModsMenuSound(MENU_SFX_CONFIRM);
         packNumber++;
@@ -1299,9 +1275,7 @@ static void drawCards(void) {
 }
 
 static void drawResult(void) {
-    static const FooterItem footer[] = {
-        { FOOTER_ARROWS, "Look" }, { FOOTER_A, "Go on" }, { FOOTER_B, "Back" }, { FOOTER_X, "Swap pack, once" },
-    };
+    static const FooterItem footer[] = { { FOOTER_ARROWS, "Look" }, { FOOTER_A, "Go on" }, { FOOTER_B, "Back" } };
     const Card* card = &pack[cursor];
     CARD_RARITY rarity = cardBox_getRarity(card->number);
     CardPose pose;
@@ -1329,16 +1303,14 @@ static void drawResult(void) {
     if (leaveTimer > 0) {
         menuDraw_text(getLeaveNote(), 320.0f, 291.0f, 10.0f, &menuSelectedText, MENU_TEXT_CENTER, 560.0f);
     }
-    if (isCpuSwapping()) {
-        strcpy(text, "CPU swaps this pack.");
-    } else if (packNumber + 1 == teamCount * PACKS_PER_TEAM) {
+    if (packNumber + 1 == teamCount * PACKS_PER_TEAM) {
         strcpy(text, "All packs are open.");
     } else {
         strcpy(text, cardTeams[current ^ 1].name);
         strcat(text, " opens the next pack.");
     }
     menuDraw_text(text, 514.0f, 144.0f, 9.5f, &quietText, MENU_TEXT_CENTER, 200.0f);
-    menuFrame_drawFooter(footer, ARRAY_COUNT(footer) - !(cardTeams[current].isHuman && canSwap()));
+    menuFrame_drawFooter(footer, ARRAY_COUNT(footer));
 }
 
 // ---- Drawing the matchup ----

@@ -32,9 +32,8 @@ typedef struct Card {
 typedef struct CardTeam {
     char name[PROFILE_NAME_LENGTH + 1];
     u8 isHuman;
-    u8 hasSwapped; // a pack for another one, which each team can do once
-    u8 count;      // of its cards
-    s8 profile;    // or PROFILE_NONE
+    u8 count;   // of its cards
+    s8 profile; // or PROFILE_NONE
     Card cards[TEAM_CARDS];
     u8 places[TEAM_CARDS];     // where menus/mods_menu/card_pictures.h has them
     s8 spots[TEAM_CARDS];      // the card at each FIELDING_POSITION, then those on the bench. NO_CARD until they are picked
@@ -56,8 +55,6 @@ BOOL cardBox_hasTeam(void); // whether it has enough cards for all packs of a te
 // Shuffles the box and takes a pack out of it, with its best card last. Shuffling only now makes it depend on when the
 // players pressed their buttons, as the menus' random numbers start out much the same each time.
 void cardBox_openPack(Card* cards);
-
-void cardBox_returnPack(const Card* cards); // puts the pack that was opened last back in the box
 
 // What a foil card adds to its player's stats.
 void cardBox_addFoil(StatTable* stats);
