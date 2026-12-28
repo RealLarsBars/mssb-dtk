@@ -30,6 +30,7 @@
 #include "menus/character_select/scene_anim.h"
 #include "main/mods/stat_bars.h"
 #include "menus/mods_menu/career_card.h"
+#include "menus/mods_menu/color_picker.h"
 #include "menus/mods_menu/main_menu_button.h"
 #include "main/frontend/game_set_up_step.h"
 #include "main/sound/sound_setup.h"
@@ -523,6 +524,7 @@ void css_initTeamPanelsTask(void) {
     Static_Stats_Tables.teamPanelsScene = scene;
     addGraphicsElementToScene((DrawingSceneStruct *)scene, cssTeamPanelLayout);
     careerCard_open(scene);
+    colorPicker_start();
     for (i = 0; i < TEAMS_PER_GAME; i++) {
         if (g_d_GameSettings.p2_CPU_match_code == P2_CPU_CODE_1_PLAYER_GAME && i != 0) {
             if (g_d_GameSettings.p2_CPU_match_code == P2_CPU_CODE_1_PLAYER_GAME) {
@@ -589,6 +591,7 @@ void css_updateTeamPanels(void) {
 
     if (Static_Stats_Tables.removeTeamPanelsAtOnce) {
         careerCard_close();
+        colorPicker_stop();
         removeGraphicsElementFromScene((DrawingSceneStruct *)scene);
         removeCurrentDrawingItem();
     }
@@ -717,6 +720,7 @@ void css_updateTeamPanels(void) {
     }
     if (Static_Stats_Tables.removeTeamPanels) {
         careerCard_close();
+        colorPicker_stop();
         removeGraphicsElementFromScene((DrawingSceneStruct *)scene);
         removeCurrentDrawingItem();
     }
@@ -3336,6 +3340,9 @@ void css_showCharacterStats(MenuScene *scene, s32 channel) {
         }
     } else {
         character = CHAR_ID_NONE;
+    }
+    if (colorPicker_isOpen(channel)) {
+        character = colorPicker_getColor(channel);
     }
     careerCard_setCharacter(channel, character);
     if (character != CHAR_ID_NONE && setVariantsSelected(0, character, 2) && g_d_GameSettings.GameModeSelected != GAME_TYPE_CHALLENGE) {

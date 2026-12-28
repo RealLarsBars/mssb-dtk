@@ -1,3 +1,4 @@
+#include "main/mods/face_strokes.h"
 #include <string.h>
 #include "main/ui/spani_default.h"
 #include "main/system/memory_stack.h"
@@ -451,6 +452,9 @@ void registerUIContainer(void* buffer, TextureHeader* textures, s32 id) {
     textureContainerSlots[slot].layout = buffer;
     convertTextureHeader(textureContainerSlots[slot].textures);
     relocateUILayout(textureContainerSlots[slot].layout);
+    if (id == UI_TAG_GLYPH_SHEETS) {
+        faceStrokes_add(textures);
+    }
 }
 
 s32 loadUIContainer(void *arg0, s32 arg1) {
@@ -489,6 +493,9 @@ s32 loadUIContainer(void *arg0, s32 arg1) {
             *layout = buf + *((u32 *)buf + 1);
             convertTextureHeader(cur->textures);
             relocateUILayout(*layout);
+            if (loadingContainerTag == UI_TAG_GLYPH_SHEETS) {
+                faceStrokes_add(cur->textures);
+            }
             loaded = 1;
             uiContainerLoadStep = uiContainerLoadStep + 1;
         }

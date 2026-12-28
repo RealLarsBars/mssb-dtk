@@ -1,6 +1,7 @@
 #define REP_HEADER_DATA_FN getRepHeaderData_menus_character_select
 #include "menus/character_select/character_select.h"
 #include "main/mods/duplicates.h"
+#include "menus/mods_menu/color_picker.h"
 #include "main/mods/saved_teams.h"
 #include "main/mods/smart_random_teams.h"
 #include "main/sound/sound_ids.h"
@@ -355,6 +356,78 @@ static void css_emptyCaptainSlot(u8 team) {
     }
 }
 
+static int css_getCursorSlot(s32 team) {
+    int slot;
+
+    for (slot = 0; slot < PLAYERS_PER_TEAM; slot++) {
+        if (cursorPositions.roster.signedPositionSwapMapping[team][slot] == cssWork.lineupCursor[team]) {
+            return slot;
+        }
+    }
+    return -1;
+}
+
+static BOOL isColorPicked; // characterSelectAPress doesn't have to ask for it
+
+// While a team's color popup is open, it gets every button. FALSE: it isn't.
+static BOOL css_updateColorPicker(s32 team, u16 pressed, u16 repeated) {
+    COLOR_PICKER_RESULT result;
+    int slot;
+
+    if (!colorPicker_isOpen(team)) {
+        return FALSE;
+    }
+    result = colorPicker_update(team, pressed, repeated);
+    if (result == COLOR_PICKER_MOVED) {
+        sndFXStartEx(MENU_SFX_CURSOR, menuFxVolumes[0], SOUND_PAN_CENTER, 0);
+    } else if (result == COLOR_PICKER_CLOSED) {
+        sndFXStartEx(MENU_SFX_CANCEL, menuFxVolumes[2], SOUND_PAN_CENTER, 0);
+    }
+    if (cssWork.onCharacterGrid[team] != 0) {
+        // The cursor stays where it is, and the stat card shows the color.
+        characterSelectABDirectionInputs(team, 0, 0, 0);
+        if (result != COLOR_PICKER_CLOSED) {
+            menuCursors.grid[team] = colorPicker_getColor(team);
+        }
+        if (result == COLOR_PICKER_PICKED) {
+            isColorPicked = TRUE;
+            characterSelectAPress(team);
+            isColorPicked = FALSE;
+        }
+        return TRUE;
+    }
+    slot = css_getCursorSlot(team);
+    if (result == COLOR_PICKER_PICKED && slot >= 0) {
+        cursorPositions.roster.rosterCharID[team][slot] = colorPicker_getColor(team);
+        css_takeSlotCharacter(slot, team);
+        sndFXStartEx(MENU_SFX_CONFIRM, menuFxVolumes[1], SOUND_PAN_CENTER, 0);
+    }
+    if (result != COLOR_PICKER_OPEN) {
+        cssWork.variantChanged[team] = TRUE; // draws the face and the stat card again
+    }
+    return TRUE;
+}
+
+// L does the same as A for a character that comes in colors, and changes the color of one who is on the team already.
+static void css_openColorPicker(s32 team) {
+    s32 character;
+    int slot = css_getCursorSlot(team);
+
+    if (cssWork.onCharacterGrid[team] != 0) {
+        character = menuCursors.grid[team];
+        if (character != CHAR_ID_NONE && Static_Stats_Tables.charOnCharacterGridSelected[character] != 0) {
+            return;
+        }
+    } else {
+        character = slot < 0 ? CHAR_ID_NONE : cursorPositions.roster.rosterCharID[team][slot];
+    }
+    if (character >= NUM_CHOOSABLE_CHARACTERS || !colorPicker_open(team, character)) {
+        sndFXStartEx(MENU_SFX_DENIED, menuFxVolumes[3], SOUND_PAN_CENTER, 0);
+        return;
+    }
+    sndFXStartEx(MENU_SFX_OPEN, MENU_FX_VOLUME(8), SOUND_PAN_CENTER, 0);
+}
+
 // .text:0x000104FC size:0xBB4 mapped:0x8064F590
 void characterSelectControls(u16 port) {
     u16 input[3]; // held, pressed, repeated
@@ -387,6 +460,9 @@ void characterSelectControls(u16 port) {
         input[1] = Static_Stats_Tables.controllerInputs[port].newInput;
         input[2] = Static_Stats_Tables.controllerInputs[port].processedInput;
     }
+    if (css_updateColorPicker(team, input[1], input[2])) {
+        return;
+    }
     if (savedTeams_isRosterWaiting(team)) {
         if (gameSetUpStep.preventCursorMovement[team] == 0 && gameSetUpStep.currentCharacterSelectProcess[team] == 0) {
             cssRandomFillRoster(team);
@@ -401,60 +477,8 @@ void characterSelectControls(u16 port) {
         if (closeZMenu(team)) {
             return;
         }
-        if (cssWork.onCharacterGrid[team] != 0) {
-            if (g_d_GameSettings.GameModeSelected == GAME_TYPE_CHALLENGE) {
-                return;
-            }
-            if (Static_Stats_Tables.charOnCharacterGridSelected[menuCursors.grid[team]] != 0) {
-                return;
-            }
-            menuCursors.grid[team] =
-                charGrid_moveCursor(Static_Stats_Tables.portsActiveInMatch[Static_Stats_Tables.playerNumberByPort[team]] == 0 ? Static_Stats_Tables.playerNumberByPort[team]
-                                                                                : Static_Stats_Tables.playerNumberByPort[0] == 0,
-                            input[0], input[1], input[2], 0);
-            return;
-        }
-        if (g_d_GameSettings.GameModeSelected == GAME_TYPE_CHALLENGE) {
-            return;
-        }
-        cursor = cssWork.lineupCursor[team];
-        for (i = 0; i < PLAYERS_PER_TEAM; i++) {
-            if (cursorPositions.roster.signedPositionSwapMapping[team][i] == cursor) {
-                slot = i;
-                break;
-            }
-        }
-        id = cursorPositions.roster.rosterCharID[team][slot];
-        if (id == CHAR_ID_NONE || id == NUM_CHOOSABLE_CHARACTERS) {
-            sndFXStartEx(MENU_SFX_DENIED, menuFxVolumes[3], SOUND_PAN_CENTER, 0);
-            return;
-        }
-        if (cssWork.lineupCursor[team] != CSS_LINEUP_CURSOR_DONE && cssWork.lineupCursor[team] != CSS_LINEUP_CURSOR_RANDOM) {
-            cssWork.variantChanged[team] = FALSE;
-            for (group = 0; group < CSS_VARIANT_GROUPS; group++) {
-                for (variant = 0; variant < CSS_VARIANTS_PER_GROUP; variant++) {
-                    if (id == variantPairs[group][variant]) {
-                        cssWork.variantChanged[team] = TRUE;
-                        goto found;
-                    }
-                }
-            }
-        found: // goto: leaves both loops; a flag tested after each row does not match
-#if VERSION >= VERSION_JP
-            if (cssWork.variantChanged[team] == 0) {
-                return;
-            }
-            css_cycleSlotVariant(group, variant, team, slot);
-            css_takeSlotCharacter(slot, team);
-#else // the demos play the sound for characters without variants too
-            if (cssWork.variantChanged[team] != 0) {
-                css_cycleSlotVariant(group, variant, team, slot);
-                css_takeSlotCharacter(slot, team);
-            }
-#endif
-            sndFXStartEx(MENU_SFX_CURSOR, menuFxVolumes[0], SOUND_PAN_CENTER, 0);
-        } else {
-            sndFXStartEx(MENU_SFX_DENIED, menuFxVolumes[3], SOUND_PAN_CENTER, 0);
+        if (g_d_GameSettings.GameModeSelected != GAME_TYPE_CHALLENGE) {
+            css_openColorPicker(team);
         }
     } else if (input[1] & PAD_BUTTON_Y) {
         if (closeZMenu(team)) {
@@ -1169,6 +1193,11 @@ void characterSelectAPress(int port) {
         menuCursors.grid[port] == menuCursors.grid[port ^ 1] && cssWork.onCharacterGrid[port ^ 1] != 0 &&
         !mods_areDuplicatesAllowed()) {
         sndFXStartEx(MENU_SFX_DENIED, menuFxVolumes[3], SOUND_PAN_CENTER, 0);
+        return;
+    }
+    if (!isColorPicked && g_d_GameSettings.GameModeSelected != GAME_TYPE_CHALLENGE &&
+        colorPicker_open(port, menuCursors.grid[port])) {
+        sndFXStartEx(MENU_SFX_OPEN, MENU_FX_VOLUME(8), SOUND_PAN_CENTER, 0);
         return;
     }
     if (g_d_GameSettings.GameModeSelected != GAME_TYPE_CHALLENGE) {
@@ -3701,6 +3730,9 @@ void css_updateLineupEditor(u8 port) {
     input[0] = Static_Stats_Tables.controllerInputs[port].currentHeldInput;
     input[1] = Static_Stats_Tables.controllerInputs[port].newInput;
     input[2] = Static_Stats_Tables.controllerInputs[port].processedInput;
+    if (css_updateColorPicker(team, input[1], input[2])) {
+        return;
+    }
     if (input[2] & PAD_BUTTON_UP) {
         if (cssWork.zMenuOpen[team] != 0) {
             return;
@@ -4014,42 +4046,8 @@ void css_updateLineupEditor(u8 port) {
         if (closeZMenu(team)) {
             return;
         }
-        if (g_d_GameSettings.GameModeSelected == GAME_TYPE_CHALLENGE) {
-            return;
-        }
-        cursor = cssWork.lineupCursor[team];
-        for (i = 0; i < PLAYERS_PER_TEAM; i++) {
-            if (cursorPositions.roster.signedPositionSwapMapping[team][i] == cursor) {
-                slot = i;
-                break;
-            }
-        }
-        id = cursorPositions.roster.rosterCharID[team][slot];
-        if (id == CHAR_ID_NONE || id == NUM_CHOOSABLE_CHARACTERS) {
-            sndFXStartEx(MENU_SFX_DENIED, menuFxVolumes[3], SOUND_PAN_CENTER, 0);
-            return;
-        }
-        if (cssWork.lineupCursor[team] != CSS_LINEUP_CURSOR_DONE) {
-            cssWork.variantChanged[team] = FALSE;
-            for (i = 0; i < CSS_VARIANT_GROUPS; i++) {
-                for (j = 0; j < CSS_VARIANTS_PER_GROUP; j++) {
-                    if (id == variantPairs[i][j]) {
-                        cssWork.variantChanged[team] = TRUE;
-                        goto found;
-                    }
-                }
-            }
-        found: // goto: leaves both loops; a flag tested after each row does not match
-            if (cssWork.variantChanged[team] == 0) {
-                return;
-            }
-            css_cycleSlotVariant(i, j, team, slot);
-            css_takeSlotCharacter(slot, team);
-#if VERSION >= VERSION_JP // the demos play no sound here
-            sndFXStartEx(MENU_SFX_CURSOR, menuFxVolumes[0], SOUND_PAN_CENTER, 0);
-#endif
-        } else {
-            sndFXStartEx(MENU_SFX_DENIED, menuFxVolumes[3], SOUND_PAN_CENTER, 0);
+        if (g_d_GameSettings.GameModeSelected != GAME_TYPE_CHALLENGE) {
+            css_openColorPicker(team);
         }
     } else if (input[1] & PAD_TRIGGER_Z) {
         if (closeZMenu(team)) {
