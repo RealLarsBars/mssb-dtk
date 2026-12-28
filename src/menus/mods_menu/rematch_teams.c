@@ -11,6 +11,7 @@
 #include "main/team_management/character_tables.h"
 #include "main/team_management/orderchange.h"
 #include "main/team_management/roster_data.h"
+#include "main/team_management/team_management.h"
 #include "menus/character_select/character_select.h"
 #include "menus/mods_menu/tournament_menu.h"
 #include "string.h"
@@ -98,6 +99,16 @@ void matchTeams_draft(void) {
     setCaptainLocInRoster();
 }
 
+// Character select does this, but not every way to a match goes through it.
+static void startLineup(int team) {
+    int i;
+
+    for (i = 0; i < PLAYERS_PER_TEAM; i++) {
+        lineUpInfoStruct[team][i].rosterSlot = lineUpInfoStruct[team][i].battingOrder = i;
+        lineUpInfoStruct[team][i].inLineup = TRUE;
+    }
+}
+
 void matchTeams_use(const SavedTeam* first, const SavedTeam* second) {
     const SavedTeam* teams[TEAMS_PER_GAME];
     int team;
@@ -119,6 +130,7 @@ void matchTeams_use(const SavedTeam* first, const SavedTeam* second) {
         savedTeams_fillRoster(team);
         teamLogoDetermination(team);
         calcStartingChemStars(team);
+        startLineup(team);
     }
     copyInfoToInMemRoster();
     for (team = 0; team < TEAMS_PER_GAME; team++) {
