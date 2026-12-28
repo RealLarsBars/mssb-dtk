@@ -3,7 +3,7 @@
 
 #define HOME_RUN_PERCENT 70 // of the packs end with a home run
 #define UPGRADE_PERCENT 20  // have one in the place before
-#define PERFECT_PERCENT 2   // only have home runs
+#define PERFECT_PERCENT 1   // only have home runs
 #define FOIL_PERCENT 5
 #define FOIL_BONUS 10
 
