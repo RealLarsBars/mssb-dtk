@@ -89,22 +89,32 @@ int cardBox_getCopies(int number) {
     return getGroup(number)->copies;
 }
 
-void cardBox_shuffle(void) {
+// The cards that are still in the box
+static void shuffle(void) {
     int pile;
     int i;
 
-    for (i = 0; i < CARD_COUNT; i++) {
-        box[i] = i;
-    }
     for (pile = 0; pile < PILE_COUNT; pile++) {
-        taken[pile] = 0;
-        for (i = pileStarts[pile + 1] - 1; i > pileStarts[pile]; i--) {
-            int other = randRangeInclusive(pileStarts[pile], i);
+        int first = pileStarts[pile] + taken[pile];
+
+        for (i = pileStarts[pile + 1] - 1; i > first; i--) {
+            int other = randRangeInclusive(first, i);
             u8 card = box[i];
 
             box[i] = box[other];
             box[other] = card;
         }
+    }
+}
+
+void cardBox_fill(void) {
+    int i;
+
+    for (i = 0; i < CARD_COUNT; i++) {
+        box[i] = i;
+    }
+    for (i = 0; i < PILE_COUNT; i++) {
+        taken[i] = 0;
     }
 }
 
@@ -118,6 +128,7 @@ void cardBox_openPack(Card* cards) {
     Card last;
     int i;
 
+    shuffle();
     if (happens(UPGRADE_PERCENT)) {
         piles[PACK_SIZE - 2] = PILE_HOME_RUNS;
     }

@@ -398,7 +398,7 @@ static void drawTeamsRow(f32 y) {
     static const char* const choices[] = { "PICK ANYONE", "CARD PACKS" };
 
     screenDraw_rect(PANEL_X + 10.0f, y - 0.5f * getRowPitch(), 500.0f, 1.0f, 0x14285A59);
-    menuDraw_text("PLAYERS", NAME_X, y, 12.5f, &menuValueText, MENU_TEXT_LEFT, NAME_WIDTH);
+    menuDraw_text("TEAMS", NAME_X, y, 12.5f, &menuValueText, MENU_TEXT_LEFT, NAME_WIDTH);
     menuDraw_text("X", SERIES_L_X, y, 13.0f, &menuSelectedText, MENU_TEXT_CENTER, 0.0f);
     menuFrame_drawChoices(y, choices, ARRAY_COUNT(choices), isCardPacks, FALSE);
 }
@@ -435,6 +435,8 @@ static void drawHelp(void) {
     }
     if (sideSelect_hasCardPacks()) {
         end = menuFrame_append(end, "Open 3 packs each and play with your cards. ");
+    } else if (tournament_getWantedTeams() == 0) {
+        end = menuFrame_append(end, "X switches to card packs. ");
     }
     if (modSettings[MOD_SERIES] != 0) {
         end = menuFrame_writeNumber(menuFrame_append(end, "The first team with "), modSettings[MOD_SERIES] + 1);

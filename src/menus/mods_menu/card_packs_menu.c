@@ -605,9 +605,11 @@ static void update(void) {
 
 // ---- Starting the match ----
 
-// The best card that can be a captain, or a random captain who doesn't play.
-static int findCaptain(const CardTeam* team) {
+// The best card that can be a captain, or a random captain who doesn't play. Not `taken`, the CHAR_ID of the other team's
+// captain, as both teams would have the same logo.
+static int findCaptain(const CardTeam* team, int taken) {
     int found = NO_CARD;
+    int captain;
     int position;
     int i;
 
@@ -615,21 +617,28 @@ static int findCaptain(const CardTeam* team) {
         int number = team->cards[team->nine[position]].number;
 
         for (i = 0; i < NUM_CAPTAINS; i++) {
-            if (cardBox_getCharacter(number) == captainIDOrderedOnCapSS[i] &&
+            captain = captainIDOrderedOnCapSS[i];
+            if (cardBox_getCharacter(number) == captain && captain != taken &&
                 (found == NO_CARD || number < team->cards[team->nine[found]].number)) {
                 found = position;
             }
         }
     }
-    return found != NO_CARD ? found : SAVED_TEAM_WITHOUT + captainIDOrderedOnCapSS[randRangeInclusive(0, NUM_CAPTAINS - 1)];
+    if (found != NO_CARD) {
+        return found;
+    }
+    do {
+        captain = captainIDOrderedOnCapSS[randRangeInclusive(0, NUM_CAPTAINS - 1)];
+    } while (captain == taken);
+    return SAVED_TEAM_WITHOUT + captain;
 }
 
-static void makeTeam(const CardTeam* team, SavedTeam* made) {
+static void makeTeam(const CardTeam* team, int takenCaptain, SavedTeam* made) {
     int position;
 
     memset(made, 0, sizeof(*made));
     strcpy(made->name, team->name);
-    made->captain = findCaptain(team);
+    made->captain = findCaptain(team, takenCaptain);
     for (position = 0; position < PLAYERS_PER_TEAM; position++) {
         const Card* card = &team->cards[team->nine[position]];
         SavedPlayer* player = &made->players[position];
@@ -662,9 +671,8 @@ static void prepareMatch(void) {
     int team;
 
     cardBox_startGame();
-    for (team = 0; team < TEAMS_PER_GAME; team++) {
-        makeTeam(&cardTeams[team], &teams[team]);
-    }
+    makeTeam(&cardTeams[0], CHAR_ID_NONE, &teams[0]);
+    makeTeam(&cardTeams[1], SAVED_TEAM_CAPTAIN(&teams[0]), &teams[1]);
     matchTeams_use(&teams[0], &teams[1]);
     for (team = 0; team < TEAMS_PER_GAME; team++) {
         addFoils(team);
@@ -1276,7 +1284,7 @@ void cardPacksScreen(void) {
     case CARD_PACKS_STEP_OPEN:
         isClosing = isStartingGame = FALSE;
         menuRandomSeed += OSGetTick();
-        cardBox_shuffle();
+        cardBox_fill();
         cardPictures_open();
         for (team = 0; team < TEAMS_PER_GAME; team++) {
             initTeam(team);

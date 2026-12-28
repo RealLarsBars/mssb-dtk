@@ -61,6 +61,9 @@ CARDS = [
 FRAMES = [("ffb545", "c4560c"), ("3fbf83", "0f6a48"), ("4f9bd8", "1b4f8a"), ("9aa4b6", "4c5668")]
 BOWSER_FRAME = ("fff2b8", "e08a10")
 
+# Characters whose picture ends in a straight cut on the left and right. There they fade into the background.
+CUT_SIDES = {"yoshi3"}
+
 # The wrappers: the art on them and their colors
 WRAPPERS = [
     ("mario2", "ff8a3c", "b8200c"), ("waluigi3", "9a6ae0", "35157a"), ("petey2", "6cc850", "0f5c2c"),
@@ -124,7 +127,12 @@ def load(art, name):
         w, h = image.size
         return image.crop((int(w * border), int(h * border), int(w * (1 - border)), int(h * (1 - border))))
     image = cut_out(image)
-    return image.crop(image.getchannel("A").point(lambda a: 255 * (a > 24)).getbbox())
+    image = image.crop(image.getchannel("A").point(lambda a: 255 * (a > 24)).getbbox())
+    if name in CUT_SIDES:
+        x = grid(image.size)[0]
+        fade = np.clip(np.minimum(x, 1 - x) / 0.14, 0, 1)
+        image.putalpha(Image.fromarray(np.uint8(np.array(image.getchannel("A")) * fade)))
+    return image
 
 
 def scale(image, factor):

@@ -29,10 +29,10 @@ int cardBox_getCharacter(int number); // CHAR_ID
 CARD_RARITY cardBox_getRarity(int number);
 int cardBox_getCopies(int number); // how many cards the box has of the same character
 
-// Puts all cards back in the box in a new order.
-void cardBox_shuffle(void);
+void cardBox_fill(void); // puts all cards back in the box
 
-// Takes the next pack out of the box, with its best card last.
+// Shuffles the box and takes a pack out of it, with its best card last. Shuffling only now makes it depend on when the
+// players pressed their buttons, as the menus' random numbers start out much the same each time.
 void cardBox_openPack(Card* cards);
 
 // What a foil card adds to its player's stats.
