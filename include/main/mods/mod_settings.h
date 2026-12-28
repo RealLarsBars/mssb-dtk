@@ -110,8 +110,11 @@ MOD mods_getConflict(MOD mod, u8 choice);
 u8 mods_getNormalChoice(MOD mod);
 u8 mods_getOriginalChoice(MOD mod); // the original game's rule
 
-// Puts everything that the normal rules change in the original game's into settings, and leaves the rest.
-void mods_useNormalChanges(u8* settings);
+#define NORMAL_RULES 2 // goes up when the normal rules change
+
+// Brings settings from the time of older NORMAL_RULES up to date: puts in what the normal rules changed since then, unless
+// it conflicts with another setting, and leaves the rest. 0 is from before the normal rules had changes.
+void mods_useNormalChanges(u8* settings, int rules);
 
 // Replaces every setting.
 void mods_loadSettings(const u8* settings);

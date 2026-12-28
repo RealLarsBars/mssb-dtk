@@ -65,17 +65,22 @@ static const u8 originalSettings[MOD_COUNT] = {
 static const struct {
     u8 mod;
     u8 choice;
+    u8 rules; // the NORMAL_RULES that it came with
 } normalChanges[] = {
-    { MOD_INNINGS, NORMAL_INNINGS },
-    { MOD_MERCY, DEFAULT_MERCY_RUNS },
-    { MOD_EXTRA_INNINGS, MOD_EXTRA_INNINGS_NO_LIMIT },
-    { MOD_DUPLICATES, TRUE },
-    { MOD_CAPTAINS, TRUE },
-    { MOD_CHEMISTRY, MOD_CHEMISTRY_VARIANTS },
-    { MOD_MONTY_SPEED, TRUE },
-    { MOD_TOADS, TRUE },
-    { MOD_GARDEN_BLOCKS, MOD_GARDEN_BLOCKS_NOTE },
-    { MOD_CASTLE_SHAKE, TRUE },
+    { MOD_INNINGS, NORMAL_INNINGS, 1 },
+    { MOD_MERCY, DEFAULT_MERCY_RUNS, 1 },
+    { MOD_EXTRA_INNINGS, MOD_EXTRA_INNINGS_NO_LIMIT, 1 },
+    { MOD_DUPLICATES, TRUE, 1 },
+    { MOD_CAPTAINS, TRUE, 1 },
+    { MOD_CHEMISTRY, MOD_CHEMISTRY_VARIANTS, 1 },
+    { MOD_MONTY_SPEED, TRUE, 1 },
+    { MOD_TOADS, TRUE, 1 },
+    { MOD_GARDEN_BLOCKS, MOD_GARDEN_BLOCKS_NOTE, 1 },
+    { MOD_CASTLE_SHAKE, TRUE, 1 },
+    { MOD_STARTING_STARS, 2 + 1, 2 },
+    { MOD_STAR_FATIGUE, TRUE, 2 },
+    { MOD_HOMER_DISTANCE, TRUE, 2 },
+    { MOD_LIVE_STATS, MOD_LIVE_STATS_START, 2 },
 };
 
 // Only ever add to the end.
@@ -188,11 +193,27 @@ u8 mods_getOriginalChoice(MOD mod) {
     return originalSettings[mod];
 }
 
-void mods_useNormalChanges(u8* settings) {
+static BOOL hasConflict(const u8* settings, int mod, int choice) {
+    int i;
+
+    for (i = 0; i < ARRAY_COUNT(conflicts); i++) {
+        const ModConflict* row = &conflicts[i];
+
+        if ((row->mod == mod && matches(mod, choice, row->choice) &&
+             matches(row->otherMod, settings[row->otherMod], row->otherChoice)) ||
+            (row->otherMod == mod && matches(mod, choice, row->otherChoice) &&
+             matches(row->mod, settings[row->mod], row->choice))) {
+            return TRUE;
+        }
+    }
+    return FALSE;
+}
+
+void mods_useNormalChanges(u8* settings, int rules) {
     int i;
 
     for (i = 0; i < ARRAY_COUNT(normalChanges); i++) {
-        if (normalChanges[i].mod != MOD_MONTY_SPEED || settings[MOD_STATS] == MOD_STATS_NORMAL) {
+        if (normalChanges[i].rules > rules && !hasConflict(settings, normalChanges[i].mod, normalChanges[i].choice)) {
             settings[normalChanges[i].mod] = normalChanges[i].choice;
         }
     }

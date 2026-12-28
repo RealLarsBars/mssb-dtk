@@ -20,7 +20,6 @@
 #define SLOT_A 0
 #define ANY_CARD 0 // in place of a serial number
 #define SAVE_MAGIC 'MODS'
-#define SAVE_RULES 1 // goes up when the normal rules change. A save from before gets the new ones once
 #define SAVED_PRESETS (MOD_PRESET_COUNT - MOD_PRESET_SLOT_1)
 
 // The choices are in the order of modsByAge.
@@ -32,7 +31,7 @@ typedef struct SavedSetup {
 typedef struct ModSave {
     u32 magic;
     u16 crc; // of what follows
-    u8 rules; // SAVE_RULES
+    u8 rules; // NORMAL_RULES. A save from before they changed gets the new ones once
     u8 modCount;
     SavedSetup setups[1 + SAVED_PRESETS]; // the current one, then the presets
 } ModSave;
@@ -88,7 +87,7 @@ static void packAll(ModSave* save) {
 
     memset(save, 0, sizeof(*save));
     save->magic = SAVE_MAGIC;
-    save->rules = SAVE_RULES;
+    save->rules = NORMAL_RULES;
     save->modCount = MODS_EVER_MADE;
     modSave_packChoices(save->setups[0].choices, resumeGame_getOwnSettings());
     for (i = 1; i <= SAVED_PRESETS; i++) {
@@ -113,9 +112,7 @@ static void unpackAll(ModSave* save) {
         }
     }
     modSave_unpackChoices(save->setups[0].choices, save->modCount, settings);
-    if (save->rules != SAVE_RULES) {
-        mods_useNormalChanges(settings);
-    }
+    mods_useNormalChanges(settings, save->rules);
     mods_loadSettings(settings);
 }
 
