@@ -1,6 +1,7 @@
 #ifndef __MODS_MOD_SETTINGS_H_
 #define __MODS_MOD_SETTINGS_H_
 
+#include "game/mods/auto_test.h"
 #include "mssbTypes.h"
 
 // The settings of the Mods menu. They live in the DOL, so the menus write them and the match reads them.
@@ -88,7 +89,11 @@ extern const u8 modsByAge[MODS_EVER_MADE];
 
 #define MOD_IS(mod, choice) (modSettings[mod] == (choice))
 #define MOD_ON(mod) (modSettings[mod] != 0)
+#if AUTO_TEST
+#define MODS_INNINGS 1
+#else
 #define MODS_INNINGS (modSettings[MOD_INNINGS] + 1)
+#endif
 #define MODS_MOST_INNINGS 9
 #define MODS_MOST_MERCY_RUNS 20
 #define MODS_PRESET_NAME_LENGTH 12
