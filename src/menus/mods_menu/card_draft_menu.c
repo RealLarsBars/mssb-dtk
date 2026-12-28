@@ -162,8 +162,8 @@ BOOL cardDraftMenu_update(u16 pressed, u16 repeated) {
         }
     } else if (!cardTeams[cardDraftMenu_getTeam()].isHuman) {
         if (timer >= CPU_FRAMES) {
-            cursor = pickForCpu();
-            takeCard(cursor);
+            takeCard(pickForCpu());
+            cursor = findFree(CARD_PLACES - 1, 1); // the best card that is left
         }
     } else if (pressed & INPUT_BUTTON_Y) {
         isLooking = TRUE;
