@@ -1,7 +1,6 @@
 #include "main/mods/tournament.h"
 #include "main/frontend/mb_subfunc.h"
 #include "main/mcard/mcard.h"
-#include "main/mods/mod_settings.h"
 #include "main/mods/save_layout.h"
 #include "main/mods/series.h"
 #include "string.h"
@@ -23,19 +22,40 @@ SAVE_CHECK_ROOM(TournamentBlock, SAVE_TOURNAMENT_ROOM);
 Tournament tournament;
 static BOOL isPlaying;
 static BOOL hasChanged; // since it was saved
+static BOOL isChosen;
+static u8 wantedTeams = FEWEST_TEAMS;
+static BOOL areCardPacksWanted;
+
+void tournament_setChosen(BOOL isIt) {
+    isChosen = isIt;
+}
 
 int tournament_getWantedTeams(void) {
-    return MOD_ON(MOD_TOURNAMENT) ? FEWEST_TEAMS * modSettings[MOD_TOURNAMENT] : 0;
+    return isChosen ? wantedTeams : 0;
+}
+
+void tournament_changeWantedTeams(void) {
+    wantedTeams = FEWEST_TEAMS + TOURNAMENT_MOST_TEAMS - wantedTeams;
+}
+
+BOOL tournament_areCardPacksWanted(void) {
+    return areCardPacksWanted;
+}
+
+void tournament_changeCardPacks(void) {
+    areCardPacksWanted = !areCardPacksWanted;
 }
 
 BOOL tournament_isOpen(void) {
-    return tournament.teamCount != 0 && tournament.teamCount == tournament_getWantedTeams();
+    return tournament.teamCount != 0 && tournament.teamCount == tournament_getWantedTeams() &&
+           tournament.hasCardPacks == areCardPacksWanted;
 }
 
 void tournament_start(int teamCount) {
     int i;
 
     tournament.teamCount = teamCount;
+    tournament.hasCardPacks = areCardPacksWanted;
     memset(tournament.games, 0, sizeof(tournament.games));
     for (i = 0; i < TOURNAMENT_MOST_GAMES; i++) {
         tournament.games[i].winner = TOURNAMENT_NOBODY;
@@ -182,5 +202,9 @@ void tournament_load(u8* padding) {
 
     if (block->magic == TOURNAMENT_MAGIC && block->crc == getCrc(block)) {
         tournament = block->tournament;
+        if (tournament.teamCount != 0) {
+            wantedTeams = tournament.teamCount;
+            areCardPacksWanted = tournament.hasCardPacks;
+        }
     }
 }

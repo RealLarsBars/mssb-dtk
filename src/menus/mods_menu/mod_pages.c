@@ -15,9 +15,13 @@ const ModPage playBallMainMenuPage = {
     "Play Ball", { "Pick your profiles, sides and", "series, then play a game." }, ORANGE_TITLE, 30, 31, MOD_PAGE_NO_CHARACTER, 0, 0, 0,
 };
 
+const ModPage tournamentMainMenuPage = {
+    "Tournament", { "Win a bracket of 4 or 8 teams,", "with captains or card packs." }, YELLOW_TITLE, 30, 38, MOD_PAGE_NO_CHARACTER, 0, 0, 0,
+};
+
 const ModPage modPages[MOD_PAGE_COUNT] = {
     { "Presets", { "Save your setups, load them", "and share them as codes." }, BLUE_TITLE, 50, 25, 74, 50, 0, 0 },
-    { "Rules", { "Innings, mercy, extra innings,", "tournament and stars." }, ORANGE_TITLE, 31, 38, MOD_PAGE_NO_CHARACTER, 0,
+    { "Rules", { "Innings, mercy, extra", "innings and stars." }, ORANGE_TITLE, 31, 38, MOD_PAGE_NO_CHARACTER, 0,
       MOD_INNINGS, MOD_BATS - MOD_INNINGS },
     { "Batting", { "Bats, bunting, pausing,", "star swings and streaks." }, RED_TITLE, 226, 42, 95, 0, MOD_BATS,
       MOD_STAR_PITCH - MOD_BATS },
@@ -45,14 +49,6 @@ const ModText modTexts[MOD_COUNT] = {
           "until one team wins.",
         "Like NO LIMIT, but each team starts with a runner on\n"
           "2nd, whose chemistry is off until they next bat." } },
-    { "Tournament",
-      { "OFF", "4 TEAMS", "8 TEAMS" },
-      { "Play Ball is a game between two teams,\n"
-          "or a series of them.",
-        "Play Ball opens a bracket of 4 teams.\n"
-          "The team that wins both of its rounds is the champion.",
-        "Play Ball opens a bracket of 8 teams.\n"
-          "The team that wins all 3 of its rounds is the champion." } },
     { "Star Skills",
       { "OFF", "NORMAL", "UNLIMITED" },
       { "Nobody can use star pitches or star swings,\n"

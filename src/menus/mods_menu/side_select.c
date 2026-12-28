@@ -42,6 +42,7 @@ enum {
 #define ARROWS_X 74.0f
 #define NAME_X 89.0f
 #define NAME_WIDTH 104.0f
+#define BRACKET_NAME_WIDTH 84.0f
 #define PLAYER_X 236.0f // without sides
 #define RECORD_X 376.0f
 #define COUNT_X 494.0f
@@ -128,6 +129,18 @@ static f32 getRowPitch(void) {
 
 static f32 getSideX(SIDE side) {
     return FIRST_SIDE_X + SIDE_WIDTH * side;
+}
+
+static BOOL isTournament(void) {
+    return tournament_getWantedTeams() != 0;
+}
+
+static BOOL areCardPacksPicked(void) {
+    return isTournament() ? tournament_areCardPacksWanted() : isCardPacks;
+}
+
+static int countChoiceRows(void) {
+    return isTournament() ? 3 : 2;
 }
 
 static void leave(BOOL isGoingOn) {
@@ -294,8 +307,12 @@ static void updateInput(void) {
             }
             sides[port] = countPlayers(SIDE_RIGHT) < countPlayers(SIDE_LEFT) ? SIDE_RIGHT : SIDE_LEFT;
             playModsMenuSound(MENU_SFX_CURSOR);
-        } else if ((pad->trg & INPUT_BUTTON_X) && tournament_getWantedTeams() == 0) {
-            isCardPacks = !isCardPacks;
+        } else if (pad->trg & INPUT_BUTTON_X) {
+            if (isTournament()) {
+                tournament_changeCardPacks();
+            } else {
+                isCardPacks = !isCardPacks;
+            }
             playModsMenuSound(MENU_SFX_CURSOR);
         } else if (pad->rep & INPUT_BUTTON_UP) {
             moveProfile(port, -1);
@@ -308,6 +325,9 @@ static void updateInput(void) {
 
             if (hasSides()) {
                 moveSide(port, by);
+            } else if (isTournament()) {
+                tournament_changeWantedTeams();
+                playModsMenuSound(MENU_SFX_CURSOR);
             } else {
                 moveSeries(by);
             }
@@ -394,13 +414,24 @@ static void drawSeries(f32 y) {
     screenDraw_icon(GLYPHS, ICON_R, SERIES_R_X, y, 20.0f, 0, COLOR_WHITE);
 }
 
+static void drawBracketRow(f32 y) {
+    static const char* const choices[] = { "4 TEAMS", "8 TEAMS" };
+
+    screenDraw_rect(PANEL_X + 10.0f, y - 0.5f * getRowPitch(), 500.0f, 1.0f, 0x14285A59);
+    menuDraw_text("BRACKET", NAME_X, y, 12.5f, &menuValueText, MENU_TEXT_LEFT, BRACKET_NAME_WIDTH);
+    screenDraw_icon(GLYPHS, ICON_ARROW_UP, SERIES_L_X, y, 16.0f, 3, COLOR_WHITE);
+    menuFrame_drawChoices(y, choices, ARRAY_COUNT(choices), tournament_getWantedTeams() == TOURNAMENT_MOST_TEAMS, FALSE);
+    screenDraw_icon(GLYPHS, ICON_ARROW_UP, SERIES_R_X, y, 16.0f, 1, COLOR_WHITE);
+}
+
 static void drawTeamsRow(f32 y) {
     static const char* const choices[] = { "PICK ANYONE", "CARD PACKS" };
+    static const char* const tournamentChoices[] = { "PICK CAPTAINS", "CARD PACKS" };
 
     screenDraw_rect(PANEL_X + 10.0f, y - 0.5f * getRowPitch(), 500.0f, 1.0f, 0x14285A59);
     menuDraw_text("TEAMS", NAME_X, y, 12.5f, &menuValueText, MENU_TEXT_LEFT, NAME_WIDTH);
     menuDraw_text("X", SERIES_L_X, y, 13.0f, &menuSelectedText, MENU_TEXT_CENTER, 0.0f);
-    menuFrame_drawChoices(y, choices, ARRAY_COUNT(choices), isCardPacks, FALSE);
+    menuFrame_drawChoices(y, isTournament() ? tournamentChoices : choices, ARRAY_COUNT(choices), areCardPacksPicked(), FALSE);
 }
 
 static void drawKeyboard(void) {
@@ -433,9 +464,11 @@ static void drawHelp(void) {
     if (hasSides() && most != 0 && (left == 0 || right == 0)) {
         end = menuFrame_append(end, "The computer plays the other team. ");
     }
-    if (sideSelect_hasCardPacks()) {
+    if (tournament_isOpen()) {
+        end = menuFrame_append(end, "This goes on with your last bracket. ");
+    } else if (areCardPacksPicked()) {
         end = menuFrame_append(end, "Open 3 packs each and play with your cards. ");
-    } else if (tournament_getWantedTeams() == 0) {
+    } else {
         end = menuFrame_append(end, "X switches to card packs. ");
     }
     if (modSettings[MOD_SERIES] != 0) {
@@ -477,9 +510,10 @@ static void drawTask(void) {
         resumeMenu_draw();
         return;
     }
-    menuFrame_drawHeader("Play Ball", ICON_TEAMS);
+    menuFrame_drawHeader(isTournament() ? "Tournament" : "Play Ball", ICON_TEAMS);
     screenDraw_element(GLYPHS, ELEMENT_RULES_PANEL, LAST_FRAME, PANEL_X, PANEL_Y, 1.0f,
-                       (ROW_FIRST_Y + getRowPitch() * (countShown() + (tournament_getWantedTeams() == 0 ? 1.5f : 0.5f)) + 4.0f - PANEL_Y) / PANEL_ELEMENT_HEIGHT, COLOR_WHITE);
+                       (ROW_FIRST_Y + getRowPitch() * (countShown() + countChoiceRows() - 0.5f) + 4.0f - PANEL_Y) / PANEL_ELEMENT_HEIGHT,
+                       COLOR_WHITE);
     menuDraw_text("PROFILE", NAME_X, TITLES_Y, 9.0f, &titleText, MENU_TEXT_LEFT, 0.0f);
     if (hasSides()) {
         for (i = 0; i < SIDE_COUNT; i++) {
@@ -495,10 +529,13 @@ static void drawTask(void) {
             y += getRowPitch();
         }
     }
-    drawSeries(y);
-    if (tournament_getWantedTeams() == 0) {
-        drawTeamsRow(y + getRowPitch());
+    if (isTournament()) {
+        profilesFooter[1].text = "Bracket";
+        drawBracketRow(y);
+        y += getRowPitch();
     }
+    drawSeries(y);
+    drawTeamsRow(y + getRowPitch());
     drawHelp();
     if (isShown(lastPort) && isNew[lastPort]) {
         static const FooterItem create = { FOOTER_A, "Create" };
@@ -550,7 +587,7 @@ void sideSelectScreen(void) {
         insertSceneTask(openBackgroundTask, 0x3000);
         insertSceneTask(drawTask, SCREEN_DRAW_PRIORITY);
         changeScene(SCENE_TRANSITION_FADE_IN, MENU_SCENE_DURATION);
-        isResumeShown = resumeGame_isThere();
+        isResumeShown = resumeGame_isThere() && (unfinishedGame.isTournament != 0) == isTournament();
         step = isResumeShown ? SIDE_SELECT_STEP_RESUME : SIDE_SELECT_STEP_INPUT;
         break;
     case SIDE_SELECT_STEP_RESUME:
@@ -593,7 +630,7 @@ BOOL sideSelect_takeResult(void) {
     return result;
 }
 
-// A tournament has its own teams.
+// A tournament opens its own packs.
 BOOL sideSelect_hasCardPacks(void) {
     return isCardPacks && tournament_getWantedTeams() == 0;
 }

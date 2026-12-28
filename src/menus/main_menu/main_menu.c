@@ -100,6 +100,7 @@ enum {
 // The rows of the main menu, in menuCursors.mainMenu.
 enum {
     MAIN_MENU_OPTION_EXHIBITION,
+    MAIN_MENU_OPTION_TOURNAMENT,
     MAIN_MENU_OPTION_CHALLENGE,
     MAIN_MENU_OPTION_TOY_FIELD,
     MAIN_MENU_OPTION_MINIGAMES,
@@ -465,6 +466,12 @@ static inline void selectMode(void) {
     case MAIN_MENU_OPTION_EXHIBITION:
         Static_Stats_Tables.mainMenuOptionSelectedIndex = MAIN_MENU_OPTION_EXHIBITION;
         g_d_GameSettings.GameModeSelected = GAME_TYPE_EXHIBITION_GAME;
+        tournament_setChosen(FALSE);
+        break;
+    case MAIN_MENU_OPTION_TOURNAMENT:
+        Static_Stats_Tables.mainMenuOptionSelectedIndex = MAIN_MENU_OPTION_TOURNAMENT;
+        g_d_GameSettings.GameModeSelected = GAME_TYPE_EXHIBITION_GAME;
+        tournament_setChosen(TRUE);
         break;
     case MAIN_MENU_OPTION_CHALLENGE:
         Static_Stats_Tables.mainMenuOptionSelectedIndex = MAIN_MENU_OPTION_CHALLENGE;
@@ -665,6 +672,7 @@ void mainMenu_update(void) {
 
         switch (Static_Stats_Tables.mainMenuOptionSelectedIndex) {
         case MAIN_MENU_OPTION_EXHIBITION:
+        case MAIN_MENU_OPTION_TOURNAMENT:
             changeScene(SCENE_TRANSITION_FADE_OUT, MENU_SCENE_DURATION);
             menuControlVariables->currentState = MAIN_MENU_OPEN_SIDES;
             break;

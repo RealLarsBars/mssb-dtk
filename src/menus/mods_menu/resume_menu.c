@@ -258,7 +258,7 @@ static void prepareTeam(int team) {
 static BOOL isTournamentGame(void) {
     int team;
 
-    if (!unfinishedGame.isTournament || !tournament_isOpen() || tournament_getNextGame() == TOURNAMENT_NOBODY) {
+    if (!unfinishedGame.isTournament || tournament.teamCount == 0 || tournament_getNextGame() == TOURNAMENT_NOBODY) {
         return FALSE;
     }
     for (team = 0; team < TEAMS_PER_GAME; team++) {
