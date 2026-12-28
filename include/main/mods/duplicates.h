@@ -3,7 +3,8 @@
 
 #include "mssbTypes.h"
 
-// Whether a character can be picked more than once. Challenge mode keeps its own rules.
+// Whether a character can be picked more than once. In a game with card packs it always can. Challenge mode keeps its own
+// rules.
 BOOL mods_areDuplicatesAllowed(void);
 
 // With duplicates, makes every character free to pick. Called before the captain and character select screens read the

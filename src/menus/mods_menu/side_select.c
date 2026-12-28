@@ -38,6 +38,7 @@ enum {
 #define TITLES_Y 73.0f
 #define ROW_FIRST_Y 107.0f
 #define ROW_PITCH 38.0f
+#define TIGHT_ROW_PITCH 33.0f // with four players
 #define ARROWS_X 74.0f
 #define NAME_X 89.0f
 #define NAME_WIDTH 104.0f
@@ -72,6 +73,7 @@ static int namingPort; // the controller whose profile gets a name
 static int namingProfile;
 static int lastPort; // the controller that did something last. The help is about its profile
 static f32 tagX[PAD_MAX_CONTROLLERS];
+static BOOL isCardPacks; // or else the players pick from everybody. Kept for the next game
 
 // Kept for the next game.
 static u8 sides[PAD_MAX_CONTROLLERS] = { SIDE_LEFT, SIDE_NONE, SIDE_NONE, SIDE_NONE };
@@ -118,6 +120,10 @@ static int countShown(void) {
 // Without them, the players only pick their profiles.
 static BOOL hasSides(void) {
     return tournament_getWantedTeams() == 0 && countShown() > 1;
+}
+
+static f32 getRowPitch(void) {
+    return countShown() == PAD_MAX_CONTROLLERS ? TIGHT_ROW_PITCH : ROW_PITCH;
 }
 
 static f32 getSideX(SIDE side) {
@@ -288,6 +294,9 @@ static void updateInput(void) {
             }
             sides[port] = countPlayers(SIDE_RIGHT) < countPlayers(SIDE_LEFT) ? SIDE_RIGHT : SIDE_LEFT;
             playModsMenuSound(MENU_SFX_CURSOR);
+        } else if ((pad->trg & INPUT_BUTTON_X) && tournament_getWantedTeams() == 0) {
+            isCardPacks = !isCardPacks;
+            playModsMenuSound(MENU_SFX_CURSOR);
         } else if (pad->rep & INPUT_BUTTON_UP) {
             moveProfile(port, -1);
         } else if (pad->rep & INPUT_BUTTON_DOWN) {
@@ -362,7 +371,7 @@ static void drawRecord(int port, f32 y) {
 
 static void drawRow(int port, f32 y, BOOL isFirst) {
     if (!isFirst) {
-        screenDraw_rect(PANEL_X + 10.0f, y - 0.5f * ROW_PITCH, 500.0f, 1.0f, 0x14285A59);
+        screenDraw_rect(PANEL_X + 10.0f, y - 0.5f * getRowPitch(), 500.0f, 1.0f, 0x14285A59);
     }
     screenDraw_icon(GLYPHS, ICON_ARROW_UP, ARROWS_X, y - 8.0f, 14.0f, 0, COLOR_WHITE);
     screenDraw_icon(GLYPHS, ICON_ARROW_UP, ARROWS_X, y + 8.0f, 14.0f, 2, COLOR_WHITE);
@@ -378,11 +387,20 @@ static void drawRow(int port, f32 y, BOOL isFirst) {
 static void drawSeries(f32 y) {
     static const char* const choices[] = { "1 GAME", "BEST OF 3", "BEST OF 5", "BEST OF 7" };
 
-    screenDraw_rect(PANEL_X + 10.0f, y - 0.5f * ROW_PITCH, 500.0f, 1.0f, 0x14285A59);
+    screenDraw_rect(PANEL_X + 10.0f, y - 0.5f * getRowPitch(), 500.0f, 1.0f, 0x14285A59);
     menuDraw_text("SERIES", NAME_X, y, 12.5f, &menuValueText, MENU_TEXT_LEFT, NAME_WIDTH);
     screenDraw_icon(GLYPHS, ICON_L, SERIES_L_X, y, 20.0f, 0, COLOR_WHITE);
     menuFrame_drawChoices(y, choices, ARRAY_COUNT(choices), modSettings[MOD_SERIES], FALSE);
     screenDraw_icon(GLYPHS, ICON_R, SERIES_R_X, y, 20.0f, 0, COLOR_WHITE);
+}
+
+static void drawTeamsRow(f32 y) {
+    static const char* const choices[] = { "PICK ANYONE", "CARD PACKS" };
+
+    screenDraw_rect(PANEL_X + 10.0f, y - 0.5f * getRowPitch(), 500.0f, 1.0f, 0x14285A59);
+    menuDraw_text("TEAMS", NAME_X, y, 12.5f, &menuValueText, MENU_TEXT_LEFT, NAME_WIDTH);
+    menuDraw_text("X", SERIES_L_X, y, 13.0f, &menuSelectedText, MENU_TEXT_CENTER, 0.0f);
+    menuFrame_drawChoices(y, choices, ARRAY_COUNT(choices), isCardPacks, FALSE);
 }
 
 static void drawKeyboard(void) {
@@ -408,12 +426,17 @@ static void drawHelp(void) {
     int left = countPlayers(SIDE_LEFT);
     int right = countPlayers(SIDE_RIGHT);
     int most = left > right ? left : right;
-    char note[96];
+    char note[144];
     char* end = note;
 
     note[0] = '\0';
     if (hasSides() && most != 0 && (left == 0 || right == 0)) {
         end = menuFrame_append(end, "The computer plays the other team. ");
+    }
+    if (sideSelect_hasCardPacks()) {
+        end = menuFrame_append(end, "Open 3 packs each and play with your cards. ");
+    } else if (tournament_getWantedTeams() == 0) {
+        end = menuFrame_append(end, "X switches to card packs. ");
     }
     if (modSettings[MOD_SERIES] != 0) {
         end = menuFrame_writeNumber(menuFrame_append(end, "The first team with "), modSettings[MOD_SERIES] + 1);
@@ -456,7 +479,7 @@ static void drawTask(void) {
     }
     menuFrame_drawHeader("Play Ball", ICON_TEAMS);
     screenDraw_element(GLYPHS, ELEMENT_RULES_PANEL, LAST_FRAME, PANEL_X, PANEL_Y, 1.0f,
-                       (ROW_FIRST_Y + ROW_PITCH * (countShown() + 0.5f) + 4.0f - PANEL_Y) / PANEL_ELEMENT_HEIGHT, COLOR_WHITE);
+                       (ROW_FIRST_Y + getRowPitch() * (countShown() + (tournament_getWantedTeams() == 0 ? 1.5f : 0.5f)) + 4.0f - PANEL_Y) / PANEL_ELEMENT_HEIGHT, COLOR_WHITE);
     menuDraw_text("PROFILE", NAME_X, TITLES_Y, 9.0f, &titleText, MENU_TEXT_LEFT, 0.0f);
     if (hasSides()) {
         for (i = 0; i < SIDE_COUNT; i++) {
@@ -469,10 +492,13 @@ static void drawTask(void) {
     for (i = 0; i < PAD_MAX_CONTROLLERS; i++) {
         if (isShown(i)) {
             drawRow(i, y, y == ROW_FIRST_Y);
-            y += ROW_PITCH;
+            y += getRowPitch();
         }
     }
     drawSeries(y);
+    if (tournament_getWantedTeams() == 0) {
+        drawTeamsRow(y + getRowPitch());
+    }
     drawHelp();
     if (isShown(lastPort) && isNew[lastPort]) {
         static const FooterItem create = { FOOTER_A, "Create" };
@@ -565,6 +591,11 @@ BOOL sideSelect_takeResult(void) {
 
     isDone = FALSE;
     return result;
+}
+
+// A tournament has its own teams.
+BOOL sideSelect_hasCardPacks(void) {
+    return isCardPacks && tournament_getWantedTeams() == 0;
 }
 
 BOOL sideSelect_takeResume(void) {

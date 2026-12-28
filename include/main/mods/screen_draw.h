@@ -33,6 +33,13 @@ void screenDraw_rect(f32 x, f32 y, f32 width, f32 height, u32 rgba);
 // Any shape with four corners, in order around it. Two equal corners make a triangle.
 void screenDraw_quad(const Vec2f* points, u32 rgba);
 
+// The same with depth, for something that turns: z is how far each corner is in front of the screen, in its pixels. Every
+// corner has its own color. `texture` is a SpriteTexObj that shows whole, or NULL.
+void screenDraw_shape(const Vec* points, const u32* colors, const SpriteTexObj* texture);
+
+// The same with a part of the texture. The points go down the left side and up the right side.
+void screenDraw_shapePart(const Vec* points, const u32* colors, const SpriteTexObj* texture, const PicturePart* part);
+
 // A picture of a loaded UI container. `tag` is its UI_TAG_*, MENU_UI_TAG_* or MATCH_UI_TAG_*.
 void screenDraw_picture(int tag, int texture, f32 x, f32 y, f32 width, f32 height, u32 rgba);
 void screenDraw_picturePart(int tag, int texture, const PicturePart* part, f32 x, f32 y, f32 width, f32 height,
