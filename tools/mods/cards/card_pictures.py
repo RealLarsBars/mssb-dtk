@@ -231,22 +231,70 @@ def draw_ball(radius):
     return ball
 
 
+def star(middle, radius, depth, points):
+    """The corners of a star. `depth` is how far its inner corners are out, from 0 to 1."""
+    angles = np.pi * np.arange(2 * points) / points - np.pi / 2
+    reach = np.where(np.arange(2 * points) % 2 == 0, radius, radius * depth)
+    return [(middle[0] + a * np.cos(b), middle[1] + a * np.sin(b)) for a, b in zip(reach, angles)]
+
+
+def add_lit(image, layer, radius, times):
+    """Puts a layer on a picture with a glow around it."""
+    glow = layer.convert("RGBa").filter(ImageFilter.GaussianBlur(radius)).convert("RGBA")
+    for _ in range(times):
+        image.alpha_composite(glow)
+    image.alpha_composite(layer)
+
+
+def draw_night_sky(size):
+    """A sunset that fades into the night, with streaks of light that turn around the middle."""
+    f = FINER
+    x, y = grid(size)
+    across, down = (x - 0.5) * size[0], (y - 0.5) * size[1]
+    reach, angle = np.hypot(across, down), np.arctan2(down, across)
+    height = np.abs(2 * y - 1)
+    sky = np.dstack([np.interp(height, (0, 0.35, 0.85), stops) for stops in ((255, 92, 10), (96, 34, 10), (150, 150, 46))])
+    streaks = np.clip(1.6 * np.sin(5 * angle + reach / (26 * f)) - 0.2, 0, 1) * np.clip(1.15 - reach / (215 * f), 0, 1)
+    hue = angle / (2 * np.pi) + reach / (420 * f)
+    light = np.dstack([0.5 + 0.5 * np.cos(2 * np.pi * (hue + part)) for part in (0, 0.33, 0.67)])
+    sky = np.clip(sky + 150 * streaks[..., None] * light, 0, 255)
+    return Image.fromarray(np.uint8(np.dstack([sky, np.full_like(x, 255)])), "RGBA")
+
+
 def draw_back():
+    """A baseball in front of a neon star in the night sky."""
     f = FINER
     size = (CARD[0] * f, CARD[1] * f)
+    middle = (size[0] / 2, size[1] / 2)
+    sky = draw_night_sky(size)
+
+    stars = Image.new("RGBA", size)
+    draw = ImageDraw.Draw(stars)
+    random = np.random.default_rng(4)  # the same stars every time
+    for _ in range(130):
+        x, y = random.uniform(0, size[0]), random.uniform(0, size[1])
+        radius = random.choice([0.7, 1, 1.6]) * f
+        if abs(y - middle[1]) >= 110 * f:
+            draw.ellipse((x - radius, y - radius, x + radius, y + radius), fill=(255, 255, 255, 235))
+    for x, y, radius in ((60, 62, 16), (232, 96, 11), (240, 358, 16), (68, 324, 11)):
+        draw.polygon(star((x * f, y * f), radius * f, 0.18, 4), fill="white")
+    add_lit(sky, stars, 3 * f, 2)
+    for radius, width, tube in ((132, 5, "ffe86e"), (116, 3, "6ef0ff")):
+        neon = Image.new("RGBA", size)
+        corners = star(middle, radius * f, 0.5, 5)
+        ImageDraw.Draw(neon).line(corners + corners[:2], fill=color(tube), width=width * f, joint="curve")
+        add_lit(sky, neon, 7 * f, 2)
+    halo = Image.new("RGBA", size)
+    ball = draw_ball(60 * f)
+    ImageDraw.Draw(halo).ellipse([at + side * 66 * f for side in (-1, 1) for at in middle], fill="white")
+    add_lit(sky, halo, 9 * f, 1)
+    sky.alpha_composite(ball, ((size[0] - ball.width) // 2, (size[1] - ball.height) // 2))
+
     card = Image.new("RGBA", size)
-    card.paste(color("a88a6c"), (0, 0), rounded(size, (f, f, size[0] - f, size[1] - f), 16 * f))
-    card.paste(color("06070c"), (0, 0), rounded(size, (4 * f, 4 * f, size[0] - 4 * f, size[1] - 4 * f), 14 * f))
-    field = mix(color("2a78b8"), color("0b3568"), grid(size)[1])
-    lines = Image.new("RGBA", size)
-    draw = ImageDraw.Draw(lines)
-    for at in range(0, size[1], 12 * f):
-        draw.line((0, at, size[0], at), fill=(255, 255, 255, 20), width=f)
-        draw.line((at, 0, at, size[1]), fill=(255, 255, 255, 20), width=f)
-    field.alpha_composite(lines)
-    card.paste(field, (0, 0), rounded(size, (12 * f, 12 * f, size[0] - 12 * f, size[1] - 12 * f), 8 * f))
-    ball = draw_ball(92 * f)
-    card.alpha_composite(ball, ((size[0] - ball.width) // 2, (size[1] - ball.height) // 2))
+    gold = mix(color("ffe9a0"), color("b8691a"), 0.5 + 0.5 * np.sin(5.2 * (grid(size)[0] + grid(size)[1] * size[1] / size[0])))
+    layers = ((1, 16, color("a88a6c")), (4, 14, color("06070c")), (9, 10, gold), (12, 8, color("06070c")), (14, 7, sky))
+    for inset, radius, fill in layers:
+        card.paste(fill, (0, 0), rounded(size, (inset * f, inset * f, size[0] - inset * f, size[1] - inset * f), radius * f))
     return finish(card, CARD_SIZE)
 
 
