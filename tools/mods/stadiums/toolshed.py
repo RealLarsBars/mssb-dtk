@@ -330,7 +330,7 @@ def build_base_blade(b, x, z, spin, level):
         out = out / np.linalg.norm(out)
         # Under the clay that has blown over one side, the edge can't be seen.
         p, q = shape[k]
-        buried = min(1, 1.7 * (0.5 + 0.5 * math.cos(math.atan2(q, p) - BLADE_DRIFT)) ** 3)
+        buried = min(1, 4 * (0.5 + 0.5 * math.cos(math.atan2(q, p) - BLADE_DRIFT)) ** 3)
         color = tuple(np.minimum(255, 255 * up * level * (b.light(out * 0.85 + (0, 0.53, 0)).mean() / up.mean()) ** (3.0 * (1 - buried))))
         for tri in ((low[k], low[n], top[n]), (low[k], top[n], top[k])):
             b.triangle("base_blade", [spot(p, 0.0 if p in low else BLADE_THICK) for p in tri], [uv(p) for p in tri], (color,) * 3, normal=out + (0, 1, 0))
