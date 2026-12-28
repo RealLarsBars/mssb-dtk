@@ -165,17 +165,6 @@ void cardBox_openPack(Card* cards) {
     }
 }
 
-void cardBox_returnPack(const Card* cards) {
-    int pile;
-    int i;
-
-    for (i = 0; i < PACK_SIZE; i++) {
-        for (pile = 0; cards[i].number >= pileStarts[pile + 1]; pile++) {
-        }
-        taken[pile]--;
-    }
-}
-
 void cardBox_addFoil(StatTable* stats) {
     stats->SlapContactSize += FOIL_BONUS;
     stats->ChargeContactSize += FOIL_BONUS;
