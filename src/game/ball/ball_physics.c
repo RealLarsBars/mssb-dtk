@@ -2,6 +2,7 @@
  * _half/_three local statics would otherwise sit at the head of .rodata. */
 #include "game/mods/pinthouse.h"
 #include "game/mods/toolshed.h"
+#include "game/mods/magic_house.h"
 #include "game/ball/ball_physics.h"
 #include "game/challenge/star_missions.h"
 #include "game/challenge/scout_state.h"
@@ -78,6 +79,7 @@ void ballPhysics(void) {
             } else if (g_Ball.framesSinceHit >= 0) {
                 pinthouse_updateBall();
                 toolshed_updateBall();
+                magicHouse_updateBall();
                 liveBallHitPhysics(LIVE_BALL_PHYSICS_FRAME);
             }
         }
@@ -462,6 +464,7 @@ void setLiveBallVariablesAfterContact(void) {
         }
         pinthouse_aimTestHit();
         toolshed_aimTestHit();
+        magicHouse_aimTestHit();
         estimateAndSetFutureCoords(FUTURE_COORDS_MODE_AT_CONTACT);
         classifyHit();
 #if VERSION >= VERSION_JP // in the demos fielders ignore the Peach and Daisy fake spot

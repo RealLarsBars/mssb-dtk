@@ -193,12 +193,7 @@ f32 parkShow_getAirFactor(void) {
     return 1.0f - (f32)g_Ball.airResistance / 10000.0f;
 }
 
-#if PARK_TEST
-BOOL parkShow_isTestHit(void) {
-    return (g_Controls[g_GameLogic.teamPort[g_GameLogic.teamBatting]].buttonInput & INPUT_TRIGGER_Z) != 0;
-}
-
-void parkShow_aimTestHit(f32 x, f32 y, f32 z, int frames) {
+void parkShow_getThrow(const Vec* from, const Vec* to, int frames, Vec* speed) {
     f32 air = parkShow_getAirFactor();
     f32 kept = 1.0f;
     f32 reach = 0.0f; // how far the ball gets for each unit of its first speed
@@ -206,18 +201,32 @@ void parkShow_aimTestHit(f32 x, f32 y, f32 z, int frames) {
     f32 fall = 0.0f;
     int i;
 
-    if (!parkShow_isTestHit()) {
-        return;
-    }
     for (i = 0; i < frames; i++) {
         kept *= air;
         reach += kept;
         fallSpeed = (fallSpeed + g_Ball.physicsSubstruct.gravity) * air;
         fall += fallSpeed;
     }
-    g_Ball.physicsSubstruct.velocity.x = (x - g_Ball.ballPosition.x) / reach;
-    g_Ball.physicsSubstruct.velocity.y = (y - g_Ball.ballPosition.y + fall) / reach;
-    g_Ball.physicsSubstruct.velocity.z = (z - g_Ball.ballPosition.z) / reach;
+    speed->x = (to->x - from->x) / reach;
+    speed->y = (to->y - from->y + fall) / reach;
+    speed->z = (to->z - from->z) / reach;
+}
+
+#if PARK_TEST
+BOOL parkShow_isTestHit(void) {
+    return (g_Controls[g_GameLogic.teamPort[g_GameLogic.teamBatting]].buttonInput & INPUT_TRIGGER_Z) != 0;
+}
+
+void parkShow_aimTestHit(f32 x, f32 y, f32 z, int frames) {
+    Vec to;
+
+    if (!parkShow_isTestHit()) {
+        return;
+    }
+    to.x = x;
+    to.y = y;
+    to.z = z;
+    parkShow_getThrow((const Vec*)&g_Ball.ballPosition, &to, frames, (Vec*)&g_Ball.physicsSubstruct.velocity);
     g_Ball.physicsSubstruct.acceleration.x = 0.0f;
     g_Ball.physicsSubstruct.acceleration.y = 0.0f;
     g_Ball.physicsSubstruct.acceleration.z = 0.0f;

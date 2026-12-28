@@ -45,6 +45,7 @@
 #include "game/stadium/sta_c2.h"
 #include "game/mods/pinthouse.h"
 #include "game/mods/toolshed.h"
+#include "game/mods/magic_house.h"
 #include "main/mods/new_parks.h"
 #include "main/ui/ui_records.h"
 #include "HugeAnimStruct.h"
@@ -305,6 +306,8 @@ void setupStadium(int stadiumType, void* stadiumData) {
             stadiumLoadFuncs[stadiumType]((void**)stadiumData);
         } else if (newParks_isIn(STADIUM_HAMMER_TOOLSHED)) {
             toolshed_load();
+        } else if (newParks_isIn(STADIUM_MAGIC_HOUSE)) {
+            magicHouse_load();
         } else {
             pinthouse_load();
         }
