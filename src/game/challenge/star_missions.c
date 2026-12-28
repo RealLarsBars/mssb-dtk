@@ -101,7 +101,7 @@ BOOL decideScoutFlagMission(void) {
             break;
         case SCOUT_MISSION_RETIRE_SIDE_IN_ORDER:
             if (storedInningInfo.nBattersThisInning2 >= 4 ||
-                g_Scores.scores[logic->battingTeamIsHome].byInning[g_Scores.Inning - 1] != 0) {
+                g_Scores.scores[logic->battingTeamIsHome].byInning[INNING_INDEX(g_Scores.Inning)] != 0) {
                 scout->scoutMissionID = SCOUT_MISSION_NONE;
                 scout->scoutFlag = 0;
             }
@@ -179,7 +179,7 @@ BOOL decideScoutFlagMission(void) {
             }
         }
     } else if ((logic->teamBatting == g_d_GameSettings.humanTeamNumber) ^ 1) {
-        if (g_RunningLogic.nOffensivePlayersOnField >= 3 && g_Scores.scores[g_Scores.halfInning].byInning[g_Scores.Inning - 1] == 0) {
+        if (g_RunningLogic.nOffensivePlayersOnField >= 3 && g_Scores.scores[g_Scores.halfInning].byInning[INNING_INDEX(g_Scores.Inning)] == 0) {
             if (shouldScoutMissionBeEnabled(SCOUT_MISSION_HOLD_SCORELESS_INNING)) {
                 scout->scoutMissionID = SCOUT_MISSION_HOLD_SCORELESS_INNING;
             }

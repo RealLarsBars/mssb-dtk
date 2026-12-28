@@ -517,7 +517,7 @@ void postPitchStatUpdating(int liveBallInd) {
 
     lead = g_Scores.scores[g_GameLogic.battingTeamIsHome].total -
            g_Scores.scores[g_GameLogic.fieldingTeamIsHome].total;
-    runs = lead - (g_Scores.scores[g_GameLogic.battingTeamIsHome].byInning[g_Scores.Inning - 1] -
+    runs = lead - (g_Scores.scores[g_GameLogic.battingTeamIsHome].byInning[INNING_INDEX(g_Scores.Inning)] -
                    g_Scores.inningRunsAtStartOfPlay);
     if (lead >= 0 && runs <= 0) {
         leadChange = TRUE;
@@ -1439,12 +1439,12 @@ void postPlayTrackStats(void) {
     if (g_FieldingLogic.liveBallReason != PICKOFF_STEAL_CODE_NONE &&
         g_FieldingLogic.liveBallReason != PICKOFF_STEAL_CODE_UNUSED_4) {
         steal_pickoff_incrementSteal_runsStats();
-        StatsScreenScores.scores[g_GameLogic.teamBatting].byInning[g_Scores.Inning - 1] =
-            g_Scores.scores[g_GameLogic.battingTeamIsHome].byInning[g_Scores.Inning - 1];
+        StatsScreenScores.scores[g_GameLogic.teamBatting].byInning[INNING_INDEX(g_Scores.Inning)] =
+            g_Scores.scores[g_GameLogic.battingTeamIsHome].byInning[INNING_INDEX(g_Scores.Inning)];
         StatsScreenScores.scores[g_GameLogic.teamBatting].total =
             g_Scores.scores[g_GameLogic.battingTeamIsHome].total;
-        StatsScreenScores.hits[g_GameLogic.teamBatting].byInning[g_Scores.Inning - 1] =
-            g_Scores.hits[g_GameLogic.battingTeamIsHome].byInning[g_Scores.Inning - 1];
+        StatsScreenScores.hits[g_GameLogic.teamBatting].byInning[INNING_INDEX(g_Scores.Inning)] =
+            g_Scores.hits[g_GameLogic.battingTeamIsHome].byInning[INNING_INDEX(g_Scores.Inning)];
         StatsScreenScores.hits[g_GameLogic.teamBatting].total =
             g_Scores.hits[g_GameLogic.battingTeamIsHome].total;
         StatsScreenScores.stealsAgainst[g_GameLogic.teamBatting] =
@@ -1611,7 +1611,7 @@ void postPlayTrackStats(void) {
                     if (base <= BASE_THIRD) {
                         fielder = g_Ball.fielderWithBallIndexStored2;
                     }
-                    g_Scores.hits[g_GameLogic.battingTeamIsHome].byInning[g_Scores.Inning - 1]++;
+                    g_Scores.hits[g_GameLogic.battingTeamIsHome].byInning[INNING_INDEX(g_Scores.Inning)]++;
                     g_Scores.hits[g_GameLogic.battingTeamIsHome].total++;
                     if (base >= BASE_HOME_SCORING && g_Ball.deadBallReason == DEAD_BALL_REASON_HOME_RUN) {
                         if (storedInningInfo.consecutiveHits < 0xFE) {
@@ -1984,10 +1984,10 @@ void updateStatsBasedOnABResult(int rosterID, int result, int fielder, int rbis)
         }
     }
 
-    StatsScreenScores.scores[g_GameLogic.teamBatting].byInning[g_Scores.Inning - 1] =
-        g_Scores.scores[g_GameLogic.battingTeamIsHome].byInning[g_Scores.Inning - 1];
-    StatsScreenScores.hits[g_GameLogic.teamBatting].byInning[g_Scores.Inning - 1] =
-        g_Scores.hits[g_GameLogic.battingTeamIsHome].byInning[g_Scores.Inning - 1];
+    StatsScreenScores.scores[g_GameLogic.teamBatting].byInning[INNING_INDEX(g_Scores.Inning)] =
+        g_Scores.scores[g_GameLogic.battingTeamIsHome].byInning[INNING_INDEX(g_Scores.Inning)];
+    StatsScreenScores.hits[g_GameLogic.teamBatting].byInning[INNING_INDEX(g_Scores.Inning)] =
+        g_Scores.hits[g_GameLogic.battingTeamIsHome].byInning[INNING_INDEX(g_Scores.Inning)];
     StatsScreenScores.scores[g_GameLogic.teamBatting].total =
         g_Scores.scores[g_GameLogic.battingTeamIsHome].total;
     StatsScreenScores.hits[g_GameLogic.teamBatting].total =
@@ -2154,7 +2154,7 @@ void winningPitcher(void) {
         StatsScreenScores.winningPitcher = g_Scores.startingPitcher[winner];
         return;
     }
-    if (g_Scores.scores[1].byInning[g_Scores.Inning - 1] > 0 && winner == 1) {
+    if (g_Scores.scores[1].byInning[INNING_INDEX(g_Scores.Inning)] > 0 && winner == 1) {
         StatsScreenScores.winningPitcher = g_Scores.lastPitcher[winner];
         return;
     }

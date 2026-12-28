@@ -122,7 +122,7 @@ static void describeSettings(char* out, const u8* settings) {
     int i;
 
     for (i = 0; i < MOD_COUNT; i++) {
-        if (i != MOD_INNINGS && i != MOD_MERCY && i != MOD_SERIES && settings[i] != mods_getNormalChoice((MOD)i)) {
+        if (i != MOD_INNINGS && i != MOD_MERCY && i != MOD_SERIES && settings[i] != mods_getOriginalChoice((MOD)i)) {
             changed++;
         }
     }

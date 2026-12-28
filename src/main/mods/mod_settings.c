@@ -42,7 +42,8 @@ static const ModConflict conflicts[] = {
     { MOD_STATS, ANY_CHANGE, MOD_MONTY_SPEED, ANY_CHANGE },
 };
 
-#define NORMAL_INNINGS (5 - 1)
+#define ORIGINAL_INNINGS (5 - 1)
+#define NORMAL_INNINGS (9 - 1)
 
 static const u8 choiceCounts[MOD_COUNT] = {
     MODS_MOST_INNINGS, MODS_MOST_MERCY_RUNS + 1, 3, 3, 3, 2, 2, // Rules
@@ -55,9 +56,26 @@ static const u8 choiceCounts[MOD_COUNT] = {
     4,                                                          // Series
 };
 
-// The choices that aren't here are 0.
-static const u8 normalSettings[MOD_COUNT] = {
-    NORMAL_INNINGS, 0, MOD_EXTRA_INNINGS_NORMAL, 0, MOD_STAR_SKILLS_NORMAL,
+// The original game's rules. The choices that aren't here are 0.
+static const u8 originalSettings[MOD_COUNT] = {
+    ORIGINAL_INNINGS, 0, MOD_EXTRA_INNINGS_NORMAL, 0, MOD_STAR_SKILLS_NORMAL,
+};
+
+// What the normal rules change in them.
+static const struct {
+    u8 mod;
+    u8 choice;
+} normalChanges[] = {
+    { MOD_INNINGS, NORMAL_INNINGS },
+    { MOD_MERCY, DEFAULT_MERCY_RUNS },
+    { MOD_EXTRA_INNINGS, MOD_EXTRA_INNINGS_NO_LIMIT },
+    { MOD_DUPLICATES, TRUE },
+    { MOD_CAPTAINS, TRUE },
+    { MOD_CHEMISTRY, MOD_CHEMISTRY_VARIANTS },
+    { MOD_MONTY_SPEED, TRUE },
+    { MOD_TOADS, TRUE },
+    { MOD_GARDEN_BLOCKS, MOD_GARDEN_BLOCKS_NOTE },
+    { MOD_CASTLE_SHAKE, TRUE },
 };
 
 // Only ever add to the end.
@@ -71,15 +89,28 @@ const u8 modsByAge[MODS_EVER_MADE] = {
     MOD_SERIES, MOD_TOURNAMENT, MOD_STATS, MOD_LIVE_STATS, MOD_CAPTAINS, MOD_STAR_FATIGUE,
 };
 
+static u8 normalSettings[MOD_COUNT];
 static u8 competitiveSettings[MOD_COUNT];
 
-u8 modSettings[MOD_COUNT] = {
-    NORMAL_INNINGS, 0, MOD_EXTRA_INNINGS_NORMAL, 0, MOD_STAR_SKILLS_NORMAL,
-};
+u8 modSettings[MOD_COUNT];
+
+static void initNormalSettings(void) {
+    int i;
+
+    memcpy(normalSettings, originalSettings, sizeof(normalSettings));
+    for (i = 0; i < ARRAY_COUNT(normalChanges); i++) {
+        normalSettings[normalChanges[i].mod] = normalChanges[i].choice;
+    }
+}
+
+void mods_init(void) {
+    initNormalSettings();
+    memcpy(modSettings, normalSettings, sizeof(modSettings));
+}
 
 // Project Rio's rules for ranked games without superstars, as of December 2025.
 static void initCompetitiveSettings(void) {
-    memcpy(competitiveSettings, normalSettings, sizeof(competitiveSettings));
+    memcpy(competitiveSettings, originalSettings, sizeof(competitiveSettings));
     competitiveSettings[MOD_INNINGS] = 9 - 1;
     competitiveSettings[MOD_MERCY] = 10;
     competitiveSettings[MOD_BATTER_PAUSING] = MOD_BATTER_PAUSING_LIMITED;
@@ -98,7 +129,7 @@ static SavedPreset savedPresets[SAVED_PRESETS];
 
 static BOOL matches(int mod, int choice, int wanted) {
     if (wanted == ANY_CHANGE) {
-        return choice != normalSettings[mod];
+        return choice != originalSettings[mod];
     }
     return choice == wanted;
 }
@@ -138,7 +169,7 @@ void mods_set(MOD mod, u8 choice) {
         int other = getConflictOfRow(i, mod, choice);
 
         if (other != MOD_NONE) {
-            modSettings[other] = normalSettings[other];
+            modSettings[other] = originalSettings[other];
         }
     }
     modSettings[mod] = choice;
@@ -151,6 +182,20 @@ u8 mods_getChoiceCount(MOD mod) {
 
 u8 mods_getNormalChoice(MOD mod) {
     return normalSettings[mod];
+}
+
+u8 mods_getOriginalChoice(MOD mod) {
+    return originalSettings[mod];
+}
+
+void mods_useNormalChanges(u8* settings) {
+    int i;
+
+    for (i = 0; i < ARRAY_COUNT(normalChanges); i++) {
+        if (normalChanges[i].mod != MOD_MONTY_SPEED || settings[MOD_STATS] == MOD_STATS_NORMAL) {
+            settings[normalChanges[i].mod] = normalChanges[i].choice;
+        }
+    }
 }
 
 void mods_loadSettings(const u8* settings) {

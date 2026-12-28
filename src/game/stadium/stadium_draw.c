@@ -843,7 +843,7 @@ void drawInningScores(u8 stadium) {
     if (g_Scores.Inning >= firstInning[stadium] + 1) {
         firstVisibleInning = firstInning[stadium] + 1;
     }
-    lastInning = g_Scores.Inning;
+    lastInning = g_Scores.Inning < MAX_INNINGS ? g_Scores.Inning : MAX_INNINGS;
     offset = 0;
     for (inning = firstVisibleInning, runs[0] = (s16*)&g_Scores + firstVisibleInning; inning <= lastInning;
          runs[0]++, inning++) {
@@ -866,6 +866,7 @@ void drawInningScores(u8 stadium) {
     } else {
         lastInning = g_Scores.inningLimit + 1;
     }
+    lastInning = lastInning < MAX_INNINGS + 1 ? lastInning : MAX_INNINGS + 1;
     offset = 0;
     for (; firstVisibleInning < lastInning; runs[1]++, firstVisibleInning++) {
         if (firstVisibleInning >= g_Scores.inningLimit && g_Scores.scores[1].total > g_Scores.scores[0].total) {

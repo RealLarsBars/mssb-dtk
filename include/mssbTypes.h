@@ -144,6 +144,8 @@ typedef enum _CHAR_ID {
 #define BALLS_PER_WALK       4
 #define INNINGS_PER_GAME     9  // a full game, before extra innings
 #define MAX_INNINGS          18 // innings the scoreboards and records have room for
+// The place of an inning in those. Without a limit on extra innings, the last place has all the innings after it too.
+#define INNING_INDEX(inning) ((inning) < MAX_INNINGS ? (inning) - 1 : MAX_INNINGS - 1)
 #define MAX_TEAM_STARS       5
 
 /* The base a runner is on or heads for. A runner starts at home as the batter and scores by reaching it again. */

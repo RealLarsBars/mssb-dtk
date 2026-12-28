@@ -259,6 +259,8 @@ void updateBallStrikeOutHud(DrawingSceneStruct* node) {
 // .text:0x0009B7F4 size:0x6EC mapped:0x806DA888
 void draw_ScoreInningHud(void) {
     ScoreHudScene* scene = (ScoreHudScene*)currentDrawingItem;
+    // 11 to 19 end in "th", and the others go by their last digit.
+    int suffix = g_Scores.Inning / 10 == 1 ? 3 : (g_Scores.Inning + 9) % 10;
 
     addGraphicsElementToScene((DrawingSceneStruct*)scene, scoreInningHudRecords);
     UI_RECORD(scene, REC_SCORE_LOGO_TEAM_0)->elementIndex = teamLogoElements[g_GameLogic.logo[0].captain][1];
@@ -273,8 +275,8 @@ void draw_ScoreInningHud(void) {
     }
 
 #if !REGION_JP
-    setUIPartTextureFromElement((DrawingSceneStruct*)scene, REC_SCORE_INNING_SUFFIX, 1, DEMO_VALUE(0x10E, 0x110), inningOrdinalSuffixFrames[g_Scores.Inning - 1]);
-    setUIPartTextureFromElement((DrawingSceneStruct*)scene, REC_SCORE_INNING_SUFFIX, 3, DEMO_VALUE(0x10E, 0x110), inningOrdinalSuffixFrames[g_Scores.Inning - 1]);
+    setUIPartTextureFromElement((DrawingSceneStruct*)scene, REC_SCORE_INNING_SUFFIX, 1, DEMO_VALUE(0x10E, 0x110), inningOrdinalSuffixFrames[suffix]);
+    setUIPartTextureFromElement((DrawingSceneStruct*)scene, REC_SCORE_INNING_SUFFIX, 3, DEMO_VALUE(0x10E, 0x110), inningOrdinalSuffixFrames[suffix]);
 #endif
 
     if (g_Scores.Inning >= 10) {

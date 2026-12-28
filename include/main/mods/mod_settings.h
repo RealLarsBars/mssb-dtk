@@ -94,17 +94,24 @@ extern const u8 modsByAge[MODS_EVER_MADE];
 #define MODS_MOST_MERCY_RUNS 20
 #define MODS_PRESET_NAME_LENGTH 12
 
-// Changes a mod and puts every mod that can't work with the new choice back to normal.
+// Starts with the normal rules. Call it before anything else here.
+void mods_init(void);
+
+// Changes a mod and puts every mod that can't work with the new choice back to the original game's rule.
 void mods_set(MOD mod, u8 choice);
 
 // How many choices the mod has.
 u8 mods_getChoiceCount(MOD mod);
 
-// The first mod that mods_set would put back to normal, or MOD_NONE.
+// The first mod that mods_set would put back, or MOD_NONE.
 MOD mods_getConflict(MOD mod, u8 choice);
 
-// The original game's rule.
+// The normal rules are what the game comes with (MOD_PRESET_NORMAL): 9 innings, copies and so on.
 u8 mods_getNormalChoice(MOD mod);
+u8 mods_getOriginalChoice(MOD mod); // the original game's rule
+
+// Puts everything that the normal rules change in the original game's into settings, and leaves the rest.
+void mods_useNormalChanges(u8* settings);
 
 // Replaces every setting.
 void mods_loadSettings(const u8* settings);

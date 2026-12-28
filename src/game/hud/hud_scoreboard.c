@@ -2960,8 +2960,10 @@ void manageScoreboardGraphic(void) {
     int col;
     int inning;
     int runs;
+    // The board goes to 12 innings. The runs of later ones are only in the totals.
+    int lastColumn = g_MatchHudState[MATCH_HUD_SCOREBOARD_INNING] < 12 ? g_MatchHudState[MATCH_HUD_SCOREBOARD_INNING] : 12;
 
-    if (g_MatchHudState[MATCH_HUD_SCOREBOARD_INNING] == 12) {
+    if (lastColumn == 12) {
         scoreboardRecords[REC_SCOREBOARD_BOARD].elementIndex = LANG_US_JP(0xC9, 0xC3);
         wideBoard = TRUE;
         scoreboardRecords[1].elementIndex = LANG_US_JP(0xC1, 0xBB);
@@ -3050,10 +3052,10 @@ void manageScoreboardGraphic(void) {
         col = 1;
         value = 10;
         for (; col <= 9; col++, value++) {
-            if (value <= g_MatchHudState[MATCH_HUD_SCOREBOARD_INNING]) {
+            if (value <= lastColumn) {
                 inning = value;
             } else {
-                if (value == g_MatchHudState[MATCH_HUD_SCOREBOARD_INNING] + 1) {
+                if (value == lastColumn + 1) {
                     continue;
                 }
                 inning = col;

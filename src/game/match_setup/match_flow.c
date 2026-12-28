@@ -599,7 +599,7 @@ void newPitch(void) {
     g_GameLogic.unused_always0 = 0;
     g_GameLogic.CountdownUntilFade = 999;
     g_Scores.runsWaitingToBeAddedToScore = 0;
-    g_Scores.inningRunsAtStartOfPlay = g_Scores.scores[g_Scores.halfInning].byInning[g_Scores.Inning - 1];
+    g_Scores.inningRunsAtStartOfPlay = g_Scores.scores[g_Scores.halfInning].byInning[INNING_INDEX(g_Scores.Inning)];
     g_Scores.battingTeamScoreAtStartOfPrevPlay = g_Scores.battingTeamScoreAtStartOfPlay;
     diff = g_Scores.scores[0].total - g_Scores.scores[1].total;
     g_GameLogic.PauseSimulationFrameCount = 0;
@@ -1110,7 +1110,7 @@ void handleDeadBall(void) {
             g_Runners[2].scoredOnDeadBall = 0;
             count = 1;
         }
-        g_Scores.scores[g_Scores.halfInning].byInning[g_Scores.Inning - 1] = g_Scores.inningRunsAtStartOfPlay;
+        g_Scores.scores[g_Scores.halfInning].byInning[INNING_INDEX(g_Scores.Inning)] = g_Scores.inningRunsAtStartOfPlay;
         g_Ball.deadBallRBIsAddedInd = 1;
         storedInningInfo.rbisWaitingToBeAddedToScore = count;
         g_Scores.runsWaitingToBeAddedToScore = count;
@@ -1603,15 +1603,15 @@ void processScoreChanges(int ignoreOuts) {
         }
     }
     if (g_Ball.deadBallReason == DEAD_BALL_REASON_HOME_RUN) {
-        g_Scores.scores[g_Scores.halfInning].byInning[g_Scores.Inning - 1] =
+        g_Scores.scores[g_Scores.halfInning].byInning[INNING_INDEX(g_Scores.Inning)] =
             g_Scores.inningRunsAtStartOfPlay + g_RunningLogic.nOffensivePlayersAtStartOfPlay;
         g_Scores.runsScoredThisPlay = g_RunningLogic.nOffensivePlayersAtStartOfPlay;
     } else {
-        g_Scores.scores[g_Scores.halfInning].byInning[g_Scores.Inning - 1] += g_Scores.runsWaitingToBeAddedToScore;
+        g_Scores.scores[g_Scores.halfInning].byInning[INNING_INDEX(g_Scores.Inning)] += g_Scores.runsWaitingToBeAddedToScore;
         g_Scores.runsScoredThisPlay += g_Scores.runsWaitingToBeAddedToScore;
     }
-    if (g_Scores.scores[g_Scores.halfInning].byInning[g_Scores.Inning - 1] > MAX_SCORE) {
-        g_Scores.scores[g_Scores.halfInning].byInning[g_Scores.Inning - 1] = MAX_SCORE;
+    if (g_Scores.scores[g_Scores.halfInning].byInning[INNING_INDEX(g_Scores.Inning)] > MAX_SCORE) {
+        g_Scores.scores[g_Scores.halfInning].byInning[INNING_INDEX(g_Scores.Inning)] = MAX_SCORE;
     }
     for (i = 1; i < 1 + (int)ARRAY_COUNT(g_Scores.scores[0].byInning); i++) {
         total += g_Scores.scores[g_Scores.halfInning].byInning[i - 1];
