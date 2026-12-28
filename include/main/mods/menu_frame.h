@@ -1,10 +1,10 @@
-#ifndef __MENUS_MODS_MENU_MENU_FRAME_H_
-#define __MENUS_MODS_MENU_MENU_FRAME_H_
+#ifndef __MODS_MENU_FRAME_H_
+#define __MODS_MENU_FRAME_H_
 
 #include "main/ui/ui_records.h"
 #include "main/mods/menu_draw.h"
 
-// What every page of the Mods menu has around its rows: the background, the header, the help and the footer.
+// What every page of the mods has around its rows, in the menus and in a match: the background, the header, the help and the footer.
 
 typedef enum _FOOTER_ICON { FOOTER_ARROWS, FOOTER_UP_DOWN, FOOTER_A, FOOTER_B, FOOTER_Y, FOOTER_X, FOOTER_START } FOOTER_ICON;
 
@@ -38,6 +38,8 @@ void menuFrame_drawPanel(f32 height);
 void menuFrame_drawPageArrows(void); // L and R at the ends of the header
 void menuFrame_drawRow(const char* name, f32 y, BOOL isFirst, BOOL isSelected);
 
+#define MENU_MOST_CHOICES 7
+
 // `chosen` can be -1. isFirstEmpty dims the first choice.
 void menuFrame_drawChoices(f32 y, const char* const* names, int count, int chosen, BOOL isFirstEmpty);
 
@@ -52,4 +54,4 @@ void menuFrame_drawFooter(const FooterItem* items, int count);
 void menuFrame_drawHelp(const char* title, const char* help, const char* note);
 void menuFrame_drawHelpLines(const char* help, const char* note); // without the title
 
-#endif // !__MENUS_MODS_MENU_MENU_FRAME_H_
+#endif // !__MODS_MENU_FRAME_H_

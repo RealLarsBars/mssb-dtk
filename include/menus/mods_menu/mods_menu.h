@@ -7,7 +7,7 @@
 #include "musyx/musyx.h"
 #include "menus/mods_menu/mod_pages.h"
 #include "main/mods/menu_draw.h"
-#include "menus/mods_menu/menu_frame.h"
+#include "main/mods/menu_frame.h"
 
 #define playModsMenuSound(id) sndFXStartEx(id, menuFxVolumes[(id) - MENU_SFX_CURSOR], SOUND_PAN_CENTER, 0)
 

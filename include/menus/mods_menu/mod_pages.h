@@ -1,10 +1,11 @@
 #ifndef __MENUS_MODS_MENU_MOD_PAGES_H_
 #define __MENUS_MODS_MENU_MOD_PAGES_H_
 
+#include "main/mods/menu_frame.h"
 #include "mssbTypes.h"
 #include "main/mods/mod_settings.h"
 
-#define MOD_MOST_CHOICES 7
+#define MOD_MOST_CHOICES MENU_MOST_CHOICES
 
 // What the menu says about a mod. A mod without choice names is a slider.
 typedef struct ModText {

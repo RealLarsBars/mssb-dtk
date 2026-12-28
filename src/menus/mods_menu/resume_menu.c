@@ -14,7 +14,7 @@
 #include "main/team_management/character_tables.h"
 #include "main/team_management/team_management.h"
 #include "main/ui/spani_default.h"
-#include "menus/mods_menu/menu_frame.h"
+#include "main/mods/menu_frame.h"
 #include "menus/mods_menu/mods_menu.h"
 
 #define GLYPHS UI_TAG_GLYPH_SHEETS

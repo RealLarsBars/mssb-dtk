@@ -17,7 +17,7 @@
 #include "main/ui/scene_transition.h"
 #include "main/ui/spani_default.h"
 #include "menus/character_select/character_select.h"
-#include "menus/mods_menu/menu_frame.h"
+#include "main/mods/menu_frame.h"
 #include "menus/mods_menu/mods_menu.h"
 #include "menus/mods_menu/rematch_teams.h"
 #include "menus/mods_menu/saved_teams_menu.h"

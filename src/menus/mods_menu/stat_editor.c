@@ -5,7 +5,7 @@
 #include "main/mods/stat_edits.h"
 #include "main/system/input_types.h"
 #include "main/ui/spani_default.h"
-#include "menus/mods_menu/menu_frame.h"
+#include "main/mods/menu_frame.h"
 #include "menus/mods_menu/mods_menu.h"
 
 #define GLYPHS UI_TAG_GLYPH_SHEETS

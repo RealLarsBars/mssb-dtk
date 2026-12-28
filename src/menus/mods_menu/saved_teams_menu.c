@@ -23,7 +23,7 @@
 #include "menus/captain_select/captain_select.h"
 #include "menus/character_select/css_work.h"
 #include "menus/character_select/menu_cursors.h"
-#include "menus/mods_menu/menu_frame.h"
+#include "main/mods/menu_frame.h"
 #include "menus/mods_menu/menu_keyboard.h"
 #include "menus/mods_menu/mods_menu.h"
 #include "menus/system/menu_screen.h"

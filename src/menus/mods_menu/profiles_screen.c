@@ -10,7 +10,7 @@
 #include "main/ui/scene_transition.h"
 #include "main/ui/spani_default.h"
 #include "menus/mods_menu/lifetime_stats.h"
-#include "menus/mods_menu/menu_frame.h"
+#include "main/mods/menu_frame.h"
 #include "menus/mods_menu/menu_keyboard.h"
 #include "menus/mods_menu/mods_menu.h"
 #include "menus/system/menu_screen.h"

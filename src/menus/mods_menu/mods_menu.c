@@ -8,7 +8,7 @@
 #include "main/ui/scene_transition.h"
 #include "main/ui/spani_default.h"
 #include "main/ui/ui_records.h"
-#include "menus/mods_menu/menu_frame.h"
+#include "main/mods/menu_frame.h"
 #include "menus/mods_menu/menu_keyboard.h"
 #include "menus/mods_menu/mod_codes.h"
 #include "menus/mods_menu/stat_editor.h"
