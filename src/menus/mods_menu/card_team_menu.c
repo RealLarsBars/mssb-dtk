@@ -424,7 +424,7 @@ static void drawField(int frame) {
 
     menuDraw_window(FIELD_X, WINDOW_Y, FIELD_WIDTH, WINDOW_HEIGHT);
     menuDraw_text(team->name, FIELD_X + 22.0f, TITLE_Y, 11.0f, &titleText, MENU_TEXT_LEFT, 200.0f);
-    menuFrame_append(menuFrame_writeNumber(text, countPairs()), " pairs with good chemistry");
+    menuFrame_append(menuFrame_writeNumber(text, countPairs()), countPairs() == 1 ? " pair with good chemistry" : " pairs with good chemistry");
     menuDraw_text(text, FIELD_X + FIELD_WIDTH - 22.0f, TITLE_Y, 9.0f, &titleText, MENU_TEXT_RIGHT, 200.0f);
     menuDraw_window(BENCH_X, WINDOW_Y, BENCH_WIDTH, WINDOW_HEIGHT);
     menuDraw_text("Bench", BENCH_X + 0.5f * BENCH_WIDTH, TITLE_Y, 11.0f, &titleText, MENU_TEXT_CENTER, 0.0f);
