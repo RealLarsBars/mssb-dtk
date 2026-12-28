@@ -29,10 +29,12 @@ static const Stroke strokes[] = {
     STROKE(CHAR_ID_DRYBONES_GREEN, 40, 200, 60), STROKE(CHAR_ID_DRYBONES_BLUE, 50, 120, 255),
     STROKE(CHAR_ID_DRYBONES_RED, 235, 40, 40),   STROKE(CHAR_ID_BRO_HAMMER, 40, 200, 60),
     STROKE(CHAR_ID_BRO_FIRE, 235, 40, 40),       STROKE(CHAR_ID_BRO_BOOMERANG, 50, 120, 255),
+    STROKE(CHAR_ID_KOOPA_GREEN, 40, 200, 60),    STROKE(CHAR_ID_KOOPA_RED, 235, 40, 40),
+    STROKE(CHAR_ID_PARATROOPA_GREEN, 40, 200, 60), STROKE(CHAR_ID_PARATROOPA_RED, 235, 40, 40),
 };
 
 #define STROKE_COUNT ARRAY_COUNT(strokes)
-#define PICTURE_COUNT 3 // the Bros share one, and so do the green and the blue Dry Bones
+#define PICTURE_COUNT 5 // the red Dry Bones have their own, and the other colors of a character share one
 
 static u8 newPictures[PICTURE_COUNT][ROW_WIDTH * FACE_HEIGHT] ATTRIBUTE_ALIGN(32);
 static u16 newPalettes[STROKE_COUNT][PALETTE_COLORS] ATTRIBUTE_ALIGN(32);
