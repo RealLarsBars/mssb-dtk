@@ -69,6 +69,16 @@ static void makeTeamFair(int team, const u8* picked) {
     setTeamTaken(team, TRUE);
 }
 
+// Character select does this, but not every way to a match goes through it.
+static void startLineup(int team) {
+    int i;
+
+    for (i = 0; i < PLAYERS_PER_TEAM; i++) {
+        lineUpInfoStruct[team][i].rosterSlot = lineUpInfoStruct[team][i].battingOrder = i;
+        lineUpInfoStruct[team][i].inLineup = TRUE;
+    }
+}
+
 void matchTeams_draft(void) {
     u8 picked[PLAYERS_PER_TEAM];
     int team;
@@ -87,6 +97,7 @@ void matchTeams_draft(void) {
         }
     }
     for (team = 0; team < TEAMS_PER_GAME; team++) {
+        startLineup(team);
         makeTeamFair(team, picked);
         teamLogoDetermination(team);
         mods_arrangeRandomTeam(team, picked);
@@ -97,16 +108,6 @@ void matchTeams_draft(void) {
         mods_arrangeBattingOrder(team);
     }
     setCaptainLocInRoster();
-}
-
-// Character select does this, but not every way to a match goes through it.
-static void startLineup(int team) {
-    int i;
-
-    for (i = 0; i < PLAYERS_PER_TEAM; i++) {
-        lineUpInfoStruct[team][i].rosterSlot = lineUpInfoStruct[team][i].battingOrder = i;
-        lineUpInfoStruct[team][i].inLineup = TRUE;
-    }
 }
 
 void matchTeams_use(const SavedTeam* first, const SavedTeam* second) {
