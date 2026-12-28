@@ -7,6 +7,7 @@
 
 // REC_MAIN_MENU_BUTTONS starts to fade a button in at these frames.
 #define PLAY_BALL_FADE_START 15
+#define TOURNAMENT_FADE_START 16
 #define MODS_FADE_START 21
 #define FADE_FRAMES 20
 
@@ -30,14 +31,23 @@ static int getPictureAlpha(int record) {
 
 // The page that stands for a row of the main menu, or NULL: the game's own pictures show it.
 static const ModPage* getPage(int row) {
-    return row == MAIN_MENU_MODS_ROW ? &modsMainMenuPage : row == MAIN_MENU_PLAY_BALL_ROW ? &playBallMainMenuPage : NULL;
+    switch (row) {
+    case MAIN_MENU_PLAY_BALL_ROW:
+        return &playBallMainMenuPage;
+    case MAIN_MENU_TOURNAMENT_ROW:
+        return &tournamentMainMenuPage;
+    case MAIN_MENU_MODS_ROW:
+        return &modsMainMenuPage;
+    default:
+        return NULL;
+    }
 }
 
 static void drawName(int row, int fadeStart) {
     int fade = UI_FRAME_NUMBER(UI_RECORD(mainMenuScene, REC_MAIN_MENU_BUTTONS)->frame) - fadeStart;
 
     fade = fade <= 0 ? 0 : fade >= FADE_FRAMES ? 255 : fade * 255 / FADE_FRAMES;
-    modsMenu_drawButtonName(getPage(row)->name, row,
+    modsMenu_drawButtonName(getPage(row)->name, MAIN_MENU_BUTTON_FIRST_Y + row * MAIN_MENU_BUTTON_PITCH,
                             UI_FRAME_NUMBER(UI_RECORD(mainMenuScene, REC_MAIN_MENU_LABEL + row)->frame), fade);
 }
 
@@ -60,6 +70,7 @@ static void drawTask(void) {
     screenDraw_begin(MENU_DRAW_LAYER);
     drawName(MAIN_MENU_MODS_ROW, MODS_FADE_START);
     drawName(MAIN_MENU_PLAY_BALL_ROW, PLAY_BALL_FADE_START);
+    drawName(MAIN_MENU_TOURNAMENT_ROW, TOURNAMENT_FADE_START);
     drawPreview(shownOldRow, REC_MAIN_MENU_OLD_PICTURE);
     drawPreview(shownRow, REC_MAIN_MENU_PICTURE);
 }
@@ -70,8 +81,13 @@ void mainMenuMods_start(MenuScene* scene) {
     menuDraw_init();
     hideIfDrawn(scene, REC_MAIN_MENU_LABEL + MAIN_MENU_MODS_ROW, MAIN_MENU_MODS_ROW);
     hideIfDrawn(scene, REC_MAIN_MENU_LABEL + MAIN_MENU_PLAY_BALL_ROW, MAIN_MENU_PLAY_BALL_ROW);
+    hideIfDrawn(scene, REC_MAIN_MENU_LABEL + MAIN_MENU_TOURNAMENT_ROW, MAIN_MENU_TOURNAMENT_ROW);
     mainMenuMods_setPictures(scene, 0, 0);
     insertSceneTask(drawTask, SCREEN_DRAW_PRIORITY);
+}
+
+int mainMenuMods_getGameRow(int row) {
+    return row < MAIN_MENU_TOURNAMENT_ROW ? row : row - 1;
 }
 
 void mainMenuMods_stop(void) {

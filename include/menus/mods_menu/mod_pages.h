@@ -50,5 +50,6 @@ extern const ModPage modPages[MOD_PAGE_COUNT];
 // The pictures of the main menu's own buttons
 extern const ModPage modsMainMenuPage;
 extern const ModPage playBallMainMenuPage;
+extern const ModPage tournamentMainMenuPage;
 
 #endif // !__MENUS_MODS_MENU_MOD_PAGES_H_

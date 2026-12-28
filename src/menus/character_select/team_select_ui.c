@@ -365,14 +365,14 @@ UIRecordDescriptor cssTeamPanelLayout[DEMO_VALUE(241, 237)] = {
     { UI_DESC_END },
 };
 
-// The game's layout has 7 rows, 43 pixels apart. The rows here are closer, to make room for one more.
-#define ROW_OFFSET(row) ((row) * (MAIN_MENU_BUTTON_PITCH - 43.0f))
+// The game's layout has 7 rows, 43 pixels apart. The rows here start higher and are closer, to make room for two more.
+#define ROW_OFFSET(row) (MAIN_MENU_BUTTON_FIRST_Y - 100.0f + (row) * (MAIN_MENU_BUTTON_PITCH - 43.0f))
 #define ROW_DESC(element, mode, layer, row) \
     { 0, element, { 0.0f, ROW_OFFSET(row) }, 0xFFFFFFFF, mode, layer, REC_MAIN_MENU_BUTTONS, 6, 0.0f, FALSE, 1, 6 - (row) }
-#define LAST_ROW_DESC(element, mode, layer) \
-    { 0, element, { 0.0f, ROW_OFFSET(7) + 43.0f }, 0xFFFFFFFF, mode, layer, REC_MAIN_MENU_BUTTONS, 6, 0.0f, FALSE, 1, 0 }
+#define LOWER_ROW_DESC(element, mode, layer, row) \
+    { 0, element, { 0.0f, ROW_OFFSET(row) + 43.0f * ((row) - 6) }, 0xFFFFFFFF, mode, layer, REC_MAIN_MENU_BUTTONS, 6, 0.0f, FALSE, 1, 0 }
 
-UIRecordDescriptor mainMenuButtonLayout[39] = {
+UIRecordDescriptor mainMenuButtonLayout[] = {
     UI_DESC(52, UI_DESC_PLAYING, 20, UI_NO_PARENT, 6, 0),
     UI_DESC(58, UI_DESC_PLAYING, 8, UI_NO_PARENT, 6, 0),
     UI_DESC(56, UI_DESC_PLAYING, 8, UI_NO_PARENT, 6, 0),
@@ -383,7 +383,8 @@ UIRecordDescriptor mainMenuButtonLayout[39] = {
     ROW_DESC(57, UI_DESC_STOPPED, 8, 4),
     ROW_DESC(57, UI_DESC_STOPPED, 8, 5),
     ROW_DESC(57, UI_DESC_STOPPED, 8, 6),
-    LAST_ROW_DESC(57, UI_DESC_STOPPED, 8),
+    LOWER_ROW_DESC(57, UI_DESC_STOPPED, 8, 7),
+    LOWER_ROW_DESC(57, UI_DESC_STOPPED, 8, 8),
     ROW_DESC(59, UI_DESC_PLAYING, 8, 0),
     ROW_DESC(59, UI_DESC_PLAYING, 8, 1),
     ROW_DESC(59, UI_DESC_PLAYING, 8, 2),
@@ -391,7 +392,8 @@ UIRecordDescriptor mainMenuButtonLayout[39] = {
     ROW_DESC(59, UI_DESC_PLAYING, 8, 4),
     ROW_DESC(59, UI_DESC_PLAYING, 8, 5),
     ROW_DESC(59, UI_DESC_PLAYING, 8, 6),
-    LAST_ROW_DESC(59, UI_DESC_PLAYING, 8),
+    LOWER_ROW_DESC(59, UI_DESC_PLAYING, 8, 7),
+    LOWER_ROW_DESC(59, UI_DESC_PLAYING, 8, 8),
     UI_DESC(55, UI_DESC_STOPPED, 7, REC_MAIN_MENU_BAR + 0, 6, 0),
     UI_DESC(55, UI_DESC_STOPPED, 7, REC_MAIN_MENU_BAR + 1, 6, 0),
     UI_DESC(55, UI_DESC_STOPPED, 7, REC_MAIN_MENU_BAR + 2, 6, 0),
@@ -400,6 +402,7 @@ UIRecordDescriptor mainMenuButtonLayout[39] = {
     UI_DESC(55, UI_DESC_STOPPED, 7, REC_MAIN_MENU_BAR + 5, 6, 0),
     UI_DESC(55, UI_DESC_STOPPED, 7, REC_MAIN_MENU_BAR + 6, 6, 0),
     UI_DESC(55, UI_DESC_STOPPED, 7, REC_MAIN_MENU_BAR + 7, 6, 0),
+    UI_DESC(55, UI_DESC_STOPPED, 7, REC_MAIN_MENU_BAR + 8, 6, 0),
     ROW_DESC(53, UI_DESC_STOPPED, 7, 0),
     ROW_DESC(53, UI_DESC_STOPPED, 7, 1),
     ROW_DESC(53, UI_DESC_STOPPED, 7, 2),
@@ -407,10 +410,11 @@ UIRecordDescriptor mainMenuButtonLayout[39] = {
     ROW_DESC(53, UI_DESC_STOPPED, 7, 4),
     ROW_DESC(53, UI_DESC_STOPPED, 7, 5),
     ROW_DESC(53, UI_DESC_STOPPED, 7, 6),
-    LAST_ROW_DESC(53, UI_DESC_STOPPED, 7),
+    LOWER_ROW_DESC(53, UI_DESC_STOPPED, 7, 7),
+    LOWER_ROW_DESC(53, UI_DESC_STOPPED, 7, 8),
     UI_DESC(49, UI_DESC_PLAYING, 8, UI_NO_PARENT, 6, 0),
-    UI_DESC(48, UI_DESC_PLAYING, 7, 35, 6, 0),
-    UI_DESC(48, UI_DESC_STOPPED, 7, 35, 6, 0),
+    UI_DESC(48, UI_DESC_PLAYING, 7, REC_MAIN_MENU_FRAME, 6, 0),
+    UI_DESC(48, UI_DESC_STOPPED, 7, REC_MAIN_MENU_FRAME, 6, 0),
     { UI_DESC_END },
 };
 
@@ -3463,7 +3467,7 @@ void mainMenu_initButtonScene(void) {
 
     addGraphicsElementToScene(node = currentDrawingItem, mainMenuButtonLayout);
     for (i = 0; i < MAIN_MENU_OPTIONS; i++) {
-        overrideUIPartTexture(node, i + REC_MAIN_MENU_LABEL, 1, 0x36, i);
+        overrideUIPartTexture(node, i + REC_MAIN_MENU_LABEL, 1, 0x36, mainMenuMods_getGameRow(i));
     }
     overrideUIPartTexture(node, REC_MAIN_MENU_PICTURE, 1, 0x32, 0);
     mainMenuMods_start((MenuScene *)node);
@@ -3642,8 +3646,8 @@ void mainMenu_startCursorMoveAnim(MenuScene *scene) {
                 }
                 UI_RECORD(scene, REC_MAIN_MENU_PICTURE)->frame = UI_FRAME(10);
                 UI_RECORD(scene, REC_MAIN_MENU_OLD_PICTURE)->frame = 0;
-                overrideUIPartTexture(scene, REC_MAIN_MENU_PICTURE, 1, 0x32, current);
-                overrideUIPartTexture(scene, REC_MAIN_MENU_OLD_PICTURE, 1, 0x32, previous);
+                overrideUIPartTexture(scene, REC_MAIN_MENU_PICTURE, 1, 0x32, mainMenuMods_getGameRow(current));
+                overrideUIPartTexture(scene, REC_MAIN_MENU_OLD_PICTURE, 1, 0x32, mainMenuMods_getGameRow(previous));
                 mainMenuMods_setPictures(scene, current, previous);
                 UI_RECORD(scene, REC_MAIN_MENU_PICTURE)->playMode = UI_PLAY_STOP;
                 UI_RECORD(scene, REC_MAIN_MENU_OLD_PICTURE)->playMode = UI_PLAY_STOP;
@@ -3672,8 +3676,8 @@ void mainMenu_startCursorMoveAnim(MenuScene *scene) {
                 }
                 UI_RECORD(scene, REC_MAIN_MENU_PICTURE)->frame = 0;
                 UI_RECORD(scene, REC_MAIN_MENU_OLD_PICTURE)->frame = UI_FRAME(10);
-                overrideUIPartTexture(scene, REC_MAIN_MENU_PICTURE, 1, 0x32, current);
-                overrideUIPartTexture(scene, REC_MAIN_MENU_OLD_PICTURE, 1, 0x32, previous);
+                overrideUIPartTexture(scene, REC_MAIN_MENU_PICTURE, 1, 0x32, mainMenuMods_getGameRow(current));
+                overrideUIPartTexture(scene, REC_MAIN_MENU_OLD_PICTURE, 1, 0x32, mainMenuMods_getGameRow(previous));
                 mainMenuMods_setPictures(scene, current, previous);
                 UI_RECORD(scene, REC_MAIN_MENU_PICTURE)->playMode = UI_PLAY_FORWARD;
                 UI_RECORD(scene, REC_MAIN_MENU_OLD_PICTURE)->playMode = UI_PLAY_FORWARD;
