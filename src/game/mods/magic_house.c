@@ -93,8 +93,8 @@ static const PipeBlast pipeBlasts[PIPE_COUNT] = {
 #define HAT_FLIGHT 58
 #define FAKE_LIFE 260
 #define FAKE_TOUCH 1.7f // from a fielder
-#define FAKE_BALL_SIZE 0.22f
-#define FAKE_SHADOW_SIZE 0.55f
+#define FAKE_BALL_SIZE 0.17f // as big as the real one
+#define FAKE_SHADOW_SIZE 0.4f
 #define FAKE_BOUNCE 0.45f
 #define FAKE_BOUNCE_KEPT 0.75f
 #define FAKE_ROLL_KEPT 0.975f
@@ -129,7 +129,7 @@ static FakeBall fakes[FAKE_COUNT];
 #define CHANDELIER_CHAIN 14.0f
 #define DARK_COMES 10 // frames
 #define DARK_GOES 45
-#define DARK_MOST 0.78f
+#define DARK_MOST 0.7f
 #define DARK_EDGES 0.4f // the floor around the bases
 #define CEILING_DARK 0.7f
 #define FOG_NEAR 1.0f // the numbers that setStadiumFog has

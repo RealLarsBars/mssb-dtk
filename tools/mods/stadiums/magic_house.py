@@ -758,7 +758,8 @@ def build_moving(b):
     """What shows what the hazards do. All of it waits under the park."""
     away = (0, HIDDEN, 0)
     b.part("fake_ball", origin=(0, 0, 0), copies=[away] * 2)
-    toolshed.ball(b, "baseball", (0, 0, 0), 1.0, sides=10, rings=6, color=(255, 255, 255))
+    # As bright all around as the game's own ball.
+    b.lathe("baseball", (0, 0, 0), [(math.sin(math.pi * i / 6), -math.cos(math.pi * i / 6)) for i in range(7)], 10, color=(255, 246, 228), lit=False)
     b.part("fake_shadow", origin=(0, 0, 0), copies=[away] * 2)
     b.quad("glow", (-1, 0, -1), (1, 0, -1), (1, 0, 1), (-1, 0, 1), color=(0, 0, 0), lit=False, wrap=(0, 0), normal=(0, 1, 0), both_sides=True)
     b.part("puff", origin=(0, 0, 0), copies=[away] * 10)
