@@ -12,6 +12,7 @@ from shapely.ops import unary_union
 from bro import Bro
 from character import turn_to
 from mesh import Builder, offset, resample
+from paper_bros import paper_textures
 from pinthouse import soften
 from stadium_file import CI8, CMPR, DIRT, FOUL as FOUL_SIDE, FOUL_LINE, GRASS, STRUCTURE, UNCLIMBABLE, Collision
 from toolshed_crest import draw_crest
@@ -542,12 +543,6 @@ def build_stands(b):
     eave, ridge = offset(foul, 6.0), offset(foul, 16.8)
     roof = y + 3.2  # which is ROOF
     print(roof) if abs(roof - ROOF) > 0.01 else None
-    b.band("roof_iron", eave, ridge, roof, roof + 3.4, 5.0, WARM)
-    b.band("dark_wood", offset(foul, 6.05), ridge, roof - 0.3, roof + 3.1, 4, color=(150, 128, 108), lit=False, under=True)
-    b.strip("saw_edge", offset(foul, 5.92), roof - 1.3, roof + 0.12, 5.6, wrap=(1, 0), lit=False)
-    b.strip("foundry", ridge[::-1], 0, roof + 3.4, 11.5, uv_v=(0, 2))
-    for p, low in zip(resample(offset(foul, 7.0), 12), [deck] * 99):
-        b.box("iron", (p[0], low, p[1]), (0.5, roof - low + 0.2, 0.5), tile=2, color=WARM)
     # The ends of the two wings.
     for i, facing in ((0, 1), (-1, -1)):
         front, back = foul[i], ridge[i]
@@ -562,6 +557,15 @@ def build_stands(b):
         b.strip("bricks", offset(top, 0.6)[::-1], 0, y + 2.4, 5.0)
         end = (path[-1], offset(top, 0.6)[-1]) if seed == 11 else (offset(top, 0.6)[0], path[0])
         b.strip("bricks", end[::-1], 0, (y + 2.4, 2.2) if seed == 11 else (2.2, y + 2.4), 5.0, color=WARM, both_sides=True)
+
+    # The roof and the back wall are a model of their own, since the game hides them while its camera is behind them.
+    b.part("stands_roof", origin=(0, 0, 0), copies=[(0, 0, 0)])
+    b.band("roof_iron", eave, ridge, roof, roof + 3.4, 5.0, WARM)
+    b.band("dark_wood", offset(foul, 6.05), ridge, roof - 0.3, roof + 3.1, 4, color=(150, 128, 108), lit=False, under=True)
+    b.strip("saw_edge", offset(foul, 5.92), roof - 1.3, roof + 0.12, 5.6, wrap=(1, 0), lit=False)
+    b.strip("foundry", ridge[::-1], 0, roof + 3.4, 11.5, uv_v=(0, 2))
+    for p, low in zip(resample(offset(foul, 7.0), 12), [deck] * 99):
+        b.box("iron", (p[0], low, p[1]), (0.5, roof - low + 0.2, 0.5), tile=2, color=WARM)
 
     # The bleachers behind the foundry's roof, with painted boards along their back.
     b.part("bleachers")
@@ -755,7 +759,8 @@ def build_grandpa(b, bro, add_arm):
     brass = {f"bro{t}": f"grandpa{t}" for t in {t[0][0] for t in bro.triangles}}
     shoulder = SHOULDER * BRO_SIZE * size * (1, -1, 1)
     arm = np.array((x, y, z)) + shoulder
-    b.part("grandpa", origin=(0, 0, 0), copies=[(x, y, z)], like="bro_green", swap=brass, scale=size)
+    b.part("grandpa", origin=(0, 0, 0), copies=[(x, y, z)])
+    add_arm(brass, size, arm=False)
     b.part("grandpa_arm", origin=(0, 0, 0), copies=[tuple(arm)])
     add_arm(brass, size)
     workshops.hammer_shapes(b, (0, 3.0, 0), 1.7 * 2.3, "brass", "brass")
@@ -1102,10 +1107,10 @@ def build_collision():
 
 # These are far away.
 SMALLER = {"clouds": (512, 128), "foundry": (128, 128), "lumber": (128, 64), "shop_front": (256, 128), "houses": (128, 64), "paving": (64, 64), "shed_wall": (128, 128), "shingles": (64, 64), "siding": (64, 64),
-           "bro14": (64, 64), "jet": (32, 64), "back_boards": (128, 64)}
+           "jet": (32, 64), "back_boards": (128, 64)}
 FORMATS = {name: (CI8, False) for name in ("scoreboard", "crowd0", "crowd1", "crowd2", "fans", "saw_edge", "blade_shadow", "bulb", "grass_edge", "chalk",
                                            "flame", "jet", "swirl")}
-MIPMAPS = ("grass", "sawdust", "tread_plate", "dark_wood", "paving", "bricks", "lumber", "shed_wall", "siding", "shingles", "roof_iron", "waves", "bench", "seat", "foundry", "crest", "planks", "lumber_post")
+MIPMAPS = ("grass", "sawdust", "tread_plate", "dark_wood", "paving", "bricks", "lumber", "shed_wall", "siding", "shingles", "roof_iron", "waves", "bench", "seat", "foundry", "crest", "planks", "lumber_post", "paper_green", "paper_red", "paper_blue", "paper_hammer", "paper_pipe")
 
 # The pictures that the game changes come first in the file, as in src/game/mods/toolshed.c.
 CROWD = ("crowd0", "crowd1", "crowd2", "fans")
@@ -1119,7 +1124,7 @@ def lay_ground(parts):
             for i, ((x, y, z), uv, color) in enumerate(corners):
                 if part.name.startswith("field"):
                     corners[i] = ((x, y - SINK, z), uv, color)
-                elif part.name in ("walls", "stands", "dugouts", "bleachers", "landmarks") and abs(y) < 1e-6:
+                elif part.name in ("walls", "stands", "stands_roof", "dugouts", "bleachers", "landmarks") and abs(y) < 1e-6:
                     corners[i] = ((x, -0.06, z), uv, color)
 
 
@@ -1156,11 +1161,8 @@ def build(game):
     lay_ground(b.parts)
     images = {**textures(game), **workshop_textures()}
     for number in {t[0][0] for t in bro.triangles}:
-        images[f"bro{number}"] = game("hammer_bro/model_lod", number)
-        images[f"grandpa{number}"] = brassy(images[f"bro{number}"], 64 if number == 14 else 32)
-        for name, folder in (("red", "fire_bro"), ("blue", "boomerang_bro")):  # small, since they stand far out in the bay
-            img = game(f"{folder}/model_lod", number)
-            images[f"bro{number}_{name}"] = img.resize((64, 64), Image.BOX) if number == 14 else img
+        images[f"grandpa{number}"] = brassy(game("hammer_bro/model_lod", number), 64 if number == 14 else 32)
+    images.update(paper_textures(game.art))
     for number in koopa_textures:
         images[f"koopa{number}"] = game("magikoopa_blue/model_lod", number)
         for name in KAYAKS if number in ROBES else ():

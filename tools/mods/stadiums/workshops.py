@@ -13,6 +13,7 @@ from shapely.geometry import Polygon
 
 from character import turn_to
 from mesh import offset
+from paper_bros import body_card, tool_card
 from stadium_file import STRUCTURE, WALL
 
 FT = 0.3048 * 0.85  # one foot of the real park
@@ -403,34 +404,38 @@ def cone(b, p, size=1.0):
 
 
 # The Bros at work.
-BRO_SIZE = 1.5  # times their size on the field
-BROS = ("green", "red", "blue")
+BRO_SIZE = 1.5  # of the grandpa's shapes, times the size on the field
+BROS = {"green": "hammer", "red": "pipe", "blue": "hammer"}  # and what they hold
 THROWING_ARM = (17, 18, 19, 20, 37)
 HOLDING_ARM = (23, 24, 25)
 SHOULDER = np.array((0.22, -1.17, 0.0))  # in the model, y down
+STRIKE_REACH, STRIKE_HEIGHT = 1.25, 1.0  # where the hammers hit, from the middle of the soles
+PAPER = (246, 238, 226)
 
 
 def bro_places():
-    """Where they stand: under their feet."""
+    """Where they stand: under their feet. Of each color, the first looks to the right as seen from home plate, the next to the
+    left, and so on."""
     def bay(side, count, k, shift):
         return (k + 0.5) * side.length / count + shift
     upper = LEFT_TOP + 0.02
     return {
         "green": [SHED_ALLEY.at(bay(SHED_ALLEY, 2, 0, 0.4), 2.0, SHED_SILL - 0.33), SHED_CENTER.at(bay(SHED_CENTER, 4, 0, -0.3), 2.0, SHED_SILL - 0.33),
                   SHED_CENTER.at(bay(SHED_CENTER, 4, 2, -0.5), 2.0, SHED_SILL - 0.33), SHED_LEFT.at(bay(SHED_LEFT, 4, 0, -0.4), 1.9, upper),
-                  SHED_LEFT.at(bay(SHED_LEFT, 4, 2, 0.3), 1.9, upper)],
+                  SHED_LEFT.at(bay(SHED_LEFT, 4, 2, 0.3), 1.9, upper),
+                  SHED_CENTER.at(bay(SHED_CENTER, 4, 1, 0.5), 2.2, SHED_SILL - 0.33), SHED_CENTER.at(bay(SHED_CENTER, 4, 3, -0.2), 2.2, SHED_SILL - 0.33)],
         "red": [FOUNDRY_ALLEY.at(bay(FOUNDRY_ALLEY, 5, 1, 0.0), 1.6, upper), FOUNDRY_ALLEY.at(bay(FOUNDRY_ALLEY, 5, 3, 0.2), 1.6, upper),
                 FOUNDRY_LINE.at(bay(FOUNDRY_LINE, 3, 0, 0.0), 1.6, upper), FOUNDRY_LINE.at(bay(FOUNDRY_LINE, 3, 2, 0.0), 1.6, upper)],
-        "blue": [LINE.at(6.3, 1.5, PANEL_TOP), LINE.at(16.0, 1.5, PANEL_TOP), ALLEY.at(6.2, 1.5, PANEL_TOP)],
+        "blue": [LINE.at(6.3, 1.4, PANEL_TOP), LINE.at(16.6, 1.4, PANEL_TOP), ALLEY.at(6.4, 1.4, PANEL_TOP)],
     }
 
 
 def build_anvils(b):
-    """One before every green Bro, where the hammer comes down."""
-    for x, y, z in bro_places()["green"]:
-        far = math.hypot(x, z)
+    """One beside every green Bro, where the hammer comes down."""
+    for k, (x, y, z) in enumerate(bro_places()["green"]):
+        reach = STRIKE_REACH * (-1) ** k / math.hypot(x, z)
         side = SHED_LEFT if x < 0 else SHED_ALLEY if x > 32.9 else SHED_CENTER
-        anvil(b, side, (x * (1 - 1.3 / far), y + 1.3, z * (1 - 1.3 / far)))
+        anvil(b, side, (x + z * reach, y + STRIKE_HEIGHT, z - x * reach))
 
 
 def hammer_shapes(b, center, size, handle="post", head="bright_iron"):
@@ -441,41 +446,28 @@ def hammer_shapes(b, center, size, handle="post", head="bright_iron"):
     b.disc(head, c + (0.0, 0.52 * size, 0.36 * size), 0.2 * size, (0, 0, 1), 8)
 
 
-HAMMER_REACH, GLASS_REACH = 1.23, 0.98  # from the shoulder to what the hand holds
-
-
 def build_bros(b, bro):
-    """The Bros in the shops, looking toward -z. The game moves them and their throwing arms, which stretch up here. All share the
-    shapes of the green one, but the red ones have a blowpipe in their hand instead of a hammer. Returns a function that adds an
-    arm to a part, in its own size and with other pictures."""
+    """The Bros in the shops are cards of paper that look to the left, and what they hold is another card with a hand on it. The
+    game moves both. Returns a function that adds an arm of the 3D Bro to a part, stretched up, for the statue."""
+    for name, tool in BROS.items():
+        for part, (left, low, right, high) in ((name, body_card()), (tool, tool_card(tool))):
+            whose = f"bro_{name}" + ("" if part == name else "_hand")
+            extra = {"like": "bro_green_hand"} if whose == "bro_blue_hand" else {}
+            turned = [(x, y, z, 1.0, math.atan2(x, z)) for x, y, z in bro_places()[name]]
+            b.part(whose, origin=(0, 0, 0), copies=turned, **extra)
+            if not extra:
+                b.quad(f"paper_{part}", (left, low, 0), (right, low, 0), (right, high, 0), (left, high, 0), (0, 0, 1, 1), PAPER, lit=False, wrap=(0, 0), both_sides=True)
     points, normals, joints = bro.pose({THROWING_ARM[0]: turn_to((1, 0, 0), (0, -1, 0)), HOLDING_ARM[0]: turn_to((-1, 0, 0), (-0.75, 0.6, -0.4))})
     share = bro.share(THROWING_ARM)
 
-    def shapes(arm, origin, names={}, size=BRO_SIZE):
+    def shapes(arm, origin, names, size):
         for (texture, wrap_s, wrap_t), corners, uvs in bro.triangles:
             if (max(share[k] for k in corners) > 0.4) != arm:
                 continue
             places = [(points[k] - origin) * size * (1, -1, 1) for k in corners]
             colors = [np.round(min(1.14, max(b.light(normals[k] * (1, -1, 1)))) * 32) / 32 * np.full(3, 240.0) for k in corners]
             b.triangle(names.get(f"bro{texture}", f"bro{texture}"), places, uvs, colors, (wrap_s, wrap_t), np.cross(places[1] - places[0], places[2] - places[0]))
-    spots = bro_places()
-    shoulder = SHOULDER * BRO_SIZE * (1, -1, 1)
-    for n, name in enumerate(BROS):
-        names = {} if n == 0 else {f"bro{t}": f"bro{t}_{name}" for t in sorted({t[0][0] for t in bro.triangles})}
-        extra = {"like": "bro_green", "swap": names} if n else {}
-        b.part(f"bro_{name}", origin=(0, 0, 0), copies=spots[name], **extra)
-        if n == 0:
-            shapes(False, np.zeros(3))
-        extra = {"like": "bro_green_arm", "swap": names} if name == "blue" else {}
-        b.part(f"bro_{name}_arm", origin=(0, 0, 0), copies=[tuple(np.array(p) + shoulder) for p in spots[name]], **extra)
-        if not extra:
-            shapes(True, SHOULDER, names)
-        if name == "green":
-            hammer_shapes(b, (0, HAMMER_REACH, 0), 1.0)
-        elif name == "red":  # a blowpipe with hot glass on it
-            b.beam("bright_iron", (0, GLASS_REACH - 0.5, 0), (0, GLASS_REACH + 0.75, 0), 0.07)
-            b.lathe("chalk_white", (0, GLASS_REACH + 0.7, 0), [(0, 0), (0.17, 0.12), (0.25, 0.32), (0.17, 0.52), (0, 0.6)], 8, color=(300, 168, 62), lit=False)
-    return lambda names, size: shapes(True, SHOULDER, names, BRO_SIZE * size)
+    return lambda names, size, arm=True: shapes(arm, SHOULDER if arm else np.zeros(3), names, BRO_SIZE * size)
 
 
 HIDDEN = -30.0

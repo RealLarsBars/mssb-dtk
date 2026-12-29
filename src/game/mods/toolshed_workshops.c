@@ -448,6 +448,8 @@ static void catchHotBall(void) {
     }
     g_Fielders[fielder].bobble = 0;
     updateVariablesPostCatch(fielder);
+    // Choosing new fielders is for a loose ball. With the ball in someone's hands, everyone would stand still until the play ends.
+    g_FieldingLogic.fieldersNeedReassignInd = 0;
     sound(SFX_BALL_CAUGHT, (Vec*)&g_Fielders[fielder].pos);
 }
 
@@ -542,6 +544,7 @@ static void hitPanel(void) {
         speed->z *= PANEL_TARP_RESTITUTION / GAME_WALL_KEPT;
         g_Ball.physicsSubstruct.acceleration.x = 0.0f;
         g_Ball.physicsSubstruct.acceleration.z = 0.0f;
+        g_FieldingLogic.fieldersNeedReassignInd = 1; // it is not where they expected it, as with the things in other stadiums
         sound(SFX_BOUNCE_ROUGH_TERRAIN, ball);
         return;
     } else {
@@ -551,6 +554,7 @@ static void hitPanel(void) {
     speed->x *= share;
     speed->y *= share;
     speed->z *= share;
+    g_FieldingLogic.fieldersNeedReassignInd = 1;
 }
 
 static BOOL isOnPlanks(void) {
