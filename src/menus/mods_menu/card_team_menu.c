@@ -7,7 +7,6 @@
 #include "main/system/input_types.h"
 #include "main/team_management/character_tables.h"
 #include "main/ui/spani_default.h"
-#include "math.h"
 #include "menus/mods_menu/card_draw.h"
 #include "menus/mods_menu/card_packs_menu.h"
 #include "menus/mods_menu/card_pictures.h"
@@ -266,34 +265,44 @@ static int getShownCard(void) {
     return page == TEAM_PAGE_FIELD ? team->spots[cursor] : team->order[cursor];
 }
 
-// The nearest spot in a direction, or the same one.
+// Where each direction goes from a spot, the same way as the bases and the outfield lie
+typedef struct SpotMoves {
+    u8 up;
+    u8 down;
+    u8 left;
+    u8 right;
+} SpotMoves;
+
+#define BENCH(card) (PLAYERS_PER_TEAM + (card))
+
+static const SpotMoves spotMoves[TEAM_CARDS] = {
+    { FIELDING_POSITION_CENTER_FIELD, FIELDING_POSITION_CATCHER, FIELDING_POSITION_SHORTSTOP, FIELDING_POSITION_SECOND_BASE }, // pitcher
+    { FIELDING_POSITION_PITCHER, FIELDING_POSITION_CATCHER, FIELDING_POSITION_THIRD_BASE, FIELDING_POSITION_FIRST_BASE }, // catcher
+    { FIELDING_POSITION_RIGHT_FIELD, FIELDING_POSITION_CATCHER, FIELDING_POSITION_SECOND_BASE, BENCH(2) }, // 1st base
+    { FIELDING_POSITION_RIGHT_FIELD, FIELDING_POSITION_PITCHER, FIELDING_POSITION_SHORTSTOP, FIELDING_POSITION_FIRST_BASE }, // 2nd base
+    { FIELDING_POSITION_LEFT_FIELD, FIELDING_POSITION_CATCHER, FIELDING_POSITION_THIRD_BASE, FIELDING_POSITION_SHORTSTOP }, // 3rd base
+    { FIELDING_POSITION_LEFT_FIELD, FIELDING_POSITION_PITCHER, FIELDING_POSITION_THIRD_BASE, FIELDING_POSITION_SECOND_BASE }, // shortstop
+    { FIELDING_POSITION_LEFT_FIELD, FIELDING_POSITION_THIRD_BASE, FIELDING_POSITION_LEFT_FIELD, FIELDING_POSITION_CENTER_FIELD }, // left field
+    { FIELDING_POSITION_CENTER_FIELD, FIELDING_POSITION_PITCHER, FIELDING_POSITION_LEFT_FIELD, FIELDING_POSITION_RIGHT_FIELD }, // center field
+    { FIELDING_POSITION_RIGHT_FIELD, FIELDING_POSITION_FIRST_BASE, FIELDING_POSITION_CENTER_FIELD, BENCH(0) }, // right field
+    { BENCH(0), BENCH(2), FIELDING_POSITION_RIGHT_FIELD, BENCH(1) },
+    { BENCH(1), BENCH(3), BENCH(0), BENCH(1) },
+    { BENCH(0), BENCH(4), FIELDING_POSITION_FIRST_BASE, BENCH(3) },
+    { BENCH(1), BENCH(5), BENCH(2), BENCH(3) },
+    { BENCH(2), BENCH(4), FIELDING_POSITION_FIRST_BASE, BENCH(5) },
+    { BENCH(3), BENCH(5), BENCH(4), BENCH(5) },
+};
+
 static int findSpot(u16 direction) {
-    int found = cursor;
-    f32 nearest = 0.0f;
-    int i;
+    const SpotMoves* moves = &spotMoves[cursor];
 
-    for (i = 0; i < TEAM_CARDS; i++) {
-        f32 right = spotPlaces[i].x - spotPlaces[cursor].x;
-        f32 down = spotPlaces[i].y - spotPlaces[cursor].y;
-        f32 ahead;
-        f32 distance;
-
-        if (direction & INPUT_BUTTON_UP) {
-            ahead = -down;
-        } else if (direction & INPUT_BUTTON_DOWN) {
-            ahead = down;
-        } else if (direction & INPUT_BUTTON_LEFT) {
-            ahead = -right;
-        } else {
-            ahead = right;
-        }
-        distance = ahead + 2.0f * fabsf((direction & (INPUT_BUTTON_UP | INPUT_BUTTON_DOWN)) ? right : down);
-        if (ahead > 10.0f && (found == cursor || distance < nearest)) {
-            found = i;
-            nearest = distance;
-        }
+    if (direction & INPUT_BUTTON_UP) {
+        return moves->up;
     }
-    return found;
+    if (direction & INPUT_BUTTON_DOWN) {
+        return moves->down;
+    }
+    return (direction & INPUT_BUTTON_LEFT) ? moves->left : moves->right;
 }
 
 static void moveCursor(u16 repeated) {

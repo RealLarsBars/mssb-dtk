@@ -11,7 +11,6 @@ typedef enum _OWN_FILE {
     OWN_FILE_MENU_PICTURES, // the game's own, with those of the new parks in place of some of them
     OWN_FILE_PIANTA_PINTHOUSE,
     OWN_FILE_HAMMER_TOOLSHED,
-    OWN_FILE_MAGIC_HOUSE,
     OWN_FILE_CARDS,
     OWN_FILE_CARDS_PART, // the part of it to load, which newParks_getCards fills in
     OWN_FILE_COUNT
@@ -23,7 +22,6 @@ static MatchFileDescriptor ownFiles[OWN_FILE_COUNT] = {
     { 0x0000040B, 0, OWN_FILE_MARK + OWN_FILE_MENU_PICTURES, 0 },
     { 0x0000040B, 0, OWN_FILE_MARK + OWN_FILE_PIANTA_PINTHOUSE, 0 },
     { 0x0000040B, 0, OWN_FILE_MARK + OWN_FILE_HAMMER_TOOLSHED, 0 },
-    { 0x0000040B, 0, OWN_FILE_MARK + OWN_FILE_MAGIC_HOUSE, 0 },
     { 0x0000040B, 0, OWN_FILE_MARK + OWN_FILE_CARDS, 0 },
 };
 
@@ -32,6 +30,9 @@ static const MatchFileDescriptor menuPictures = { ASSET_TEX_SKY_AND_STADIUM_BACK
 static int chosenPark; // 0: none
 
 void newParks_choose(int stadium) {
+    if (stadium > STADIUM_ID_TOY_FIELD + NEW_PARK_COUNT) {
+        stadium = STADIUM_ID_MARIO_STADIUM; // a park that an older version had, from an unfinished game
+    }
     if (stadium > STADIUM_ID_TOY_FIELD) {
         chosenPark = stadium;
         g_d_GameSettings.StadiumID = STADIUM_ID_MARIO_STADIUM;
