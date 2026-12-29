@@ -33,7 +33,7 @@ void cardBinder_add(int profile, const Card* card) {
     CardBinder* binder = &binders[profile];
 
     binder->cards[card->number / 8] |= 1 << card->number % 8;
-    if (card->isFoil) {
+    if (card->kind != CARD_NORMAL) {
         binder->foils[card->number / 8] |= 1 << card->number % 8;
     }
     profiles_noteChange();

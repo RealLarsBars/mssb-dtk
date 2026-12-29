@@ -10,12 +10,14 @@
 #define SAVE_TEAMS_ROOM 0x0200
 #define SAVE_STAT_EDITS_OFFSET 0x0600 // stat_edits.c
 #define SAVE_STAT_EDITS_ROOM 0x0800
-#define SAVE_TOURNAMENT_OFFSET 0x0E00 // tournament.c
-#define SAVE_TOURNAMENT_ROOM 0x0200
 #define SAVE_GAME_OFFSET 0x1000 // resume_game.c. It ends with a block of the memory card, which it writes during matches
 #define SAVE_GAME_ROOM 0x14FC
 #define SAVE_BINDERS_OFFSET 0x2500 // card_binder.c
 #define SAVE_BINDERS_ROOM 0x0100
+#define SAVE_CLUBS_OFFSET 0x2600 // ultimate_team.c
+#define SAVE_CLUBS_ROOM 0x0200
+#define SAVE_TOURNAMENT_OFFSET 0x2800 // tournament.c
+#define SAVE_TOURNAMENT_ROOM 0x0300
 #define SAVE_PROFILES_OFFSET 0x3400 // profiles.c
 #define SAVE_PROFILES_ROOM (sizeof(((SaveImage*)0)->padding) - SAVE_PROFILES_OFFSET)
 

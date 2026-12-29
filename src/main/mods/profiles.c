@@ -1,6 +1,7 @@
 #include "main/mods/profiles.h"
 #include "main/mcard/mcard.h"
 #include "main/mods/card_binder.h"
+#include "main/mods/ultimate_team.h"
 #include "main/mods/doubles.h"
 #include "main/mods/save_layout.h"
 #include "string.h"
@@ -81,6 +82,7 @@ void profiles_erase(int profile) {
 
     memset(&profiles[profile], 0, sizeof(Profile));
     cardBinder_erase(profile);
+    ultimateTeam_erase(profile);
     for (i = 0; i < PROFILE_COUNT; i++) {
         if (i != profile) {
             memset(&profiles[i].records[profile], 0, sizeof(ProfileRecord));

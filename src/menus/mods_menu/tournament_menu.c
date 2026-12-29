@@ -186,9 +186,9 @@ static void createCardTournament(void) {
         memset(team, 0, sizeof(*team));
         team->player = setups[i].player;
         if (team->player == TOURNAMENT_PLAYER_HUMAN) {
-            cardPacks_getTeam(player++, &team->team, &team->foils);
+            cardPacks_getTeam(player++, &team->team, &team->kinds);
         } else {
-            cardPacks_makeCpuTeam(i + 1, &team->team, &team->foils);
+            cardPacks_makeCpuTeam(i + 1, &team->team, &team->kinds);
         }
     }
     tournament_start(teamCount);
@@ -214,8 +214,8 @@ static void prepareMatch(void) {
     }
     matchTeams_use(&first->team, &second->team);
     if (tournament.hasCardPacks) {
-        cardPacks_addFoils(0, first->foils);
-        cardPacks_addFoils(1, second->foils);
+        cardPacks_addBonuses(0, first->kinds);
+        cardPacks_addBonuses(1, second->kinds);
         setCaptainLocInRoster();
     }
     g_d_GameSettings.p2_CPU_match_code = isTwoPlayers ? P2_CPU_CODE_2_PLAYER_GAME : P2_CPU_CODE_1_PLAYER_GAME;

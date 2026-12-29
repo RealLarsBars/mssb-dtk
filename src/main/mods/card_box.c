@@ -4,8 +4,6 @@
 #define HOME_RUN_PERCENT 70 // of the packs end with a home run
 #define UPGRADE_PERCENT 20  // have one in the place before
 #define PERFECT_PERCENT 1   // only have home runs
-#define FOIL_PERCENT 5
-#define FOIL_BONUS 10
 
 typedef struct CardGroup {
     u8 character; // CHAR_ID
@@ -67,6 +65,7 @@ static const u8 pileStarts[PILE_COUNT + 1] = { 0, 40, 70, CARD_COUNT };
 static u8 box[CARD_COUNT];
 static u8 taken[PILE_COUNT];
 static BOOL isPlaying;
+static BOOL isUltimate;
 
 CardTeam cardTeams[TEAMS_PER_GAME];
 
@@ -137,6 +136,25 @@ static BOOL happens(int percent) {
     return randRangeInclusive(1, 100) <= percent;
 }
 
+static CARD_KIND pickKind(void) {
+    static const u8 chances[CARD_KIND_COUNT] = { 0, 50, 15, 5, 1 }; // of 1000 cards. All others are normal
+    int roll = randRangeInclusive(1, 1000);
+    int kind;
+
+    for (kind = CARD_LEGEND; kind > CARD_NORMAL; kind--) {
+        if (roll <= chances[kind]) {
+            return (CARD_KIND)kind;
+        }
+        roll -= chances[kind];
+    }
+    return CARD_NORMAL;
+}
+
+// Which card of a pack comes last: one of the very rare kinds, or else the best player.
+static int rateCard(const Card* card) {
+    return (card->kind >= CARD_IN_FORM ? 10 * card->kind : 0) + cardBox_getRarity(card->number);
+}
+
 void cardBox_openPack(Card* cards) {
     u8 piles[PACK_SIZE] = { PILE_OTHERS, PILE_OTHERS, PILE_TRIPLES, PILE_TRIPLES, PILE_TRIPLES };
     BOOL isPerfect = happens(PERFECT_PERCENT);
@@ -154,10 +172,10 @@ void cardBox_openPack(Card* cards) {
         PILE pile = isPerfect ? PILE_HOME_RUNS : (PILE)piles[i];
 
         cards[i].number = box[pileStarts[pile] + taken[pile]++];
-        cards[i].isFoil = happens(FOIL_PERCENT);
+        cards[i].kind = pickKind();
     }
     for (i = 0; i < PACK_SIZE - 1; i++) {
-        if (cardBox_getRarity(cards[i].number) > cardBox_getRarity(cards[PACK_SIZE - 1].number)) {
+        if (rateCard(&cards[i]) > rateCard(&cards[PACK_SIZE - 1])) {
             last = cards[PACK_SIZE - 1];
             cards[PACK_SIZE - 1] = cards[i];
             cards[i] = last;
@@ -165,23 +183,37 @@ void cardBox_openPack(Card* cards) {
     }
 }
 
-void cardBox_addFoil(StatTable* stats) {
-    stats->SlapContactSize += FOIL_BONUS;
-    stats->ChargeContactSize += FOIL_BONUS;
-    stats->SlapHitPower += FOIL_BONUS;
-    stats->ChargeHitPower += FOIL_BONUS;
-    stats->BuntingContactSize += FOIL_BONUS;
-    stats->Speed += FOIL_BONUS;
-    stats->ThrowingArm += FOIL_BONUS;
-    stats->Curve += FOIL_BONUS;
-    stats->curveControl += FOIL_BONUS;
-    stats->cursedBall += FOIL_BONUS;
-    stats->CurveBallSpeed += FOIL_BONUS;
-    stats->FastBallSpeed += FOIL_BONUS;
+int cardBox_getBonus(CARD_KIND kind) {
+    static const u8 bonuses[CARD_KIND_COUNT] = { 0, 10, 15, 20, 30 };
+
+    return bonuses[kind];
+}
+
+void cardBox_addBonus(StatTable* stats, CARD_KIND kind) {
+    static const u8 pitchBonuses[CARD_KIND_COUNT] = { 0, 10, 12, 15, 20 }; // the speeds go up to 200
+    int bonus = cardBox_getBonus(kind);
+
+    stats->SlapContactSize += bonus;
+    stats->ChargeContactSize += bonus;
+    stats->SlapHitPower += bonus;
+    stats->ChargeHitPower += bonus;
+    stats->BuntingContactSize += bonus;
+    stats->Speed += bonus;
+    stats->ThrowingArm += bonus;
+    stats->Curve += bonus;
+    stats->curveControl += bonus;
+    stats->cursedBall += bonus;
+    stats->CurveBallSpeed += pitchBonuses[kind];
+    stats->FastBallSpeed += pitchBonuses[kind];
 }
 
 void cardBox_startGame(void) {
     isPlaying = TRUE;
+    isUltimate = FALSE;
+}
+
+void cardBox_startUltimateGame(void) {
+    isPlaying = isUltimate = TRUE;
 }
 
 void cardBox_stopGame(void) {
@@ -190,4 +222,8 @@ void cardBox_stopGame(void) {
 
 BOOL cardBox_isPlaying(void) {
     return isPlaying;
+}
+
+BOOL cardBox_isUltimate(void) {
+    return isPlaying && isUltimate;
 }
