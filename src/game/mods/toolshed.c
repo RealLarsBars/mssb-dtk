@@ -62,15 +62,18 @@ static Vec steamHome;
 static u8 steamCount;
 
 // The Bros at work in the workshops, as in build_bros() of workshops.py: Fire Bros with glass on a blowpipe, and the others with
-// hammers.
+// hammers. What they hold is a part of the arm.
 #define BRO_COLORS 3
-#define BRO_MOST 8
+#define BRO_MOST 12
 #define BRO_SHOULDER_SIDE (0.22f * BRO_SIZE)
 #define BRO_SHOULDER_HEIGHT (1.17f * BRO_SIZE)
 #define BRO_SIZE 1.5f
-#define BRO_ARM (0.52f * BRO_SIZE)
-#define HAMMER_REACH 0.45f // from the hand to the middle of what it holds
-#define GLASS_REACH 0.2f
+#define HAMMER_REACH 1.6f // from the shoulder to the end of the hammer
+#define PACE_FRAMES 620   // some walk up and down with their work: there, a look at it, back, and a look at it again
+#define PACE_REST 130
+#define PACE_REACH 1.5f   // to both sides
+#define PACE_STEP 26      // frames for a step
+#define ANVIL_SPARKS 4
 #define STRIKE_FRAMES 48 // from one stroke to the next
 #define STRIKE_LIFT 26
 #define STRIKE_FALL 6
@@ -81,13 +84,13 @@ static u8 steamCount;
 
 typedef enum _BRO_JOB {
     BRO_JOB_HAMMER,
-    BRO_JOB_GLASS
+    BRO_JOB_GLASS,
+    BRO_JOB_CARRY // walks with it
 } BRO_JOB;
 
 typedef struct _WorkingBro {
     Control* body;
     Control* arm;
-    Control* tool;
     Vec home; // y up
     u8 job;
 } WorkingBro;
@@ -193,7 +196,7 @@ static f32 getArmAngle(const WorkingBro* bro, int time) {
     if (isCelebrating()) {
         return 20.0f * parkShow_sway(time, 24);
     }
-    if (bro->job == BRO_JOB_GLASS) {
+    if (bro->job != BRO_JOB_HAMMER) {
         return GLASS_ANGLE + 9.0f * parkShow_sway(time, 260);
     }
     if (time / STRIKE_FRAMES % (STRIKE_ROW + 2) >= STRIKE_ROW) {
@@ -208,29 +211,59 @@ static f32 getArmAngle(const WorkingBro* bro, int time) {
     return ARM_DOWN;
 }
 
+// Where a Bro who walks is on the way from -1 to 1. way: where to, or 0 while the Bro stands still.
+static f32 getPace(int time, int* way) {
+    int half = PACE_FRAMES / 2;
+    int part = time % half;
+    f32 place = part < half - PACE_REST ? 2.0f * (f32)part / (f32)(half - PACE_REST) - 1.0f : 1.0f;
+
+    *way = part < half - PACE_REST;
+    if (time / half % 2 != 0) {
+        *way = -*way;
+        return -place;
+    }
+    return place;
+}
+
 static void moveBro(int number) {
     const WorkingBro* bro = &bros[number];
     int time = parkTime + number * 67;
     f32 angle = getArmAngle(bro, time);
-    f32 distance, turn, up, forward, reach;
+    f32 distance = dolsqrtf2(bro->home.x * bro->home.x + bro->home.z * bro->home.z);
+    f32 lookX = 0.0f;
+    f32 lookZ = 0.0f;
     Vec place = bro->home;
 
     if (isCelebrating()) {
         f32 hop = parkShow_sway(time, 40);
 
         place.y += 0.45f * (hop < 0.0f ? -hop : hop);
-    }
-    parkShow_poseFigure(bro->body, bro->arm, &place, 0.0f, 0.0f, BRO_SHOULDER_SIDE, BRO_SHOULDER_HEIGHT, angle);
+    } else if (bro->job == BRO_JOB_CARRY) {
+        f32 sideX = place.z / distance;
+        f32 sideZ = -place.x / distance;
+        int way;
+        f32 pace = PACE_REACH * getPace(time, &way);
 
-    // What is in the hand goes along with the arm.
-    distance = dolsqrtf2(place.x * place.x + place.z * place.z);
-    turn = game_atan2(place.z, place.x) * TO_DEGREES;
-    getComponentsFromRad(angle / TO_DEGREES, &up, &forward);
-    reach = BRO_ARM + (bro->job == BRO_JOB_GLASS ? GLASS_REACH : HAMMER_REACH);
-    forward *= reach;
-    CTRLSetTranslation(bro->tool, place.x + (BRO_SHOULDER_SIDE * place.z - forward * place.x) / distance,
-                       -place.y - BRO_SHOULDER_HEIGHT - reach * up, place.z - (BRO_SHOULDER_SIDE * place.x + forward * place.z) / distance);
-    CTRLSetRotation(bro->tool, angle, turn, 0.0f);
+        place.x += pace * sideX;
+        place.z += pace * sideZ;
+        if (way != 0) {
+            f32 step = parkShow_sway(time, PACE_STEP);
+
+            place.y += 0.09f * (step < 0.0f ? -step : step);
+            lookX = place.x + (f32)way * sideX;
+            lookZ = place.z + (f32)way * sideZ;
+        }
+    } else if (bro->job == BRO_JOB_HAMMER && time / STRIKE_FRAMES % (STRIKE_ROW + 2) < STRIKE_ROW &&
+               time % STRIKE_FRAMES == STRIKE_LIFT + STRIKE_FALL && g_GameLogic.gameStatus != GAME_STATUS_LIVE_BALL) {
+        // Sparks fly from what the hammer hits. Not while the ball is in play, when there is enough to draw.
+        Vec sparks;
+
+        sparks.x = place.x * (1.0f - HAMMER_REACH / distance) + BRO_SHOULDER_SIDE * place.z / distance;
+        sparks.y = place.y + BRO_SHOULDER_HEIGHT;
+        sparks.z = place.z * (1.0f - HAMMER_REACH / distance) - BRO_SHOULDER_SIDE * place.x / distance;
+        workshops_burst(&sparks, ANVIL_SPARKS, 9000, 18000);
+    }
+    parkShow_poseFigure(bro->body, bro->arm, &place, lookX, lookZ, BRO_SHOULDER_SIDE, BRO_SHOULDER_HEIGHT, angle);
 }
 
 static void moveJets(void) {
@@ -544,8 +577,6 @@ static u8 findAll(Control** found, int most, const char* name, int count) {
 }
 
 static void findBros(void) {
-    int hammers = 0;
-    int pipes = 0;
     int color, copy;
 
     broCount = 0;
@@ -553,17 +584,12 @@ static void findBros(void) {
         for (copy = 0; broCount < BRO_MOST; copy++) {
             WorkingBro* bro = &bros[broCount];
 
-            bro->job = color == 1 ? BRO_JOB_GLASS : BRO_JOB_HAMMER;
+            // Every other Fire Bro carries the glass around.
+            bro->job = color != 1 ? BRO_JOB_HAMMER : copy % 2 == 0 ? BRO_JOB_GLASS : BRO_JOB_CARRY;
             bro->body = parkShow_findModel(broNames[color][0], copy);
             bro->arm = parkShow_findModel(broNames[color][1], copy);
-            bro->tool = bro->job == BRO_JOB_GLASS ? parkShow_findModel("glass", pipes) : parkShow_findModel("hammer", hammers);
-            if (bro->body == NULL || bro->arm == NULL || bro->tool == NULL) {
+            if (bro->body == NULL || bro->arm == NULL) {
                 break;
-            }
-            if (bro->job == BRO_JOB_GLASS) {
-                pipes++;
-            } else {
-                hammers++;
             }
             CTRLGetTranslation(bro->body, &bro->home.x, &bro->home.y, &bro->home.z);
             bro->home.y = -bro->home.y;

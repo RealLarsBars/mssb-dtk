@@ -740,7 +740,7 @@ def build_landmarks(b):
     
 
 
-BRO_TRIANGLES = 800  # of the ones at work
+BRO_TRIANGLES = 500  # of the ones at work
 CAN = (-31.0, 9.5, 121.0)
 
 
@@ -750,14 +750,15 @@ GRANDPA = (12.5, 112.0)
 GRANDPA_SIZE, GRANDPA_BASE = 2.3 * 1.45 / BRO_SIZE, 13.6
 
 
-def build_grandpa(b, bro):
+def build_grandpa(b, bro, add_arm):
     (x, z), y, size = GRANDPA, GRANDPA_BASE, GRANDPA_SIZE
     brass = {f"bro{t}": f"grandpa{t}" for t in {t[0][0] for t in bro.triangles}}
     shoulder = SHOULDER * BRO_SIZE * size * (1, -1, 1)
     arm = np.array((x, y, z)) + shoulder
     b.part("grandpa", origin=(0, 0, 0), copies=[(x, y, z)], like="bro_green", swap=brass, scale=size)
-    b.part("grandpa_arm", origin=(0, 0, 0), copies=[tuple(arm)], like="bro_green_arm", swap=brass, scale=size)
-    b.part("grandpa_hammer", origin=(0, 0, 0), copies=[tuple(arm + (0, 3.0, 0))], like="hammer", swap={"post": "brass", "bright_iron": "brass"}, scale=1.7 * 2.3)
+    b.part("grandpa_arm", origin=(0, 0, 0), copies=[tuple(arm)])
+    add_arm(brass, size)
+    workshops.hammer_shapes(b, (0, 3.0, 0), 1.7 * 2.3, "brass", "brass")
     b.part("grandpa_base")
     b.box("bricks", (x, 0, z), (4.6, y - 0.5, 4.6), tile=5, color=WARM)
     b.box("iron", (x, y - 0.5, z), (5.4, 0.5, 5.4), tile=4, color=WARM)
@@ -1100,10 +1101,11 @@ def build_collision():
 
 
 # These are far away.
-SMALLER = {"clouds": (512, 128), "foundry": (128, 128), "lumber": (128, 64), "shop_front": (256, 128), "houses": (128, 64), "paving": (64, 64)}
+SMALLER = {"clouds": (512, 128), "foundry": (128, 128), "lumber": (128, 64), "shop_front": (256, 128), "houses": (128, 64), "paving": (64, 64), "shed_wall": (128, 128), "shingles": (64, 64), "siding": (64, 64),
+           "bro14": (64, 64), "jet": (32, 64), "back_boards": (128, 64)}
 FORMATS = {name: (CI8, False) for name in ("scoreboard", "crowd0", "crowd1", "crowd2", "fans", "saw_edge", "blade_shadow", "bulb", "grass_edge", "chalk",
                                            "flame", "jet", "swirl")}
-MIPMAPS = ("grass", "sawdust", "tread_plate", "dark_wood", "paving", "bricks", "lumber", "shed_wall", "siding", "shingles", "roof_iron", "waves", "bench", "seat", "foundry", "crest", "planks", "lumber_post", "plywood")
+MIPMAPS = ("grass", "sawdust", "tread_plate", "dark_wood", "paving", "bricks", "lumber", "shed_wall", "siding", "shingles", "roof_iron", "waves", "bench", "seat", "foundry", "crest", "planks", "lumber_post")
 
 # The pictures that the game changes come first in the file, as in src/game/mods/toolshed.c.
 CROWD = ("crowd0", "crowd1", "crowd2", "fans")
@@ -1146,8 +1148,7 @@ def build(game):
     build_crane(b)
     bro = Bro(game.file("hammer_bro/model_lod"))
     bro.simplify(BRO_TRIANGLES)
-    build_bros(b, bro)
-    build_grandpa(b, bro)
+    build_grandpa(b, bro, build_bros(b, bro))
     build_moving(b)
     koopa = Bro(game.file("magikoopa_blue/model_lod"))
     koopa_textures = {t[0][0] for t in koopa.triangles}
