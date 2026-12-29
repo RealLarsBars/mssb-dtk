@@ -229,3 +229,40 @@ void savedTeams_load(u8* padding) {
         memcpy(savedTeams, block->teams, sizeof(savedTeams));
     }
 }
+
+const SavedTeam* savedTeams_findIn(u8* padding) {
+    TeamsBlock* block = (TeamsBlock*)&padding[SAVE_TEAMS_OFFSET];
+
+    return block->magic == TEAMS_MAGIC && block->crc == getCrc(block) ? block->teams : NULL;
+}
+
+BOOL savedTeams_isIn(const SavedTeam* team) {
+    int i;
+
+    for (i = 0; i < SAVED_TEAM_COUNT; i++) {
+        if (memcmp(&savedTeams[i], team, sizeof(SavedTeam)) == 0) {
+            return TRUE;
+        }
+    }
+    return FALSE;
+}
+
+int savedTeams_getFree(void) {
+    int i;
+
+    for (i = 0; i < SAVED_TEAM_COUNT; i++) {
+        if (!savedTeams_isSaved(i)) {
+            return i;
+        }
+    }
+    return SAVED_TEAM_NONE;
+}
+
+void savedTeams_add(const SavedTeam* team) {
+    int free = savedTeams_getFree();
+
+    if (free != SAVED_TEAM_NONE) {
+        savedTeams[free] = *team;
+        hasNewTeam = TRUE;
+    }
+}

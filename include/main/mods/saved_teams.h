@@ -57,5 +57,9 @@ BOOL savedTeams_arrange(int team);
 BOOL savedTeams_isSaveNeeded(void);
 void savedTeams_store(u8* padding);
 void savedTeams_load(u8* padding);
+const SavedTeam* savedTeams_findIn(u8* padding); // the teams in another save file, or NULL
+BOOL savedTeams_isIn(const SavedTeam* team);      // whether savedTeams has the same one
+int savedTeams_getFree(void);                     // or SAVED_TEAM_NONE
+void savedTeams_add(const SavedTeam* team);       // if there is a free place
 
 #endif // !__MODS_SAVED_TEAMS_H_

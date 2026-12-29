@@ -30,8 +30,7 @@ static const char* const firstNames[PROFILE_COUNT] = { "PLAYER 1", "PLAYER 2", "
 static s8 picked[PAD_MAX_CONTROLLERS] = { 0, 1, 2, 3 };
 static BOOL hasChanged;
 
-BOOL profiles_isMade(int profile) {
-    const Profile* made = &profiles[profile];
+BOOL profiles_isUsed(const Profile* made) {
     int i;
 
     if (made->name[0] != '\0' || made->wins != 0 || made->losses != 0) {
@@ -44,6 +43,14 @@ BOOL profiles_isMade(int profile) {
         }
     }
     return FALSE;
+}
+
+BOOL profiles_isMade(int profile) {
+    return profiles_isUsed(&profiles[profile]);
+}
+
+const char* profiles_getNameOf(const Profile* profile, int place) {
+    return profile->name[0] != '\0' ? profile->name : firstNames[place];
 }
 
 int profiles_getFree(void) {
@@ -61,10 +68,7 @@ const char* profiles_getName(int profile) {
     if (profile == PROFILE_NONE) {
         return "GUEST";
     }
-    if (profiles[profile].name[0] != '\0') {
-        return profiles[profile].name;
-    }
-    return profiles_isMade(profile) ? firstNames[profile] : "NEW PROFILE";
+    return profiles_isMade(profile) ? profiles_getNameOf(&profiles[profile], profile) : "NEW PROFILE";
 }
 
 void profiles_rename(int profile, const char* name) {
@@ -163,6 +167,18 @@ void profiles_load(u8* padding) {
         memcpy(picked, block->picked, sizeof(picked));
         memcpy(profiles, block->saved, sizeof(block->saved));
     }
+}
+
+Profile* profiles_findIn(u8* padding) {
+    ProfilesBlock* block = (ProfilesBlock*)&padding[SAVE_PROFILES_OFFSET];
+
+    return block->magic == PROFILES_MAGIC && block->crc == getCrc(block) ? block->saved : NULL;
+}
+
+void profiles_stampIn(u8* padding) {
+    ProfilesBlock* block = (ProfilesBlock*)&padding[SAVE_PROFILES_OFFSET];
+
+    block->crc = getCrc(block);
 }
 
 static void loadOldTable(u8* padding, u32 offset, u32 magic, void* stats, u32 size) {

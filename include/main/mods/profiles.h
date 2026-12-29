@@ -37,6 +37,8 @@ typedef struct Profile {
 const char* profiles_getName(int profile); // of PROFILE_NONE too
 void profiles_rename(int profile, const char* name); // makes a new one too. It gets a name even if this is empty
 BOOL profiles_isMade(int profile);
+BOOL profiles_isUsed(const Profile* profile); // the same, for one from anywhere
+const char* profiles_getNameOf(const Profile* profile, int place); // of a used one
 int profiles_getFree(void); // the first one that nobody has made, or PROFILE_NONE
 void profiles_erase(int profile);
 
@@ -57,6 +59,8 @@ BOOL profiles_isSaveNeeded(void);
 // `padding` is the one of the SaveImage.
 void profiles_store(u8* padding);
 void profiles_load(u8* padding);
+Profile* profiles_findIn(u8* padding); // the profiles in another save file, or NULL
+void profiles_stampIn(u8* padding);     // call it after changing them
 void profiles_loadOldTotals(u8* padding); // of the versions that had no profiles
 
 #endif // !__MODS_PROFILES_H_
