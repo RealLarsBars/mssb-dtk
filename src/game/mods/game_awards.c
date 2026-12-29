@@ -74,6 +74,10 @@ static int getPitcherScore(const StatisticsPitcher* pitching) {
     int unearned = pitching->runsAllowed - pitching->earnedRunsAllowed;
     int score;
 
+    if (unearned < 0) {
+        unearned = 0; // a reliever let in this pitcher's runners
+    }
+
     if (pitching->outsAsPitcher < FEWEST_OUTS) {
         return NO_SCORE;
     }

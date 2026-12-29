@@ -529,7 +529,8 @@ void postPitchStatUpdating(int liveBallInd) {
             int pitcher = g_Runners[3].pitcherWhoLetRunnerOnBase;
 
             fieldingTeam = g_GameLogic.teamFielding;
-            SATURATING_INCREMENT_U16(PitcherStats_P1_P2[fieldingTeam][pitcher].runsAllowed);
+            // Mod: the run is on the pitcher who let it in, and the earned run on the one who put the runner on.
+            SATURATING_INCREMENT_U16(PitcherStats_P1_P2[fieldingTeam][g_Pitcher.rosterID].runsAllowed);
             if (g_Runners[3].runIsEarned != 0) {
                 SATURATING_INCREMENT_U16(PitcherStats_P1_P2[fieldingTeam][pitcher].earnedRunsAllowed);
             }
@@ -590,7 +591,7 @@ void postPitchStatUpdating(int liveBallInd) {
         fieldingTeam = g_GameLogic.teamFielding;
         for (i = 3; i >= 0; i--) {
             if (scored[i] != 0 && g_Runners[i].pitcherWhoLetRunnerOnBase >= 0) {
-                SATURATING_INCREMENT_U16(PitcherStats_P1_P2[fieldingTeam][g_Runners[i].pitcherWhoLetRunnerOnBase].runsAllowed);
+                SATURATING_INCREMENT_U16(PitcherStats_P1_P2[fieldingTeam][g_Pitcher.rosterID].runsAllowed); // Mod: see above
                 if (g_Runners[i].runIsEarned != 0) {
                     if (g_FieldingLogic.processErrorCode == FIELDING_ERROR_CONFIRMED) {
                         if (i == 3 && g_FieldingLogic.errorTypeCd == FIELDING_ERROR_TYPE_DROPPED_FLY && g_Ball.landingSpotZoneAwayFromHome == BALL_ZONE_OF_DEEP) {
