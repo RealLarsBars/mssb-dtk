@@ -1,11 +1,11 @@
-#ifndef __MENUS_MODS_MENU_CARD_PICTURES_H_
-#define __MENUS_MODS_MENU_CARD_PICTURES_H_
+#ifndef __MODS_CARD_PICTURES_H_
+#define __MODS_CARD_PICTURES_H_
 
 #include "main/graphics/sprt.h"
 #include "main/mods/card_box.h"
 
 // The pictures of the card packs, which the disc has in one file (tools/mods/cards/card_pictures.py). They come in one at a
-// time while the screens go on, into the memory that Challenge, Records and the Dictionary use.
+// time while the screens go on, into memory that the screen gives them.
 
 #define WRAPPER_KINDS 6
 #define WRAPPERS_SHOWN 3
@@ -25,7 +25,13 @@ typedef enum _CARD_BASE {
 
 #define CARD_PLACES (2 * TEAM_CARDS) // the cards of both teams
 
-void cardPictures_open(void);
+#define CARD_PICTURES_BYTES 1659904
+#define ONE_CARD_BYTES 92160
+
+// `room` is where the pictures go, from a multiple of 32 on: CARD_PICTURES_BYTES for all, or ONE_CARD_BYTES for one card at
+// a time, which is place 0.
+void cardPictures_open(void* room);
+void cardPictures_openForOne(void* room);
 void cardPictures_update(void); // every frame
 BOOL cardPictures_close(void); // FALSE while the last picture is still coming in: call it again
 
@@ -35,7 +41,10 @@ void cardPictures_loadWrappers(const u8* kinds);
 void cardPictures_loadCard(int place, int number);
 void cardPictures_loadPoster(int number);
 
-// NULL while it isn't there yet.
+// After cardPictures_openForOne: takes the place of the card before.
+void cardPictures_loadOne(int number, CARD_BASE base);
+
+// NULL while it isn't there yet. After cardPictures_openForOne, the card also needs the other two.
 const SpriteTexObj* cardPictures_getWrapper(int index);
 const SpriteTexObj* cardPictures_getCard(int place); // the character, for FIGURE_BOX of card_draw.c
 const SpriteTexObj* cardPictures_getPoster(void);
@@ -47,4 +56,4 @@ const SpriteTexObj* cardPictures_getBase(CARD_BASE base);
 const SpriteTexObj* cardPictures_getBall(void);
 const SpriteTexObj* cardPictures_getGlow(void); // white, and clear at the edges
 
-#endif // !__MENUS_MODS_MENU_CARD_PICTURES_H_
+#endif // !__MODS_CARD_PICTURES_H_

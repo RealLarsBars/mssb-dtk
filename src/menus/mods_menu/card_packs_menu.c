@@ -27,15 +27,18 @@
 #include "menus/mods_menu/card_binder_menu.h"
 #include "menus/mods_menu/card_club_menu.h"
 #include "menus/mods_menu/card_draft_menu.h"
-#include "menus/mods_menu/card_draw.h"
-#include "menus/mods_menu/card_pictures.h"
+#include "main/mods/card_draw.h"
+#include "main/mods/card_pictures.h"
 #include "menus/mods_menu/card_team_menu.h"
 #include "menus/mods_menu/side_select.h"
 #include "menus/mods_menu/mods_menu.h"
 #include "menus/mods_menu/rematch_teams.h"
 #include "menus/system/menu_screen.h"
+#include "menus/system/menu_work_buffer.h"
 #include "menus/system/yd_step.h"
 #include "string.h"
+
+typedef char PicturesFitInTheBuffer[CARD_PICTURES_BYTES + 32 <= sizeof(menuWorkBuffer) ? 1 : -1];
 
 #define GLYPHS UI_TAG_GLYPH_SHEETS
 
@@ -899,6 +902,7 @@ void cardPacks_addBonuses(int matchTeam, const SavedTeam* team, u32 kinds) {
             card.kind = kinds >> KIND_BITS * player->position & ((1 << KIND_BITS) - 1);
             if (card.kind < CARD_KIND_COUNT) {
                 cardBox_addBoost(&inMemRoster[matchTeam][i].stats, &card);
+                cardBox_setPlayer(matchTeam, i, &card);
             }
         }
     }
@@ -1661,7 +1665,8 @@ void cardPacksScreen(void) {
     case CARD_PACKS_STEP_OPEN:
         isClosing = isStartingGame = FALSE;
         menuRandomSeed += OSGetTick();
-        cardPictures_open();
+        memset(&menuWorkBuffer, 0, sizeof(menuWorkBuffer));
+        cardPictures_open((void*)ALIGN_NEXT((u32)&menuWorkBuffer, 32));
         isUltimate = isReward || (isNextGame ? cardBox_isUltimate() : tournamentPlayers == 0 && sideSelect_isUltimateTeam());
         if (isReward) {
             startReward(0);
@@ -1691,6 +1696,7 @@ void cardPacksScreen(void) {
             if (!cardPictures_close()) {
                 break;
             }
+            memset(&menuWorkBuffer, 0, sizeof(menuWorkBuffer));
             if (isStartingGame) {
                 prepareMatch();
             }

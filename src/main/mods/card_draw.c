@@ -1,4 +1,4 @@
-#include "menus/mods_menu/card_draw.h"
+#include "main/mods/card_draw.h"
 #include "main/mods/character_names.h"
 #include "main/mods/smart_random_teams.h"
 #include "main/mods/card_ratings.h"
@@ -6,7 +6,7 @@
 #include "main/team_management/roster_data.h"
 #include "math.h"
 #include "string.h"
-#include "menus/mods_menu/card_pictures.h"
+#include "main/mods/card_pictures.h"
 #include "main/mods/menu_frame.h"
 
 // Everything on a card and a wrapper is placed in these units, whatever its size on the screen.
@@ -548,7 +548,7 @@ static void drawDetails(const Card* card, const CardPose* pose, const CardRating
     screenDraw_setAlpha(255);
 }
 
-static CARD_BASE getBase(const Card* card) {
+CARD_BASE cardDraw_getBase(const Card* card) {
     if (card->kind >= CARD_IN_FORM) {
         return (CARD_BASE)(CARD_BASE_IN_FORM + card->kind - CARD_IN_FORM);
     }
@@ -580,7 +580,7 @@ void cardDraw_card(const Card* card, int cardPlace, const CardPose* pose, int fr
         drawWhole(pose, CARD_HEIGHT, cardPictures_getBack());
         return;
     }
-    drawWhole(pose, CARD_HEIGHT, cardPictures_getBase(getBase(card)));
+    drawWhole(pose, CARD_HEIGHT, cardPictures_getBase(cardDraw_getBase(card)));
     drawPart(pose, CARD_HEIGHT, FIGURE_LEFT, FIGURE_TOP, FIGURE_RIGHT, FIGURE_BOTTOM, front);
     if (card->kind == CARD_FOIL) {
         drawFoil(pose, frame);

@@ -6,11 +6,13 @@
 #include "game/match_setup/game_logic_types.h"
 #include "game/match_setup/match_loading.h"
 #include "game/match_setup/scene_skip.h"
+#include "game/mods/match_cards.h"
 #include "game/mods/match_mods.h"
 #include "game/replay/replay_inputs.h"
 #include "main/team_management/character_tables.h"
+#include "main/mods/card_draw.h"
 #include "main/mods/character_names.h"
-#include "main/mods/menu_draw.h"
+#include "main/mods/menu_frame.h"
 #include "main/mods/new_parks.h"
 #include "main/mods/profiles.h"
 #include "main/mods/stadium_names.h"
@@ -28,10 +30,8 @@
 #define LOGO_Y 48.0f
 #define LOGO_SCALE 0.8f
 #define VS_HEIGHT 44.0f
-#define PANEL_X 14.0f
 #define PANEL_Y 94.0f
 #define PANEL_WIDTH 300.0f
-#define PANEL_PITCH 312.0f
 #define PANEL_HEIGHT 336.0f
 #define ROW_HEIGHT ((PANEL_HEIGHT - MENU_WINDOW_TOP - MENU_WINDOW_BOTTOM) / PLAYERS_PER_TEAM)
 #define FACE_SIZE 27.0f
@@ -50,6 +50,8 @@
 #define TOUR_TEXT_RIGHT 606.0f
 #define TOUR_NAME_SIZE 20.0f
 #define RECORD_WIDTH 150.0f
+#define CHOSEN_COLOR 0xFF9A2E70
+#define CARDS_HINT_Y 438.0f
 
 static const MenuTextStyle headerText = { 0xFFFFFFFF, 0xFFD27AFF, FALSE, FALSE };
 static const MenuTextStyle numberText = { 0xFFE9A0FF, 0xF2A02CFF, FALSE, TRUE };
@@ -109,13 +111,36 @@ static BOOL hasAverages(void) {
     return FALSE;
 }
 
+static const Card* getCard(int side, int slot) {
+    int player = g_GameLogic.battingOrderAndPositionMapping[side][slot][0];
+
+    return player >= 0 && player < PLAYERS_PER_TEAM ? cardBox_getPlayer(side ^ g_GameLogic.team0IsHome, player) : NULL;
+}
+
+// The kind of the card under the name, and its rating on the right
+static void drawCard(const Card* card, f32 x, f32 y) {
+    MenuTextStyle style = numberText;
+    StatTable stats;
+    char text[8];
+
+    if (card->kind != CARD_NORMAL) {
+        style.top = style.bottom = cardDraw_getKindColor((CARD_KIND)card->kind);
+        menuDraw_text(cardDraw_getKindName((CARD_KIND)card->kind), x + NAME_X, y + 7.0f, SMALL_TEXT_SIZE, &style, MENU_TEXT_LEFT, 0.0f);
+    }
+    cardDraw_getStats(card, &stats);
+    menuFrame_writeNumber(text, cardBox_rate(card, &stats));
+    menuDraw_text(text, x + AVERAGE_X, y, TEXT_SIZE + 1.0f, card->kind != CARD_NORMAL ? &style : &nameText, MENU_TEXT_RIGHT, 0.0f);
+}
+
 static void drawPlayer(int side, int slot, f32 x, f32 y) {
     int character = getCharacter(side, slot);
     int position = g_GameLogic.battingOrderAndPositionMapping[side][slot][1];
-    const CareerStats* career = getCareer(side, character);
+    const Card* card = getCard(side, slot);
+    const CareerStats* career = card == NULL ? getCareer(side, character) : NULL;
     int earnedRunAverage =
         position == FIELDING_POSITION_PITCHER && career != NULL ? careerStats_getEarnedRunAverage(career) : -1;
-    f32 nameY = earnedRunAverage >= 0 ? y - 6.0f : y;
+    BOOL hasLine = earnedRunAverage >= 0 || (card != NULL && card->kind != CARD_NORMAL);
+    f32 nameY = hasLine ? y - 6.0f : y;
     char text[16];
 
     if (character < 0) {
@@ -132,8 +157,11 @@ static void drawPlayer(int side, int slot, f32 x, f32 y) {
         menuDraw_text(text, x + NAME_X, y + 7.0f, SMALL_TEXT_SIZE, &quietText, MENU_TEXT_LEFT, 0.0f);
     }
     if (position >= 0 && position < PLAYERS_PER_TEAM) {
-        menuDraw_text(positionNames[position], x + (isAverageShown ? POSITION_X : LONE_POSITION_X), y, TEXT_SIZE,
+        menuDraw_text(positionNames[position], x + (isAverageShown || card != NULL ? POSITION_X : LONE_POSITION_X), y, TEXT_SIZE,
                       &numberText, MENU_TEXT_CENTER, 0.0f);
+    }
+    if (card != NULL) {
+        drawCard(card, x, y);
     }
     if (career != NULL && careerStats_getAverage(career) >= 0) {
         careerStats_writeAverage(careerStats_getAverage(career), text);
@@ -141,9 +169,16 @@ static void drawPlayer(int side, int slot, f32 x, f32 y) {
     }
 }
 
-static void drawSide(int side, f32 x) {
+static void drawLogo(int side, f32 x) {
     const LogoInfoStruct* logo = &g_GameLogic.logo[side];
-    f32 y = PANEL_Y + MENU_WINDOW_TOP;
+
+    screenDraw_element(side == 0 ? MATCH_UI_TAG_LOGO_TEAM_0 : MATCH_UI_TAG_LOGO_TEAM_1,
+                       teamLogoElements[logo->captain][0], logo->variationID, x + 0.5f * PANEL_WIDTH, LOGO_Y,
+                       LOGO_SCALE, LOGO_SCALE, COLOR_WHITE);
+}
+
+void startingLineups_drawSide(int side, f32 x, f32 y, int chosen) {
+    f32 titleY = y + 15.0f;
     int profile = getProfile(side);
     char title[32];
     int slot;
@@ -153,18 +188,19 @@ static void drawSide(int side, f32 x) {
         strcat(title, " - ");
         strcat(title, profiles_getName(profile));
     }
-    screenDraw_element(side == 0 ? MATCH_UI_TAG_LOGO_TEAM_0 : MATCH_UI_TAG_LOGO_TEAM_1,
-                       teamLogoElements[logo->captain][0], logo->variationID, x + 0.5f * PANEL_WIDTH, LOGO_Y,
-                       LOGO_SCALE, LOGO_SCALE, COLOR_WHITE);
-    menuDraw_window(x, PANEL_Y, PANEL_WIDTH, PANEL_HEIGHT);
-    menuDraw_text(title, x + NUMBER_X - 5.0f, PANEL_Y + 15.0f, 11.0f, &headerText, MENU_TEXT_LEFT, 0.0f);
-    if (isAverageShown) {
-        menuDraw_text("AVG", x + AVERAGE_X, PANEL_Y + 15.0f, 10.0f, &headerText, MENU_TEXT_RIGHT, 0.0f);
+    menuDraw_window(x, y, PANEL_WIDTH, PANEL_HEIGHT);
+    menuDraw_text(title, x + NUMBER_X - 5.0f, titleY, 11.0f, &headerText, MENU_TEXT_LEFT, 0.0f);
+    if (matchCards_isUsed() || isAverageShown) {
+        menuDraw_text(matchCards_isUsed() ? "OVR" : "AVG", x + AVERAGE_X, titleY, 10.0f, &headerText, MENU_TEXT_RIGHT, 0.0f);
     }
+    y += MENU_WINDOW_TOP;
     for (slot = 1; slot <= PLAYERS_PER_TEAM; slot++, y += ROW_HEIGHT) {
         if (slot & 1) {
             screenDraw_rect(x + MENU_WINDOW_SIDE, y, PANEL_WIDTH - 2.0f * MENU_WINDOW_SIDE, ROW_HEIGHT,
                             MENU_WINDOW_STRIPE);
+        }
+        if (slot == chosen) {
+            screenDraw_rect(x + MENU_WINDOW_SIDE, y, PANEL_WIDTH - 2.0f * MENU_WINDOW_SIDE, ROW_HEIGHT, CHOSEN_COLOR);
         }
         drawPlayer(side, slot, x, y + 0.5f * ROW_HEIGHT);
     }
@@ -243,12 +279,34 @@ static void drawLineups(void) {
     away = 1.0f - (f32)shownFrames / SLIDE_FRAMES;
     away = SLIDE_DISTANCE * away * away;
     screenDraw_begin(MENU_DRAW_LAYER);
-    drawSide(0, PANEL_X - away);
-    drawSide(1, PANEL_X + PANEL_PITCH + away);
+    if (!matchCards_isCovering()) {
+        drawLogo(0, LINEUP_LEFT_X - away);
+        drawLogo(1, LINEUP_RIGHT_X + away);
+        startingLineups_drawSide(0, LINEUP_LEFT_X - away, PANEL_Y, 0);
+        startingLineups_drawSide(1, LINEUP_RIGHT_X + away, PANEL_Y, 0);
+    }
     if (shownFrames >= SLIDE_FRAMES) {
         screenDraw_icon(MATCH_UI_TAG_TEXT, PICTURE_VS, 320.0f, LOGO_Y, VS_HEIGHT, 0, COLOR_WHITE);
         drawHeadToHead();
+        if (matchCards_isUsed()) {
+            menuDraw_text("Y: Look at Cards     A: Play Ball", 320.0f, CARDS_HINT_Y, TEXT_SIZE, &nameText, MENU_TEXT_CENTER, 0.0f);
+        }
     }
+    matchCards_draw();
+}
+
+static u16 readButtons(int inputKind) {
+    static const u16 buttons[] = { INPUT_BUTTON_A,    INPUT_BUTTON_B,    INPUT_BUTTON_Y,   INPUT_BUTTON_UP,
+                                   INPUT_BUTTON_DOWN, INPUT_BUTTON_LEFT, INPUT_BUTTON_RIGHT };
+    u16 result = 0;
+    int i;
+
+    for (i = 0; i < ARRAY_COUNT(buttons); i++) {
+        if (checkForButtonPressToSkip(inputKind, buttons[i])) {
+            result |= buttons[i];
+        }
+    }
+    return result;
 }
 
 // Called each frame once the players are loaded. TRUE when the match can begin.
@@ -265,6 +323,9 @@ BOOL startingLineups_updateTour(void) {
     }
     if (camScript_isFinished()) { // fly on behind the cards
         camera_switchScene(CAM_SCENE_GAME_START_MARIO_STADIUM + g_d_GameSettings.StadiumID);
+    }
+    if (matchCards_update(readButtons(SKIP_INPUT_PRESSED), readButtons(SKIP_INPUT_REPEAT), shownFrames >= SLIDE_FRAMES)) {
+        return FALSE;
     }
     cardFrames++;
     return (isPressed && cardFrames >= CARDS_LEAST_FRAMES) || cardFrames >= CARDS_MOST_FRAMES;
