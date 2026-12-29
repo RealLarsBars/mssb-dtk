@@ -25,10 +25,6 @@ int cardTeamMenu_getPosition(const CardTeam* team, int card);
 int cardTeamMenu_countFriends(int team, int character);
 void cardTeamMenu_drawFriendMark(f32 x, f32 y);
 
-// One card in front of everything
-// With what its kind adds, and with its stats if it is a card of an Ultimate Team profile. Otherwise PROFILE_NONE.
-void cardTeamMenu_drawLook(const Card* card, int place, int profile, int frame);
-
 // A window with a team's batting order, for two next to each other
 #define CARD_TEAM_WIDTH 300.0f
 void cardTeamMenu_drawTeam(int team, f32 x);

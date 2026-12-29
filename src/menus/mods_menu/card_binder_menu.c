@@ -6,6 +6,7 @@
 #include "main/system/input_types.h"
 #include "main/ui/spani_default.h"
 #include "menus/mods_menu/card_draw.h"
+#include "menus/mods_menu/card_look.h"
 #include "menus/mods_menu/card_pictures.h"
 #include "menus/mods_menu/card_team_menu.h"
 #include "menus/mods_menu/mods_menu.h"
@@ -184,9 +185,8 @@ BOOL cardBinderMenu_update(u16 pressed, u16 repeated) {
         }
     }
     if (isLooking) {
-        if (pressed & (INPUT_BUTTON_A | INPUT_BUTTON_B | INPUT_BUTTON_Y)) {
+        if (cardLook_update(pressed, repeated)) {
             isLooking = FALSE;
-            playModsMenuSound(MENU_SFX_CANCEL);
         }
     } else if (pressed & INPUT_BUTTON_B) {
         playModsMenuSound(MENU_SFX_CANCEL);
@@ -199,7 +199,7 @@ BOOL cardBinderMenu_update(u16 pressed, u16 repeated) {
         putOnTeam();
     } else if ((pressed & (INPUT_BUTTON_A | INPUT_BUTTON_Y)) && hasCard(cursor)) {
         isLooking = TRUE;
-        playModsMenuSound(MENU_SFX_OPEN);
+        cardLook_open();
     } else if (pressed & (INPUT_TRIGGER_L | INPUT_TRIGGER_R)) {
         setKind((CARD_KIND)((kind + CARD_KIND_COUNT + ((pressed & INPUT_TRIGGER_L) ? -1 : 1)) % CARD_KIND_COUNT));
         playModsMenuSound(MENU_SFX_CURSOR);
@@ -345,6 +345,6 @@ void cardBinderMenu_draw(int frame) {
     }
     if (isLooking) {
         getCard(cursor, &card);
-        cardTeamMenu_drawLook(&card, firstPlace + cursor % PAGE_CARDS, team != NULL ? profile : PROFILE_NONE, frame);
+        cardLook_draw(&card, firstPlace + cursor % PAGE_CARDS, team != NULL ? profile : PROFILE_NONE, frame);
     }
 }

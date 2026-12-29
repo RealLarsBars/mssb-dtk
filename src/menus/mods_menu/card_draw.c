@@ -84,6 +84,8 @@ static const StatTable* getOwnStats(int character) {
     return &Static_Stats_Tables.characterStats[character / CHAR_STATS_PER_ROW][character % CHAR_STATS_PER_ROW].stats;
 }
 
+const MenuTextStyle cardBetterText = { 0xD8FFB0FF, 0x6EE04AFF, FALSE, TRUE };
+
 const char* cardDraw_getStyleName(const Card* card) {
     static const char* const names[CARD_STRENGTH_COUNT] = { "Slugger", "Hitter", "Ace", "Gold Glove", "Speedster" };
     CardBoost boost;
@@ -442,15 +444,15 @@ static void drawOverall(const Card* card, const CardPose* pose, int overall) {
     }
 }
 
-static void drawRating(const char* name, int value, BOOL isBetter, f32 x, f32 y, f32 scale) {
-    static const MenuTextStyle betterText = { 0xD8FFB0FF, 0x6EE04AFF, FALSE, TRUE };
+// Green if it went up, with an arrow if it is one of the two that the card builds on most.
+static void drawRating(const char* name, int value, BOOL isBetter, BOOL hasArrow, f32 x, f32 y, f32 scale) {
     static const MenuTextStyle numberText = { 0xFFFFFFFF, 0xE4E8F0FF, FALSE, TRUE };
     char number[4];
 
     menuFrame_writeNumber(number, value);
-    menuDraw_text(number, x + 34.0f * scale, y, 17.0f * scale, isBetter ? &betterText : &numberText, MENU_TEXT_RIGHT, 0.0f);
+    menuDraw_text(number, x + 34.0f * scale, y, 17.0f * scale, isBetter ? &cardBetterText : &numberText, MENU_TEXT_RIGHT, 0.0f);
     menuDraw_text(name, x + 44.0f * scale, y, 13.0f * scale, &quietText, MENU_TEXT_LEFT, 0.0f);
-    if (isBetter) {
+    if (hasArrow) {
         // An arrow up
         Vec2f points[4];
 
@@ -470,9 +472,11 @@ static void drawDetails(const Card* card, const CardPose* pose, const CardRating
     f32 top = pose->y - 0.5f * pose->height;
     char positions[CARD_POSITIONS_LENGTH];
     CardBoost boost;
+    CardRatings own;
     int i;
 
     screenDraw_setAlpha(alpha);
+    cardRatings_get(getOwnStats(character), &own);
     cardBox_readBoost(getOwnStats(character), cardBox_getBoost(card), &boost);
     menuDraw_text(characterNames[character], pose->x, top + 282.0f * scale, 18.0f * scale, &menuValueText, MENU_TEXT_CENTER, 236.0f * scale);
     // Batting and pitching on the left, fielding on the right
@@ -480,9 +484,10 @@ static void drawDetails(const Card* card, const CardPose* pose, const CardRating
         static const u8 strengths[CARD_RATING_COUNT] = {
             STRENGTH_POWER, STRENGTH_CONTACT, STRENGTH_PITCHING, STRENGTH_GLOVE, STRENGTH_GLOVE, STRENGTH_SPEED,
         };
-        BOOL isBetter = boost.amounts[strengths[i]] > boost.others;
+        BOOL isBetter = ratings->values[i] > own.values[i];
+        BOOL isStrength = strengths[i] == boost.strengths[0] || strengths[i] == boost.strengths[1];
 
-        drawRating(cardRatingNames[i], ratings->values[i], isBetter, left + (i < 3 ? 36.0f : 158.0f) * scale,
+        drawRating(cardRatingNames[i], ratings->values[i], isBetter, isBetter && isStrength, left + (i < 3 ? 36.0f : 158.0f) * scale,
                    top + (314.0f + 22.0f * (i % 3)) * scale, scale);
     }
     cardDraw_writePositions(character, positions);

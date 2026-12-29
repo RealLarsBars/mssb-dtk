@@ -312,9 +312,8 @@ void cardBox_readBoost(const StatTable* stats, int boost, CardBoost* read) {
 
     read->strengths[0] = group->strengths[isSwapped];
     read->strengths[1] = group->strengths[!isSwapped];
-    read->others = amounts[kind][2] * group->growth / 100;
     for (i = 0; i < CARD_STRENGTH_COUNT; i++) {
-        read->amounts[i] = read->others;
+        read->amounts[i] = amounts[kind][2] * group->growth / 100;
     }
     read->amounts[read->strengths[0]] = amounts[kind][0] * group->growth / 100;
     read->amounts[read->strengths[1]] = amounts[kind][1] * group->growth / 100;

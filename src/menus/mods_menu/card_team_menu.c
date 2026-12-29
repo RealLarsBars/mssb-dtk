@@ -1,5 +1,4 @@
 #include "menus/mods_menu/card_team_menu.h"
-#include "main/mods/card_stats.h"
 #include "main/mods/character_names.h"
 #include "main/mods/menu_frame.h"
 #include "main/mods/smart_batting_order.h"
@@ -10,6 +9,7 @@
 #include "main/team_management/character_tables.h"
 #include "main/ui/spani_default.h"
 #include "menus/mods_menu/card_draw.h"
+#include "menus/mods_menu/card_look.h"
 #include "menus/mods_menu/card_packs_menu.h"
 #include "menus/mods_menu/card_pictures.h"
 #include "menus/mods_menu/mods_menu.h"
@@ -43,13 +43,6 @@ enum {
 #define CARD_SHAPE 0.715f // the width of a card for its height
 #define MATCHUP_HEIGHT 284.0f
 #define HELP_Y 397.0f
-
-// Next to a card that the player looks at
-#define NOTES_X 322.0f
-#define NOTES_WIDTH 300.0f
-#define NOTES_PITCH 24.0f
-#define CARD_FACTS 6
-#define MOST_WIDE_ROWS 13 // more of them move closer together
 
 static const MenuTextStyle titleText = { 0xFFFFFFFF, 0xFFD27AFF, FALSE, FALSE };
 static const MenuTextStyle positionText = { 0xFFE7A6FF, 0xD98A22FF, FALSE, FALSE };
@@ -408,9 +401,8 @@ static void pickUp(void) {
 
 BOOL cardTeamMenu_update(u16 pressed, u16 repeated) {
     if (isLooking) {
-        if (pressed & (INPUT_BUTTON_A | INPUT_BUTTON_B | INPUT_BUTTON_Y)) {
+        if (cardLook_update(pressed, repeated)) {
             isLooking = FALSE;
-            playModsMenuSound(MENU_SFX_CANCEL);
         }
     } else if (pressed & INPUT_BUTTON_B) {
         if (held != NO_CARD) {
@@ -436,7 +428,7 @@ BOOL cardTeamMenu_update(u16 pressed, u16 repeated) {
         playModsMenuSound(MENU_SFX_CONFIRM);
     } else if (pressed & INPUT_BUTTON_Y) {
         isLooking = TRUE;
-        playModsMenuSound(MENU_SFX_OPEN);
+        cardLook_open();
     } else if (pressed & INPUT_BUTTON_A) {
         pickUp();
     } else if (repeated & (INPUT_BUTTON_UP | INPUT_BUTTON_DOWN | INPUT_BUTTON_LEFT | INPUT_BUTTON_RIGHT)) {
@@ -599,92 +591,6 @@ static void drawHelp(const char* note) {
     }
 }
 
-static void drawFact(const char* name, const char* value, f32 y) {
-    menuDraw_text(name, NOTES_X + 24.0f, y, 11.0f, &helpText, MENU_TEXT_LEFT, 0.0f);
-    menuDraw_text(value, NOTES_X + NOTES_WIDTH - 24.0f, y, 12.0f, &menuValueText, MENU_TEXT_RIGHT, 0.0f);
-}
-
-static void writeRate(int value, BOOL isAverage, char* text) {
-    if (value < 0) {
-        strcpy(text, "-");
-    } else if (isAverage) {
-        careerStats_writeAverage(value, text);
-    } else {
-        careerStats_writeHundredths(value, text);
-    }
-}
-
-// What this card has done in the profile's games
-static void drawCardStats(const Card* card, int profile, f32 y, f32 pitch) {
-    static const CardStats nothing;
-    const CardStats* stats = cardStats_find(profile, card);
-    CareerStats career;
-    char text[16];
-
-    if (stats == NULL) {
-        stats = &nothing;
-    }
-    career.atBats = stats->atBats;
-    career.hits = stats->hits;
-    career.outsPitched = stats->outsPitched;
-    career.earnedRuns = stats->earnedRuns;
-    menuFrame_writeNumber(text, stats->games);
-    drawFact("Games", text, y);
-    writeRate(careerStats_getAverage(&career), TRUE, text);
-    drawFact("Batting average", text, y + pitch);
-    menuFrame_writeNumber(text, stats->homeRuns);
-    drawFact("Home runs", text, y + 2.0f * pitch);
-    menuFrame_writeNumber(text, stats->runsBattedIn);
-    drawFact("Runs batted in", text, y + 3.0f * pitch);
-    writeRate(careerStats_getEarnedRunAverage(&career), FALSE, text);
-    drawFact("Earned run average", text, y + 4.0f * pitch);
-    menuFrame_writeNumber(text, stats->strikeouts);
-    drawFact("Strikeouts pitched", text, y + 5.0f * pitch);
-}
-
-// Next to the card: what its kind adds, how rare it is, and its stats
-static void drawNotes(const Card* card, int profile) {
-    char lines[CARD_BOOST_LINES][CARD_BOOST_LENGTH];
-    int count = cardDraw_writeBoost(card, lines);
-    int rows = count + 1 + (profile != PROFILE_NONE ? CARD_FACTS + 1 : 0);
-    f32 pitch = rows > MOST_WIDE_ROWS ? NOTES_PITCH * MOST_WIDE_ROWS / rows : NOTES_PITCH;
-    f32 height = MENU_WINDOW_TOP + rows * pitch + MENU_WINDOW_BOTTOM;
-    f32 y = 218.0f - 0.5f * height;
-    char text[40];
-    int i;
-
-    menuDraw_window(NOTES_X, y, NOTES_WIDTH, height);
-    menuFrame_append(menuFrame_append(text, cardDraw_getKindName((CARD_KIND)card->kind)), " card");
-    menuDraw_text(text, NOTES_X + 22.0f, y + 15.0f, 11.0f, &titleText, MENU_TEXT_LEFT, 150.0f);
-    if (card->kind != CARD_NORMAL) {
-        menuDraw_text(cardDraw_getStyleName(card), NOTES_X + NOTES_WIDTH - 22.0f, y + 15.0f, 11.0f, &titleText, MENU_TEXT_RIGHT, 0.0f);
-    }
-    y += MENU_WINDOW_TOP + 0.5f * pitch;
-    for (i = 0; i < count; i++) {
-        menuDraw_text(lines[i], NOTES_X + 24.0f, y, 11.0f, &menuSelectedText, MENU_TEXT_LEFT, NOTES_WIDTH - 48.0f);
-        y += pitch;
-    }
-    cardDraw_writeOdds(card, text);
-    drawFact("Odds", text, y);
-    if (profile != PROFILE_NONE) {
-        menuFrame_writeNumber(text, ultimateTeam_getCopies(profile, card->number, (CARD_KIND)card->kind));
-        drawFact("Copies you have", text, y + pitch);
-        drawCardStats(card, profile, y + 2.0f * pitch, pitch);
-    }
-}
-
-void cardTeamMenu_drawLook(const Card* card, int place, int profile, int frame) {
-    f32 x = 172.0f;
-    CardPose pose;
-
-    screenDraw_rect(0.0f, 0.0f, 640.0f, 448.0f, 0x02040CDC);
-    cardDraw_glow(x, 218.0f, 300.0f, COLOR_ALPHA(cardDraw_getRarityColor(cardBox_getRarity(card->number)), 110));
-    cardDraw_setPose(&pose, x, 218.0f, 380.0f);
-    cardDraw_card(card, place, &pose, frame, 255);
-    cardDraw_sheen(&pose, (frame % 170) / 45.0f, 150);
-    drawNotes(card, profile);
-}
-
 void cardTeamMenu_draw(int frame, const char* note) {
     static const FooterItem fieldFooter[] = {
         { FOOTER_A, "Swap" }, { FOOTER_Y, "Look" }, { FOOTER_X, "Best nine" }, { FOOTER_START, "Next" }, { FOOTER_B, "Back" },
@@ -704,7 +610,7 @@ void cardTeamMenu_draw(int frame, const char* note) {
     }
     drawHelp(note);
     if (isLooking) {
-        cardTeamMenu_drawLook(&team->cards[getShownCard()], team->places[getShownCard()], isClub ? team->profile : PROFILE_NONE, frame);
+        cardLook_draw(&team->cards[getShownCard()], team->places[getShownCard()], isClub ? team->profile : PROFILE_NONE, frame);
     }
 }
 
