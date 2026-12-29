@@ -87,7 +87,7 @@ u8 lbl_2_data_12C4[0x28] = {
 u8 lbl_2_data_12EC[0x20] = { 0, 3 };
 
 /* Stadium-select cursor slot -> STADIUM_ID. */
-u8 cursorToStadIDMapping[STADIUM_SELECT_CURSOR_COUNT] = { 0, 4, 2, 3, 5, 1, STADIUM_PIANTA_PINTHOUSE, STADIUM_HAMMER_TOOLSHED, STADIUM_MAGIC_HOUSE };
+u8 cursorToStadIDMapping[STADIUM_SELECT_CURSOR_COUNT] = { 0, 4, 2, 3, 5, 1, STADIUM_PIANTA_PINTHOUSE, STADIUM_HAMMER_TOOLSHED };
 
 /* Unreferenced copy of the 16 common menu texture files (MenuCommonTexFiles_* in docs/file_descriptor_tables.md). */
 MatchFileDescriptor MenuCommonTexFiles_stadiumSelect[16] = {

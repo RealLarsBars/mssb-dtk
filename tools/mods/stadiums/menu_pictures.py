@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Puts the pictures of the new parks in the file with the game's menu pictures, for Stadium Select.
 
-    python tools/mods/stadiums/menu_pictures.py GLYPHS PANORAMA OUTPUT PINTHOUSE_VIEW PINTHOUSE_THUMBNAIL TOOLSHED_VIEW TOOLSHED_THUMBNAIL MAGIC_VIEW MAGIC_THUMBNAIL
+    python tools/mods/stadiums/menu_pictures.py GLYPHS PANORAMA OUTPUT PINTHOUSE_VIEW PINTHOUSE_THUMBNAIL TOOLSHED_VIEW TOOLSHED_THUMBNAIL
 
 The Pinthouse takes the place of the pictures for a locked stadium, as the mods unlock everything. The Toolshed takes that of
-two of the three views of Bowser's Castle and the Magic House that of two of Peach Garden, so the file and its memory don't grow. stadium_select_ui.c knows which texture
+two of the three views of Bowser's Castle, so the file and its memory don't grow. stadium_select_ui.c knows which texture
 is which. GLYPHS and PANORAMA are the two unpacked picture files that build_menu_font.py uses too. The others are pictures
 of the parks. PANORAMA is the game's own file, not an earlier result. The result holds game art: never commit it.
 
@@ -43,11 +43,9 @@ class Park(NamedTuple):
 
 LOCKED = (116, 117, 118, 119, 121)
 CASTLE_VIEWS = (32, 33)  # the second and the third
-GARDEN_VIEWS = (36, 41)
 COUNT = 122  # of the game's own textures; the ones after them are new
 PINTHOUSE = Park("Pianta Pinthouse", ["A beachside beer hall with", "two spinning coasters."], *LOCKED)
 TOOLSHED = Park("Hammer Bros. Toolshed", ["A hit into a brick arch", "pops out of another one."], 33, 122, 123, 32, 124, 12, 0.92)
-MAGIC_HOUSE = Park("Magikoopa Magic House", ["Pipes, a fireplace and a hat", "play with your hits."], 41, 125, 126, 36, 127, 12, 0.92)
 
 # The name on the view is in another font. Each picture with one, its letters, and the brightness that separates them.
 VIEW_NAMES = {4: ("PeachGarden", 120), 2: ("WarioPalace", 120), 1: ("BowserCastle", 210), 5: ("DonkeyKongJungle", 180)}
@@ -222,7 +220,7 @@ def put_park(data, park, pictures, letters, view, thumbnail):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    names = ("glyphs", "panorama", "output", "pinthouse_view", "pinthouse_thumbnail", "toolshed_view", "toolshed_thumbnail", "magic_view", "magic_thumbnail")
+    names = ("glyphs", "panorama", "output", "pinthouse_view", "pinthouse_thumbnail", "toolshed_view", "toolshed_thumbnail")
     for name in names:
         parser.add_argument(name, type=Path)
     args = parser.parse_args()
@@ -231,10 +229,8 @@ def main():
     letters = build_letters(Pictures(args.glyphs), pictures, False)
     data = bytearray(pictures.data)
     add_textures(data, CASTLE_VIEWS[1])
-    add_textures(data, GARDEN_VIEWS[1])
     put_park(data, PINTHOUSE, pictures, letters, args.pinthouse_view, args.pinthouse_thumbnail)
     put_park(data, TOOLSHED, pictures, letters, args.toolshed_view, args.toolshed_thumbnail)
-    put_park(data, MAGIC_HOUSE, pictures, letters, args.magic_view, args.magic_thumbnail)
     assert len(data) == len(pictures.data)
     args.output.write_bytes(data)
     print(f"{args.output}: {len(data)} bytes")
