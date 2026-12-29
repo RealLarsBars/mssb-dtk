@@ -52,7 +52,7 @@ static const u8 choiceCounts[MOD_COUNT] = {
     4, 3, 3,                                                    // Fielding
     2, 2, 7, 3, 4, 2, 2, 2,                                     // Teams
     2, 4, 5, 2, 2,                                              // Stadiums
-    2, 2, 2, 3, 2,                                              // Extras
+    2, 2, 2, 3, 2, 2, 2,                                        // Extras
     4,                                                          // Series
 };
 
@@ -81,6 +81,8 @@ static const struct {
     { MOD_STAR_FATIGUE, TRUE, 2 },
     { MOD_HOMER_DISTANCE, TRUE, 2 },
     { MOD_LIVE_STATS, MOD_LIVE_STATS_ALWAYS, 3 },
+    { MOD_STADIUM_ORGAN, TRUE, 4 },
+    { MOD_STRETCH, TRUE, 4 },
 };
 
 // Only ever add to the end.
@@ -92,7 +94,7 @@ const u8 modsByAge[MODS_EVER_MADE] = {
     MOD_GARDEN_BLOCKS, MOD_CASTLE_SHAKE, MOD_REPLAYS, MOD_BALL_TRAIL,
     MOD_DUPLICATES, MOD_HOT_STREAKS, MOD_WIND, MOD_HOMER_DISTANCE, MOD_INTROS,
     MOD_SERIES, MOD_BUILT_IN /* tournament, on the main menu now */, MOD_STATS, MOD_LIVE_STATS, MOD_CAPTAINS, MOD_STAR_FATIGUE,
-    MOD_HAZARDS, MOD_STADIUM_LOOK,
+    MOD_HAZARDS, MOD_STADIUM_LOOK, MOD_STADIUM_ORGAN, MOD_STRETCH,
 };
 
 static u8 normalSettings[MOD_COUNT];

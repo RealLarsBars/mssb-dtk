@@ -1,3 +1,4 @@
+#include "game/mods/stretch.h"
 #include "game/mods/toolshed.h"
 #include "Dolphin/os.h"
 #include "game/ball/ball_physics.h"
@@ -187,7 +188,7 @@ static int parkTime; // frames since the park was loaded
 
 static BOOL isCelebrating(void) {
     return g_GameLogic.gameStatus == GAME_STATUS_HOMERUN_END || g_GameLogic.gameStatus == GAME_STATUS_HOMERUN_LAP ||
-           g_GameLogic.gameStatus == GAME_STATUS_CHAMPIONSHIP;
+           g_GameLogic.gameStatus == GAME_STATUS_CHAMPIONSHIP || stretch_isOn();
 }
 
 static f32 getArmAngle(const WorkingBro* bro, int time) {

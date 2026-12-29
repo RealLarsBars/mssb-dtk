@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Pack a modded build into the two disc files that hold the game's code.
 
-    python tools/mods/pack_code.py OUTPUT_DIR MENU_PICTURES PINTHOUSE TOOLSHED CARDS [--version GYQE01]
+    python tools/mods/pack_code.py OUTPUT_DIR MENU_PICTURES PINTHOUSE TOOLSHED CARDS MUSIC [--version GYQE01]
 
 Reads main.dol and the RELs from build/<VERSION>, compresses each REL the way the game expects, and writes main.dol and
 aaaa.dat to OUTPUT_DIR. A REL that equals the original keeps its original compressed data. Then put both files in a
@@ -10,6 +10,7 @@ disc image with patch_iso.py.
 The mods' own files go at the end of aaaa.dat: MENU_PICTURES from tools/mods/stadiums/menu_pictures.py, and PINTHOUSE
 and TOOLSHED from tools/mods/stadiums/build_stadium.py. CARDS is from tools/mods/cards/card_pictures.py, and
 stays uncompressed because the game loads one picture of it at a time. Their records are in src/main/mods/new_parks.c.
+MUSIC is from tools/mods/music/make_music.py, for the table in src/main/mods/own_music.c.
 """
 
 import argparse
@@ -36,6 +37,8 @@ MAX_MATCH = MIN_MATCH + (1 << REPETITION_BITS) - 1
 WINDOW = 1 << LOOKBACK_BITS
 MAX_CANDIDATES = 64
 OWN_FILE_MARK = 0x4E500000
+OWN_TRACK_MARK = 0x4E510000
+STREAM_ALIGN = 0x8000  # what the disc drive needs of the start and the length of a song that it streams
 PRELOAD_SIZE = 0xF0000 - 0x2BC0  # of the ARAM that a compressed stadium is loaded into before a match
 
 
@@ -131,6 +134,27 @@ def own_file_record(dol: bytes, number: int) -> int:
     return dol.index(row)
 
 
+def pack_music(dol: bytearray, packed: bytearray, music: bytes) -> None:
+    """Appends the songs, and writes where each one is to the ownTracks table of main.dol."""
+    sizes = []
+    while size := int.from_bytes(music[4 * len(sizes) : 4 * len(sizes) + 4], "big"):
+        sizes.append(size)
+    marks = b"".join((OWN_TRACK_MARK + i).to_bytes(4, "big") + bytes(4) for i in range(len(sizes)))
+    next_mark = (OWN_TRACK_MARK + len(sizes)).to_bytes(4, "big")
+    if dol.count(marks) != 1 or dol.count(next_mark) != 0:
+        raise ValueError("main.dol and the music have different songs")
+    if STREAM_ALIGN + sum(sizes) != len(music) or any(size % STREAM_ALIGN for size in sizes):
+        raise ValueError("the music file is damaged")
+    table = dol.index(marks)
+    packed += bytes(-len(packed) % STREAM_ALIGN)
+    start = len(packed)
+    for i, size in enumerate(sizes):
+        dol[table + 8 * i : table + 8 * i + 8] = start.to_bytes(4, "big") + size.to_bytes(4, "big")
+        start += size
+    packed += music[STREAM_ALIGN:]
+    print(f"{len(sizes)} songs: {len(music) - STREAM_ALIGN} bytes")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("output", type=Path)
@@ -138,6 +162,7 @@ def main() -> None:
     parser.add_argument("pinthouse", type=Path)
     parser.add_argument("toolshed", type=Path)
     parser.add_argument("cards", type=Path)
+    parser.add_argument("music", type=Path)
     parser.add_argument("--version", default="GYQE01")
     args = parser.parse_args()
 
@@ -184,6 +209,8 @@ def main() -> None:
         print(f"{path.name}: {len(new)} bytes, {len(stored)} stored")
         packed += stored
         packed += bytes(-len(packed) % SECTOR)
+
+    pack_music(dol, packed, args.music.read_bytes())
 
     args.output.mkdir(parents=True, exist_ok=True)
     (args.output / "main.dol").write_bytes(dol)

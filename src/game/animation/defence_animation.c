@@ -1,4 +1,5 @@
 #include "game/animation/defence_animation.h"
+#include "game/mods/stretch.h"
 #include "game/hud/match_hud_state.h"
 #define REP_HEADER_DATA_FN getRepHeaderData_defenceAnimation
 #include "header_rep_data.h"
@@ -30,6 +31,9 @@ void animateDefence(void) {
     AnimSlot* anim;
     f32 orientation;
 
+    if (stretch_poseFielders()) {
+        return;
+    }
     if (status != GAME_STATUS_DEFAULT &&
         status != GAME_STATUS_AT_BAT &&
         status != GAME_STATUS_LIVE_BALL &&

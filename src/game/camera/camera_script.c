@@ -1,4 +1,5 @@
 #include "game/camera/camera_script.h"
+#include "game/mods/stretch.h"
 #include "game/mods/replay_cameras.h"
 #include "game/animation/anim_object.h"
 #include "main/graphics/screen_size.h"
@@ -5098,6 +5099,7 @@ void camScript_update(void) {
         }
     }
     replayCameras_update();
+    stretch_updateCamera();
 }
 
 // .text:0x000FD5A8 size:0xC8 mapped:0x8073C63C

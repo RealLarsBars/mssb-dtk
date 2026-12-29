@@ -68,6 +68,15 @@ typedef enum MUSIC_TRACK {
     MUSIC_TRACK_HOME_RUN_END = 0x17 // streamed
 } MUSIC_TRACK;
 
+// What processStreamCommandQueue does with a queued command.
+typedef enum STREAM_COMMAND {
+    STREAM_COMMAND_SET_VOLUME_AND_START = 0,
+    STREAM_COMMAND_LOAD = 1, // the queue moves a record from 0 to 1 to 2 by itself
+    STREAM_COMMAND_PLAY = 2,
+    STREAM_COMMAND_PAUSE = 3,
+    STREAM_COMMAND_STOP = 4
+} STREAM_COMMAND;
+
 BOOL queueStreamCommand(u8 command, u8 streamId, u8 volume);
 void sound_startStreamCommandQueue(void);
 void setStadiumSoundReverb(int stadiumID);
