@@ -18,7 +18,7 @@
 #include "musyx/musyx.h"
 #include "string.h"
 
-#define PAGE_LAYER 3     // in front of the match and its display
+#define PAGE_LAYER 2     // that of the pause menu, which gets drawn before
 #define ICON_FIELDING 31 // of UI_TAG_GLYPH_SHEETS
 #define PANEL_Y 44.0f
 #define HINT_Y 424.0f
