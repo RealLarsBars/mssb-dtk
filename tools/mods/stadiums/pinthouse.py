@@ -43,7 +43,7 @@ FOUL = FOUL_LEFT + [(-x, z) for x, z in reversed(FOUL_LEFT[1:])] + [RIGHT_POLE]
 FENCE = [LEFT_POLE, MONSTER_END, CENTER, TRIANGLE, BULLPEN, RIGHT_CENTER, RIGHT, RIGHT_POLE]
 FIELD = Polygon(FOUL + FENCE[-2:0:-1])
 
-CORNER_ROWS = 7  # of the seats around the foul poles
+LOWER_ROWS = 6  # from pole to pole
 ROWDY_ROWS, ROWDY_RUN, ROWDY_RISE = 6, 2.2, 1.6
 ROWDY_COUNT = 11  # who can throw the ball back
 ROWDY_FLOOR = 2.2  # of their first row, right behind the wall
@@ -512,8 +512,16 @@ def build_stands(b):
     foul = FOUL[1:-1]
     # The lower rows with a shady walkway behind them, a balcony with the upper rows, then the thatched roof.
     ways = [aisle(foul, k, t) for k, t in AISLES]
-    top, y = stand(b, foul, 6, 2.2, 0.95, 1.5, 0.6, 2.3, 1, aisles=ways, empty=dugout_area())
-    b.strip("dark_wood", top, y, y + 5.2, 5.0, color=CONCOURSE, dark=(1.0, 0.7))
+    # The lower rows go all the way from pole to pole. Beside the poles they have nothing but a fence behind them.
+    top, y = stand(b, FOUL, LOWER_ROWS, 2.2, 0.95, 1.5, 0.6, 2.3, 1, aisles=ways, empty=dugout_area())
+    for path in (top[:2], top[-2:]):
+        b.strip("barrel_wall", path, y, y + 2.6, 5.2, dark=(0.8, 1.05))
+        b.strip("dark_wood", offset(path, 0.8)[::-1], 0, y + 2.6, 4)
+        wall_rail(b, path, y + 2.6, 0.8)
+    b.strip("bench", (FOUL[-1], top[-1]), 0, (2.6, y + 2.6), 5.0, both_sides=True)
+    b.strip("bench", (top[0], FOUL[0]), 0, (y + 2.6, 2.6), 5.0, both_sides=True)
+    inner = top[1:-1]
+    b.strip("dark_wood", inner, y, y + 5.2, 5.0, color=CONCOURSE, dark=(1.0, 0.7))
     balcony = offset(foul, 7.2)
     deck = y + 4.4
     b.strip("bench", balcony, deck, deck + 1.3, 5, color=AMBER, dark=(0.8, 1.05))
@@ -542,24 +550,14 @@ def build_stands(b):
         b.beam("steel", (p[0], roof + 4.0, p[2]), (p[0], p[1] + 1.9, p[2]), 0.16)
     # The gable ends of the two wings.
     for path, facing in ((foul[0], 1), (foul[-1], -1)):
-        front, back = (offset(foul, 0.0), offset(foul, 16.5))
+        back = offset(foul, 16.5)
         i = 0 if facing > 0 else -1
-        p, q = front[i], back[i]
+        p, q = inner[i], back[i]  # only behind the rows
         ends = (q, p) if facing > 0 else (p, q)
         b.strip("timber", ends, 0, deck, 9.0, uv_v=(0, 1.2), dark=(0.75, 1), color=PLASTER, both_sides=True)
         hi = (roof + 4.4, roof - 0.5) if facing > 0 else (roof - 0.5, roof + 4.4)
         shift = [offset(foul, 7.2)[i], back[i]]
         b.strip("timber", (shift[1], shift[0]) if facing > 0 else shift, deck, hi, 9.0, dark=(0.9, 1), color=PLASTER, both_sides=True)
-
-    # The lower rows go on around both foul poles.
-    for path, seed in zip(corner_paths(), (11, 12)):
-        b.strip("bench", path, FOUL_TOP - 0.4, 2.2, 4.0)
-        top, y = stand(b, path, CORNER_ROWS, 2.2, 0.95, 1.5, 0.6, 2.3, seed)
-        b.strip("barrel_wall", top, y, y + 2.6, 5.2, dark=(0.8, 1.05))
-        b.strip("dark_wood", offset(top, 0.8)[::-1], 0, y + 2.6, 4)
-        wall_rail(b, top, y + 2.6, 0.8)
-        ends = (path[-1], top[-1]) if seed == 11 else (top[0], path[0])
-        b.strip("bench", ends if seed == 12 else ends[::-1], 0, (y + 2.6, 2.6), 5.0, both_sides=True)
 
     # The rowdy seats, all the way along the right field wall.
     b.part("bleachers")
@@ -943,20 +941,13 @@ def build_collision():
     inner = FOUL[1:-1]
     # The rows are ramps: up to the balcony, its front, the upper rows, the roof.
     slope(FOUL, offset(FOUL, 0.6), FOUL_TOP, FOUL_TOP, foul)
-    slope(offset(inner, 0.6), offset(inner, 9.6), 2.2, 7.4, foul)
+    slope(offset(FOUL, 0.6), offset(FOUL, 9.6), 2.2, 7.4, foul)
+    wall(offset(FOUL, 9.6), 7.4, 9.6, foul)
     wall(offset(inner, 7.2), 11.3, 12.6, foul)
     slope(offset(inner, 7.4), offset(inner, 14.9), 12.4, 16.9, foul)
     wall(offset(inner, 14.9), 7.4, 23.0, foul)
     slope(offset(inner, 5.6), offset(inner, 16.5), 19.5, 24.1, foul)
     wall(offset(inner, 5.6), 18.7, 19.5, foul)
-
-    # The rows beside the poles.
-    right, left = corner_paths()
-    depth = 0.6 + 1.5 * CORNER_ROWS
-    high = 2.2 + 0.95 * CORNER_ROWS
-    for path in (right, left):
-        slope(offset(path, 0.95), offset(path, depth), 2.7, high, foul)
-        wall(offset(path, depth), high, high + 3.0, foul)
 
     # The rowdy seats, the mug with its tap, and the big Pianta.
     path = rowdy_path()
