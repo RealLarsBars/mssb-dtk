@@ -3,6 +3,7 @@
 #include "main/system/scene_task_list.h"
 #include "main/ui/spani_default.h"
 #include "main/text/text.h"
+#include "menus/mods_menu/auto_share.h"
 #include "menus/mods_menu/mods_menu.h"
 
 // REC_MAIN_MENU_BUTTONS starts to fade a button in at these frames.
@@ -73,6 +74,7 @@ static void drawTask(void) {
     drawName(MAIN_MENU_TOURNAMENT_ROW, TOURNAMENT_FADE_START);
     drawPreview(shownOldRow, REC_MAIN_MENU_OLD_PICTURE);
     drawPreview(shownRow, REC_MAIN_MENU_PICTURE);
+    autoShare_draw();
 }
 
 void mainMenuMods_start(MenuScene* scene) {

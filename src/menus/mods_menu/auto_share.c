@@ -1,0 +1,114 @@
+#include "menus/mods_menu/auto_share.h"
+#include "main/mcard/mcard_scene.h"
+#include "main/mods/card_sharing.h"
+#include "main/mods/menu_draw.h"
+#include "main/system/scene_task_list.h"
+#include "menus/mods_menu/card_merge_menu.h"
+
+#define QUIET_FRAMES 20  // a check that is over sooner doesn't show
+#define RESULT_FRAMES 150 // that the result shows
+
+#define PILL_WIDTH 400.0f
+#define PILL_HEIGHT 34.0f
+#define PILL_BORDER 2.0f
+#define PILL_Y 224.0f
+#define RESULT_Y 40.0f
+
+typedef enum AUTO_SHARE_STEP {
+    AUTO_SHARE_STEP_START, // the menus get loaded anew after a match, and start here again
+    AUTO_SHARE_STEP_READ,
+    AUTO_SHARE_STEP_SHARE,
+    AUTO_SHARE_STEP_WAIT_SAVE,
+    AUTO_SHARE_STEP_DONE,
+} AUTO_SHARE_STEP;
+
+static const MenuTextStyle whiteText = { 0xFFFFFFFF, 0xE8ECF4FF, FALSE, TRUE };
+
+static AUTO_SHARE_STEP step;
+static int frames;       // since the start
+static int resultFrames; // that are left
+static const char* result;
+
+static void end(const char* newResult) {
+    step = AUTO_SHARE_STEP_DONE;
+    result = newResult;
+    resultFrames = newResult != NULL ? RESULT_FRAMES : 0;
+}
+
+BOOL autoShare_update(void) {
+    static const controllerInputStruct noInput;
+
+    frames++;
+    switch (step) {
+    case AUTO_SHARE_STEP_START:
+        if (!cardSharing_isUsed()) {
+            step = AUTO_SHARE_STEP_DONE;
+            break;
+        }
+        frames = 0;
+        cardMerge_start();
+        step = AUTO_SHARE_STEP_READ;
+        break;
+    case AUTO_SHARE_STEP_READ:
+        cardMerge_watch();
+        if (cardMerge_isReading()) {
+            break;
+        }
+        if (cardMerge_openAlone()) {
+            step = AUTO_SHARE_STEP_SHARE;
+        } else {
+            end(NULL);
+        }
+        break;
+    case AUTO_SHARE_STEP_SHARE:
+        if (cardMerge_update(&noInput) == CARD_MERGE_SAVE) {
+            startMemoryCardTask(0, 0, 0, 0, 1, MCARD_OPERATION_SAVE_OPTIONS, 1, 0, MCARD_DIALOG_OPTIONS);
+            currentDrawingItem->state = 0;
+            step = AUTO_SHARE_STEP_WAIT_SAVE;
+        } else if (cardMerge_isOver()) {
+            end(cardMerge_isDone() ? "The new games are on both memory cards."
+                                   : "Couldn't share the new games. See Profiles.");
+        }
+        break;
+    case AUTO_SHARE_STEP_WAIT_SAVE:
+        if (currentDrawingItem->state != 0) {
+            cardMerge_noteSaved(currentDrawingItem->state == MCARD_RESULT_OK);
+            step = AUTO_SHARE_STEP_SHARE;
+        }
+        break;
+    case AUTO_SHARE_STEP_DONE:
+        if (resultFrames > 0) {
+            resultFrames--;
+        }
+        break;
+    }
+    return step != AUTO_SHARE_STEP_DONE;
+}
+
+static void drawPill(const char* text, f32 y) {
+    f32 x = 320.0f - 0.5f * PILL_WIDTH;
+
+    menuDraw_pill(x, y, PILL_WIDTH, PILL_HEIGHT, 0xD2E1E1FF);
+    menuDraw_pill(x + PILL_BORDER, y, PILL_WIDTH - 2.0f * PILL_BORDER, PILL_HEIGHT - 2.0f * PILL_BORDER, 0x0A2250FF);
+    menuDraw_text(text, 320.0f, y, 11.0f, &whiteText, MENU_TEXT_CENTER, PILL_WIDTH - 30.0f);
+}
+
+void autoShare_draw(void) {
+    switch (step) {
+    case AUTO_SHARE_STEP_READ:
+        if (frames > QUIET_FRAMES) {
+            drawPill("Looking for new games in Slot B", PILL_Y);
+        }
+        break;
+    case AUTO_SHARE_STEP_SHARE:
+        drawPill("Sharing new games. Leave both cards in.", PILL_Y);
+        break;
+    case AUTO_SHARE_STEP_DONE:
+        if (resultFrames > 0) {
+            drawPill(result, RESULT_Y);
+        }
+        break;
+    default:
+        break;
+    }
+}

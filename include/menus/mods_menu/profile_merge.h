@@ -8,8 +8,9 @@
 // Profiles with the same name are the same person, unless the player links them to others. Only the games since the
 // last time count: the other card keeps what its profiles had then in a file of its own, a SharedProfiles.
 //
-// Sharing takes three writes: a snapshot on the other card of what gets added, the save file here, and the totals on
-// the other card. It can stop after each of them, and the other card can get more games before the next try.
+// One of the cards is the main card, whichever slot it is in. Sharing takes three writes: a snapshot on the other card of
+// what gets added, the save file of the main card, and the totals on the other card. It can stop after each of them, and
+// both cards can get more games before the next try.
 
 typedef struct Snapshot {
     u32 magic;
@@ -40,7 +41,6 @@ typedef enum MERGE_CHECK {
     MERGE_CHECK_OK,
     MERGE_CHECK_NO_PROFILES,
     MERGE_CHECK_SAME_CARD,  // a copy of the card in Slot A
-    MERGE_CHECK_SWITCHED,   // it works with the two cards the other way around
     MERGE_CHECK_NOT_MAIN,   // the card in Slot A gives its games to a third one
     MERGE_CHECK_OTHER_MAIN, // the other card gives its games to a third one
     MERGE_CHECK_TWO_MAINS,  // both get games from others
@@ -58,7 +58,7 @@ typedef struct MergeLine {
 } MergeLine;
 
 extern MergeLine mergeLines[PROFILE_COUNT];
-extern int mergeTeams; // the saved teams that come along
+extern int mergeTeams; // the saved teams that come along. 0 leaves them out
 
 // Looks at the other card's save file and at its SharedProfiles, which can be all 0.
 MERGE_CHECK profileMerge_check(u8* padding, SharedProfiles* shared);
@@ -67,10 +67,23 @@ MERGE_CHECK profileMerge_check(u8* padding, SharedProfiles* shared);
 // choice.
 BOOL profileMerge_changeTarget(int from, int direction);
 
+// TRUE: the card in Slot B is the main card. Then the names of the lines and the SharedProfiles are those of the card in
+// Slot A, and the targets are profiles in Slot B.
+BOOL profileMerge_isReversed(void);
+const char* profileMerge_getName(int target);
+int profileMerge_countGames(int target);
+const char* profileMerge_getNameInSlotB(int place); // NULL: nobody
+
+BOOL profileMerge_isSure(void); // everyone on the other card has shared before
+
+// If this is TRUE, the save file in Slot A has to be saved before the three steps.
+BOOL profileMerge_makeID(void);
+
 // The three steps. The first and the last one change the save file of the other card, and return the part of the
-// SharedProfiles that has to be on it before that. The second one changes the profiles here.
+// SharedProfiles that has to be on it before that. The second one changes the save file of the main card.
 int profileMerge_stamp(u8* padding, SharedProfiles* shared);
 void profileMerge_apply(u8* padding);
 int profileMerge_giveBack(u8* padding, SharedProfiles* shared);
+void profileMerge_undoGiveBack(void); // if the SharedProfiles couldn't be written to the card in Slot A
 
 #endif // !__MENUS_MODS_MENU_PROFILE_MERGE_H_
