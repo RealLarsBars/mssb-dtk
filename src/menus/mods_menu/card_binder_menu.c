@@ -5,10 +5,12 @@
 #include "main/mods/ultimate_team.h"
 #include "main/system/input_types.h"
 #include "main/ui/spani_default.h"
-#include "menus/mods_menu/card_draw.h"
-#include "menus/mods_menu/card_pictures.h"
+#include "main/mods/card_draw.h"
+#include "main/mods/card_look.h"
+#include "main/mods/card_pictures.h"
 #include "menus/mods_menu/card_team_menu.h"
 #include "menus/mods_menu/mods_menu.h"
+#include "string.h"
 
 #define ICON_TEAMS 30 // a picture of UI_TAG_GLYPH_SHEETS
 
@@ -24,13 +26,16 @@
 #define KINDS_Y 64.0f
 #define KIND_PITCH 118.0f
 
+// What the player has to confirm
+typedef enum _QUESTION { QUESTION_NONE, QUESTION_UPGRADE, QUESTION_GIVE_UP } QUESTION;
+
 static int profile;
 static int firstPlace;
 static int cursor; // the number of a card
 static CARD_KIND kind; // the cards on the page. Every kind has its own pages
 static BOOL isLooking;
 static CardTeam* team; // of Ultimate Team, whose cards these are then, or NULL for the binder
-static BOOL isAsking;  // whether to spend the dust
+static QUESTION question; // the same button again is the yes
 static const char* warning;
 
 static BOOL hasCard(int number) {
@@ -46,22 +51,15 @@ static void getCard(int number, Card* card) {
     card->kind = kind;
 }
 
-// The slot of the team that has this number, in any kind, or NO_CARD
-static int findOnTeam(int number) {
+// How many copies of a card, in the kind of the page, are on the team
+static int countOnTeam(int number) {
+    int count = 0;
     int i;
 
     for (i = 0; team != NULL && i < TEAM_CARDS; i++) {
-        if (team->cards[i].number == number) {
-            return i;
-        }
+        count += team->cards[i].number == number && team->cards[i].kind == kind;
     }
-    return NO_CARD;
-}
-
-static BOOL isOnTeam(int number) {
-    int slot = findOnTeam(number);
-
-    return slot != NO_CARD && team->cards[slot].kind == kind;
+    return count;
 }
 
 static void loadPage(void) {
@@ -80,7 +78,8 @@ static void open(int number, int place) {
     firstPlace = place;
     cursor = 0;
     kind = CARD_NORMAL;
-    isLooking = isAsking = FALSE;
+    isLooking = FALSE;
+    question = QUESTION_NONE;
     warning = NULL;
     loadPage();
     playModsMenuSound(MENU_SFX_OPEN);
@@ -103,23 +102,15 @@ static void setKind(CARD_KIND shown) {
 
 // ---- Ultimate Team ----
 
-// The card goes to the front of the bench, and the one at its end leaves the team. Another kind of the same card trades
-// places with the one on the team instead.
+// The card goes to the front of the bench, and the one at its end leaves the team.
 static void putOnTeam(void) {
     int slot = team->spots[TEAM_CARDS - 1];
-    int same = findOnTeam(cursor);
+    int copies = ultimateTeam_getCopies(profile, cursor, kind);
     int i;
 
-    if (isOnTeam(cursor)) {
-        warning = "This card is on your team already.";
+    if (countOnTeam(cursor) >= copies) {
+        warning = copies == 1 ? "This card is on your team already." : "All of your copies are on the team.";
         playModsMenuSound(MENU_SFX_DENIED);
-        return;
-    }
-    if (same != NO_CARD) {
-        team->cards[same].kind = kind;
-        ultimateTeam_keepTeam(profile, team);
-        warning = "It took the place of its other kind.";
-        playModsMenuSound(MENU_SFX_CONFIRM);
         return;
     }
     getCard(cursor, &team->cards[slot]);
@@ -132,20 +123,42 @@ static void putOnTeam(void) {
     playModsMenuSound(MENU_SFX_CONFIRM);
 }
 
+// Turns a copy that isn't on the team into dust. The last one of a card always stays.
+static void giveUp(void) {
+    int copies = ultimateTeam_getCopies(profile, cursor, kind);
+
+    if (copies == 1) {
+        warning = "This is your only copy, so you keep it.";
+    } else if (countOnTeam(cursor) >= copies) {
+        warning = "All of your copies are on the team.";
+    } else if (question != QUESTION_GIVE_UP) {
+        question = QUESTION_GIVE_UP;
+        playModsMenuSound(MENU_SFX_OPEN);
+        return;
+    } else {
+        ultimateTeam_giveUp(profile, cursor, kind);
+        question = QUESTION_NONE;
+        warning = "One copy is dust now.";
+        playModsMenuSound(MENU_SFX_SCORE_UPDATE);
+        return;
+    }
+    playModsMenuSound(MENU_SFX_DENIED);
+}
+
 static void upgrade(void) {
     int price = ultimateTeam_getUpgradePrice(profile, cursor, kind);
 
     if (price == 0) {
-        warning = kind == CARD_LEGEND ? "This card can not get any better." : "You own its next kind already.";
+        warning = kind == CARD_LEGEND ? "This card can not get any better." : "You have enough copies of its next kind.";
     } else if (ultimateTeam_getDust(profile) < price) {
         warning = "Not enough dust for the next kind.";
-    } else if (!isAsking) {
-        isAsking = TRUE;
+    } else if (question != QUESTION_UPGRADE) {
+        question = QUESTION_UPGRADE;
         playModsMenuSound(MENU_SFX_OPEN);
         return;
     } else {
         ultimateTeam_upgrade(profile, cursor, kind);
-        isAsking = FALSE;
+        question = QUESTION_NONE;
         setKind((CARD_KIND)(kind + 1));
         warning = "New card. You keep the old one too.";
         playModsMenuSound(MENU_SFX_SCORE_UPDATE);
@@ -167,23 +180,26 @@ static void moveCursor(int distance) {
 BOOL cardBinderMenu_update(u16 pressed, u16 repeated) {
     if ((pressed | repeated) != 0) {
         warning = NULL;
-        isAsking = isAsking && pressed == INPUT_BUTTON_X;
+        if (pressed != (question == QUESTION_UPGRADE ? INPUT_BUTTON_X : INPUT_BUTTON_START)) {
+            question = QUESTION_NONE;
+        }
     }
     if (isLooking) {
-        if (pressed & (INPUT_BUTTON_A | INPUT_BUTTON_B | INPUT_BUTTON_Y)) {
+        if (cardLook_update(pressed, repeated)) {
             isLooking = FALSE;
-            playModsMenuSound(MENU_SFX_CANCEL);
         }
     } else if (pressed & INPUT_BUTTON_B) {
         playModsMenuSound(MENU_SFX_CANCEL);
         return TRUE;
     } else if ((pressed & INPUT_BUTTON_X) && team != NULL && hasCard(cursor)) {
         upgrade();
+    } else if ((pressed & INPUT_BUTTON_START) && team != NULL && hasCard(cursor)) {
+        giveUp();
     } else if ((pressed & INPUT_BUTTON_A) && team != NULL && hasCard(cursor)) {
         putOnTeam();
     } else if ((pressed & (INPUT_BUTTON_A | INPUT_BUTTON_Y)) && hasCard(cursor)) {
         isLooking = TRUE;
-        playModsMenuSound(MENU_SFX_OPEN);
+        cardLook_open();
     } else if (pressed & (INPUT_TRIGGER_L | INPUT_TRIGGER_R)) {
         setKind((CARD_KIND)((kind + CARD_KIND_COUNT + ((pressed & INPUT_TRIGGER_L) ? -1 : 1)) % CARD_KIND_COUNT));
         playModsMenuSound(MENU_SFX_CURSOR);
@@ -241,29 +257,58 @@ static void drawTitles(void) {
 static void drawHelp(void) {
     char text[96];
     char* end;
+    Card card;
     int price;
 
     end = menuFrame_append(menuFrame_append(text, hasCard(cursor) ? characterNames[cardBox_getCharacter(cursor)] : "Not pulled yet"), " - ");
     end = menuFrame_append(end, cardDraw_getRarityName(cardBox_getRarity(cursor)));
     if (team != NULL && hasCard(cursor)) {
         price = ultimateTeam_getUpgradePrice(profile, cursor, kind);
-        if (isAsking) {
+        if (question == QUESTION_GIVE_UP) {
+            end = menuFrame_append(text, "Press START again to turn a copy into ");
+            menuFrame_append(menuFrame_writeNumber(end, ultimateTeam_getCardDust(cursor, kind)), " dust.");
+        } else if (question == QUESTION_UPGRADE) {
             menuFrame_append(menuFrame_writeNumber(menuFrame_append(text, "Press X again to spend "), price), " dust on this card.");
         } else if (price != 0) {
             end = menuFrame_append(menuFrame_append(end, " - "), cardDraw_getKindName((CARD_KIND)(kind + 1)));
             menuFrame_append(menuFrame_writeNumber(menuFrame_append(end, " for "), price), " dust");
         }
     }
-    menuDraw_text(warning != NULL ? warning : text, 290.0f, 396.0f, 11.0f, warning != NULL || isAsking ? &menuSelectedText : &menuValueText,
+    if (!hasCard(cursor)) {
+        getCard(cursor, &card);
+        cardDraw_writeOdds(&card, menuFrame_append(end, " - "));
+    }
+    menuDraw_text(warning != NULL ? warning : text, 290.0f, 396.0f, 11.0f, warning != NULL || question != QUESTION_NONE ? &menuSelectedText : &menuValueText,
                   MENU_TEXT_CENTER, 500.0f);
     menuFrame_append(menuFrame_writeNumber(menuFrame_append(text, "Page "), cursor / PAGE_CARDS + 1), " of 6");
     menuDraw_text(text, 610.0f, 396.0f, 10.0f, &menuValueText, MENU_TEXT_RIGHT, 0.0f);
 }
 
+// How many copies there are, and how many of them are on the team
+static void drawCopies(int number, f32 x, f32 y) {
+    int copies = ultimateTeam_getCopies(profile, number, kind);
+    int onTeam = countOnTeam(number);
+    char text[16];
+
+    if (copies > 1) {
+        menuDraw_pill(x + 13.0f, y - 41.0f, 26.0f, 15.0f, 0x1C2434FF);
+        menuFrame_writeNumber(menuFrame_append(text, "x"), copies);
+        menuDraw_text(text, x + 26.0f, y - 41.0f, 9.0f, &menuValueText, MENU_TEXT_CENTER, 0.0f);
+    }
+    if (onTeam > 0) {
+        strcpy(text, "TEAM");
+        if (onTeam > 1) {
+            menuFrame_writeNumber(menuFrame_append(text, "TEAM "), onTeam);
+        }
+        menuDraw_orangePill(x - 23.0f, y + 41.0f, 46.0f, 15.0f);
+        menuDraw_text(text, x, y + 41.0f, 9.0f, &menuValueText, MENU_TEXT_CENTER, 40.0f);
+    }
+}
+
 void cardBinderMenu_draw(int frame) {
     static const FooterItem footer[] = { { FOOTER_ARROWS, "Turn pages" }, { FOOTER_A, "Look" }, { FOOTER_B, "Back" } };
     static const FooterItem clubFooter[] = {
-        { FOOTER_A, "Put on team" }, { FOOTER_Y, "Look" }, { FOOTER_X, "Upgrade" }, { FOOTER_B, "Back" },
+        { FOOTER_A, "Use" }, { FOOTER_Y, "Look" }, { FOOTER_X, "Upgrade" }, { FOOTER_START, "Dust" }, { FOOTER_B, "Back" },
     };
     int first = cursor / PAGE_CARDS * PAGE_CARDS;
     Card card;
@@ -288,9 +333,8 @@ void cardBinderMenu_draw(int frame) {
         cardDraw_card(&card, firstPlace + i, &pose, frame, 0);
         if (!hasCard(first + i)) {
             screenDraw_rect(x - 33.6f, y - 47.0f, 67.2f, 94.0f, 0x02040CB4);
-        } else if (isOnTeam(first + i)) {
-            menuDraw_orangePill(x - 23.0f, y + 41.0f, 46.0f, 15.0f);
-            menuDraw_text("TEAM", x, y + 41.0f, 9.0f, &menuValueText, MENU_TEXT_CENTER, 0.0f);
+        } else if (team != NULL) {
+            drawCopies(first + i, x, y);
         }
     }
     drawHelp();
@@ -301,6 +345,6 @@ void cardBinderMenu_draw(int frame) {
     }
     if (isLooking) {
         getCard(cursor, &card);
-        cardTeamMenu_drawLook(&card, firstPlace + cursor % PAGE_CARDS, team != NULL ? profile : PROFILE_NONE, frame);
+        cardLook_draw(&card, firstPlace + cursor % PAGE_CARDS, team != NULL ? profile : PROFILE_NONE, frame);
     }
 }

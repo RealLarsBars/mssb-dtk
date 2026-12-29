@@ -24,4 +24,7 @@ extern const char* const cardRatingNames[CARD_RATING_COUNT]; // three letters ea
 
 void cardRatings_get(const StatTable* stats, CardRatings* ratings);
 
+// How many points of a better card a character can take until this rating is the highest. Not for RATING_FIELDING.
+int cardRatings_getRoom(const StatTable* stats, CARD_RATING rating);
+
 #endif // !__MODS_CARD_RATINGS_H_

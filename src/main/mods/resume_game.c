@@ -1,6 +1,7 @@
 #include "main/mods/resume_game.h"
 #include "main/mcard/mcard.h"
 #include "main/mods/card_sector.h"
+#include "main/mods/extra_save.h"
 #include "main/mods/mod_settings.h"
 #include "main/mods/save_layout.h"
 #include "string.h"
@@ -91,6 +92,7 @@ void resumeGame_update(void) {
         cardSector_write(SECTOR_OFFSET);
     }
     cardSector_update();
+    extraSave_update();
 }
 
 // ---- Going on with it ----

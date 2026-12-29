@@ -44,6 +44,14 @@ enum {
     JUKEBOX_RESULT_ALREADY_QUEUED = 0x100,
 };
 
+/* Results of jukeboxGetState. */
+enum {
+    JUKEBOX_STATE_STOPPED,
+    JUKEBOX_STATE_PLAYING,
+    JUKEBOX_STATE_PAUSED,
+    JUKEBOX_STATE_BUSY,
+};
+
 /* What happens when a track ends (jukeboxMode). */
 enum JUKEBOX_MODE {
     JUKEBOX_MODE_STOP_AT_END,

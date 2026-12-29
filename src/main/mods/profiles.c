@@ -1,6 +1,7 @@
 #include "main/mods/profiles.h"
 #include "main/mcard/mcard.h"
 #include "main/mods/card_binder.h"
+#include "main/mods/card_sharing.h"
 #include "main/mods/card_stats.h"
 #include "main/mods/ultimate_team.h"
 #include "main/mods/doubles.h"
@@ -54,6 +55,17 @@ const char* profiles_getNameOf(const Profile* profile, int place) {
     return profile->name[0] != '\0' ? profile->name : firstNames[place];
 }
 
+BOOL profiles_isFirstName(const char* name) {
+    int i;
+
+    for (i = 0; i < PROFILE_COUNT; i++) {
+        if (strcmp(name, firstNames[i]) == 0) {
+            return TRUE;
+        }
+    }
+    return FALSE;
+}
+
 int profiles_getFree(void) {
     int i;
 
@@ -89,6 +101,7 @@ void profiles_erase(int profile) {
     cardBinder_erase(profile);
     ultimateTeam_erase(profile);
     cardStats_erase(profile);
+    cardSharing_forget(profile);
     for (i = 0; i < PROFILE_COUNT; i++) {
         if (i != profile) {
             memset(&profiles[i].records[profile], 0, sizeof(ProfileRecord));

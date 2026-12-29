@@ -131,7 +131,7 @@ u32 lbl_800EFBC0[9] = {200000, 10000, 50000, 100000, 0, 40000, 120, 95, 100};
 SND_HOOKS sndHooks = {sndHookMalloc, sndHookFree};
 
 u8 musyxHeapBuffer[0x21BE0];
-u8 unused_sndMarkerBuffer[0x4000];
+u8 unused_sndMarkerBuffer[0x20]; // 0x4000 bytes in the original game, which only writes the first 4. The mods need the room
 u8 sndHeapBuffer[0x40000];
 void* sndHeapCursor;
 

@@ -49,6 +49,9 @@ static const PlayValue playValues[] = {
 #define SPEED_BEST 90.0f
 
 #define OTHER_JOBS_SHARE 0.15f
+#define POSITION_BEST 10.0f
+
+typedef enum _FIELDING_JOB { JOB_MIDDLE_INFIELD, JOB_CORNER_BASE, JOB_OUTFIELD, JOB_CATCHER, JOB_COUNT } FIELDING_JOB;
 
 static s32 toBar(f32 score, f32 worst, f32 best) {
     s32 bar = 1 + (s32)(BAR_STEPS * (score - worst) / (best - worst) + 0.5f);
@@ -92,9 +95,9 @@ f32 statBars_ratePitching(const StatTable* stats) {
            (stats->CurveBallSpeed - 110) / 20.0f + (stats->FastBallSpeed - 150) / 25.0f;
 }
 
-// Mostly how good a character is in the job that suits them best, as nobody plays the others. Each job needs something
-// else: the middle infield long dives, the corner bases height, the outfield speed. Catchers only need the arm.
-f32 statBars_rateFielding(const StatTable* stats) {
+// Each job needs something else: the middle infield long dives, the corner bases height, the outfield speed. Catchers
+// only need the arm.
+static void rateJobs(const StatTable* stats, f32* jobs) {
     f32 dive = fielderReaches[stats->CharID].dive / 100.0f;
     f32 height = fielderReaches[stats->CharID].height / 100.0f;
     f32 arm = stats->ThrowingArm / 100.0f;
@@ -102,8 +105,6 @@ f32 statBars_rateFielding(const StatTable* stats) {
     f32 middleInfield = dive + 2.0f * arm + body;
     f32 cornerBase = 0.5f * dive + 1.1f * height + 2.0f * arm + body - 0.6f;
     f32 outfield = 0.6f * dive + 2.5f * stats->Speed / 100.0f + 2.0f * arm + body;
-    f32 catcher = 6.5f * arm;
-    f32 best;
     s32 i;
 
     for (i = 0; i < ARRAY_COUNT(playValues); i++) {
@@ -113,10 +114,41 @@ f32 statBars_rateFielding(const StatTable* stats) {
             outfield += playValues[i].outfield;
         }
     }
-    best = middleInfield > cornerBase ? middleInfield : cornerBase;
-    best = best > outfield ? best : outfield;
-    best = best > catcher ? best : catcher;
-    return best + OTHER_JOBS_SHARE * (middleInfield + cornerBase + outfield + catcher - best);
+    jobs[JOB_MIDDLE_INFIELD] = middleInfield;
+    jobs[JOB_CORNER_BASE] = cornerBase;
+    jobs[JOB_OUTFIELD] = outfield;
+    jobs[JOB_CATCHER] = 6.5f * arm;
+}
+
+// Mostly how good a character is in the job that suits them best, as nobody plays the others.
+f32 statBars_rateFielding(const StatTable* stats) {
+    f32 jobs[JOB_COUNT];
+    f32 best = 0.0f;
+    f32 total = 0.0f;
+    s32 i;
+
+    rateJobs(stats, jobs);
+    for (i = 0; i < JOB_COUNT; i++) {
+        total += jobs[i];
+        if (jobs[i] > best) {
+            best = jobs[i];
+        }
+    }
+    return best + OTHER_JOBS_SHARE * (total - best);
+}
+
+f32 statBars_ratePosition(const StatTable* stats, s32 position) {
+    static const u8 positionJobs[PLAYERS_PER_TEAM] = {
+        JOB_COUNT,           JOB_CATCHER,  JOB_CORNER_BASE, JOB_MIDDLE_INFIELD, JOB_CORNER_BASE,
+        JOB_MIDDLE_INFIELD, JOB_OUTFIELD, JOB_OUTFIELD,    JOB_OUTFIELD,
+    };
+    f32 jobs[JOB_COUNT];
+
+    if (position == FIELDING_POSITION_PITCHER) {
+        return POSITION_BEST * (statBars_ratePitching(stats) - PITCHING_WORST) / (PITCHING_BEST - PITCHING_WORST);
+    }
+    rateJobs(stats, jobs);
+    return POSITION_BEST * (jobs[positionJobs[position]] - FIELDING_WORST) / (FIELDING_BEST - FIELDING_WORST);
 }
 
 void statBars_get(const StatTable* stats, StatBars* bars) {

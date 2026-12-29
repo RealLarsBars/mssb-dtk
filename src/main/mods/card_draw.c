@@ -1,10 +1,12 @@
-#include "menus/mods_menu/card_draw.h"
+#include "main/mods/card_draw.h"
 #include "main/mods/character_names.h"
 #include "main/mods/smart_random_teams.h"
 #include "main/mods/card_ratings.h"
+#include "main/mods/stat_bars.h"
 #include "main/team_management/roster_data.h"
 #include "math.h"
-#include "menus/mods_menu/card_pictures.h"
+#include "string.h"
+#include "main/mods/card_pictures.h"
 #include "main/mods/menu_frame.h"
 
 // Everything on a card and a wrapper is placed in these units, whatever its size on the screen.
@@ -25,6 +27,7 @@
 #define BASE_COLOR 0xFFD257FF
 #define OUTLINE_COLOR 0x14161EFF
 #define SHADE_COLOR 0x04060CD0
+#define SILHOUETTE_COLOR 0x020308FF
 
 #define BAND_ROWS 3
 #define BAND_SLANT 0.3f
@@ -44,6 +47,7 @@
 
 #define RAY_COUNT 16
 #define MOST_POSITIONS_SHOWN 3
+#define PITCHING_GAIN 0.5f // a better card lifts every pitching stat at once, which would make nearly everybody a pitcher
 
 static const MenuTextStyle positionText = { 0xFFE7A6FF, 0xD98A22FF, FALSE, FALSE };
 static const MenuTextStyle outlinedText = { 0xFFF0C8FF, 0xFFD27AFF, FALSE, TRUE };
@@ -84,11 +88,13 @@ static const StatTable* getOwnStats(int character) {
     return &Static_Stats_Tables.characterStats[character / CHAR_STATS_PER_ROW][character % CHAR_STATS_PER_ROW].stats;
 }
 
+const MenuTextStyle cardBetterText = { 0xD8FFB0FF, 0x6EE04AFF, FALSE, TRUE };
+
 const char* cardDraw_getStyleName(const Card* card) {
     static const char* const names[CARD_STRENGTH_COUNT] = { "Slugger", "Hitter", "Ace", "Gold Glove", "Speedster" };
     CardBoost boost;
 
-    cardBox_readBoost(getOwnStats(cardBox_getCharacter(card->number)), cardBox_getBoost(card), &boost);
+    cardBox_readBoost(getOwnStats(cardBox_getCharacter(card->number)), card, &boost);
     return names[boost.strengths[0]];
 }
 
@@ -107,21 +113,56 @@ static const char* getPlayName(u32 play) {
     }
 }
 
+static const char* const strengthNames[CARD_STRENGTH_COUNT] = { "Power", "Contact", "Pitching", "Arm", "Speed" };
+
+// One line for all of the other strengths that go up by the same
+static void writeOthers(const u8* strengths, int count, int amount, char* text) {
+    int i;
+
+    if (count == CARD_STRENGTH_COUNT - 2) {
+        text = menuFrame_append(text, "The rest");
+    } else {
+        for (i = 0; i < count; i++) {
+            text = menuFrame_append(menuFrame_append(text, i == 0 ? "" : " and "), strengthNames[strengths[i]]);
+        }
+    }
+    menuFrame_writeNumber(menuFrame_append(text, " up "), amount);
+}
+
 int cardDraw_writeBoost(const Card* card, char lines[][CARD_BOOST_LENGTH]) {
-    static const char* const names[CARD_STRENGTH_COUNT] = { "Power", "Contact", "Pitching", "Arm", "Speed" };
     CardBoost boost;
     int count = 0;
     int i;
+    int j;
 
-    cardBox_readBoost(getOwnStats(cardBox_getCharacter(card->number)), cardBox_getBoost(card), &boost);
     if (card->kind == CARD_NORMAL) {
         return 0;
     }
+    cardBox_readBoost(getOwnStats(cardBox_getCharacter(card->number)), card, &boost);
     for (i = 0; i < 2; i++) {
-        menuFrame_writeNumber(menuFrame_append(menuFrame_append(lines[count++], names[boost.strengths[i]]), " up "), boost.amounts[i]);
+        int strength = boost.strengths[i];
+
+        if (boost.amounts[strength] != 0) {
+            menuFrame_writeNumber(menuFrame_append(menuFrame_append(lines[count++], strengthNames[strength]), " up "),
+                                  boost.amounts[strength]);
+        }
+        boost.amounts[strength] = 0;
     }
-    if (boost.others != 0) {
-        menuFrame_writeNumber(menuFrame_append(lines[count++], "The rest up "), boost.others);
+    for (i = 0; i < CARD_STRENGTH_COUNT; i++) {
+        int amount = boost.amounts[i];
+        u8 same[CARD_STRENGTH_COUNT];
+        int sameCount = 0;
+
+        if (amount == 0) {
+            continue;
+        }
+        for (j = i; j < CARD_STRENGTH_COUNT; j++) {
+            if (boost.amounts[j] == amount) {
+                same[sameCount++] = j;
+                boost.amounts[j] = 0;
+            }
+        }
+        writeOthers(same, sameCount, amount, lines[count++]);
     }
     if (boost.plays[0] != 0) {
         menuFrame_append(menuFrame_append(lines[count++], "Learns "), getPlayName(boost.plays[0]));
@@ -130,6 +171,18 @@ int cardDraw_writeBoost(const Card* card, char lines[][CARD_BOOST_LENGTH]) {
         menuFrame_append(menuFrame_append(lines[count++], "And "), getPlayName(boost.plays[1]));
     }
     return count;
+}
+
+void cardDraw_writeStrengths(const Card* card, char* text) {
+    CardBoost boost;
+
+    cardBox_readBoost(getOwnStats(cardBox_getCharacter(card->number)), card, &boost);
+    text = menuFrame_append(menuFrame_append(text, strengthNames[boost.strengths[0]]), " and ");
+    menuFrame_append(text, strengthNames[boost.strengths[1]]);
+}
+
+void cardDraw_writeOdds(const Card* card, char* text) {
+    menuFrame_append(menuFrame_writeNumber(menuFrame_append(text, "1 in "), cardBox_getOdds(card)), " packs");
 }
 
 void cardDraw_writeBonus(const Card* card, char* text) {
@@ -149,7 +202,7 @@ void cardDraw_writeBonus(const Card* card, char* text) {
 
 void cardDraw_getStats(const Card* card, StatTable* stats) {
     *stats = *getOwnStats(cardBox_getCharacter(card->number));
-    cardBox_addBoost(stats, cardBox_getBoost(card));
+    cardBox_addBoost(stats, card);
 }
 
 // ---- Shapes on something that is turned ----
@@ -184,7 +237,8 @@ static void drawBox(const CardPose* pose, f32 left, f32 top, f32 right, f32 bott
     screenDraw_shape(points, colors, NULL);
 }
 
-static void drawPart(const CardPose* pose, f32 fullHeight, f32 left, f32 top, f32 right, f32 bottom, const SpriteTexObj* texture) {
+static void drawColored(const CardPose* pose, f32 fullHeight, f32 left, f32 top, f32 right, f32 bottom, const SpriteTexObj* texture,
+                        u32 rgba) {
     Vec points[4];
     u32 colors[4];
 
@@ -192,8 +246,12 @@ static void drawPart(const CardPose* pose, f32 fullHeight, f32 left, f32 top, f3
     place(pose, fullHeight, left, bottom, &points[1]);
     place(pose, fullHeight, right, bottom, &points[2]);
     place(pose, fullHeight, right, top, &points[3]);
-    setColors(colors, COLOR_WHITE);
+    setColors(colors, rgba);
     screenDraw_shape(points, colors, texture);
+}
+
+static void drawPart(const CardPose* pose, f32 fullHeight, f32 left, f32 top, f32 right, f32 bottom, const SpriteTexObj* texture) {
+    drawColored(pose, fullHeight, left, top, right, bottom, texture, COLOR_WHITE);
 }
 
 static void drawWhole(const CardPose* pose, f32 fullHeight, const SpriteTexObj* texture) {
@@ -362,13 +420,33 @@ static int getBases(const Card* card) {
     return rarity == CARD_GRAND_SLAM ? 4 : rarity;
 }
 
-void cardDraw_writePositions(int character, char* text) {
-    const u8* ratings = mods_getPositionRatings(character);
+// The guides rate the characters as they are. To that comes what the card made better for the position.
+void cardDraw_ratePositions(const Card* card, u8* ratings) {
+    int character = cardBox_getCharacter(card->number);
+    const StatTable* own = getOwnStats(character);
+    const u8* usual = mods_getPositionRatings(character);
+    StatTable stats;
+    int i;
+
+    cardDraw_getStats(card, &stats);
+    for (i = 0; i < PLAYERS_PER_TEAM; i++) {
+        f32 gain = statBars_ratePosition(&stats, i) - statBars_ratePosition(own, i);
+
+        if (i == FIELDING_POSITION_PITCHER) {
+            gain *= PITCHING_GAIN;
+        }
+        ratings[i] = usual[i] + (int)(gain + 0.5f);
+    }
+}
+
+void cardDraw_writePositions(const Card* card, char* text) {
+    u8 ratings[PLAYERS_PER_TEAM];
     int shown = 0;
     int best = 0;
     int wanted;
     int i;
 
+    cardDraw_ratePositions(card, ratings);
     for (i = 0; i < PLAYERS_PER_TEAM; i++) {
         if (ratings[i] > best) {
             best = ratings[i];
@@ -387,6 +465,18 @@ void cardDraw_writePositions(int character, char* text) {
     }
 }
 
+BOOL cardDraw_hasNewPositions(const Card* card) {
+    char usual[CARD_POSITIONS_LENGTH];
+    char positions[CARD_POSITIONS_LENGTH];
+    Card normal;
+
+    normal.number = card->number;
+    normal.kind = CARD_NORMAL;
+    cardDraw_writePositions(&normal, usual);
+    cardDraw_writePositions(card, positions);
+    return strcmp(usual, positions) != 0;
+}
+
 // The big number: on the left, clear of the character, or on a small card where the name and the ratings would be.
 static void drawOverall(const Card* card, const CardPose* pose, int overall) {
     static const MenuTextStyle overallText = { 0xFFFFFFFF, 0xFFDC82FF, FALSE, TRUE };
@@ -403,15 +493,15 @@ static void drawOverall(const Card* card, const CardPose* pose, int overall) {
     }
 }
 
-static void drawRating(const char* name, int value, BOOL isBetter, f32 x, f32 y, f32 scale) {
-    static const MenuTextStyle betterText = { 0xD8FFB0FF, 0x6EE04AFF, FALSE, TRUE };
+// Green if it went up, with an arrow if it is one of the two that the card builds on most.
+static void drawRating(const char* name, int value, BOOL isBetter, BOOL hasArrow, f32 x, f32 y, f32 scale) {
     static const MenuTextStyle numberText = { 0xFFFFFFFF, 0xE4E8F0FF, FALSE, TRUE };
     char number[4];
 
     menuFrame_writeNumber(number, value);
-    menuDraw_text(number, x + 34.0f * scale, y, 17.0f * scale, isBetter ? &betterText : &numberText, MENU_TEXT_RIGHT, 0.0f);
+    menuDraw_text(number, x + 34.0f * scale, y, 17.0f * scale, isBetter ? &cardBetterText : &numberText, MENU_TEXT_RIGHT, 0.0f);
     menuDraw_text(name, x + 44.0f * scale, y, 13.0f * scale, &quietText, MENU_TEXT_LEFT, 0.0f);
-    if (isBetter) {
+    if (hasArrow) {
         // An arrow up
         Vec2f points[4];
 
@@ -431,23 +521,27 @@ static void drawDetails(const Card* card, const CardPose* pose, const CardRating
     f32 top = pose->y - 0.5f * pose->height;
     char positions[CARD_POSITIONS_LENGTH];
     CardBoost boost;
+    CardRatings own;
     int i;
 
     screenDraw_setAlpha(alpha);
-    cardBox_readBoost(getOwnStats(character), cardBox_getBoost(card), &boost);
+    cardRatings_get(getOwnStats(character), &own);
+    cardBox_readBoost(getOwnStats(character), card, &boost);
     menuDraw_text(characterNames[character], pose->x, top + 282.0f * scale, 18.0f * scale, &menuValueText, MENU_TEXT_CENTER, 236.0f * scale);
     // Batting and pitching on the left, fielding on the right
     for (i = 0; i < CARD_RATING_COUNT; i++) {
         static const u8 strengths[CARD_RATING_COUNT] = {
             STRENGTH_POWER, STRENGTH_CONTACT, STRENGTH_PITCHING, STRENGTH_GLOVE, STRENGTH_GLOVE, STRENGTH_SPEED,
         };
-        BOOL isBetter = card->kind != CARD_NORMAL && (strengths[i] == boost.strengths[0] || strengths[i] == boost.strengths[1]);
+        BOOL isBetter = ratings->values[i] > own.values[i];
+        BOOL isStrength = strengths[i] == boost.strengths[0] || strengths[i] == boost.strengths[1];
 
-        drawRating(cardRatingNames[i], ratings->values[i], isBetter, left + (i < 3 ? 36.0f : 158.0f) * scale,
+        drawRating(cardRatingNames[i], ratings->values[i], isBetter, isBetter && isStrength, left + (i < 3 ? 36.0f : 158.0f) * scale,
                    top + (314.0f + 22.0f * (i % 3)) * scale, scale);
     }
-    cardDraw_writePositions(character, positions);
-    menuDraw_text(positions, left + OVERALL_X * scale, top + 97.0f * scale, 13.0f * scale, &outlinedText, MENU_TEXT_CENTER, 62.0f * scale);
+    cardDraw_writePositions(card, positions);
+    menuDraw_text(positions, left + OVERALL_X * scale, top + 97.0f * scale, 13.0f * scale,
+                  cardDraw_hasNewPositions(card) ? &cardBetterText : &outlinedText, MENU_TEXT_CENTER, 62.0f * scale);
     if (card->kind != CARD_NORMAL) {
         const char* style = cardDraw_getStyleName(card);
         f32 width = menuDraw_textWidth(style, 11.0f * scale, &positionText) + 18.0f * scale;
@@ -460,7 +554,7 @@ static void drawDetails(const Card* card, const CardPose* pose, const CardRating
     screenDraw_setAlpha(255);
 }
 
-static CARD_BASE getBase(const Card* card) {
+CARD_BASE cardDraw_getBase(const Card* card) {
     if (card->kind >= CARD_IN_FORM) {
         return (CARD_BASE)(CARD_BASE_IN_FORM + card->kind - CARD_IN_FORM);
     }
@@ -492,7 +586,7 @@ void cardDraw_card(const Card* card, int cardPlace, const CardPose* pose, int fr
         drawWhole(pose, CARD_HEIGHT, cardPictures_getBack());
         return;
     }
-    drawWhole(pose, CARD_HEIGHT, cardPictures_getBase(getBase(card)));
+    drawWhole(pose, CARD_HEIGHT, cardPictures_getBase(cardDraw_getBase(card)));
     drawPart(pose, CARD_HEIGHT, FIGURE_LEFT, FIGURE_TOP, FIGURE_RIGHT, FIGURE_BOTTOM, front);
     if (card->kind == CARD_FOIL) {
         drawFoil(pose, frame);
@@ -513,11 +607,34 @@ void cardDraw_card(const Card* card, int cardPlace, const CardPose* pose, int fr
         cardDraw_getStats(card, &stats);
         cardRatings_get(&stats, &ratings);
         screenDraw_setAlpha(isSmall ? 255 : details);
-        drawOverall(card, pose, ratings.overall);
+        drawOverall(card, pose, cardBox_rate(card, &stats));
         if (details > 0) {
             drawDetails(card, pose, &ratings, details);
         }
         screenDraw_setAlpha(255);
+    }
+}
+
+// PAINTINGS of tools/mods/cards/card_pictures.py
+static BOOL isScene(int number) {
+    static const u8 scenes[] = { 0, 1, 2, 11, 12, 14, 17, 40, 43 };
+    int i;
+
+    for (i = 0; i < ARRAY_COUNT(scenes); i++) {
+        if (scenes[i] == number) {
+            return TRUE;
+        }
+    }
+    return FALSE;
+}
+
+void cardDraw_silhouette(const Card* card, int cardPlace, const CardPose* pose) {
+    const SpriteTexObj* front = cardPictures_getCard(cardPlace);
+
+    if (front == NULL || isScene(card->number)) {
+        drawColored(pose, CARD_HEIGHT, 0.0f, 0.0f, CARD_WIDTH, CARD_HEIGHT, cardPictures_getBase(cardDraw_getBase(card)), SILHOUETTE_COLOR);
+    } else {
+        drawColored(pose, FIGURE_BOTTOM - FIGURE_TOP, FIGURE_LEFT, 0.0f, FIGURE_RIGHT, FIGURE_BOTTOM - FIGURE_TOP, front, SILHOUETTE_COLOR);
     }
 }
 

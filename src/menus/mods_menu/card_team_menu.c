@@ -1,5 +1,4 @@
 #include "menus/mods_menu/card_team_menu.h"
-#include "main/mods/card_stats.h"
 #include "main/mods/character_names.h"
 #include "main/mods/menu_frame.h"
 #include "main/mods/smart_batting_order.h"
@@ -9,9 +8,10 @@
 #include "main/system/input_types.h"
 #include "main/team_management/character_tables.h"
 #include "main/ui/spani_default.h"
-#include "menus/mods_menu/card_draw.h"
+#include "main/mods/card_draw.h"
+#include "main/mods/card_look.h"
 #include "menus/mods_menu/card_packs_menu.h"
-#include "menus/mods_menu/card_pictures.h"
+#include "main/mods/card_pictures.h"
 #include "menus/mods_menu/mods_menu.h"
 #include "string.h"
 
@@ -43,12 +43,6 @@ enum {
 #define CARD_SHAPE 0.715f // the width of a card for its height
 #define MATCHUP_HEIGHT 284.0f
 #define HELP_Y 397.0f
-
-// Next to a card that the player looks at
-#define NOTES_X 322.0f
-#define NOTES_WIDTH 300.0f
-#define NOTES_PITCH 24.0f
-#define CARD_FACTS 6
 
 static const MenuTextStyle titleText = { 0xFFFFFFFF, 0xFFD27AFF, FALSE, FALSE };
 static const MenuTextStyle positionText = { 0xFFE7A6FF, 0xD98A22FF, FALSE, FALSE };
@@ -97,10 +91,8 @@ typedef struct TeamSearch {
     s8 positions[TEAM_CARDS + 1][POSITION_SETS];
 } TeamSearch;
 
-static int rate(const Card* card, int position) {
-    int rating = mods_getPositionRatings(cardBox_getCharacter(card->number))[position];
-
-    return (int)RATING_SCALE * (position == FIELDING_POSITION_PITCHER ? PITCHER_WEIGHT * rating : rating);
+static int ratePosition(const u8* ratings, int position) {
+    return (int)RATING_SCALE * (position == FIELDING_POSITION_PITCHER ? PITCHER_WEIGHT * ratings[position] : ratings[position]);
 }
 
 // The strongest batting order
@@ -146,14 +138,16 @@ void cardTeamMenu_pickBest(CardTeam* cards) {
     for (i = 0; i < TEAM_CARDS; i++) {
         const Card* card = &cards->cards[i];
         StatTable stats;
+        u8 ratings[PLAYERS_PER_TEAM];
         int batting;
 
         memcpy(search.best[i + 1], search.best[i], sizeof(search.best[0]));
         memset(search.positions[i + 1], NO_CARD, sizeof(search.positions[0]));
         cardDraw_getStats(card, &stats);
+        cardDraw_ratePositions(card, ratings);
         batting = RATING_SCALE * BATTING_WEIGHT * statBars_rateBatting(&stats);
         for (position = 0; position < PLAYERS_PER_TEAM; position++) {
-            int value = batting + rate(card, position);
+            int value = batting + ratePosition(ratings, position);
 
             for (set = 0; set < POSITION_SETS; set++) {
                 int filled = set | 1 << position;
@@ -184,11 +178,13 @@ void cardTeamMenu_pickBest(CardTeam* cards) {
 // How much a card helps a team that has a place for it
 static int rateForTeam(const Card* card) {
     StatTable stats;
+    u8 ratings[PLAYERS_PER_TEAM];
     int best = 0;
     int i;
 
+    cardDraw_ratePositions(card, ratings);
     for (i = 0; i < PLAYERS_PER_TEAM; i++) {
-        int rating = rate(card, i);
+        int rating = ratePosition(ratings, i);
 
         if (rating > best) {
             best = rating;
@@ -198,36 +194,46 @@ static int rateForTeam(const Card* card) {
     return best + (int)(RATING_SCALE * BATTING_WEIGHT * statBars_rateBatting(&stats));
 }
 
+// Puts a card in its place among the best ones so far, unless there are enough better ones.
+static void addIfGood(CardTeam* cards, int* ratings, const Card* card, int rating) {
+    int at;
+
+    if (cards->count < TEAM_CARDS) {
+        cards->count++;
+    } else if (rating <= ratings[TEAM_CARDS - 1]) {
+        return;
+    }
+    for (at = cards->count - 1; at > 0 && ratings[at - 1] < rating; at--) {
+        ratings[at] = ratings[at - 1];
+        cards->cards[at] = cards->cards[at - 1];
+    }
+    ratings[at] = rating;
+    cards->cards[at] = *card;
+}
+
 void cardTeamMenu_pickBestOfClub(CardTeam* cards) {
     int ratings[TEAM_CARDS];
-    int count = 0;
+    int kind;
     int i;
 
-    for (i = 0; i < CARD_COUNT; i++) {
-        int kind = ultimateTeam_getBestKind(cards->profile, i);
-        Card card;
-        int rating;
-        int at;
+    cards->count = 0;
+    for (kind = 0; kind < CARD_KIND_COUNT; kind++) {
+        for (i = 0; i < CARD_COUNT; i++) {
+            int copies = ultimateTeam_getCopies(cards->profile, i, (CARD_KIND)kind);
+            Card card;
+            int rating;
 
-        if (kind == NO_CARD) {
-            continue;
+            if (copies == 0) {
+                continue;
+            }
+            card.number = i;
+            card.kind = kind;
+            rating = rateForTeam(&card);
+            for (; copies > 0; copies--) {
+                addIfGood(cards, ratings, &card, rating);
+            }
         }
-        card.number = i;
-        card.kind = kind;
-        rating = rateForTeam(&card);
-        if (count < TEAM_CARDS) {
-            count++;
-        } else if (rating <= ratings[TEAM_CARDS - 1]) {
-            continue;
-        }
-        for (at = count - 1; at > 0 && ratings[at - 1] < rating; at--) {
-            ratings[at] = ratings[at - 1];
-            cards->cards[at] = cards->cards[at - 1];
-        }
-        ratings[at] = rating;
-        cards->cards[at] = card;
     }
-    cards->count = count;
     cardTeamMenu_pickBest(cards);
 }
 
@@ -397,9 +403,8 @@ static void pickUp(void) {
 
 BOOL cardTeamMenu_update(u16 pressed, u16 repeated) {
     if (isLooking) {
-        if (pressed & (INPUT_BUTTON_A | INPUT_BUTTON_B | INPUT_BUTTON_Y)) {
+        if (cardLook_update(pressed, repeated)) {
             isLooking = FALSE;
-            playModsMenuSound(MENU_SFX_CANCEL);
         }
     } else if (pressed & INPUT_BUTTON_B) {
         if (held != NO_CARD) {
@@ -425,7 +430,7 @@ BOOL cardTeamMenu_update(u16 pressed, u16 repeated) {
         playModsMenuSound(MENU_SFX_CONFIRM);
     } else if (pressed & INPUT_BUTTON_Y) {
         isLooking = TRUE;
-        playModsMenuSound(MENU_SFX_OPEN);
+        cardLook_open();
     } else if (pressed & INPUT_BUTTON_A) {
         pickUp();
     } else if (repeated & (INPUT_BUTTON_UP | INPUT_BUTTON_DOWN | INPUT_BUTTON_LEFT | INPUT_BUTTON_RIGHT)) {
@@ -580,95 +585,12 @@ static void drawHelp(const char* note) {
         menuDraw_text("CHEM links two batters in a row with good chemistry.", 320.0f, HELP_Y, 10.0f, &helpText, MENU_TEXT_CENTER,
                       580.0f);
     } else {
-        int character = cardBox_getCharacter(team->cards[getShownCard()].number);
+        const Card* card = &team->cards[getShownCard()];
+        const char* name = characterNames[cardBox_getCharacter(card->number)];
 
-        cardDraw_writePositions(character, menuFrame_append(menuFrame_append(text, characterNames[character]), " plays best at "));
+        cardDraw_writePositions(card, menuFrame_append(menuFrame_append(text, name), " plays best at "));
         strcat(text, ". CHEM marks good chemistry.");
         menuDraw_text(text, 320.0f, HELP_Y, 10.0f, &helpText, MENU_TEXT_CENTER, 580.0f);
-    }
-}
-
-static void drawFact(const char* name, const char* value, f32 y) {
-    menuDraw_text(name, NOTES_X + 24.0f, y, 11.0f, &helpText, MENU_TEXT_LEFT, 0.0f);
-    menuDraw_text(value, NOTES_X + NOTES_WIDTH - 24.0f, y, 12.0f, &menuValueText, MENU_TEXT_RIGHT, 0.0f);
-}
-
-static void writeRate(int value, BOOL isAverage, char* text) {
-    if (value < 0) {
-        strcpy(text, "-");
-    } else if (isAverage) {
-        careerStats_writeAverage(value, text);
-    } else {
-        careerStats_writeHundredths(value, text);
-    }
-}
-
-// What this card has done in the profile's games
-static void drawCardStats(const Card* card, int profile, f32 y) {
-    static const CardStats nothing;
-    const CardStats* stats = cardStats_find(profile, card);
-    CareerStats career;
-    char text[16];
-
-    if (stats == NULL) {
-        stats = &nothing;
-    }
-    career.atBats = stats->atBats;
-    career.hits = stats->hits;
-    career.outsPitched = stats->outsPitched;
-    career.earnedRuns = stats->earnedRuns;
-    menuFrame_writeNumber(text, stats->games);
-    drawFact("Games", text, y);
-    writeRate(careerStats_getAverage(&career), TRUE, text);
-    drawFact("Batting average", text, y + NOTES_PITCH);
-    menuFrame_writeNumber(text, stats->homeRuns);
-    drawFact("Home runs", text, y + 2.0f * NOTES_PITCH);
-    menuFrame_writeNumber(text, stats->runsBattedIn);
-    drawFact("Runs batted in", text, y + 3.0f * NOTES_PITCH);
-    writeRate(careerStats_getEarnedRunAverage(&career), FALSE, text);
-    drawFact("Earned run average", text, y + 4.0f * NOTES_PITCH);
-    menuFrame_writeNumber(text, stats->strikeouts);
-    drawFact("Strikeouts pitched", text, y + 5.0f * NOTES_PITCH);
-}
-
-// Next to the card: what its kind adds, and its stats
-static void drawNotes(const Card* card, int profile) {
-    char lines[CARD_BOOST_LINES][CARD_BOOST_LENGTH];
-    int count = cardDraw_writeBoost(card, lines);
-    int rows = count + (count > 0) + (profile != PROFILE_NONE ? CARD_FACTS : 0);
-    f32 height = MENU_WINDOW_TOP + rows * NOTES_PITCH + MENU_WINDOW_BOTTOM;
-    f32 y = 218.0f - 0.5f * height;
-    char title[40];
-    int i;
-
-    menuDraw_window(NOTES_X, y, NOTES_WIDTH, height);
-    menuFrame_append(menuFrame_append(title, cardDraw_getKindName((CARD_KIND)card->kind)), " card");
-    menuDraw_text(title, NOTES_X + 22.0f, y + 15.0f, 11.0f, &titleText, MENU_TEXT_LEFT, 150.0f);
-    if (count > 0) {
-        menuDraw_text(cardDraw_getStyleName(card), NOTES_X + NOTES_WIDTH - 22.0f, y + 15.0f, 11.0f, &titleText, MENU_TEXT_RIGHT, 0.0f);
-    }
-    y += MENU_WINDOW_TOP + 0.5f * NOTES_PITCH;
-    for (i = 0; i < count; i++) {
-        menuDraw_text(lines[i], NOTES_X + 24.0f, y, 11.0f, &menuSelectedText, MENU_TEXT_LEFT, NOTES_WIDTH - 48.0f);
-        y += NOTES_PITCH;
-    }
-    if (profile != PROFILE_NONE) {
-        drawCardStats(card, profile, count > 0 ? y + NOTES_PITCH : y);
-    }
-}
-
-void cardTeamMenu_drawLook(const Card* card, int place, int profile, int frame) {
-    BOOL hasNotes = card->kind != CARD_NORMAL || profile != PROFILE_NONE;
-    f32 x = hasNotes ? 172.0f : 320.0f;
-    CardPose pose;
-
-    screenDraw_rect(0.0f, 0.0f, 640.0f, 448.0f, 0x02040CDC);
-    cardDraw_glow(x, 218.0f, 300.0f, COLOR_ALPHA(cardDraw_getRarityColor(cardBox_getRarity(card->number)), 110));
-    cardDraw_setPose(&pose, x, 218.0f, 380.0f);
-    cardDraw_card(card, place, &pose, frame, 255);
-    cardDraw_sheen(&pose, (frame % 170) / 45.0f, 150);
-    if (hasNotes) {
-        drawNotes(card, profile);
     }
 }
 
@@ -691,7 +613,7 @@ void cardTeamMenu_draw(int frame, const char* note) {
     }
     drawHelp(note);
     if (isLooking) {
-        cardTeamMenu_drawLook(&team->cards[getShownCard()], team->places[getShownCard()], isClub ? team->profile : PROFILE_NONE, frame);
+        cardLook_draw(&team->cards[getShownCard()], team->places[getShownCard()], isClub ? team->profile : PROFILE_NONE, frame);
     }
 }
 

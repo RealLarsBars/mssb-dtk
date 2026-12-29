@@ -87,6 +87,13 @@ typedef struct HugeAnimModelSource {
     /*0x8*/ void* texture;
 } HugeAnimModelSource; // size: 0xC
 
+// hugeAnimStruct.endOfGameLineup
+enum LINEUP_BANKS {
+    LINEUP_BANKS_FIELDING,
+    LINEUP_BANKS_END_OF_GAME, // from CHARACTER_ANIM_MENU_IDLE on, but only 0x6C and 0x6E are more than a still pose
+    LINEUP_BANKS_EVENT        // the same places, with the menu's idle, happy and win animations. Mod: for the stretch
+};
+
 #if VERSION >= VERSION_JP // one byte in front of it is not in the demos
 #define HUGE_ANIM_BANK_CHAR_INDEX (0x2D7F - 0x2D6A) // lineupBankCharId counted from slotOwner
 #else
@@ -166,7 +173,7 @@ typedef struct HugeAnimStruct {
             /*0x2D79*/ u8 currentSlot;
             /*0x2D7A*/ u8 runnerLoadIndex;    // the runner being loaded, 0 to NUM_BASES
             /*0x2D7B*/ u8 lineupLoadStep;     // 0 to 8 load that fielder's model, then the banks and hands
-            /*0x2D7C*/ u8 endOfGameLineup;    // load the end-of-game banks, not the fielding ones
+            /*0x2D7C*/ E(u8, LINEUP_BANKS) endOfGameLineup; // which banks to load
             /*0x2D7D*/ u8 modelInitDone;      // the model init task has finished
             /*0x2D7E*/ u8 _2D7E;
             /*0x2D7F*/ E(s8, CHAR_ID) lineupBankCharId[9]; // the character of each lineup bank

@@ -4,7 +4,7 @@
     python tools/mods/cards/card_pictures.py ART_DIR OUTPUT [--preview DIR]
 
 ART_DIR has one picture for every card, named as in CARDS. main/mods/card_box.c has the cards in the same order, and
-menus/mods_menu/card_pictures.c has the sizes of the pictures and their order in the file. The art belongs to Nintendo:
+main/mods/card_pictures.c has the sizes of the pictures and their order in the file. The art belongs to Nintendo:
 never commit it or the result.
 
 Needs numpy, scipy and Pillow.

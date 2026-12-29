@@ -4,6 +4,8 @@
 #include "main/frontend/mb_subfunc.h"
 #include "main/frontend/start_game.h"
 #include "main/mods/card_binder.h"
+#include "main/mods/card_draw.h"
+#include "main/mods/card_pictures.h"
 #include "main/mods/character_names.h"
 #include "main/mods/doubles.h"
 #include "main/mods/menu_frame.h"
@@ -27,15 +29,17 @@
 #include "menus/mods_menu/card_binder_menu.h"
 #include "menus/mods_menu/card_club_menu.h"
 #include "menus/mods_menu/card_draft_menu.h"
-#include "menus/mods_menu/card_draw.h"
-#include "menus/mods_menu/card_pictures.h"
+#include "menus/mods_menu/card_fanfare.h"
 #include "menus/mods_menu/card_team_menu.h"
 #include "menus/mods_menu/side_select.h"
 #include "menus/mods_menu/mods_menu.h"
 #include "menus/mods_menu/rematch_teams.h"
 #include "menus/system/menu_screen.h"
+#include "menus/system/menu_work_buffer.h"
 #include "menus/system/yd_step.h"
 #include "string.h"
+
+typedef char PicturesFitInTheBuffer[CARD_PICTURES_BYTES + 32 <= sizeof(menuWorkBuffer) ? 1 : -1];
 
 #define GLYPHS UI_TAG_GLYPH_SHEETS
 
@@ -61,12 +65,14 @@ typedef enum _CARD_PACKS_STEP {
     CARD_PACKS_STEP_LEAVE,
 } CARD_PACKS_STEP;
 
-// What the card on top of the pack does. A home run goes through all of them, and the others leave out the middle.
+// What the card on top of the pack does. Most cards only turn, show and move.
 typedef enum _TOP_CARD {
     TOP_CARD_WAIT,
     TOP_CARD_TURN,
     TOP_CARD_CHARGE, // something is about to happen
-    TOP_CARD_REVEAL, // it turns around
+    TOP_CARD_CLIMB,  // the light of the very rare kinds, see card_fanfare.h
+    TOP_CARD_WALKOUT, // of the best cards, also there
+    TOP_CARD_REVEAL,  // it turns around
     TOP_CARD_POSTER,
     TOP_CARD_SHOW,
     TOP_CARD_MOVE, // to its place in the row
@@ -101,7 +107,9 @@ typedef enum _SPARKS { SPARKS_EMBERS, SPARKS_CONFETTI, SPARKS_BALLS, SPARKS_COUN
 #define POSTER_FRAMES 165
 #define POSTER_SKIP_FRAMES 30
 #define LAND_FRAMES 70
-#define SPECIAL_SHOW_FRAMES 150
+#define FOIL_SHOW_FRAMES 90
+#define SPECIAL_SHOW_FRAMES 240
+#define SPECIAL_SKIP_FRAMES 30
 #define RESULT_CPU_FRAMES 200
 #define LEAVE_FRAMES 180 // to press B again
 
@@ -145,7 +153,7 @@ static u8 lastHome; // home_AwaySetting of the game before
 
 // The pack that is being opened
 static Card* pack;
-static u16 packDust[PACK_SIZE]; // what the cards that a profile had already turned into
+static u16 packDust[PACK_SIZE]; // what the cards that a profile has no room for turned into
 static u32 packSeed; // its sparks and turns are its own
 static u8 wrapperKinds[WRAPPERS_SHOWN];
 static int cursor; // on the wrappers, then on the cards of the result
@@ -339,9 +347,13 @@ static BOOL isHomeRun(int index) {
     return cardBox_getRarity(pack[index].number) >= CARD_HOME_RUN;
 }
 
+static BOOL isSpecial(int index) {
+    return pack[index].kind >= CARD_IN_FORM;
+}
+
 // What gets the long reveal
 static BOOL isBig(int index) {
-    return isHomeRun(index) || pack[index].kind >= CARD_IN_FORM;
+    return isHomeRun(index) || isSpecial(index) || cardFanfare_hasWalkout(&pack[index]);
 }
 
 static BOOL isPerfect(void) {
@@ -356,8 +368,10 @@ static BOOL isPerfect(void) {
 }
 
 static int getRevealFrames(void) {
-    return cardBox_getRarity(pack[topIndex].number) == CARD_GRAND_SLAM || pack[topIndex].kind >= CARD_IN_FORM ? SLAM_REVEAL_FRAMES
-                                                                                                              : REVEAL_FRAMES;
+    if (isSpecial(topIndex)) {
+        return cardFanfare_getTurnFrames((CARD_KIND)pack[topIndex].kind);
+    }
+    return cardBox_getRarity(pack[topIndex].number) == CARD_GRAND_SLAM ? SLAM_REVEAL_FRAMES : REVEAL_FRAMES;
 }
 
 // The binder needs the places of the player's cards, which are free before the first pack.
@@ -517,6 +531,35 @@ static const u8 chargeFrames[CHARGE_COUNT] = { 162, 176, 146, 170 };
 #define PITCH_START 46
 #define PITCH_HIT 74
 
+static void startReveal(void) {
+    setTop(TOP_CARD_REVEAL);
+    rumble(24);
+    playModsMenuSound(MENU_SFX_MINIGAME_START);
+}
+
+static void startWalkout(void) {
+    if (cardFanfare_hasWalkout(&pack[topIndex])) {
+        setTop(TOP_CARD_WALKOUT);
+    } else {
+        startReveal();
+    }
+}
+
+static void updateFanfare(BOOL isSkipped) {
+    const Card* card = &pack[topIndex];
+    BOOL isClimb = top == TOP_CARD_CLIMB;
+    int frames = isClimb ? cardFanfare_updateClimb(card, topTimer) : cardFanfare_updateWalkout(card, topTimer);
+
+    if (frames > 0) {
+        rumble(frames);
+    }
+    if (isSkipped || (!isClimb && topTimer >= cardFanfare_getWalkoutFrames())) {
+        startReveal();
+    } else if (isClimb && topTimer >= cardFanfare_getClimbFrames((CARD_KIND)card->kind)) {
+        startWalkout();
+    }
+}
+
 static void updateCharge(void) {
     int i;
 
@@ -549,9 +592,11 @@ static void updateCharge(void) {
         break;
     }
     if (topTimer >= chargeFrames[charge] && (!isHomeRun(topIndex) || cardPictures_getPoster() != NULL)) {
-        setTop(TOP_CARD_REVEAL);
-        rumble(24);
-        playModsMenuSound(MENU_SFX_MINIGAME_START);
+        if (isSpecial(topIndex)) {
+            setTop(TOP_CARD_CLIMB);
+        } else {
+            startWalkout();
+        }
     }
 }
 
@@ -561,6 +606,19 @@ static void addToBinder(void) {
     for (i = 0; i < PACK_SIZE; i++) {
         cardBinder_add(cardTeams[current].profile, &pack[i]);
     }
+}
+
+static int getShowFrames(void) {
+    if (isSpecial(topIndex)) {
+        return SPECIAL_SHOW_FRAMES;
+    }
+    if (isHomeRun(topIndex)) {
+        return LAND_FRAMES;
+    }
+    if (pack[topIndex].kind == CARD_FOIL) {
+        return FOIL_SHOW_FRAMES;
+    }
+    return isFast ? FAST_SHOW_FRAMES : SHOW_FRAMES;
 }
 
 static void updateCards(u16 pressed) {
@@ -595,12 +653,19 @@ static void updateCards(u16 pressed) {
     case TOP_CARD_CHARGE:
         updateCharge();
         break;
+    case TOP_CARD_CLIMB:
+    case TOP_CARD_WALKOUT:
+        updateFanfare((pressed & INPUT_BUTTON_START) != 0);
+        break;
     case TOP_CARD_REVEAL:
         if (topTimer % 10 == 0) {
             rumble(4);
         }
         if (topTimer >= getRevealFrames()) {
             rumble(30);
+            if (isSpecial(topIndex)) {
+                playModsMenuSound(MENU_SFX_MINIGAME_END);
+            }
             setTop(isHomeRun(topIndex) ? TOP_CARD_POSTER : TOP_CARD_SHOW);
         }
         break;
@@ -613,8 +678,8 @@ static void updateCards(u16 pressed) {
         }
         break;
     case TOP_CARD_SHOW:
-        showFrames = pack[topIndex].kind >= CARD_IN_FORM ? SPECIAL_SHOW_FRAMES : isHomeRun(topIndex) ? LAND_FRAMES : isFast ? FAST_SHOW_FRAMES : SHOW_FRAMES;
-        if (topTimer >= showFrames || (isNext && topTimer >= 6)) {
+        showFrames = getShowFrames();
+        if (topTimer >= showFrames || (isNext && topTimer >= (isSpecial(topIndex) ? SPECIAL_SKIP_FRAMES : 6))) {
             setTop(TOP_CARD_MOVE);
         }
         break;
@@ -841,7 +906,7 @@ static int findCaptain(const CardTeam* team, int taken) {
     return SAVED_TEAM_WITHOUT + captain;
 }
 
-#define KIND_BITS 3 // for a number below CARD_BOOSTS
+#define KIND_BITS 3
 
 static void makeTeam(const CardTeam* team, int takenCaptain, SavedTeam* made, u32* kinds) {
     int place;
@@ -858,8 +923,8 @@ static void makeTeam(const CardTeam* team, int takenCaptain, SavedTeam* made, u3
         cardDraw_getStats(card, &stats);
         player->character = stats.CharID;
         player->position = cardTeamMenu_getPosition(team, team->order[place]);
-        player->hands = stats.BattingStance + stats.FieldingArm * 2;
-        *kinds |= (u32)cardBox_getBoost(card) << KIND_BITS * player->position;
+        player->hands = stats.BattingStance + stats.FieldingArm * 2 + SAVED_PLAYER_CARD * (card->number - cardBox_getFirst(stats.CharID));
+        *kinds |= (u32)card->kind << KIND_BITS * player->position;
     }
 }
 
@@ -883,13 +948,25 @@ void cardPacks_makeCpuTeam(int number, SavedTeam* team, u32* kinds) {
     makeTeam(&cards, CHAR_ID_NONE, team, kinds);
 }
 
-void cardPacks_addBonuses(int matchTeam, u32 kinds) {
+void cardPacks_addBonuses(int matchTeam, const SavedTeam* team, u32 kinds) {
     int i;
+    int k;
 
     for (i = 0; i < PLAYERS_PER_TEAM; i++) {
-        int boost = kinds >> KIND_BITS * lineUpInfoStruct[matchTeam][i].fieldingPosition & (CARD_BOOSTS - 1);
+        for (k = 0; k < PLAYERS_PER_TEAM; k++) {
+            const SavedPlayer* player = &team->players[k];
+            Card card;
 
-        cardBox_addBoost(&inMemRoster[matchTeam][i].stats, boost);
+            if (player->position != lineUpInfoStruct[matchTeam][i].fieldingPosition) {
+                continue;
+            }
+            card.number = cardBox_getFirst(player->character) + player->hands / SAVED_PLAYER_CARD;
+            card.kind = kinds >> KIND_BITS * player->position & ((1 << KIND_BITS) - 1);
+            if (card.kind < CARD_KIND_COUNT) {
+                cardBox_addBoost(&inMemRoster[matchTeam][i].stats, &card);
+                cardBox_setPlayer(matchTeam, i, &card);
+            }
+        }
     }
 }
 
@@ -905,7 +982,7 @@ static void prepareMatch(void) {
     makeTeam(&cardTeams[1], SAVED_TEAM_CAPTAIN(&teams[0]), &teams[1], &kinds[1]);
     matchTeams_use(&teams[0], &teams[1]);
     for (team = 0; team < TEAMS_PER_GAME; team++) {
-        cardPacks_addBonuses(team, kinds[team]);
+        cardPacks_addBonuses(team, &teams[team], kinds[team]);
     }
     if (isUltimate) {
         ultimateTeam_startGame();
@@ -1325,10 +1402,11 @@ static void drawDeck(int first, f32 y) {
 static void drawTopCard(void) {
     const Card* card = &pack[topIndex];
     CARD_RARITY rarity = cardBox_getRarity(card->number);
-    BOOL isSpecial = card->kind >= CARD_IN_FORM;
+    CARD_KIND kind = (CARD_KIND)card->kind;
     BOOL isHero = isBig(topIndex);
-    u32 color = (isSpecial ? cardDraw_getKindColor((CARD_KIND)card->kind) : cardDraw_getRarityColor(rarity)) & 0xFFFFFF00;
-    BOOL isKnown = top != TOP_CARD_WAIT && top != TOP_CARD_CHARGE;
+    // The light of its kind, which nobody sees before the climb
+    BOOL hasFanfare = (isSpecial(topIndex) && top >= TOP_CARD_REVEAL) || (kind == CARD_FOIL && top == TOP_CARD_SHOW);
+    int since = top == TOP_CARD_REVEAL ? -1 : top == TOP_CARD_MOVE ? SPECIAL_SHOW_FRAMES + topTimer : topTimer;
     f32 out = top == TOP_CARD_MOVE ? ease((f32)topTimer / MOVE_FRAMES) : 0.0f;
     f32 dim = 0.0f;
     f32 light = 0.0f;
@@ -1354,14 +1432,24 @@ static void drawTopCard(void) {
     case TOP_CARD_CHARGE:
         light = poseCharge(&pose);
         break;
+    case TOP_CARD_CLIMB:
+        cardFanfare_drawClimb(card, getPackPlace(topIndex), &pose, topTimer, frame);
+        return;
+    case TOP_CARD_WALKOUT:
+        cardFanfare_drawWalkout(card, getPackPlace(topIndex), topTimer, frame);
+        return;
     case TOP_CARD_REVEAL:
-        pose.turn = PI * (1.0f - ease((f32)topTimer / getRevealFrames()));
-        pose.height *= 1.0f + 0.25f * topTimer / getRevealFrames();
+        if (isSpecial(topIndex)) {
+            cardFanfare_poseTurn(kind, topTimer, &pose);
+        } else {
+            pose.turn = PI * (1.0f - ease((f32)topTimer / getRevealFrames()));
+            pose.height *= 1.0f + 0.25f * topTimer / getRevealFrames();
+        }
         light = 1.2f;
         break;
     case TOP_CARD_SHOW:
         details = 255.0f * clamp(topTimer / 8.0f);
-        light = isHero ? 0.8f : rarity == CARD_TRIPLE || card->kind != CARD_NORMAL ? 0.6f * (1.0f - clamp(topTimer / 40.0f)) : 0.0f;
+        light = isHero ? 0.8f : rarity == CARD_TRIPLE || kind == CARD_FOIL ? 0.6f * (1.0f - clamp(topTimer / 40.0f)) : 0.0f;
         break;
     case TOP_CARD_MOVE:
         details = 255.0f * clamp(1.0f - topTimer / 5.0f);
@@ -1374,12 +1462,15 @@ static void drawTopCard(void) {
     pose.x = blend(pose.x, getRowX(topIndex), out);
     pose.y = blend(pose.y, ROW_Y, out);
     pose.height = blend(pose.height, ROW_HEIGHT, out);
-    // Before a home run turns around, its light doesn't tell whether it is Bowser.
-    if (light > 0.0f) {
+    if (hasFanfare) {
+        cardFanfare_drawBehind(kind, &pose, since, frame, clamp(light));
+    } else if (light > 0.0f) {
+        // Before a home run turns around, its light doesn't tell whether it is Bowser.
         if (isHero) {
-            cardDraw_rays(pose.x, pose.y, 520.0f, (scatter(2) < 0.5f ? -0.006f : 0.006f) * frame, COLOR_ALPHA(isSpecial && isKnown ? color : 0xFFCF6000, (int)(130.0f * clamp(light))));
+            cardDraw_rays(pose.x, pose.y, 520.0f, (scatter(2) < 0.5f ? -0.006f : 0.006f) * frame, COLOR_ALPHA(0xFFCF6000, (int)(130.0f * clamp(light))));
         }
-        cardDraw_glow(pose.x, pose.y, 150.0f + 130.0f * light, COLOR_ALPHA(isHero && !(isSpecial && isKnown) ? 0xFFB03000 : color, (int)(200.0f * clamp(light))));
+        cardDraw_glow(pose.x, pose.y, 150.0f + 130.0f * light,
+                      COLOR_ALPHA(isHero ? 0xFFB03000 : cardDraw_getRarityColor(rarity), (int)(200.0f * clamp(light))));
     }
     if (top == TOP_CARD_CHARGE && charge == CHARGE_BASES) {
         drawBasesLap();
@@ -1388,12 +1479,16 @@ static void drawTopCard(void) {
     if (top == TOP_CARD_SHOW && (rarity >= CARD_TRIPLE || card->kind != CARD_NORMAL)) {
         cardDraw_sheen(&pose, (topTimer - 6) / 26.0f, 190);
     }
-    if (top == TOP_CARD_SHOW && isSpecial) {
+    if (hasFanfare) {
+        cardFanfare_drawInFront(kind, &pose, since, frame, clamp(light));
+    }
+    if (top == TOP_CARD_SHOW && isSpecial(topIndex)) {
         char text[CARD_BONUS_LENGTH];
 
-        menuDraw_text(cardDraw_getKindName((CARD_KIND)card->kind), 320.0f, 358.0f, 36.0f * blend(2.6f, 1.0f, easeOut(topTimer / 10.0f)),
-                      &goldText, MENU_TEXT_CENTER, 0.0f);
-        menuDraw_text(writeBonus(card, text), 320.0f, 394.0f, 11.0f, &menuSelectedText, MENU_TEXT_CENTER, 600.0f);
+        cardFanfare_drawName(kind, 358.0f, topTimer);
+        screenDraw_setAlpha((int)(255.0f * clamp((topTimer - 14) / 10.0f)));
+        menuDraw_text(writeBonus(card, text), 320.0f, 398.0f, 11.0f, &menuValueText, MENU_TEXT_CENTER, 600.0f);
+        screenDraw_setAlpha(255);
     }
     if (top == TOP_CARD_CHARGE && charge == CHARGE_PITCH) {
         drawPitch();
@@ -1452,6 +1547,8 @@ static void drawResult(void) {
 
     menuDraw_text(cardDraw_getRarityName(rarity), 126.0f, 130.0f, 17.0f, rarity >= CARD_HOME_RUN ? &goldText : &menuValueText, MENU_TEXT_CENTER, 200.0f);
     menuDraw_text(writeCopies(card->number, text), 126.0f, 158.0f, 9.5f, &menuValueText, MENU_TEXT_CENTER, 200.0f);
+    cardDraw_writeOdds(card, text);
+    menuDraw_text(text, 126.0f, 178.0f, 9.5f, &menuValueText, MENU_TEXT_CENTER, 200.0f);
     count = cardDraw_writeBoost(card, lines);
     if (count > 0) {
         menuDraw_text(cardDraw_getStyleName(card), 514.0f, 172.0f, 14.0f, &goldText, MENU_TEXT_CENTER, 200.0f);
@@ -1463,9 +1560,15 @@ static void drawResult(void) {
         menuDraw_text(getLeaveNote(), 320.0f, 291.0f, 10.0f, &menuSelectedText, MENU_TEXT_CENTER, 560.0f);
     }
     if (isUltimate && packDust[cursor] != 0) {
-        menuFrame_append(menuFrame_writeNumber(menuFrame_append(text, "You had this one. "), packDust[cursor]), " dust");
+        menuFrame_append(menuFrame_writeNumber(menuFrame_append(text, "You have enough. "), packDust[cursor]), " dust");
     } else if (isUltimate) {
-        strcpy(text, "A new card for you");
+        int copies = ultimateTeam_getCopies(cardTeams[current].profile, card->number, (CARD_KIND)card->kind);
+
+        if (copies > 1) {
+            menuFrame_append(menuFrame_writeNumber(menuFrame_append(text, "You have "), copies), " of this card now");
+        } else {
+            strcpy(text, "A new card for you");
+        }
     } else if (packNumber + 1 == teamCount * PACKS_PER_TEAM) {
         strcpy(text, "All packs are open.");
     } else {
@@ -1642,7 +1745,8 @@ void cardPacksScreen(void) {
     case CARD_PACKS_STEP_OPEN:
         isClosing = isStartingGame = FALSE;
         menuRandomSeed += OSGetTick();
-        cardPictures_open();
+        memset(&menuWorkBuffer, 0, sizeof(menuWorkBuffer));
+        cardPictures_open((void*)ALIGN_NEXT((u32)&menuWorkBuffer, 32));
         isUltimate = isReward || (isNextGame ? cardBox_isUltimate() : tournamentPlayers == 0 && sideSelect_isUltimateTeam());
         if (isReward) {
             startReward(0);
@@ -1672,6 +1776,7 @@ void cardPacksScreen(void) {
             if (!cardPictures_close()) {
                 break;
             }
+            memset(&menuWorkBuffer, 0, sizeof(menuWorkBuffer));
             if (isStartingGame) {
                 prepareMatch();
             }

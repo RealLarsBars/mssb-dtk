@@ -10,4 +10,10 @@ BOOL startingLineups_isUsed(void);
 void startingLineups_show(void);
 BOOL startingLineups_updateTour(void);
 
+// The batting order of a side (0 is the visitors) in its window, with everybody's position. `chosen` is the place in the
+// order that is lit up, or 0.
+#define LINEUP_LEFT_X 14.0f
+#define LINEUP_RIGHT_X 326.0f
+void startingLineups_drawSide(int side, f32 x, f32 y, int chosen);
+
 #endif // !__GAME_MODS_STARTING_LINEUPS_H_

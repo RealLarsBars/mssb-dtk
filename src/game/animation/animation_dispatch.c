@@ -1,4 +1,5 @@
 #include "game/math/saturating_increment.h"
+#include "game/mods/stretch.h"
 #include "game/animation/animation_dispatch.h"
 #include "game/animation/character_anims.h"
 #include "game/animation/animation_init.h"
@@ -491,6 +492,9 @@ void matchAnimations(void) {
         g_FielderAnimSlots[i].targetValid = 0;
     }
 
+    if (stretch_animate()) {
+        return;
+    }
     status = g_GameLogic.gameStatus;
     if (status == GAME_STATUS_PAUSED || (u8)(status - GAME_STATUS_INNING_TRANSITION) <= 2 ||
         g_GameLogic.secondaryGameMode == SECONDARY_GAME_MODE_PRACTICE_MENU ||

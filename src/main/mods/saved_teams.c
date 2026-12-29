@@ -210,7 +210,7 @@ BOOL savedTeams_arrange(int team) {
         lineUpInfoStruct[team][place].fieldingPosition = positions[order[place]];
         if (isFromSaved[place]) {
             stats->BattingStance = saved->players[place].hands % 2;
-            stats->FieldingArm = saved->players[place].hands / 2;
+            stats->FieldingArm = saved->players[place].hands / 2 % 2;
         }
     }
     buildHighChemTeammates(team);

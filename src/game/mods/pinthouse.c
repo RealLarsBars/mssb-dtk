@@ -663,7 +663,8 @@ static void writeCount(char* text, int count) {
 static void readCareer(int team, int character) {
     int profile = PROFILE_NONE;
 
-    if (mods_isMatch() && !g_GameLogic.teamIsCPU[team]) {
+    // Games against the computer don't count for a profile, so its average stays out of them.
+    if (mods_isMatch() && !g_GameLogic.teamIsCPU[0] && !g_GameLogic.teamIsCPU[1]) {
         profile = profiles_getShownForTeam(g_GameLogic.teamPort[team]);
     }
     careerAtBats = 0;

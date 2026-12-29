@@ -43,6 +43,7 @@
 #include "main/mods/mod_settings.h"
 #include "main/mods/resume_game.h"
 #include "main/mods/tournament.h"
+#include "menus/mods_menu/auto_share.h"
 #include "menus/mods_menu/side_select.h"
 #include "menus/mods_menu/tournament_menu.h"
 #include "menus/mods_menu/card_packs_menu.h"
@@ -686,6 +687,9 @@ void mainMenu_update(void) {
         break;
 
     case MAIN_MENU_INPUT:
+        if (autoShare_update()) {
+            break;
+        }
         handleInput();
         break;
 

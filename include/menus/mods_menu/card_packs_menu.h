@@ -24,6 +24,6 @@ BOOL cardPacksScreen_hasTournamentTeams(void); // TRUE once if they finished
 // Teams of cards, in batting order. `kinds` has three bits with the CARD_KIND for each FIELDING_POSITION.
 void cardPacks_getTeam(int player, SavedTeam* team, u32* kinds);
 void cardPacks_makeCpuTeam(int number, SavedTeam* team, u32* kinds); // the best nine of three packs, as "CPU 3"
-void cardPacks_addBonuses(int matchTeam, u32 kinds);                 // after matchTeams_use
+void cardPacks_addBonuses(int matchTeam, const SavedTeam* team, u32 kinds); // after matchTeams_use
 
 #endif // !__MENUS_MODS_MENU_CARD_PACKS_MENU_H_

@@ -23,6 +23,8 @@
 #define SAVE_SHARING_ROOM 0x0100
 #define SAVE_SEASON_OFFSET 0x2C00 // season.c
 #define SAVE_SEASON_ROOM 0x0500
+#define SAVE_COPIES_OFFSET 0x3100 // ultimate_team.c
+#define SAVE_COPIES_ROOM 0x0300
 #define SAVE_PROFILES_OFFSET 0x3400 // profiles.c
 #define SAVE_PROFILES_ROOM 0x7780
 #define SAVE_CARD_STATS_OFFSET 0xAB80 // card_stats.c

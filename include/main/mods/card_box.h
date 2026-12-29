@@ -24,7 +24,7 @@ typedef enum _CARD_RARITY {
 // What a card adds to its player's stats. The better kinds are very rare.
 typedef enum _CARD_KIND { CARD_NORMAL, CARD_FOIL, CARD_IN_FORM, CARD_ALL_STAR, CARD_LEGEND, CARD_KIND_COUNT } CARD_KIND;
 
-// What the characters are good at. The better kinds of a card build on the two strengths of its character.
+// What the characters are good at. The better kinds of a card build on two of these.
 typedef enum _CARD_STRENGTH {
     STRENGTH_POWER,
     STRENGTH_CONTACT,
@@ -36,8 +36,7 @@ typedef enum _CARD_STRENGTH {
 
 typedef struct CardBoost {
     u8 strengths[2]; // CARD_STRENGTH
-    u8 amounts[2];   // for each of them
-    u8 others;       // for everything else
+    u8 amounts[CARD_STRENGTH_COUNT]; // how much each one goes up
     u32 plays[2];    // FIELDING_ABILITIES that the player learns, or 0
 } CardBoost;
 
@@ -54,6 +53,7 @@ typedef struct Card {
 
 BOOL cardSet_has(const u8* set, int number, CARD_KIND kind); // a set has a bit for each of ALL_CARDS
 void cardSet_add(u8* set, int number, CARD_KIND kind);
+void cardSet_remove(u8* set, int number, CARD_KIND kind);
 int cardSet_count(const u8* set, CARD_KIND kind);
 
 // A team in a game with card packs. It stays until the end of a series, for the next game's lineup.
@@ -63,7 +63,7 @@ typedef struct CardTeam {
     u8 count;   // of its cards
     s8 profile; // or PROFILE_NONE
     Card cards[TEAM_CARDS];
-    u8 places[TEAM_CARDS];     // where menus/mods_menu/card_pictures.h has them
+    u8 places[TEAM_CARDS];     // where main/mods/card_pictures.h has them
     s8 spots[TEAM_CARDS];      // the card at each FIELDING_POSITION, then those on the bench. NO_CARD until they are picked
     s8 order[PLAYERS_PER_TEAM]; // the cards of the nine as they bat
     u8 isOrdered;               // the player changed the batting order, so it stays
@@ -76,6 +76,7 @@ extern CardTeam cardTeams[TEAMS_PER_GAME];
 
 int cardBox_getCharacter(int number); // CHAR_ID
 CARD_RARITY cardBox_getRarity(int number);
+int cardBox_getFirst(int character); // the number of its first card. The others follow
 int cardBox_getCopies(int number); // how many cards the box has of the same character
 
 void cardBox_fill(void); // puts all cards back in the box
@@ -85,17 +86,25 @@ BOOL cardBox_hasTeam(void); // whether it has enough cards for all packs of a te
 // players pressed their buttons, as the menus' random numbers start out much the same each time.
 void cardBox_openPack(Card* cards);
 
-// What the kind of a card does to its character, as a number below CARD_BOOSTS. 0: nothing
-#define CARD_BOOSTS 8
-int cardBox_getBoost(const Card* card);
-void cardBox_readBoost(const StatTable* stats, int boost, CardBoost* read); // for a character's own stats
-void cardBox_addBoost(StatTable* stats, int boost);
+// One in how many packs has this very card in this kind, out of a full box. Large numbers are rounded.
+int cardBox_getOdds(const Card* card);
+
+// What the kind of a card does to the own stats of its character. The cards of a character each have their own way.
+void cardBox_readBoost(const StatTable* stats, const Card* card, CardBoost* read);
+void cardBox_addBoost(StatTable* stats, const Card* card);
+
+// The overall rating of a card, from its stats with the boost in them. The eight stars of the game have fixed ones.
+int cardBox_rate(const Card* card, const StatTable* stats);
 
 // From the start of a match until the players are back in the menus. Copies of a character are allowed for that long.
 void cardBox_startGame(void);
 void cardBox_startUltimateGame(void); // with the cards that the profiles have for good
 void cardBox_stopGame(void);
 BOOL cardBox_isPlaying(void);
+
+// The card of a player of the match, by the place in inMemRoster. NULL if the match has no cards.
+void cardBox_setPlayer(int team, int player, const Card* card);
+const Card* cardBox_getPlayer(int team, int player);
 BOOL cardBox_isUltimate(void);
 
 #endif // !__MODS_CARD_BOX_H_

@@ -8,8 +8,9 @@
 #include "main/system/input_types.h"
 #include "main/team_management/orderchange.h"
 #include "main/ui/spani_default.h"
-#include "menus/mods_menu/card_draw.h"
-#include "menus/mods_menu/card_pictures.h"
+#include "main/mods/card_draw.h"
+#include "main/mods/card_look.h"
+#include "main/mods/card_pictures.h"
 #include "menus/mods_menu/card_team_menu.h"
 #include "menus/mods_menu/mods_menu.h"
 #include "string.h"
@@ -101,12 +102,13 @@ static int findFree(int from, int step) {
 }
 
 static f32 rateCard(const TableCard* card) {
-    const u8* ratings = mods_getPositionRatings(cardBox_getCharacter(card->card.number));
+    u8 ratings[PLAYERS_PER_TEAM];
     StatTable stats;
     int best = 0;
     int i;
 
     cardDraw_getStats(&card->card, &stats);
+    cardDraw_ratePositions(&card->card, ratings);
     for (i = 0; i < PLAYERS_PER_TEAM; i++) {
         if (ratings[i] > best) {
             best = ratings[i];
@@ -156,9 +158,8 @@ BOOL cardDraftMenu_update(u16 pressed, u16 repeated) {
         return timer > CPU_FRAMES;
     }
     if (isLooking) {
-        if (pressed & (INPUT_BUTTON_A | INPUT_BUTTON_B | INPUT_BUTTON_Y)) {
+        if (cardLook_update(pressed, repeated)) {
             isLooking = FALSE;
-            playModsMenuSound(MENU_SFX_CANCEL);
         }
     } else if (!cardTeams[cardDraftMenu_getTeam()].isHuman) {
         if (timer >= CPU_FRAMES) {
@@ -167,7 +168,7 @@ BOOL cardDraftMenu_update(u16 pressed, u16 repeated) {
         }
     } else if (pressed & INPUT_BUTTON_Y) {
         isLooking = TRUE;
-        playModsMenuSound(MENU_SFX_OPEN);
+        cardLook_open();
     } else if (pressed & INPUT_BUTTON_A) {
         if (table[cursor].owner != NO_CARD) {
             playModsMenuSound(MENU_SFX_DENIED);
@@ -229,7 +230,7 @@ static void drawHelp(const char* note) {
         cardDraw_writeBonus(card, menuFrame_append(end, " - "));
     }
     menuDraw_text(text, 320.0f, 350.0f, 13.0f, &menuValueText, MENU_TEXT_CENTER, 580.0f);
-    cardDraw_writePositions(character, menuFrame_append(text, "Plays best at "));
+    cardDraw_writePositions(card, menuFrame_append(text, "Plays best at "));
     end = text + strlen(text);
     if (friends > 0) {
         end = menuFrame_writeNumber(menuFrame_append(end, ". Good chemistry with "), friends);
@@ -257,6 +258,6 @@ void cardDraftMenu_draw(int frame, const char* note) {
     }
     menuFrame_drawFooter(footer, ARRAY_COUNT(footer));
     if (isLooking) {
-        cardTeamMenu_drawLook(&table[cursor].card, table[cursor].place, PROFILE_NONE, frame);
+        cardLook_draw(&table[cursor].card, table[cursor].place, PROFILE_NONE, frame);
     }
 }

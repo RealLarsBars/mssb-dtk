@@ -1,3 +1,4 @@
+#include "game/mods/match_cards.h"
 #include "game/mods/starting_lineups.h"
 #include "game/match_setup/match_scene.h"
 #include "game/match_setup/match_loading.h"
@@ -99,6 +100,7 @@ void animatePauseMenu(void) {
                 insertSceneTask(pauseSubPanel_init, 2);
             }
             insertSceneTask(pauseOptionList_init, 2);
+            matchCards_startPause();
         }
     }
     screen = pc->screen;

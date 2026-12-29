@@ -34,6 +34,23 @@ typedef struct ClubsBlock {
 
 SAVE_CHECK_ROOM(ClubsBlock, SAVE_CLUBS_ROOM);
 
+// How many copies there are of each card is a binary number. Its lowest digits are in Club.cards, the others here.
+typedef struct ClubCopies {
+    u8 twos[CARD_SET_BYTES];
+    u8 fours[CARD_SET_BYTES];
+} ClubCopies;
+
+typedef struct CopiesBlock {
+    u32 magic;
+    u16 crc; // of the copies
+    u16 spare;
+    ClubCopies copies[PROFILE_COUNT];
+} CopiesBlock;
+
+#define COPIES_MAGIC 'CPYS'
+
+SAVE_CHECK_ROOM(CopiesBlock, SAVE_COPIES_ROOM);
+
 // The first version kept only the best kind of a card.
 #define OLD_CLUBS_MAGIC 'CLUB'
 
@@ -55,30 +72,50 @@ typedef struct OldClubsBlock {
 } OldClubsBlock;
 
 static Club clubs[PROFILE_COUNT];
+static ClubCopies copies[PROFILE_COUNT];
 static BOOL hasReward;
 static Card players[TEAMS_PER_GAME][PLAYERS_PER_TEAM]; // of the match, by their place in the roster
 
 // ---- Cards ----
 
 BOOL ultimateTeam_has(int profile, int number, CARD_KIND kind) {
-    return cardSet_has(clubs[profile].cards, number, kind);
+    return ultimateTeam_getCopies(profile, number, kind) != 0;
 }
 
-int ultimateTeam_getBestKind(int profile, int number) {
-    int kind;
+int ultimateTeam_getCopies(int profile, int number, CARD_KIND kind) {
+    return cardSet_has(clubs[profile].cards, number, kind) + 2 * cardSet_has(copies[profile].twos, number, kind) +
+           4 * cardSet_has(copies[profile].fours, number, kind);
+}
 
-    for (kind = CARD_KIND_COUNT - 1; kind >= 0 && !ultimateTeam_has(profile, number, (CARD_KIND)kind); kind--) {
+static void setCopies(int profile, int number, CARD_KIND kind, int count) {
+    u8* digits[3];
+    int i;
+
+    digits[0] = clubs[profile].cards;
+    digits[1] = copies[profile].twos;
+    digits[2] = copies[profile].fours;
+    for (i = 0; i < ARRAY_COUNT(digits); i++) {
+        if (count >> i & 1) {
+            cardSet_add(digits[i], number, kind);
+        } else {
+            cardSet_remove(digits[i], number, kind);
+        }
     }
-    return kind; // NO_CARD is the one before the first
-}
-
-static void addCard(int profile, int number, CARD_KIND kind) {
-    cardSet_add(clubs[profile].cards, number, kind);
     profiles_noteChange();
 }
 
+static void addCard(int profile, int number, CARD_KIND kind) {
+    setCopies(profile, number, kind, ultimateTeam_getCopies(profile, number, kind) + 1);
+}
+
 int ultimateTeam_count(int profile, CARD_KIND kind) {
-    return cardSet_count(clubs[profile].cards, kind);
+    int count = 0;
+    int i;
+
+    for (i = 0; i < CARD_COUNT; i++) {
+        count += ultimateTeam_has(profile, i, kind);
+    }
+    return count;
 }
 
 int ultimateTeam_countAll(int profile) {
@@ -93,17 +130,20 @@ int ultimateTeam_countAll(int profile) {
 
 int ultimateTeam_countForTeam(int profile) {
     int count = 0;
+    int kind;
     int i;
 
-    for (i = 0; i < CARD_COUNT; i++) {
-        count += ultimateTeam_getBestKind(profile, i) != NO_CARD;
+    for (kind = 0; kind < CARD_KIND_COUNT; kind++) {
+        for (i = 0; i < CARD_COUNT; i++) {
+            count += ultimateTeam_getCopies(profile, i, (CARD_KIND)kind);
+        }
     }
     return count;
 }
 
 // ---- Dust and packs ----
 
-static int getDustOf(int number, int kind) {
+int ultimateTeam_getCardDust(int number, CARD_KIND kind) {
     static const u8 rarityDust[] = { 10, 15, 20, 40, 100 }; // from CARD_SINGLE on
     static const u8 kindTimes[CARD_KIND_COUNT] = { 1, 2, 5, 10, 25 };
 
@@ -112,6 +152,18 @@ static int getDustOf(int number, int kind) {
 
 int ultimateTeam_getDust(int profile) {
     return clubs[profile].dust;
+}
+
+static void addDust(int profile, int amount) {
+    int total = clubs[profile].dust + amount;
+
+    clubs[profile].dust = total > MOST_DUST ? MOST_DUST : total;
+    profiles_noteChange();
+}
+
+void ultimateTeam_giveUp(int profile, int number, CARD_KIND kind) {
+    setCopies(profile, number, kind, ultimateTeam_getCopies(profile, number, kind) - 1);
+    addDust(profile, ultimateTeam_getCardDust(number, kind));
 }
 
 int ultimateTeam_getPacks(int profile) {
@@ -154,11 +206,14 @@ void ultimateTeam_start(int profile) {
 }
 
 static BOOL hasAnyOf(int profile, const Card* cards) {
+    int kind;
     int i;
 
     for (i = 0; i < PACK_SIZE; i++) {
-        if (ultimateTeam_getBestKind(profile, cards[i].number) != NO_CARD) {
-            return TRUE;
+        for (kind = 0; kind < CARD_KIND_COUNT; kind++) {
+            if (ultimateTeam_has(profile, cards[i].number, (CARD_KIND)kind)) {
+                return TRUE;
+            }
         }
     }
     return FALSE;
@@ -178,16 +233,14 @@ void ultimateTeam_openPack(int profile, Card* cards, u16* dust) {
     club->packs--;
     for (i = 0; i < PACK_SIZE; i++) {
         CARD_KIND kind = (CARD_KIND)cards[i].kind;
-        int total;
 
         dust[i] = 0;
-        if (!ultimateTeam_has(profile, cards[i].number, kind)) {
+        if (ultimateTeam_getCopies(profile, cards[i].number, kind) < MOST_COPIES) {
             addCard(profile, cards[i].number, kind);
-            continue;
+        } else {
+            dust[i] = ultimateTeam_getCardDust(cards[i].number, kind);
+            addDust(profile, dust[i]);
         }
-        dust[i] = getDustOf(cards[i].number, kind);
-        total = club->dust + dust[i];
-        club->dust = total > MOST_DUST ? MOST_DUST : total;
     }
     profiles_noteChange();
 }
@@ -195,7 +248,7 @@ void ultimateTeam_openPack(int profile, Card* cards, u16* dust) {
 int ultimateTeam_getUpgradePrice(int profile, int number, CARD_KIND kind) {
     static const u16 prices[CARD_KIND_COUNT] = { 200, 500, 1200, 3000, 0 }; // for the kind after each
 
-    if (kind == CARD_LEGEND || ultimateTeam_has(profile, number, (CARD_KIND)(kind + 1))) {
+    if (kind == CARD_LEGEND || ultimateTeam_getCopies(profile, number, (CARD_KIND)(kind + 1)) >= MOST_COPIES) {
         return 0;
     }
     return prices[kind];
@@ -292,11 +345,17 @@ BOOL ultimateTeam_takeReward(void) {
 
 void ultimateTeam_erase(int profile) {
     memset(&clubs[profile], 0, sizeof(clubs[profile]));
+    memset(&copies[profile], 0, sizeof(copies[profile]));
 }
 
 void ultimateTeam_store(u8* padding) {
     ClubsBlock* block = (ClubsBlock*)&padding[SAVE_CLUBS_OFFSET];
+    CopiesBlock* more = (CopiesBlock*)&padding[SAVE_COPIES_OFFSET];
 
+    more->magic = COPIES_MAGIC;
+    more->spare = 0;
+    memcpy(more->copies, copies, sizeof(more->copies));
+    more->crc = mcardCrc16((u8*)more->copies, sizeof(more->copies));
     block->magic = CLUBS_MAGIC;
     block->spare = 0;
     memcpy(block->clubs, clubs, sizeof(block->clubs));
@@ -334,8 +393,16 @@ static void loadOld(const OldClub* old, Club* club) {
 
 void ultimateTeam_load(u8* padding) {
     const ClubsBlock* block = (ClubsBlock*)&padding[SAVE_CLUBS_OFFSET];
+    const CopiesBlock* more = (CopiesBlock*)&padding[SAVE_COPIES_OFFSET];
     const OldClubsBlock* old = (OldClubsBlock*)block;
     int i;
+
+    // Saves from before copies counted have one of each card.
+    if (more->magic == COPIES_MAGIC && more->crc == mcardCrc16((u8*)more->copies, sizeof(more->copies))) {
+        memcpy(copies, more->copies, sizeof(copies));
+    } else {
+        memset(copies, 0, sizeof(copies));
+    }
 
     if (block->magic == CLUBS_MAGIC && block->crc == mcardCrc16((u8*)block->clubs, sizeof(block->clubs))) {
         memcpy(clubs, block->clubs, sizeof(clubs));
