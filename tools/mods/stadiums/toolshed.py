@@ -1100,7 +1100,7 @@ def build_collision():
 
 
 # These are far away.
-SMALLER = {"clouds": (512, 128), "foundry": (128, 128), "lumber": (128, 64), "shop_front": (256, 128), "houses": (256, 64)}
+SMALLER = {"clouds": (512, 128), "foundry": (128, 128), "lumber": (128, 64), "shop_front": (256, 128), "houses": (128, 64), "paving": (64, 64)}
 FORMATS = {name: (CI8, False) for name in ("scoreboard", "crowd0", "crowd1", "crowd2", "fans", "saw_edge", "blade_shadow", "bulb", "grass_edge", "chalk",
                                            "flame", "jet", "swirl")}
 MIPMAPS = ("grass", "sawdust", "tread_plate", "dark_wood", "paving", "bricks", "lumber", "shed_wall", "siding", "shingles", "roof_iron", "waves", "bench", "seat", "foundry", "crest", "planks", "lumber_post", "plywood")
