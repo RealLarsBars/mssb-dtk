@@ -8,6 +8,7 @@
 #include "game/match_setup/gameplay_tables.h"
 #include "game/math/game_math.h"
 #include "game/math/vec_math.h"
+#include "game/mods/hazards_off.h"
 #include "game/mods/park_show.h"
 #include "game/mods/toolshed_config.h"
 #include "game/replay/replay_inputs.h"
@@ -166,7 +167,7 @@ static Control* hotBall;
 static Control* swirl;
 
 BOOL toolshed_hasHazards(void) {
-    return newParks_isIn(STADIUM_HAMMER_TOOLSHED);
+    return newParks_isIn(STADIUM_HAMMER_TOOLSHED) && !mods_areHazardsOff();
 }
 
 BOOL workshops_hasBall(void) {
@@ -577,7 +578,8 @@ static void updatePlanks(void) {
         }
     } else if (g_Ball.framesSinceLastBounce == 0) {
         want = PLANK_BOUNCE_KEPT * now;
-        if (speed->y > 0.01f) {
+        // After the first bounce the ball already keeps nearly all of its speed upward.
+        if (g_Ball.framesOnGroundUntilPickedUp == 1 && speed->y > 0.01f) {
             f32 more = PLANK_RESTITUTION * speed->y;
 
             if (more > PLANK_MOST_BOUNCE) {
@@ -631,18 +633,21 @@ void workshops_updateBall(void) {
         updateHotBall();
         return;
     }
-    if (g_Ball.pauseBallMovementWhenInPlant || !isPlaying() || !toolshed_hasHazards()) {
+    if (g_Ball.pauseBallMovementWhenInPlant || !isPlaying()) {
         plankSpeed = 0.0f;
         return;
     }
     if (g_Ball.ballState == BALL_STATE_THROWN) {
         return;
     }
+    pushOut();
+    if (!toolshed_hasHazards()) {
+        return;
+    }
     if (g_Ball.framesSinceBallHitWall == 2) { // it was in the last frame
         hitPanel();
     }
     updatePlanks();
-    pushOut();
     if (g_Ball.ballState == BALL_STATE_HIT && g_Ball.AtBat_ContactResult != BALL_RESULT_TYPE_FOUL &&
         g_Ball.numFieldersWhoHandledBallDuringPlay == 0) {
         furnace = findFurnace();
@@ -848,39 +853,46 @@ static void resetTapes(void) {
     }
 }
 
+// Climbing along the wall must not lead into a workshop.
+static void keepOutside(InMemFielder* fielder) {
+    int i;
+
+    for (i = 0; i < SIDE_COUNT; i++) {
+        f32 along;
+        f32 depth = findOnSide(i, fielder->pos.x, fielder->pos.z, &along);
+
+        if (along > 0.0f && along < sides[i].length && depth > 0.02f && depth < 3.0f) {
+            fielder->pos.x += depth * sides[i].out.x;
+            fielder->pos.z += depth * sides[i].out.z;
+        }
+    }
+}
+
 void toolshed_moveFielders(void) {
-    int i, k;
+    int i;
 
     if (!newParks_isIn(STADIUM_HAMMER_TOOLSHED)) {
         return;
     }
-    if (!isPlaying() || !toolshed_hasHazards()) {
+    if (!isPlaying()) {
         if (hotState != HOT_BALL_STATE_NONE) {
             stopHotBall();
         }
         resetTapes();
         return;
     }
-    for (i = 0; i < TAPE_COUNT; i++) {
-        if (tapeRest[i] > 0) {
-            tapeRest[i]--;
-        }
-    }
     for (i = 0; i < PLAYERS_PER_TEAM; i++) {
-        InMemFielder* fielder = &g_Fielders[i];
-
         if (fielderRest[i] > 0) {
             fielderRest[i]--;
         }
-        // Climbing along the wall must not lead into a workshop.
-        for (k = 0; k < SIDE_COUNT; k++) {
-            f32 along;
-            f32 depth = findOnSide(k, fielder->pos.x, fielder->pos.z, &along);
-
-            if (along > 0.0f && along < sides[k].length && depth > 0.02f && depth < 3.0f) {
-                fielder->pos.x += depth * sides[k].out.x;
-                fielder->pos.z += depth * sides[k].out.z;
-            }
+        keepOutside(&g_Fielders[i]);
+    }
+    if (!toolshed_hasHazards()) {
+        return;
+    }
+    for (i = 0; i < TAPE_COUNT; i++) {
+        if (tapeRest[i] > 0) {
+            tapeRest[i]--;
         }
     }
     for (i = 0; i < TAPE_MODELS; i++) {

@@ -52,7 +52,7 @@
 #define PANEL_STUD_REACH 0.17f    // from the middle of a stud
 
 // The foul lines of planks.
-#define PLANK_RESTITUTION 1.3f    // times as high a bounce as from the grass
+#define PLANK_RESTITUTION 1.3f    // times as much speed upward after the first bounce as from the grass
 #define PLANK_BOUNCE_KEPT 1.12f   // times as much speed along the ground after a bounce
 #define PLANK_ROLLING_KEPT 0.9985f // of its speed, in a frame. On grass it is 0.995.
 #define PLANK_MOST_BOUNCE 0.16f   // no bounce gets faster upward than this from the planks alone
