@@ -280,6 +280,17 @@ const ModText modTexts[MOD_COUNT] = {
           "and pitcher face off in a short scene in key moments.",
         "The game starts as soon as the teams have loaded.\n"
           "The batter and pitcher have no face-off scenes." } },
+    { "Stadium Organ",
+      { "OFF", "ON" },
+      { "The stadium's music plays between pitches,\n"
+          "and some at bats have no music.",
+        "An organ plays between pitches with a runner on\n"
+          "2nd or 3rd, for some new batters and strikeouts." } },
+    { "7th Inning Stretch",
+      { "OFF", "ON" },
+      { "The 7th inning has no break for a song.",
+        "In the middle of the 7th, the fielding team sings\n"
+          "Take Me Out to the Ball Game. Press A to skip." } },
     // On the Play Ball page
     { "Series" },
 };

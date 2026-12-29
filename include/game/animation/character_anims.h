@@ -108,6 +108,7 @@ typedef enum _CHARACTER_ANIM {
     CHARACTER_ANIM_MENU_IDLE = 0x69, // the first of the menu animations
     CHARACTER_ANIM_MENU_CONFIRM = 0x6A,
     CHARACTER_ANIM_MENU_HAPPY = 0x6B,
+    CHARACTER_ANIM_TEAM_CHEER = 0x6C, // the team that won the championship, over and over
     CHARACTER_ANIM_WIN = 0x6D,
     CHARACTER_ANIM_LOSE_WAIT = 0x6F,
     CHARACTER_ANIM_LOSE = 0x70,

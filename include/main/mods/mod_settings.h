@@ -51,6 +51,8 @@ typedef enum _MOD {
     MOD_HOMER_DISTANCE, // on or off
     MOD_LIVE_STATS,     // MOD_LIVE_STATS_*
     MOD_INTROS,         // 0: on, 1: off
+    MOD_STADIUM_ORGAN,  // on or off
+    MOD_STRETCH,        // on or off
     // Not in the Mods menu: the Play Ball page has it (menus/mods_menu/side_select.h)
     MOD_SERIES, // 0: single games, 1 to 3: best of 3, 5 or 7
     MOD_COUNT,
@@ -116,7 +118,7 @@ MOD mods_getConflict(MOD mod, u8 choice);
 u8 mods_getNormalChoice(MOD mod);
 u8 mods_getOriginalChoice(MOD mod); // the original game's rule
 
-#define NORMAL_RULES 3 // goes up when the normal rules change
+#define NORMAL_RULES 4 // goes up when the normal rules change
 
 // Brings settings from the time of older NORMAL_RULES up to date: puts in what the normal rules changed since then, unless
 // it conflicts with another setting, and leaves the rest. 0 is from before the normal rules had changes.

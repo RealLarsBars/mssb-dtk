@@ -1,4 +1,5 @@
 #include "game/camera/camera.h"
+#include "game/mods/stretch.h"
 #include "game/math/vec_math.h"
 #include "game/ball/ball_types.h"
 #include "game/baserunning/runner.h"
@@ -1827,6 +1828,8 @@ void camera_updateInningChange(void) {
             camera_switchScene(RandomInt_Sim(0) + CAM_SCENE_MINIGAME_INNING_CHANGE_BOBOMB_DERBY + camera_getMinigameSceneOffset());
         } else if (g_d_GameSettings.GameModeSelected == GAME_TYPE_TOY_FIELD) {
             camera_switchScene(RandomInt_Sim(0) + CAM_SCENE_MINIGAME_INNING_CHANGE_BOBOMB_DERBY + camera_getMinigameSceneOffset());
+        } else if (stretch_isOn()) {
+            camera_switchScene(CAM_SCENE_GAME_START_MARIO_STADIUM + g_d_GameSettings.StadiumID);
         } else {
             camera_switchScene(RandomInt_Sim(0) + CAM_SCENE_INNING_CHANGE_MARIO_STADIUM + g_d_GameSettings.StadiumID);
         }

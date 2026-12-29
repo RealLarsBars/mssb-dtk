@@ -68,6 +68,7 @@
 #include "game/match_setup/gameplay_tables.h"
 #include "game/match_setup/match_loading.h"
 #include "main/ui/match_transition.h"
+#include "game/mods/stretch.h"
 #include "game/mods/career_game.h"
 #include "game/mods/doubles_turns.h"
 #include "game/mods/hot_streaks.h"
@@ -1223,6 +1224,7 @@ void goToInningTransitionOrEndOfGame(void) {
             SetGameStatus(GAME_STATUS_END_OF_GAME);
         } else {
             SetGameStatus(GAME_STATUS_INNING_TRANSITION);
+            stretch_start();
         }
     }
 }
@@ -1232,6 +1234,10 @@ void inningChange(void) {
     int i;
     int charID;
 
+    if (stretch_isOn()) {
+        stretch_update();
+        return;
+    }
     if (g_GameLogic.gameStatusStep == INNING_CHANGE_STEP_SWITCH_HALF) {
         changeScene(SCENE_TRANSITION_FADE_IN, 6);
         switchHalfInning();

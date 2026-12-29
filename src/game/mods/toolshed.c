@@ -1,3 +1,4 @@
+#include "game/mods/stretch.h"
 #include "game/mods/toolshed.h"
 #include "Dolphin/os.h"
 #include "game/ball/ball_physics.h"
@@ -228,7 +229,7 @@ static int parkTime; // frames since the park was loaded
 
 static BOOL isCelebrating(void) {
     return g_GameLogic.gameStatus == GAME_STATUS_HOMERUN_END || g_GameLogic.gameStatus == GAME_STATUS_HOMERUN_LAP ||
-           g_GameLogic.gameStatus == GAME_STATUS_CHAMPIONSHIP;
+           g_GameLogic.gameStatus == GAME_STATUS_CHAMPIONSHIP || stretch_isOn();
 }
 
 static void makeTurn(f32 roll, f32 pitch, f32 yaw, Quaternion* out);

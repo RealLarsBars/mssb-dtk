@@ -17,13 +17,6 @@ enum {
     JUKEBOX_TRANSPORT_PREPARE_PAUSED = 4,
 };
 
-enum {
-    JUKEBOX_STATE_STOPPED,
-    JUKEBOX_STATE_PLAYING,
-    JUKEBOX_STATE_PAUSED,
-    JUKEBOX_STATE_BUSY,
-};
-
 JukeboxTrack* jukeboxCurrentNode;
 JukeboxTrack* jukeboxQueueHead;
 JukeboxTrack* jukeboxQueueTail;

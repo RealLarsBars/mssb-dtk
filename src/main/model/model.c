@@ -742,8 +742,10 @@ static inline BOOL loadRecordAnimBank(void) {
             rec->fielderBank = hugeAnimStruct.animBanks[k + LINEUP_ANIM_BANK_FIRST];
             ARAMTransfer(&((MatchFileDescriptor*)characterFiles)[rec->charId * CHARACTER_FILE_COUNT + CHAR_FILE_FIELDING], (s32)rec->fielderBank, 0, 0);
         } else {
+            int file = hugeAnimStruct.endOfGameLineup == LINEUP_BANKS_EVENT ? CHAR_FILE_EVENT : CHAR_FILE_END_OF_GAME;
+
             rec->eventBank = hugeAnimStruct.animBanks[k + LINEUP_ANIM_BANK_FIRST];
-            ARAMTransfer(&((MatchFileDescriptor*)characterFiles)[rec->charId * CHARACTER_FILE_COUNT + CHAR_FILE_END_OF_GAME], (s32)rec->eventBank, 0, 0);
+            ARAMTransfer(&((MatchFileDescriptor*)characterFiles)[rec->charId * CHARACTER_FILE_COUNT + file], (s32)rec->eventBank, 0, 0);
         }
         hugeAnimStruct.bankLoadStep = SINGLE_BANK_WAIT;
     } else if (MODEL_ANIM_READY) {

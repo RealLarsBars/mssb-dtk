@@ -1,3 +1,4 @@
+#include "game/mods/stretch.h"
 #include "game/mods/park_show.h"
 #include "game/mods/homer_distance.h"
 #include "HugeAnimStruct.h"
@@ -315,7 +316,8 @@ static void getWaveFront(int time, f32* x, f32* z, f32* height) {
 // are back in their seats when it is over.
 static void moveWave(void) {
     f32 oldX, oldZ, oldHeight, newX, newZ, newHeight;
-    BOOL isParty = g_GameLogic.gameStatus == GAME_STATUS_HOMERUN_LAP || g_GameLogic.gameStatus == GAME_STATUS_CHAMPIONSHIP;
+    BOOL isParty = g_GameLogic.gameStatus == GAME_STATUS_HOMERUN_LAP || g_GameLogic.gameStatus == GAME_STATUS_CHAMPIONSHIP ||
+                   stretch_isOn();
     int i, k;
 
     if (waveTime < 0) {
@@ -497,7 +499,7 @@ static void updateTextures(void) {
     }
     crowdLastBuffer = drawBufferIndex;
 
-    switch (g_GameLogic.gameStatus) {
+    switch (stretch_isOn() ? GAME_STATUS_CHAMPIONSHIP : g_GameLogic.gameStatus) {
     case GAME_STATUS_HOMERUN_END:
     case GAME_STATUS_HOMERUN_LAP:
     case GAME_STATUS_BATTER_CELEBRATION:

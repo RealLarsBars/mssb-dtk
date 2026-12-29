@@ -8,6 +8,8 @@
 #include "musyx/musyx.h"
 #include "musyx/seq.h"
 #include "game/mods/match_start.h"
+#include "game/mods/stadium_organ.h"
+#include "game/mods/stretch.h"
 #include "main/graphics/camera_projection.h"
 #include "main/system/scene_task_list.h"
 #include "game/math/vec_math.h"
@@ -28,6 +30,7 @@
 #include "game/ball/foul_detection.h"
 #include "main/sound/sound_setup.h"
 #include "main/sound/menu_music.h"
+#include "main/mods/own_music.h"
 #include "main/sound/jukebox.h"
 #include "game/match_setup/pause_menu.h"
 #include "HugeAnimStruct.h"
@@ -95,15 +98,6 @@ static struct StreamCommandQueue* streamCommandQueue;
 static f32 musicFadeInVolume;
 static u8 musicFadeOutActive;
 static u8 peachSwingFallSoundPlayed;
-
-// What processStreamCommandQueue does with a queued command.
-typedef enum STREAM_COMMAND {
-    STREAM_COMMAND_SET_VOLUME_AND_START = 0,
-    STREAM_COMMAND_LOAD = 1, // the queue moves a record from 0 to 1 to 2 by itself
-    STREAM_COMMAND_PLAY = 2,
-    STREAM_COMMAND_PAUSE = 3,
-    STREAM_COMMAND_STOP = 4
-} STREAM_COMMAND;
 
 // sound_crowd_EffectsStruct.musicFadeState. The field is declared in m_sound.h as u8.
 // Pause menu and match_flow, among others, set MUSIC_FADE_OUT and MUSIC_FADE_IN; the fade-in ends at MUSIC_FADE_NONE.
@@ -1278,7 +1272,7 @@ void soundControl(void) {
         goto pick;
     }
     if (status == GAME_STATUS_INNING_TRANSITION) {
-        track = MUSIC_TRACK_INNING_CHANGE;
+        track = stretch_isOn() ? MUSIC_TRACK_NONE : MUSIC_TRACK_INNING_CHANGE; // stretch.c plays its own
         goto pick;
     }
     if (status == GAME_STATUS_TRANSITION) {
@@ -1287,7 +1281,7 @@ void soundControl(void) {
         if (g_BallsStrikesOuts.outs != OUTS_PER_HALF_INNING && g_Stats.replayPending == REPLAY_PENDING_NONE) {
             if (g_Pitcher.walkedInRunInd != 0) {
                 playSoundEffect(SFX_RUN_SCORED);
-            } else if (g_GameLogic.EventTriggers_EndOfGame == 0) {
+            } else if (!stadiumOrgan_endAtBat() && g_GameLogic.EventTriggers_EndOfGame == 0) {
                 playSoundEffect(SFX_NEXT_BATTER);
             }
         }
@@ -1516,7 +1510,9 @@ common: // goto from the practice branch: skips the minigame branches
             track = MUSIC_TRACK_STADIUM;
         } else
 #endif
-        if (g_BallsStrikesOuts.storedOuts == 0) {
+        if (stadiumOrgan_hasAtBat()) {
+            goto stopMusic;
+        } else if (g_BallsStrikesOuts.storedOuts == 0) {
             track = MUSIC_TRACK_STADIUM;
         } else if (storedInningInfo.consecutiveHits == 0 && !matchStart_isFirstBatterUp()) {
             goto stopMusic;
@@ -1612,6 +1608,7 @@ void sound_updateFrame(void) {
     Vec lookDir;
     f32 mag;
 
+    stadiumOrgan_update();
     handleGameSound();
     cam = getDrawCamera(0);
 
@@ -2270,8 +2267,14 @@ void processStreamCommandQueue(void) {
     streamId = queue->entries[tail].streamId;
     switch ((s8)bytes[cmdIdx = tail * 3 + 0x17]) {
     case STREAM_COMMAND_SET_VOLUME_AND_START:
+        // The disc drive ignores a new song while it still has a paused one, and closing the ignored one later never ends.
+        if (jukeboxGetState() == JUKEBOX_STATE_PAUSED &&
+            ((s8)streamId >= OWN_STREAM_FIRST || &jukeboxWork[(s8)streamId] != jukeboxGetCurrent())) {
+            jukeboxTryCmd(JUKEBOX_CMD_STOP);
+            return;
+        }
         jukeboxSetVolume(vol, vol);
-        if (&jukeboxWork[(s8)streamId] == jukeboxGetCurrent()) {
+        if ((s8)streamId < OWN_STREAM_FIRST && &jukeboxWork[(s8)streamId] == jukeboxGetCurrent()) {
             bytes[cmdIdx] = STREAM_COMMAND_PLAY;
         } else {
             jukeboxClearQueue(0);
@@ -2279,8 +2282,12 @@ void processStreamCommandQueue(void) {
         }
         return;
     case STREAM_COMMAND_LOAD:
-        jukeboxSetMode(JUKEBOX_MODE_REPEAT_TRACK);
-        jukeboxQueueTrack((char**)&streamDescriptors[(s8)streamId], &jukeboxWork[(s8)streamId], 0, 0, 1);
+        if ((s8)streamId >= OWN_STREAM_FIRST) {
+            ownMusic_load((s8)streamId - OWN_STREAM_FIRST);
+        } else {
+            jukeboxSetMode(JUKEBOX_MODE_REPEAT_TRACK);
+            jukeboxQueueTrack((char**)&streamDescriptors[(s8)streamId], &jukeboxWork[(s8)streamId], 0, 0, 1);
+        }
         bytes[cmdIdx]++;
         /* fall through */
     case STREAM_COMMAND_PLAY:
