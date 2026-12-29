@@ -13,35 +13,47 @@
 #include "string.h"
 
 #define SLOT_B 1
-#define SHARED_FILE "MarioBaseballShare"
+#define SHARED_FILE "MarioBaseballShared"
 #define SAVE_FILE_BYTES 0x14000
 #define FIRST_WRITTEN 0xA000 // of the save file: from here on is everything that a merge changes
-#define SHARED_FILE_BYTES 0x8000
+#define SHARED_FILE_BYTES (SHARED_PARTS * SHARED_PART_BYTES)
 #define PROBE_FRAMES 90
-#define DONE_FRAMES 30 // so that a message can be read
+#define WATCH_FRAMES 30 // between two looks at whether a card is in Slot B
+#define DONE_FRAMES 30  // so that a message can be read
 
 #define ICON_TEAMS 30
 
-#define PANEL_HEIGHT 256.0f
-#define TITLES_Y 68.0f
-#define FIRST_ROW_Y 100.0f
-#define ROW_PITCH 42.0f
-#define THEIRS_X 74.0f
-#define THEIRS_WIDTH 116.0f
-#define OURS_X 312.0f
-#define OURS_WIDTH 180.0f
-#define GAMES_X 480.0f
+#define WINDOW_X 60.0f
+#define WINDOW_WIDTH 520.0f
+#define TITLE_X (WINDOW_X + 22.0f)
+#define TITLE_Y (MENU_PANEL_Y + 15.0f)
+#define ROWS_Y (MENU_PANEL_Y + MENU_WINDOW_TOP)
+#define SHARE_WINDOW_HEIGHT 176.0f
+#define DONE_WINDOW_HEIGHT 190.0f
+#define MOST_PITCH 38.0f
+#define NAME_X 86.0f
+#define NAME_WIDTH 100.0f
+#define ARROW_X 194.0f
+#define PILL_X 250.0f
+#define PILL_WIDTH 170.0f
+#define RIGHT_X 554.0f
+#define BUTTON_WIDTH 300.0f
+#define BUTTON_Y 254.0f
+#define SHARE_ROW PROFILE_COUNT // the button
 
 typedef enum PAGE_STEP {
+    PAGE_STEP_WATCH, // the page isn't open, and the card may come and go
     PAGE_STEP_READ,
     PAGE_STEP_CONFIRM,
     PAGE_STEP_STAMP,
     PAGE_STEP_SAVE, // waits for the save file in Slot A
     PAGE_STEP_GIVE,
     PAGE_STEP_MESSAGE,
+    PAGE_STEP_DONE,
 } PAGE_STEP;
 
-// What happens on the card, one after the other. Every job starts with the first three and leaves out what isn't its own.
+// What happens on the card, one after the other. Every job starts with the first three and leaves out what isn't its
+// own.
 typedef enum CARD_STEP {
     CARD_STEP_FIND,
     CARD_STEP_MOUNT,
@@ -65,27 +77,48 @@ extern const char saveFileName[];
 static const MenuTextStyle titleText = { 0xECF0F8FF, 0x96A5BEFF, FALSE, TRUE };
 static const MenuTextStyle quietText = { 0x9DB6CCFF, 0x86A0B8FF, FALSE, TRUE };
 
-static const Message doneMessage = { "Merged", "Both cards now have the games of both.\nMerge again any time to add the newest ones." };
-static const Message noCardMessage = { "No Card in Slot B", "Put the other memory card in Slot B. In Nintendont,\nthat's a second card file with a B at the end of its name." };
+static const Message noCardMessage = {
+    "No Card in Slot B",
+    "To share games with another memory card, put it in Slot B.\nIn Nintendont, that's a second card file ending in B."
+};
 static const Message noFileMessage = { "No Save File", "The card in Slot B has no save file of this game." };
-static const Message noSpaceMessage = { "Card Full", "The card in Slot B needs 4 free blocks\nto remember which games it has shared." };
-static const Message badCardMessage = { "Card Error", "The card in Slot B couldn't be read or written.\nNothing has changed." };
-static const Message notGivenMessage = { "Slot B Not Finished", "The games are safe in Slot A, but Slot B didn't get the totals.\nMerge again now to finish. No game counts twice." };
-static const Message noMainMessage = { "Can't Save to Slot A", "There is no memory card in Slot A that takes a save." };
+static const Message noSpaceMessage = {
+    "Card Full", "The card in Slot B needs 8 free blocks\nto remember which games it has shared."
+};
+static const Message badCardMessage = { "Card Error",
+                                        "The card in Slot B couldn't be read or written.\nNothing has changed." };
+static const Message notGivenMessage = {
+    "Slot B Not Finished",
+    "The games are safe in Slot A, but Slot B didn't get the totals.\nShare again now to finish. No game counts twice."
+};
+static const Message noMainMessage = {
+    "No Card in Slot A", "To share games, both slots need a memory card\nwith a save file of this game."
+};
 static const Message notSavedMessage = { "Not Saved", "Slot A wasn't saved, so Slot B stays as it was." };
+static const Message readingMessage = { "Reading Slot B", "Looking for new games on the other memory card." };
 static const Message checkMessages[] = {
     { "", "" },
-    { "No Profiles", "The save file in Slot B has no profiles." },
-    { "Same Card", "The card in Slot B is a copy of the one in Slot A." },
-    { "Not the Main Card", "The card in Slot A gives its games to another main card.\nPut that main card in Slot A." },
-    { "Different Main Card", "The card in Slot B already shares with another main card.\nA card can only share with one." },
-    { "Two Main Cards", "The card in Slot B is a main card with games from others.\nPut it in Slot A, and the other one in Slot B." },
+    { "No Profiles", "The card in Slot B has no profiles yet.\nMake one on it first, and then it can share." },
+    { "Same Card", "The card in Slot B is a copy of the one in Slot A,\nso there is nothing to share." },
+    { "Switch the Two Cards",
+      "These cards share the other way around. Put the card of\nSlot B in Slot A, and the one of Slot A in Slot B." },
+    { "Shares with Another",
+      "The card in Slot A already shares with a third card.\nPut that third card in Slot A instead." },
+    { "Shares with Another", "The card in Slot B already shares with a third card,\nand it can only share with one." },
+    { "Can't Share", "Both cards already share with other cards,\nso they can't share with each other." },
     { "Too Many Cards", "The card in Slot A already shares with 16 others." },
 };
 
 static PAGE_STEP page;
 static const Message* message;
 static int messageFrames;
+static int row; // of the Share Games page
+
+static int watchFrames;
+static BOOL isCardIn;          // it was read, or couldn't be
+static const Message* problem; // why it can't share. NULL: it can, or it isn't read yet
+static BOOL isReady;           // mergeLines is about this card
+static u16 gamesBefore[PROFILE_COUNT];
 
 static CARD_STEP cardStep;
 static int probeFrames;
@@ -94,7 +127,8 @@ static BOOL isMounted;
 static u64 serial; // of the card that was read
 static u8 saveFile[SAVE_FILE_BYTES] __attribute__((aligned(32)));
 static u8 sharedFile[SHARED_FILE_BYTES] __attribute__((aligned(32)));
-typedef char SharedProfilesFitInTheirFile[sizeof(SharedProfiles) <= SHARED_FILE_BYTES ? 1 : -1];
+typedef char SharedProfilesHaveTheirSize[sizeof(SharedProfiles) == SHARED_FILE_BYTES ? 1 : -1];
+static int sharedPart; // the one to write
 
 #define SHARED ((SharedProfiles*)sharedFile)
 #define THEIR_PADDING (((SaveImage*)&saveFile[CARD_SECTOR_FILE_HEADER])->padding)
@@ -103,7 +137,7 @@ static void show(const Message* newMessage) {
     message = newMessage;
     messageFrames = 0;
     page = PAGE_STEP_MESSAGE;
-    playModsMenuSound(newMessage == &doneMessage ? MENU_SFX_CONFIRM : MENU_SFX_DENIED);
+    playModsMenuSound(MENU_SFX_DENIED);
 }
 
 // ---- The card ----
@@ -121,18 +155,28 @@ static void endJob(void) {
     }
 }
 
+static const Message* findMessage(s32 result) {
+    switch (result) {
+        case CARD_RESULT_NOCARD:
+            return &noCardMessage;
+        case CARD_RESULT_NOFILE:
+            return &noFileMessage;
+        case CARD_RESULT_INSSPACE:
+        case CARD_RESULT_NOENT:
+            return &noSpaceMessage;
+        default:
+            return &badCardMessage;
+    }
+}
+
 static void fail(s32 result) {
     endJob();
-    if (page == PAGE_STEP_GIVE) {
-        show(&notGivenMessage);
-    } else if (result == CARD_RESULT_NOCARD) {
-        show(&noCardMessage);
-    } else if (result == CARD_RESULT_NOFILE) {
-        show(&noFileMessage);
-    } else if (result == CARD_RESULT_INSSPACE || result == CARD_RESULT_NOENT) {
-        show(&noSpaceMessage);
+    if (page == PAGE_STEP_READ) {
+        problem = findMessage(result);
+        isCardIn = result != CARD_RESULT_NOCARD;
+        page = PAGE_STEP_WATCH;
     } else {
-        show(&badCardMessage);
+        show(page == PAGE_STEP_GIVE ? &notGivenMessage : findMessage(result));
     }
 }
 
@@ -144,7 +188,8 @@ static s32 openSave(void) {
         return result;
     }
     result = CARDGetStatus(SLOT_B, file.fileNo, &status);
-    if (result == CARD_RESULT_READY && (status.commentAddr != CARD_SECTOR_FILE_HEADER || status.length != SAVE_FILE_BYTES)) {
+    if (result == CARD_RESULT_READY &&
+        (status.commentAddr != CARD_SECTOR_FILE_HEADER || status.length != SAVE_FILE_BYTES)) {
         result = CARD_RESULT_NOFILE; // of the game without mods, or something else
     }
     return result;
@@ -186,58 +231,55 @@ static s32 startNext(void) {
     u64 now;
 
     switch (cardStep) {
-    case CARD_STEP_MOUNT:
-        cardStep = CARD_STEP_CHECK;
-        return CARDCheckAsync(SLOT_B, NULL);
-    case CARD_STEP_CHECK:
-        result = CARDGetSerialNo(SLOT_B, &now);
-        if (result != CARD_RESULT_READY) {
-            return result;
-        }
-        if (page == PAGE_STEP_READ) {
-            serial = now;
-            cardStep = CARD_STEP_READ_SAVE;
-            result = openSave();
-            return result == CARD_RESULT_READY ? CARDReadAsync(&file, saveFile, SAVE_FILE_BYTES, 0, NULL) : result;
-        }
-        if (now != serial) {
-            return CARD_RESULT_WRONGDEVICE; // it was swapped
-        }
-        if (page == PAGE_STEP_STAMP) {
+        case CARD_STEP_MOUNT:
+            cardStep = CARD_STEP_CHECK;
+            return CARDCheckAsync(SLOT_B, NULL);
+        case CARD_STEP_CHECK:
+            result = CARDGetSerialNo(SLOT_B, &now);
+            if (result != CARD_RESULT_READY) {
+                return result;
+            }
+            if (page == PAGE_STEP_READ) {
+                serial = now;
+                cardStep = CARD_STEP_READ_SAVE;
+                result = openSave();
+                return result == CARD_RESULT_READY ? CARDReadAsync(&file, saveFile, SAVE_FILE_BYTES, 0, NULL) : result;
+            }
+            if (now != serial) {
+                return CARD_RESULT_WRONGDEVICE; // it was swapped
+            }
+            result = CARDOpen(SLOT_B, SHARED_FILE, &file);
+            if (result == CARD_RESULT_NOFILE) {
+                cardStep = CARD_STEP_CREATE_SHARED;
+                return CARDCreateAsync(SLOT_B, SHARED_FILE, SHARED_FILE_BYTES, &file, NULL);
+            }
+            cardStep = CARD_STEP_LABEL_SHARED;
+            return result == CARD_RESULT_READY ? startLabel() : result;
+        case CARD_STEP_READ_SAVE:
+            CARDClose(&file);
+            memset(sharedFile, 0, sizeof(sharedFile));
+            result = CARDOpen(SLOT_B, SHARED_FILE, &file);
+            if (result == CARD_RESULT_NOFILE) {
+                cardStep = CARD_STEP_DONE;
+                return checkSpace();
+            }
+            cardStep = CARD_STEP_READ_SHARED;
+            return result == CARD_RESULT_READY ? CARDReadAsync(&file, sharedFile, SHARED_FILE_BYTES, 0, NULL) : result;
+        case CARD_STEP_CREATE_SHARED:
+            cardStep = CARD_STEP_LABEL_SHARED;
+            return startLabel();
+        case CARD_STEP_LABEL_SHARED:
+            cardStep = CARD_STEP_WRITE_SHARED;
+            return CARDWriteAsync(&file, &sharedFile[sharedPart * SHARED_PART_BYTES], SHARED_PART_BYTES,
+                                  sharedPart * SHARED_PART_BYTES, NULL);
+        case CARD_STEP_WRITE_SHARED:
+            CARDClose(&file);
             cardStep = CARD_STEP_WRITE_SAVE;
             return startWriteSave();
-        }
-        result = CARDOpen(SLOT_B, SHARED_FILE, &file);
-        if (result == CARD_RESULT_NOFILE) {
-            cardStep = CARD_STEP_CREATE_SHARED;
-            return CARDCreateAsync(SLOT_B, SHARED_FILE, SHARED_FILE_BYTES, &file, NULL);
-        }
-        cardStep = CARD_STEP_LABEL_SHARED;
-        return result == CARD_RESULT_READY ? startLabel() : result;
-    case CARD_STEP_READ_SAVE:
-        CARDClose(&file);
-        memset(sharedFile, 0, sizeof(sharedFile));
-        result = CARDOpen(SLOT_B, SHARED_FILE, &file);
-        if (result == CARD_RESULT_NOFILE) {
+        default:
+            CARDClose(&file);
             cardStep = CARD_STEP_DONE;
-            return checkSpace();
-        }
-        cardStep = CARD_STEP_READ_SHARED;
-        return result == CARD_RESULT_READY ? CARDReadAsync(&file, sharedFile, SHARED_FILE_BYTES, 0, NULL) : result;
-    case CARD_STEP_CREATE_SHARED:
-        cardStep = CARD_STEP_LABEL_SHARED;
-        return startLabel();
-    case CARD_STEP_LABEL_SHARED:
-        cardStep = CARD_STEP_WRITE_SHARED;
-        return CARDWriteAsync(&file, sharedFile, SHARED_FILE_BYTES, 0, NULL);
-    case CARD_STEP_WRITE_SHARED:
-        CARDClose(&file);
-        cardStep = CARD_STEP_WRITE_SAVE;
-        return startWriteSave();
-    default:
-        CARDClose(&file);
-        cardStep = CARD_STEP_DONE;
-        return CARD_RESULT_READY;
+            return CARD_RESULT_READY;
     }
 }
 
@@ -284,131 +326,406 @@ static BOOL updateJob(void) {
     return FALSE;
 }
 
+// ---- Before the page opens ----
+
+void cardMerge_start(void) {
+    page = PAGE_STEP_WATCH;
+    watchFrames = 0;
+    isCardIn = FALSE;
+    problem = NULL;
+    isReady = FALSE;
+}
+
+void cardMerge_noteChange(void) {
+    if (isReady) {
+        MERGE_CHECK check = profileMerge_check(THEIR_PADDING, SHARED);
+
+        problem = check == MERGE_CHECK_OK ? NULL : &checkMessages[check];
+    }
+}
+
+static void updateRead(void) {
+    if (updateJob()) {
+        page = PAGE_STEP_WATCH;
+        isCardIn = TRUE;
+        isReady = TRUE;
+        cardMerge_noteChange();
+    }
+}
+
+static void readAgain(void) {
+    isReady = FALSE;
+    problem = NULL;
+    startJob(PAGE_STEP_READ);
+}
+
+void cardMerge_watch(void) {
+    s32 sectorSize;
+
+    if (page == PAGE_STEP_READ) {
+        updateRead();
+    } else if (!modSave_isPossible()) {
+        problem = &noMainMessage;
+    } else if (watchFrames-- <= 0) {
+        watchFrames = WATCH_FRAMES;
+        if (CARDProbeEx(SLOT_B, NULL, &sectorSize) == CARD_RESULT_NOCARD) {
+            problem = &noCardMessage;
+            isCardIn = FALSE;
+            isReady = FALSE;
+        } else if (!isCardIn) {
+            readAgain();
+        }
+    }
+}
+
+BOOL cardMerge_finish(void) {
+    if (page != PAGE_STEP_READ) {
+        return TRUE;
+    }
+    if (cardStep == CARD_STEP_FIND) {
+        page = PAGE_STEP_WATCH;
+        return TRUE;
+    }
+    updateRead();
+    return FALSE;
+}
+
+static BOOL hasNews(void) {
+    int i;
+
+    for (i = 0; i < PROFILE_COUNT; i++) {
+        const MergeLine* line = &mergeLines[i];
+
+        if (line->name != NULL && !line->isSent &&
+            (line->target == PROFILE_NONE || line->isNew || line->games != 0 || line->gamesOwed != 0)) {
+            return TRUE;
+        }
+    }
+    return mergeTeams != 0;
+}
+
+void cardMerge_drawStatus(f32 leftX, f32 rightX, f32 y, BOOL isSelected) {
+    const MenuTextStyle* style = isSelected ? &menuSelectedText : &menuValueText;
+    char names[PROFILE_COUNT * (PROFILE_NAME_LENGTH + 4)];
+    char* end = names;
+    f32 namesWidth = 0.62f * (rightX - leftX);
+    int count = 0;
+    int i;
+
+    if (problem != NULL || !isReady) {
+        const Message* status = problem != NULL ? problem : &readingMessage;
+
+        menuDraw_text(status->title, leftX, y, 12.0f, isSelected ? style : &quietText, MENU_TEXT_LEFT, 0.0f);
+        return;
+    }
+    names[0] = '\0';
+    for (i = 0; i < PROFILE_COUNT; i++) {
+        if (mergeLines[i].name != NULL && !mergeLines[i].isSent) {
+            end = menuFrame_append(end != names ? menuFrame_append(end, ", ") : end, mergeLines[i].name);
+            count++;
+        }
+    }
+    if (menuDraw_textWidth(names, 12.0f, style) > 1.3f * namesWidth) {
+        menuFrame_append(menuFrame_writeNumber(names, count), " PROFILES");
+    }
+    menuDraw_text(names, leftX, y, 12.0f, style, MENU_TEXT_LEFT, namesWidth);
+    if (hasNews()) {
+        menuDraw_text("NEW GAMES", rightX, y, 12.0f, &menuSelectedText, MENU_TEXT_RIGHT, 0.0f);
+    } else {
+        menuDraw_text("UP TO DATE", rightX, y, 12.0f, &quietText, MENU_TEXT_RIGHT, 0.0f);
+    }
+}
+
+void cardMerge_drawStatusHelp(void) {
+    if (problem != NULL || !isReady) {
+        const Message* status = problem != NULL ? problem : &readingMessage;
+
+        menuFrame_drawHelp(status->title, status->text, "");
+    } else if (hasNews()) {
+        menuFrame_drawHelp("Share Games",
+                           "Press A to share. Then the profiles have the games\nof both cards, on both cards.", "");
+    } else {
+        menuFrame_drawHelp("Up to Date", "Both cards have the same games.", "");
+    }
+}
+
 // ---- The page ----
 
-void cardMerge_open(void) {
-    if (modSave_isPossible()) {
-        startJob(PAGE_STEP_READ);
-    } else {
-        show(&noMainMessage);
+BOOL cardMerge_open(void) {
+    if (problem != NULL || !isReady) {
+        return FALSE;
     }
+    page = PAGE_STEP_CONFIRM;
+    row = SHARE_ROW;
+    return TRUE;
 }
 
 void cardMerge_noteSaved(BOOL isSaved) {
     if (isSaved) {
-        profileMerge_giveBack(THEIR_PADDING, SHARED);
+        sharedPart = profileMerge_giveBack(THEIR_PADDING, SHARED);
         startJob(PAGE_STEP_GIVE);
     } else {
         show(&notSavedMessage);
     }
 }
 
+static int countGames(int profile) {
+    return profiles[profile].wins + profiles[profile].losses;
+}
+
+static CARD_MERGE_RESULT closePage(void) {
+    playModsMenuSound(MENU_SFX_CANCEL);
+    readAgain();
+    return CARD_MERGE_CLOSED;
+}
+
+static void updateConfirm(const controllerInputStruct* input) {
+    if (input->processedInput & (INPUT_BUTTON_UP | INPUT_BUTTON_DOWN)) {
+        int step = (input->processedInput & INPUT_BUTTON_UP) ? PROFILE_COUNT : 1;
+
+        do {
+            row = (row + step) % (PROFILE_COUNT + 1);
+        } while (row != SHARE_ROW && mergeLines[row].name == NULL);
+        playModsMenuSound(MENU_SFX_CURSOR);
+    } else if (row != SHARE_ROW &&
+               (input->processedInput & (INPUT_BUTTON_LEFT | INPUT_BUTTON_RIGHT | INPUT_BUTTON_A))) {
+        playModsMenuSound(profileMerge_changeTarget(row, (input->processedInput & INPUT_BUTTON_LEFT) ? -1 : 1)
+                              ? MENU_SFX_CURSOR
+                              : MENU_SFX_DENIED);
+    } else if (row == SHARE_ROW && (input->newInput & INPUT_BUTTON_A)) {
+        playModsMenuSound(MENU_SFX_CONFIRM);
+        sharedPart = profileMerge_stamp(THEIR_PADDING, SHARED);
+        startJob(PAGE_STEP_STAMP);
+    }
+}
+
 CARD_MERGE_RESULT cardMerge_update(const controllerInputStruct* input) {
-    MERGE_CHECK check;
+    int i;
 
     switch (page) {
-    case PAGE_STEP_READ:
-        if (updateJob()) {
-            check = profileMerge_check(THEIR_PADDING, SHARED);
-            if (check == MERGE_CHECK_OK) {
-                page = PAGE_STEP_CONFIRM;
-            } else {
-                show(&checkMessages[check]);
+        case PAGE_STEP_CONFIRM:
+            if (input->newInput & INPUT_BUTTON_B) {
+                playModsMenuSound(MENU_SFX_CANCEL);
+                page = PAGE_STEP_WATCH;
+                return CARD_MERGE_CLOSED;
             }
-        }
-        break;
-    case PAGE_STEP_CONFIRM:
-        if (input->newInput & INPUT_BUTTON_B) {
-            playModsMenuSound(MENU_SFX_CANCEL);
-            return CARD_MERGE_CLOSED;
-        }
-        if (input->newInput & INPUT_BUTTON_A) {
-            playModsMenuSound(MENU_SFX_CONFIRM);
-            profileMerge_stamp(THEIR_PADDING);
-            startJob(PAGE_STEP_STAMP);
-        }
-        break;
-    case PAGE_STEP_STAMP:
-        if (updateJob()) {
-            profileMerge_apply(THEIR_PADDING, SHARED);
-            page = PAGE_STEP_SAVE;
-            return CARD_MERGE_SAVE;
-        }
-        break;
-    case PAGE_STEP_SAVE:
-        break;
-    case PAGE_STEP_GIVE:
-        if (updateJob()) {
-            show(&doneMessage);
-        }
-        break;
-    case PAGE_STEP_MESSAGE:
-        if (messageFrames < DONE_FRAMES) {
-            messageFrames++;
-        } else if (input->newInput & (INPUT_BUTTON_A | INPUT_BUTTON_B)) {
-            playModsMenuSound(MENU_SFX_CANCEL);
-            return CARD_MERGE_CLOSED;
-        }
-        break;
+            updateConfirm(input);
+            break;
+        case PAGE_STEP_STAMP:
+            if (updateJob()) {
+                for (i = 0; i < PROFILE_COUNT; i++) {
+                    const MergeLine* line = &mergeLines[i];
+
+                    gamesBefore[i] = line->name == NULL || line->target == PROFILE_NONE || line->isNew
+                                         ? 0
+                                         : countGames(line->target);
+                }
+                profileMerge_apply(THEIR_PADDING);
+                page = PAGE_STEP_SAVE;
+                return CARD_MERGE_SAVE;
+            }
+            break;
+        case PAGE_STEP_GIVE:
+            if (updateJob()) {
+                messageFrames = 0;
+                page = PAGE_STEP_DONE;
+                playModsMenuSound(MENU_SFX_CONFIRM);
+            }
+            break;
+        case PAGE_STEP_MESSAGE:
+        case PAGE_STEP_DONE:
+            if (messageFrames < DONE_FRAMES) {
+                messageFrames++;
+            } else if (input->newInput & (INPUT_BUTTON_A | INPUT_BUTTON_B)) {
+                return closePage();
+            }
+            break;
+        default:
+            break;
     }
     return CARD_MERGE_OPEN;
 }
 
 // ---- Drawing ----
 
-static void drawLines(void) {
-    int row = 0;
+static int countLines(void) {
+    int count = 0;
     int i;
 
-    menuDraw_text("IN SLOT B", THEIRS_X, TITLES_Y, 9.0f, &titleText, MENU_TEXT_LEFT, 0.0f);
-    menuDraw_text("BECOMES IN SLOT A", OURS_X, TITLES_Y, 9.0f, &titleText, MENU_TEXT_CENTER, 0.0f);
-    menuDraw_text("NEW GAMES", GAMES_X, TITLES_Y, 9.0f, &titleText, MENU_TEXT_CENTER, 0.0f);
+    for (i = 0; i < PROFILE_COUNT; i++) {
+        count += mergeLines[i].name != NULL;
+    }
+    return count;
+}
+
+static f32 findPitch(f32 windowHeight, int lines) {
+    f32 pitch = (windowHeight - MENU_WINDOW_TOP - MENU_WINDOW_BOTTOM) / lines;
+
+    return pitch < MOST_PITCH ? pitch : MOST_PITCH;
+}
+
+static void writeGames(char* text, int count, const char* one, const char* more) {
+    menuFrame_append(menuFrame_writeNumber(text, count), count == 1 ? one : more);
+}
+
+static void drawArrow(f32 y) {
+    int i;
+
+    screenDraw_rect(ARROW_X, y - 1.0f, 38.0f, 3.0f, 0x9DB6CCFF);
+    for (i = 0; i < 7; i++) {
+        screenDraw_rect(ARROW_X + 38.0f + i, y - 6.5f + i, 1.3f, 14.0f - 2 * i, 0x9DB6CCFF);
+    }
+}
+
+static void drawLines(void) {
+    f32 pitch = findPitch(SHARE_WINDOW_HEIGHT, countLines());
+    f32 y = ROWS_Y + 2.0f + 0.5f * pitch;
+    char text[24];
+    int i;
+
+    menuDraw_window(WINDOW_X, MENU_PANEL_Y, WINDOW_WIDTH, SHARE_WINDOW_HEIGHT);
+    menuDraw_text("CARD IN SLOT B", TITLE_X, TITLE_Y, 11.0f, &titleText, MENU_TEXT_LEFT, 0.0f);
+    menuDraw_text("IS THE SAME PERSON AS", PILL_X + 0.5f * PILL_WIDTH, TITLE_Y, 9.0f, &titleText, MENU_TEXT_CENTER,
+                  0.0f);
     for (i = 0; i < PROFILE_COUNT; i++) {
         const MergeLine* line = &mergeLines[i];
-        f32 y = FIRST_ROW_Y + ROW_PITCH * row;
-        char text[16];
+        BOOL hasRoom = line->target != PROFILE_NONE;
 
         if (line->name == NULL) {
             continue;
         }
-        if (row != 0) {
-            screenDraw_rect(64.0f, y - 0.5f * ROW_PITCH, 512.0f, 1.0f, 0x14285A59);
+        if (i == row) {
+            screenDraw_rect(WINDOW_X + MENU_WINDOW_SIDE, y - 0.5f * pitch, WINDOW_WIDTH - 2.0f * MENU_WINDOW_SIDE,
+                            pitch, 0xFFFFFF6B);
         }
-        menuDraw_text(line->name, THEIRS_X, y, 12.0f, &menuValueText, MENU_TEXT_LEFT, THEIRS_WIDTH);
-        menuDraw_text(line->target == PROFILE_NONE ? "NO ROOM" : line->isNew ? "NEW PROFILE" : profiles_getName(line->target), OURS_X, y,
-                      12.0f, line->target == PROFILE_NONE ? &quietText : &menuSelectedText, MENU_TEXT_CENTER, OURS_WIDTH);
-        if (line->target != PROFILE_NONE) {
-            menuFrame_writeNumber(text, line->games);
-            menuDraw_text(text, GAMES_X, y, 12.0f, &menuValueText, MENU_TEXT_CENTER, 0.0f);
+        menuDraw_text(line->isSent ? "NEW PROFILE" : line->name, NAME_X, y, 12.0f,
+                      line->isSent ? &quietText
+                      : i == row   ? &menuSelectedText
+                                   : &menuValueText,
+                      MENU_TEXT_LEFT, NAME_WIDTH);
+        drawArrow(y);
+        menuDraw_pill(PILL_X, y, PILL_WIDTH, pitch < 30.0f ? pitch - 3.0f : 27.0f, 0x0A2250A0);
+        menuDraw_text(!hasRoom      ? "NO ROOM"
+                      : line->isNew ? "NEW PROFILE"
+                                    : profiles_getName(line->target),
+                      PILL_X + 0.5f * PILL_WIDTH, y, 12.0f, hasRoom ? &menuSelectedText : &quietText, MENU_TEXT_CENTER,
+                      PILL_WIDTH - 20.0f);
+        if (!hasRoom) {
+            text[0] = '\0';
+        } else if (line->games != 0) {
+            writeGames(text, line->games, " new game", " new games");
+        } else if (line->gamesOwed != 0) {
+            writeGames(menuFrame_append(text, "gets "), line->gamesOwed, " game", " games");
+        } else {
+            menuFrame_append(text, "up to date");
         }
-        row++;
+        menuDraw_text(text, RIGHT_X, y, 11.0f, &menuValueText, MENU_TEXT_RIGHT, RIGHT_X - PILL_X - PILL_WIDTH - 8.0f);
+        y += pitch;
     }
 }
 
-void cardMerge_draw(void) {
-    static const FooterItem confirmFooter[] = { { FOOTER_A, "Merge" }, { FOOTER_B, "Back" } };
-    static const FooterItem messageFooter[] = { { FOOTER_B, "Back" } };
-    char note[48];
+static void drawConfirm(void) {
+    static const FooterItem shareFooter[] = { { FOOTER_UP_DOWN, "Move" }, { FOOTER_A, "Share" }, { FOOTER_B, "Back" } };
+    static const FooterItem lineFooter[] = { { FOOTER_ARROWS, "Change" }, { FOOTER_B, "Back" } };
+    char text[48];
 
-    menuFrame_drawHeader("Merge Memory Cards", ICON_TEAMS);
-    menuFrame_drawPanel(PANEL_HEIGHT);
-    if (page == PAGE_STEP_MESSAGE) {
-        menuFrame_drawHelp(message->title, message->text, "");
-        menuFrame_drawFooter(messageFooter, ARRAY_COUNT(messageFooter));
+    drawLines();
+    if (row == SHARE_ROW) {
+        menuDraw_orangePill(320.0f - 0.5f * BUTTON_WIDTH, BUTTON_Y, BUTTON_WIDTH, 40.0f);
+    } else {
+        menuDraw_pill(320.0f - 0.5f * BUTTON_WIDTH, BUTTON_Y, BUTTON_WIDTH, 40.0f, 0x0A2250A0);
+    }
+    menuDraw_text("Share", 320.0f, BUTTON_Y, 16.0f, &menuValueText, MENU_TEXT_CENTER, 0.0f);
+    text[0] = '\0';
+    if (row == SHARE_ROW) {
+        if (mergeTeams != 0) {
+            writeGames(text, mergeTeams, " saved team comes along.", " saved teams come along.");
+        }
+        menuFrame_drawHelp("Share",
+                           "These profiles get the games of both cards, on both cards.\nNo game counts twice. To "
+                           "match someone else, go up.",
+                           text);
+        menuFrame_drawFooter(shareFooter, ARRAY_COUNT(shareFooter));
         return;
     }
-    if (page != PAGE_STEP_READ) {
-        drawLines();
-    }
-    if (page == PAGE_STEP_CONFIRM) {
-        note[0] = '\0';
-        if (mergeTeams != 0) {
-            menuFrame_append(menuFrame_writeNumber(note, mergeTeams), mergeTeams == 1 ? " saved team comes along." : " saved teams come along.");
-        }
-        menuFrame_drawHelp("Merge", "Slot A gets these games, and Slot B gets the new totals.\nThe same name on both cards is the same person.", note);
-        menuFrame_drawFooter(confirmFooter, ARRAY_COUNT(confirmFooter));
+    if (mergeLines[row].isSent) {
+        menuFrame_drawHelp(mergeLines[row].name,
+                           "This profile is only on the card in Slot A.\nThe card in Slot B gets it too.", "");
+        menuFrame_drawFooter(&lineFooter[1], 1);
+    } else if (mergeLines[row].isLinked) {
+        menuFrame_drawHelp(mergeLines[row].name, "These two have shared games before,\nso they stay the same person.",
+                           "");
+        menuFrame_drawFooter(&lineFooter[1], 1);
     } else {
-        menuFrame_drawHelp(page == PAGE_STEP_READ ? "Reading" : "Saving", "Leave both memory cards in and the power on.", "");
-        menuFrame_drawFooter(messageFooter, 0);
+        menuFrame_drawHelp(
+            mergeLines[row].name,
+            mergeLines[row].target == PROFILE_NONE
+                ? "The card in Slot A already has five profiles.\nLeft and right look for one that is the same person."
+                : "Left and right choose who this is on the card in Slot A.\nOnce they have shared, the two stay "
+                  "together.",
+            "");
+        menuFrame_drawFooter(lineFooter, ARRAY_COUNT(lineFooter));
+    }
+}
+
+static void drawDone(void) {
+    static const FooterItem doneFooter[] = { { FOOTER_A, "OK" } };
+    f32 pitch = findPitch(DONE_WINDOW_HEIGHT, countLines() + (mergeTeams != 0));
+    f32 y = ROWS_Y + 2.0f + 0.5f * pitch;
+    char text[32];
+    int i;
+
+    menuDraw_window(WINDOW_X, MENU_PANEL_Y, WINDOW_WIDTH, DONE_WINDOW_HEIGHT);
+    menuDraw_text("BOTH CARDS ARE UP TO DATE", TITLE_X, TITLE_Y, 11.0f, &titleText, MENU_TEXT_LEFT, 0.0f);
+    for (i = 0; i < PROFILE_COUNT; i++) {
+        const MergeLine* line = &mergeLines[i];
+
+        if (line->name == NULL || line->target == PROFILE_NONE) {
+            continue;
+        }
+        menuDraw_text(profiles_getName(line->target), NAME_X, y, 13.0f, &menuValueText, MENU_TEXT_LEFT, 130.0f);
+        if (line->isNew || line->isSent) {
+            menuFrame_append(text, line->isNew ? "new in Slot A" : "new in Slot B");
+        } else {
+            writeGames(text, gamesBefore[i], " game before", " games before");
+        }
+        menuDraw_text(text, 320.0f, y, 11.0f, &quietText, MENU_TEXT_CENTER, 0.0f);
+        writeGames(text, countGames(line->target), " game", " games");
+        menuDraw_text(text, RIGHT_X, y, 13.0f, &menuSelectedText, MENU_TEXT_RIGHT, 0.0f);
+        y += pitch;
+    }
+    if (mergeTeams != 0) {
+        writeGames(text, mergeTeams, " saved team added", " saved teams added");
+        menuDraw_text(text, NAME_X, y, 11.0f, &menuValueText, MENU_TEXT_LEFT, 0.0f);
+    }
+    menuFrame_drawHelp(
+        "All Done", "You can take the card in Slot B out now.\nWhen it has new games, the Profiles page shows it.", "");
+    menuFrame_drawFooter(doneFooter, ARRAY_COUNT(doneFooter));
+}
+
+void cardMerge_draw(void) {
+    static const FooterItem messageFooter[] = { { FOOTER_B, "Back" } };
+
+    menuFrame_drawHeader("Share Games", ICON_TEAMS);
+    switch (page) {
+        case PAGE_STEP_WATCH: // it closes
+        case PAGE_STEP_READ:
+            break;
+        case PAGE_STEP_CONFIRM:
+            drawConfirm();
+            break;
+        case PAGE_STEP_DONE:
+            drawDone();
+            break;
+        case PAGE_STEP_MESSAGE:
+            drawLines();
+            menuFrame_drawHelp(message->title, message->text, "");
+            menuFrame_drawFooter(messageFooter, ARRAY_COUNT(messageFooter));
+            break;
+        default:
+            drawLines();
+            menuFrame_drawHelp("Sharing", "Leave both memory cards in and the power on.", "");
+            menuFrame_drawFooter(messageFooter, 0);
+            break;
     }
 }

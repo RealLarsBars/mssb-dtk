@@ -3,8 +3,8 @@
 
 #include "main/team_management/roster_data.h"
 
-// The page of the Profiles screen that merges the profiles on the memory card in Slot B with the ones here
-// (profile_merge.h).
+// The memory card in Slot B, on the Profiles screen: a row that tells what's on it, and the Share Games page, which
+// gives the profiles of both cards the games of both (profile_merge.h).
 
 typedef enum CARD_MERGE_RESULT {
     CARD_MERGE_OPEN,
@@ -12,7 +12,16 @@ typedef enum CARD_MERGE_RESULT {
     CARD_MERGE_CLOSED,
 } CARD_MERGE_RESULT;
 
-void cardMerge_open(void);
+// The row. The card is read while the player does other things.
+void cardMerge_start(void);
+void cardMerge_watch(void);      // once a frame while the page isn't open
+void cardMerge_noteChange(void); // when a profile here was named or erased
+BOOL cardMerge_finish(void);     // instead of cardMerge_watch before anything else uses the cards. TRUE: they are free
+void cardMerge_drawStatus(f32 leftX, f32 rightX, f32 y, BOOL isSelected);
+void cardMerge_drawStatusHelp(void);
+
+// The page. FALSE: there is nothing to share, and the help of the row says why.
+BOOL cardMerge_open(void);
 CARD_MERGE_RESULT cardMerge_update(const controllerInputStruct* input);
 void cardMerge_noteSaved(BOOL isSaved);
 void cardMerge_draw(void);

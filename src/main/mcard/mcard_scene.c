@@ -5,6 +5,7 @@
 #include "main/mcard/mcard.h"
 #include "main/sound/sound_setup.h"
 #include "main/mcard/save.h"
+#include "main/mods/extra_save.h"
 #include "main/team_management/character_tables.h"
 #include "Dolphin/ar.h"
 #include "Dolphin/os.h"
@@ -748,6 +749,7 @@ void writeSaveTask(void) {
         if (((SceneNode*)currentDrawingItem)->state != 0) {
             switch (mcardState.status) {
             case MCARD_STATUS_READY:
+                extraSave_write();
                 if (task->operation == MCARD_OPERATION_STARTUP) {
                     task->step = WRITE_SAVE_FINISH;
                     task->result = MCARD_RESULT_OK;

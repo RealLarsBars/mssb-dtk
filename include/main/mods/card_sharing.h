@@ -11,7 +11,7 @@
 typedef struct GivenCard {
     u32 cardID;
     u16 round; // how many times it gave its games
-    u16 spare;
+    u16 links; // 3 bits for each of its profiles: the one here that it is the same person as, plus 1
 } GivenCard;
 
 typedef struct CardSharing {
@@ -26,6 +26,9 @@ typedef struct CardSharing {
 extern CardSharing cardSharing;
 
 u32 cardSharing_makeID(void);
+
+#define SHARING_LINK_BITS 3
+void cardSharing_forget(int profile); // when it is erased here
 
 // `padding` is the one of the SaveImage.
 void cardSharing_store(u8* padding);

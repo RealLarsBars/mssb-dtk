@@ -131,7 +131,8 @@ static void addSeasonStats(void) {
     }
 }
 
-// Whether a player before this one is a copy of the same card. All copies share their stats, but it is one game for them.
+// Whether a player before this one is a copy of the same card. All copies share their stats, but it is one game for
+// them.
 static BOOL playsAlready(int team, int player) {
     const Card* card = ultimateTeam_getPlayer(team, player);
     int i;
@@ -167,10 +168,11 @@ static void addCardStats(int team) {
     }
 }
 
-// Teammates in Doubles each get the whole team's game.
+// Only games between people count for the stats. Teammates in Doubles each get the whole team's game.
 void mods_addGameToCareers(void) {
     s8 found[TEAMS_PER_GAME][PAD_MAX_CONTROLLERS];
     int counts[TEAMS_PER_GAME];
+    BOOL isBetweenPeople = !g_GameLogic.teamIsCPU[0] && !g_GameLogic.teamIsCPU[1];
     int team;
     int i;
     int j;
@@ -181,7 +183,8 @@ void mods_addGameToCareers(void) {
     achievementGame_reset();
     ultimateTeam_endGame();
     for (team = 0; team < TEAMS_PER_GAME; team++) {
-        if (cardBox_isUltimate() && cardTeams[team].isHuman && cardTeams[team].profile != PROFILE_NONE) {
+        if (isBetweenPeople && cardBox_isUltimate() && cardTeams[team].isHuman &&
+            cardTeams[team].profile != PROFILE_NONE) {
             addCardStats(team);
         }
     }
@@ -192,16 +195,18 @@ void mods_addGameToCareers(void) {
             int index = found[team][i];
             Profile* profile = &profiles[index];
 
-            for (j = 0; j < PLAYERS_PER_TEAM; j++) {
+            for (j = 0; isBetweenPeople && j < PLAYERS_PER_TEAM; j++) {
                 addPlayer(profile, team, j);
             }
-            add(&profile->wins, StatsScreenScores.winnerSlot == team);
-            add(&profile->losses, StatsScreenScores.winnerSlot == !team);
-            for (j = 0; j < counts[!team]; j++) {
-                addResult(index, found[!team][j], team);
-            }
-            if (counts[!team] == 0) {
-                addResult(index, index, team); // the computer or guests
+            if (isBetweenPeople) {
+                add(&profile->wins, StatsScreenScores.winnerSlot == team);
+                add(&profile->losses, StatsScreenScores.winnerSlot == !team);
+                for (j = 0; j < counts[!team]; j++) {
+                    addResult(index, found[!team][j], team);
+                }
+                if (counts[!team] == 0) {
+                    addResult(index, index, team); // guests
+                }
             }
             if (cardBox_isPlaying()) {
                 cardBinder_endGame(index, StatsScreenScores.winnerSlot == team);

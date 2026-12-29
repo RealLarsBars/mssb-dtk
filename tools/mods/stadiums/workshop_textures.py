@@ -383,6 +383,25 @@ def tarp():
     return s.done(0.8, 0.2)
 
 
+def glass():
+    """A pane of hard glass in an iron frame. The game doesn't draw what is less than half solid, so all there is to see of the
+    glass are the streaks of light on it."""
+    w, h, k = 128, 64, 4
+    y, x = np.mgrid[0:h * k, 0:w * k] / k
+    along = x + 0.62 * y  # the streaks lean
+    solid = np.zeros(x.shape)
+    for start, wide in ((42, 6), (52, 2.5), (108, 9), (121, 2.5)):
+        solid[(along > start) & (along < start + wide)] = 0.55
+    edge = np.minimum(np.minimum(x, w - x), np.minimum(y, h - y))
+    color = np.full((*x.shape, 3), 246.0)
+    solid[edge < 3] = 1
+    color[edge < 3] = (92, 88, 92)
+    color[edge < 1.6] = (150, 146, 148)
+    solid[(edge >= 3) & (edge < 4)] = 0
+    img = np.dstack([color, solid * 255]).clip(0, 255).astype(np.uint8)
+    return Image.fromarray(img).resize((w, h), Image.BOX)
+
+
 def swirl():
     """Fire that is drawn into a spiral. Everything else is see-through."""
     w = 64
@@ -435,7 +454,7 @@ def planks():
 def workshop_textures():
     return {
         "furnace_front": furnace_front(), "fire_bed": fire_bed(), "foundry_bay": foundry_bay(), "glass_shelf": glass_shelf(), "pegboard": pegboard(), "paint_wall": paint_wall(), "drawers": drawers(),
-        "tape_case": tape_case().resize((128, 64), Image.LANCZOS), "tape_strip": tape_strip(), "plywood": plywood(), "tarp": tarp(), "swirl": swirl(), "planks": planks(),
+        "tape_case": tape_case().resize((128, 64), Image.LANCZOS), "tape_strip": tape_strip(), "plywood": plywood(), "tarp": tarp(), "swirl": swirl(), "glass": glass(), "planks": planks(),
         "lumber_post": wood(64, 64, 2, [PALE_TIMBER, (182, 136, 88)], 511, True).done(0.9),
     }
 

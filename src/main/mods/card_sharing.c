@@ -20,6 +20,21 @@ u32 cardSharing_makeID(void) {
     return id != 0 ? id : 1;
 }
 
+void cardSharing_forget(int profile) {
+    int i;
+    int bit;
+
+    for (i = 0; i < SHARING_MOST_CARDS; i++) {
+        u16* links = &cardSharing.given[i].links;
+
+        for (bit = 0; bit + SHARING_LINK_BITS <= 16; bit += SHARING_LINK_BITS) {
+            if (((*links >> bit) & 7) == profile + 1) {
+                *links &= ~(7 << bit);
+            }
+        }
+    }
+}
+
 void cardSharing_write(u8* padding, CardSharing* sharing) {
     sharing->magic = SHARING_MAGIC;
     sharing->crc = getCrc(sharing);

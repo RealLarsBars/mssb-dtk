@@ -7,6 +7,7 @@
 #include "main/mods/card_binder.h"
 #include "main/mods/card_sharing.h"
 #include "main/mods/card_stats.h"
+#include "main/mods/extra_save.h"
 #include "main/mods/mod_settings.h"
 #include "main/mods/profiles.h"
 #include "main/mods/resume_game.h"
@@ -48,6 +49,7 @@ typedef enum LOAD_STEP {
     LOAD_STEP_FIND,
     LOAD_STEP_WAIT_FIND,
     LOAD_STEP_WAIT_READ,
+    LOAD_STEP_WAIT_EXTRA,
 } LOAD_STEP;
 
 extern const char saveFileName[];
@@ -270,9 +272,15 @@ static void loadTask(void) {
         if (mcardState.status == MCARD_STATUS_READY && areBlocksWhole(&g_SaveImage)) {
             loadFrom(&g_SaveImage);
             applyLoadedSaveData(SAVE_BLOCK_ALL, SAVE_SLOT_ALL);
-            finishLoad(TRUE);
+            extraSave_startLoad();
+            loadStep = LOAD_STEP_WAIT_EXTRA;
         } else {
             finishLoad(FALSE); // a save now would write over a file that may only have been read badly
+        }
+        break;
+    case LOAD_STEP_WAIT_EXTRA:
+        if (!extraSave_isBusy()) {
+            finishLoad(TRUE);
         }
         break;
     }

@@ -2,6 +2,7 @@
 #include "main/mcard/mcard.h"
 #include "main/mcard/mcard_message_box.h"
 #include "main/mcard/save.h"
+#include "main/mods/extra_save.h"
 
 #define SLOT_A 0
 
@@ -27,8 +28,12 @@ void cardSector_write(u32 offset) {
     }
 }
 
-BOOL cardSector_isBusy(void) {
+BOOL cardSector_isWriting(void) {
     return step != CARD_SECTOR_STEP_NONE;
+}
+
+BOOL cardSector_isBusy(void) {
+    return cardSector_isWriting() || extraSave_isBusy();
 }
 
 // The card that the save file came from or went to
