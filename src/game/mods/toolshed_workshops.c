@@ -192,7 +192,7 @@ static f32 findOnSide(int side, f32 x, f32 z, f32* along) {
     return -(x * wall->out.x + z * wall->out.z);
 }
 
-static void burst(const Vec* place, int count, int least, int most) {
+void workshops_burst(const Vec* place, int count, int least, int most) {
     // Fire that flies apart.
     static RotatingParticleParams fire = {
         NULL, 0, 6, { 14, 26 }, { 9000, 16000 }, { -2000000, 2000000 }, { 40000, 80000 }, -200, 0xFFFFFFFF, 0, 12, 1, { 0, 0 }, { 0, 0 }, 1,
@@ -344,7 +344,7 @@ static void enterFurnace(int furnace) {
     g_Ball.physicsSubstruct.velocity.x = 0.0f;
     g_Ball.physicsSubstruct.velocity.y = 0.0f;
     g_Ball.physicsSubstruct.velocity.z = 0.0f;
-    burst(&hotStart, 9, 50000, 90000);
+    workshops_burst(&hotStart, 9, 50000, 90000);
     sound(SFX_MARIO_HAND_FIRE, &hotStart);
 }
 
@@ -363,7 +363,7 @@ static void swirlBall(void) {
     g_Ball.ballPosition.y = hotStart.y + grab * (place.y - hotStart.y);
     g_Ball.ballPosition.z = hotStart.z + grab * (place.z - hotStart.z);
     if (hotFrames % 5 == 0) {
-        burst((Vec*)&g_Ball.ballPosition, 3, 30000, 60000);
+        workshops_burst((Vec*)&g_Ball.ballPosition, 3, 30000, 60000);
     }
 }
 
@@ -387,7 +387,7 @@ static void leaveChimney(void) {
     }
     hotBobbles = HOT_POTATO_BOBBLES_MIN + RandomInt_Game(HOT_POTATO_BOBBLES_MAX - HOT_POTATO_BOBBLES_MIN + 1);
     setHotState(HOT_BALL_STATE_FLIGHT);
-    burst(&hotStart, 16, 80000, 160000);
+    workshops_burst(&hotStart, 16, 80000, 160000);
     sound(SFX_STAR_SWING_MARIO_LUIGI, &hotStart);
 }
 
@@ -409,7 +409,7 @@ static BOOL flyToHands(f32 height) {
     ball->y = hotStart.y + way * (hotGoal.y - hotStart.y) + 4.0f * height * way * (1.0f - way);
     ball->z = hotStart.z + way * (hotGoal.z - hotStart.z);
     if (hotFrames % 3 == 0) {
-        burst(ball, 3, 40000, 80000);
+        workshops_burst(ball, 3, 40000, 80000);
     }
     return hotFrames >= hotWay;
 }
@@ -428,7 +428,7 @@ static void bobble(void) {
         hotWay = HOT_POTATO_LOB_FRAMES;
     }
     getHands(hotHolder, &hotGoal);
-    burst(&hotStart, 8, 50000, 90000);
+    workshops_burst(&hotStart, 8, 50000, 90000);
     sound(SFX_BOBBLE, &hotStart);
 }
 
@@ -448,6 +448,8 @@ static void catchHotBall(void) {
     }
     g_Fielders[fielder].bobble = 0;
     updateVariablesPostCatch(fielder);
+    // Choosing new fielders is for a loose ball. With the ball in someone's hands, everyone would stand still until the play ends.
+    g_FieldingLogic.fieldersNeedReassignInd = 0;
     sound(SFX_BALL_CAUGHT, (Vec*)&g_Fielders[fielder].pos);
 }
 
@@ -542,6 +544,7 @@ static void hitPanel(void) {
         speed->z *= PANEL_TARP_RESTITUTION / GAME_WALL_KEPT;
         g_Ball.physicsSubstruct.acceleration.x = 0.0f;
         g_Ball.physicsSubstruct.acceleration.z = 0.0f;
+        g_FieldingLogic.fieldersNeedReassignInd = 1; // it is not where they expected it, as with the things in other stadiums
         sound(SFX_BOUNCE_ROUGH_TERRAIN, ball);
         return;
     } else {
@@ -551,6 +554,7 @@ static void hitPanel(void) {
     speed->x *= share;
     speed->y *= share;
     speed->z *= share;
+    g_FieldingLogic.fieldersNeedReassignInd = 1;
 }
 
 static BOOL isOnPlanks(void) {

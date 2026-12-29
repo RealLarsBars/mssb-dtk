@@ -1,5 +1,5 @@
-"""The outfield wall of the Hammer Bros. Toolshed: three open workshops side by side. The edge of their roofs is the home run
-line, with the same iron rail along all of them.
+"""The outfield wall of the Hammer Bros. Toolshed: three open workshops side by side. The same iron rail along all of them is the
+home run line. Where the wall is low, the shop goes on over it: a floor under the open sky where the Bros work.
 
 Left field is the Fire Bros' foundry of brick and slate, center field the Hammer Bros' toolshed of timber and tin, and right
 field the woodshop that the Boomerang Bros have not finished yet. A place on the wall is given by its side, how far along
@@ -13,6 +13,7 @@ from shapely.geometry import Polygon
 
 from character import turn_to
 from mesh import offset
+from paper_bros import body_card, tool_card
 from stadium_file import STRUCTURE, WALL
 
 FT = 0.3048 * 0.85  # one foot of the real park
@@ -66,14 +67,15 @@ LINE, ALLEY, SHED_ALLEY, SHED_CENTER, SHED_LEFT, FOUNDRY_ALLEY, FOUNDRY_LINE = S
 # The foundry's columns: a furnace or an open bay.
 FOUNDRY_COLUMNS = ((FOUNDRY_ALLEY, "FBFBF"), (FOUNDRY_LINE, "BFB"))
 FURNACE_HALF, FURNACE_LOW, FURNACE_HIGH = 1.4, 0.3, 2.05
-FOUNDRY_ROOF = (3.7, 5.5)  # how deep it goes, and how high it is there
+FOUNDRY_ROOF = (3.7, 5.8)  # how deep the upper floor goes, and how high its back wall is
 SILL, HEAD, RECESS = 0.85, 2.0, 0.9
 CHIMNEY_DEPTH, CHIMNEY_TOP = 2.2, 8.2
 
 # The toolshed's columns, each with a tape measure in the middle.
 SHED_COLUMNS = ((SHED_ALLEY, 2), (SHED_CENTER, 4), (SHED_LEFT, 4))
-SHED_SILL, SHED_HEAD, SHED_ROOF = 2.7, 5.4, (5.0, 8.5)
-LOW_SILL, LOW_HEAD, LOW_ROOF = 1.2, 2.05, (3.7, 5.0)
+SHED_SILL, SHED_HEAD, SHED_ROOF = 2.1, 5.6, (5.0, 8.5)
+SHED_DEEP = 4.5  # the room behind the counter
+LOW_SILL, LOW_HEAD, LOW_ROOF = 1.2, 2.05, (3.7, 5.2)  # the last is the upper floor, too
 TAPE_HEIGHT = 0.62
 TAPE_LENGTH = 8.2
 
@@ -127,7 +129,7 @@ def shelf(b, tex, side, s0, s1, y0, y1, d0, d1, tile=3.0, color=WARM, lit=True, 
 def post(b, tex, side, s, y0, y1, width, depth=0.0, deep=None, tile=2.0, color=WARM):
     """An upright beam whose front stands at a depth."""
     deep = width if deep is None else deep
-    b.box(tex, side.at(s, depth + deep / 2, y0), (width, y1 - y0, deep), side.yaw, tile, color, dark=(0.8, 1.04))
+    b.box(tex, side.at(s, depth + deep / 2, y0), (width, y1 - y0, deep), side.yaw, tile, color, dark=(0.8, 1.04), back=False)
 
 
 def rail(b, path, top, height=0.34):
@@ -141,6 +143,7 @@ def build_front(b):
     build_foundry(b)
     build_toolshed(b)
     build_woodshop(b)
+    build_anvils(b)
 
 
 def build_foundry(b):
@@ -160,23 +163,80 @@ def build_foundry(b):
                 shelf(b, "paving", side, s0 + 0.4, s1 - 0.4, SILL, SILL, -0.12, 0.7, 3.0, (255, 224, 186), lit=False)
                 b.strip("paving", (side.at(s0 + 0.4, -0.12), side.at(s1 - 0.4, -0.12)), SILL - 0.16, SILL, 3.0, uv_v=(0, 0.06), color=(236, 204, 168))
                 # Glass that cools on the counter, still hot.
-                for x, size, tone in ((-1.7, 1.0, (255, 150, 60)), (-1.25, 0.72, (130, 214, 190)), (1.45, 0.9, (255, 196, 90)), (1.95, 0.66, (120, 190, 220))):
-                    b.lathe("chalk_white", side.at(m + x, 0.3, SILL), [(0.16 * size, 0), (0.2 * size, 0.18 * size), (0.07 * size, 0.42 * size), (0.1 * size, 0.55 * size)], 6, color=tone, lit=False)
-        # The chimneys go through the roof.
-        for k, kind in enumerate(kinds):
-            if kind != "F":
-                continue
-            m = (k + 0.5) * w
-            b.box("bricks", side.at(m, CHIMNEY_DEPTH, 3.4), (1.9, CHIMNEY_TOP - 0.5 - 3.4, 1.6), side.yaw, 3.6, WARM, dark=(0.8, 1.02))
+                for x, size, tone in ((-1.6, 1.0, ORANGE), (1.6, 0.9, TEAL)):
+                    vase(b, side.at(m + x, 0.3, SILL), size * 0.9, tone)
+                shelf(b, "bench", side, s0 - 1.6, s1 + 1.6, 0.06, 0.06, 0.6, 2.5, 3.0, (236, 170, 118), lit=False)
+        build_glassworks(b, side, kinds)
+    deep, high = FOUNDRY_ROOF
+    b.band("bench", offset(FOUNDRY, -0.05), offset(FOUNDRY, deep), LEFT_TOP + 0.02, LEFT_TOP + 0.02, 3.0, (255, 214, 172), lit=False)
+    back = offset(FOUNDRY, deep)
+    b.strip("glass_shelf", back, LEFT_TOP, high, 6.8, lit=False, color=(255, 250, 240))
+    b.strip("rail", offset(FOUNDRY, deep - 0.1), high - 0.3, high + 0.06, 1.4, wrap=(1, 0), color=(230, 214, 190))
+    b.strip("bricks", back[::-1], 0, high, 5.0, dark=(0.6, 0.9))
+    rail(b, FOUNDRY, LEFT_TOP, 0.26)
+    gable(b, "bricks", FOUNDRY_LINE, FOUNDRY_LINE.length, (deep, LEFT_TOP), LEFT_TOP)
+    gable(b, "bricks", FOUNDRY_ALLEY, 0, (deep, LEFT_TOP), LEFT_TOP)
+
+
+# Paint and glass: strong colors, and only on small things.
+RED, TEAL, YELLOW, BLUE, GREEN, ORANGE, PLUM = (222, 58, 42), (44, 168, 158), (250, 190, 40), (58, 118, 206), (104, 176, 60), (244, 124, 36), (160, 82, 178)
+PAINTS = (RED, TEAL, YELLOW, BLUE, GREEN, ORANGE, PLUM)
+
+
+def build_glassworks(b, side, kinds):
+    """The upper floor of the foundry: under every chimney a furnace, and between them benches full of glass."""
+    w, y = side.length / len(kinds), LEFT_TOP + 0.02
+    for k, kind in enumerate(kinds):
+        m = (k + 0.5) * w
+        if kind == "F":
+            # The furnace, with the shape of the ones below, and its chimney.
+            front = CHIMNEY_DEPTH - 0.8
+            b.box("bricks", side.at(m, CHIMNEY_DEPTH + 0.05, y + 1.75), (2.9, 0.3, 1.8), side.yaw, 3.6, (255, 226, 200))
+            face(b, "furnace_front", side, m - 1.95, m + 1.95, y, y + 1.8, front, wrap=(0, 0), dark=(0.94, 1.08))
+            face(b, "fire_bed", side, m - 1.3, m + 1.3, y, y + 1.75, front + 0.35, lit=False, wrap=(0, 0), color=(255, 255, 255))
+            for s0, way in ((m - 1.95, -1), (m + 1.95, 1)):
+                b.quad("bricks", side.at(s0, front, y), side.at(s0, front + 1.6, y), side.at(s0, front + 1.6, y + 1.8), side.at(s0, front, y + 1.8), (0, 0, 0.45, 0.5), (214, 180, 150),
+                       normal=(side.along[0] * way, 0, side.along[1] * way))
+            b.box("bricks", side.at(m, CHIMNEY_DEPTH, y + 1.95), (1.9, CHIMNEY_TOP - 0.5 - y - 1.95, 1.6), side.yaw, 3.6, WARM, dark=(0.84, 1.02))
             b.box("paving", side.at(m, CHIMNEY_DEPTH, CHIMNEY_TOP - 0.5), (2.3, 0.3, 2.0), side.yaw, 4.0, (255, 226, 194))
-            b.box("bricks", side.at(m, CHIMNEY_DEPTH, 5.7), (2.1, 0.26, 1.8), side.yaw, 3.6, (255, 226, 200))
             b.lathe("iron", side.at(m, CHIMNEY_DEPTH, CHIMNEY_TOP - 0.2), [(0.62, 0), (0.5, 0.55), (0.62, 0.65)], 8, color=(255, 214, 190))
             b.disc("lamp", side.at(m, CHIMNEY_DEPTH, CHIMNEY_TOP + 0.36), 0.52, sides=8, color=(300, 170, 80), lit=False)
-    deep, high = FOUNDRY_ROOF
-    b.band("shingles", offset(FOUNDRY, -0.12), offset(FOUNDRY, deep), LEFT_TOP + 0.02, high, 5.0, (255, 226, 206))
-    b.strip("bricks", offset(FOUNDRY, deep)[::-1], 0, high, 5.0, dark=(0.6, 0.9))
-    rail(b, FOUNDRY, LEFT_TOP, 0.26)
-    gable(b, "bricks", FOUNDRY_LINE, FOUNDRY_LINE.length, FOUNDRY_ROOF, LEFT_TOP)
+            continue
+        # Benches against the wall with big vases, and crates with finished glass at the front.
+        for x, size, tone in ((-2.1, 1.5, TEAL), (-1.3, 1.1, YELLOW), (1.2, 1.25, PLUM), (2.0, 1.6, BLUE)):
+            b.box("lumber_post", side.at(m + x, 2.9, y), (0.85, 0.7, 0.8), side.yaw, 1.6, (226, 180, 130), back=False)
+            vase(b, side.at(m + x, 2.9, y + 0.7), size, tone)
+        for x, tone, other in ((-2.5, ORANGE, GREEN), (2.45, BLUE, RED)):
+            b.box("lumber_post", side.at(m + x, 0.55, y), (1.0, 0.45, 0.6), side.yaw + 0.08 * x, 1.2, WARM)
+            vase(b, side.at(m + x - 0.22, 0.55, y + 0.4), 0.9, tone), vase(b, side.at(m + x + 0.24, 0.55, y + 0.4), 0.75, other)
+
+
+def vase(b, p, size, tone):
+    profile = [(0.16 * size, 0), (0.27 * size, 0.3 * size), (0.1 * size, 0.62 * size), (0.17 * size, 0.8 * size)]
+    if size < 1:
+        profile = [profile[0], profile[1], (0.08 * size, 0.8 * size)]
+    b.lathe("chalk_white", p, profile, 5, color=np.minimum(330, np.array(tone) * 1.25), lit=False)
+
+
+def cabinet(b, side, s, depth, y, size, tone):
+    """A chest of drawers on wheels, in the color of its owner."""
+    w, h, d = size
+    b.box("chalk_white", side.at(s, depth, y), (w, h, d), side.yaw, 2.0, np.array(tone) * 0.86, dark=(0.75, 1.05), back=False)
+    face(b, "drawers", side, s - w / 2, s + w / 2, y, y + h, depth - d / 2 - 0.02, lit=False, wrap=(0, 0), color=tone)
+
+
+def paint_can(b, p, tone, size=1.0):
+    b.lathe("chalk_white", p, [(0.205 * size, 0), (0.205 * size, 0.35 * size)], 5, color=np.array(tone) * 1.08)
+    b.disc("bright_iron", (p[0], p[1] + 0.35 * size, p[2]), 0.205 * size, sides=5)
+
+
+def anvil(b, side, p):
+    """p: the middle of its top, with a hot bar on it."""
+    x, y, z = p
+    b.box("dark_wood", (x, y - 1.0, z), (0.62, 0.55, 0.55), side.yaw, 1.5, (255, 220, 180))
+    b.box("iron", (x, y - 0.45, z), (0.4, 0.2, 0.34), side.yaw, 1.0, (250, 250, 260))
+    b.box("bright_iron", (x, y - 0.26, z), (1.0, 0.26, 0.42), side.yaw, 1.0, (216, 220, 232))
+    b.box("chalk_white", (x, y, z), (0.7, 0.09, 0.14), side.yaw + 0.3, 1.0, (330, 150, 50), dark=(1, 1), lit=False)
 
 
 def gable(b, tex, side, s, roof, top, color=WARM, tile=4.0):
@@ -190,18 +250,21 @@ def build_toolshed(b):
     for path, sill, head, top, roof in ((TOOLSHED, SHED_SILL, SHED_HEAD, LUMBER_TOP, SHED_ROOF), (LOW_TOOLSHED, LOW_SILL, LOW_HEAD, LEFT_TOP, LOW_ROOF)):
         low = path is LOW_TOOLSHED
         b.strip("seat", path, 0, sill, 2.7, dark=(0.78, 1.04), color=WARM)
-        for y in (0.0, sill - 0.42)[:1 if low else 2]:  # iron along the boards
-            b.strip("rail", offset(path, -0.04), y, y + 0.24, 1.0, wrap=(1, 0), color=(214, 206, 200))
-        deep = 2.9 if not low else 2.6
+        b.strip("rail", offset(path, -0.04), 0, 0.24, 1.0, wrap=(1, 0), color=(214, 206, 200))  # iron along the boards
+        deep = SHED_DEEP if not low else 2.6
         back = offset(path, deep)
         floor = sill - 0.35 if not low else 0.0
-        b.strip("pegboard", back, floor, head + 0.35, 2 * (head + 0.35 - floor) * (1 if not low else 1.0), lit=False, color=INSIDE)
+        b.strip("pegboard" if low else "paint_wall", back, floor, head + 0.35, 2 * (head + 0.35 - floor), lit=False, color=INSIDE)
         b.band("bench", path, back, sill, floor if low else sill - 0.02, 3.0, (236, 204, 168), lit=False)
         b.strip("post", offset(path, -0.1), sill - 0.18, sill + 0.02, 3.0, uv_v=(0, 0.2), color=(255, 226, 184))  # the counter's edge
         b.band("post", offset(path, -0.1), offset(path, 0.5), sill + 0.02, sill + 0.02, 2.0, (255, 226, 184))
         b.strip("dark_wood", path, head, top, 3.0, dark=(0.8, 1.0), color=(255, 230, 200))
         b.band("dark_wood", path, back, head, head + 0.3, 3.0, color=(150, 122, 96), lit=False, under=True)
-        b.band("roof_iron", offset(path, -0.3), offset(path, roof[0]), top + 0.02, roof[1], 3.2, WARM)
+        if low:
+            b.band("bench", offset(path, -0.05), offset(path, roof[0]), top + 0.02, top + 0.02, 3.0, (250, 216, 176), lit=False)
+            b.strip("rail", offset(path, roof[0] - 0.1), roof[1] - 0.3, roof[1] + 0.06, 1.4, wrap=(1, 0), color=(230, 214, 190))
+        else:
+            b.band("roof_iron", offset(path, -0.3), offset(path, roof[0]), top + 0.02, roof[1], 3.2, WARM)
         b.strip("siding", offset(path, roof[0])[::-1], 0, roof[1], 5.0, dark=(0.6, 0.9))
         rail(b, path, top, 0.36 if not low else 0.26)
     gable(b, "siding", SHED_CENTER, SHED_CENTER.length, SHED_ROOF, LUMBER_TOP)
@@ -210,6 +273,7 @@ def build_toolshed(b):
         low = side is SHED_LEFT
         sill, head, top = (LOW_SILL, LOW_HEAD, LEFT_TOP) if low else (SHED_SILL, SHED_HEAD, LUMBER_TOP)
         w = side.length / count
+        build_benches(b, side, count, low)
         for k in range(count + 1):
             post(b, "lumber_post", side, min(max(k * w, 0.2), side.length - 0.2), 0, top - 0.02, 0.42, -0.09, 0.4)
         for k in range(count):
@@ -218,27 +282,54 @@ def build_toolshed(b):
                 # Braces under the roof, and a lamp over the bench.
                 for s in (-1, 1):
                     b.beam("lumber_post", side.at(m + s * (w / 2 - 0.2), 0.12, head - 1.1), side.at(m + s * (w / 2 - 1.3), 0.12, head + 0.05), 0.2, color=WARM)
-                b.beam("iron", side.at(m, 1.2, head + 0.1), side.at(m, 1.2, head - 0.5), 0.05)
-                b.lathe("iron", side.at(m, 1.2, head - 0.8), [(0.46, 0), (0.1, 0.34)], 8, color=(220, 230, 210))
-                b.disc("lamp", side.at(m, 1.2, head - 0.79), 0.4, (0, -1, 0), 8, color=(330, 300, 220), lit=False)
-            # What lies on the bench.
-            for x in (rng.uniform(-3.0, -2.4), rng.uniform(1.9, 3.0)):
-                kind = rng.randrange(3)
-                h = 0.62 if not low else 0.4
-                p = side.at(m + x, 0.75, sill)
-                if kind == 0:
-                    b.box("iron", p, (1.0 * h / 0.62, h * 0.72, 0.5), side.yaw + rng.uniform(-0.2, 0.2), 1.0, (420, 120, 84))
-                    b.beam("bright_iron", side.at(m + x - 0.25, 0.75, sill + h * 0.86), side.at(m + x + 0.25, 0.75, sill + h * 0.86), 0.08)
-                elif kind == 1:
-                    b.lathe("bright_iron", p, [(0.2, 0), (0.27, h * 0.8), (0.22, h * 0.8)], 8)
+                b.beam("iron", side.at(m, 1.2, head + 0.1), side.at(m, 1.2, head - 0.3), 0.05)
+                b.lathe("chalk_white", side.at(m, 1.2, head - 0.6), [(0.46, 0), (0.1, 0.34)], 8, color=PAINTS[(2 * k + 1 + (side is SHED_ALLEY)) % 4])
+                b.disc("lamp", side.at(m, 1.2, head - 0.59), 0.4, (0, -1, 0), 8, color=(330, 300, 220), lit=False)
+            # What lies on the counter.
+            for x in () if low else (rng.uniform(-3.1, -2.5), rng.uniform(2.2, 3.1)):
+                h = 0.62
+                p = side.at(m + x, 0.45, sill)
+                if rng.randrange(2):
+                    b.box("chalk_white", p, (1.1 * h / 0.62, h * 0.72, 0.5), side.yaw + rng.uniform(-0.2, 0.2), 1.0, rng.choice(PAINTS[:4]))
+                    b.beam("bright_iron", side.at(m + x - 0.25, 0.45, sill + h * 0.86), side.at(m + x + 0.25, 0.45, sill + h * 0.86), 0.08)
                 else:
-                    b.box("lumber_post", p, (1.3, h * 0.35, 0.5), side.yaw + rng.uniform(-0.15, 0.15), 1.0, (255, 226, 180))
-                    b.box("lumber_post", (p[0], p[1] + h * 0.35, p[2]), (1.0, h * 0.3, 0.36), side.yaw + rng.uniform(-0.3, 0.3), 1.0, WARM)
+                    for dx in (-0.25, 0.25):
+                        paint_can(b, side.at(m + x + dx, 0.45, sill), rng.choice(PAINTS), h * 1.6)
     for side, s in tapes():
         w, h = (1.75, 1.12) if side is SHED_LEFT else (2.75, 1.76)
         y = TAPE_HEIGHT - 0.35 * h
         b.box("chalk_white", side.at(s, 0.1, y), (w * 0.94, h * 0.97, 0.5), side.yaw, 2.0, (236, 176, 40), dark=(0.7, 1.0))
         face(b, "tape_case", side, s - w / 2, s + w / 2, y, y + h, -0.17, lit=False, wrap=(0, 0), color=(255, 248, 236))
+
+
+def build_benches(b, side, count, low):
+    """What fills the rooms of the toolshed: every column has its own wall and its own machine."""
+    w = side.length / count
+    floor, high, deep = (LEFT_TOP + 0.02, LOW_ROOF[1], LOW_ROOF[0]) if low else (SHED_SILL - 0.35, SHED_HEAD + 0.3, SHED_DEEP)
+    for k in range(count):
+        s0, m = k * w, (k + 0.5) * w
+        n = k + (side is SHED_ALLEY) + 2 * low
+        face(b, ("paint_wall", "pegboard")[n % 2], side, s0, s0 + w, floor, high, deep - 0.02, (0, 0, w / 2 / (high - floor), 1), (255, 246, 226), lit=False)
+        post(b, "lumber_post", side, max(s0, 0.2), floor, high, 0.3, deep - 0.4, tile=2.0, color=(236, 204, 164))
+        # Chests in the back, as tall as a Bro.
+        for x, tone, size in ((-2.7, PAINTS[(3 * n) % 4], (1.5, 1.75, 0.8)), (2.75, PAINTS[(3 * n + 2) % 4], (1.2, 1.3, 0.8))):
+            cabinet(b, side, m + x, deep - 0.75, floor, size, tone)
+            paint_can(b, side.at(m + x + (0.25 if x > 0 else -0.3), deep - 0.75, floor + size[1]), PAINTS[(n + 4) % 7], 1.5)
+        if n % 2 == 0:  # a grindstone in its frame
+            p = side.at(m + 1.35, deep - 1.5, floor + 1.25)
+            axis = (side.along[0], 0, side.along[1])
+            turn = math.radians(50)
+            axis = (axis[0] * math.cos(turn) + side.out[0] * math.sin(turn), 0, axis[2] * math.cos(turn) + side.out[1] * math.sin(turn))
+            b.lathe("paving", np.array(p) - 0.16 * np.array(axis), [(0.72, 0), (0.72, 0.32)], 9, axis=axis, color=(236, 226, 214), cap="paving")
+            b.box("chalk_white", (p[0], floor, p[2]), (1.0, 0.8, 0.8), side.yaw, 1.0, TEAL)
+        else:  # a stack of new boards, and a barrel
+            for h in range(3):
+                b.box("lumber_post", side.at(m + 1.2 + 0.08 * h, deep - 1.3, floor + 0.26 * h), (1.9, 0.24, 0.9), side.yaw + 0.05 * (h - 1), 1.5, (255, 226 - 12 * h, 176))
+            b.lathe("chalk_white", side.at(m - 1.3, deep - 0.8, floor), [(0.42, 0), (0.5, 0.5), (0.42, 1.05)], 6, color=BLUE)
+            b.disc("iron", side.at(m - 1.3, deep - 0.8, floor + 1.04), 0.42, sides=6)
+    if low:
+        for k in range(count):  # the poles of a roof that was never there
+            post(b, "lumber_post", side, max(k * w, 0.2), LEFT_TOP, LOW_ROOF[1] + 0.3, 0.3, 0.25, color=WARM)
 
 
 def build_woodshop(b):
@@ -313,67 +404,70 @@ def cone(b, p, size=1.0):
 
 
 # The Bros at work.
-BRO_SIZE = 1.5  # times their size on the field
-BROS = ("green", "red", "blue")
+BRO_SIZE = 1.5  # of the grandpa's shapes, times the size on the field
+BROS = {"green": "hammer", "red": "pipe", "blue": "hammer"}  # and what they hold
 THROWING_ARM = (17, 18, 19, 20, 37)
 HOLDING_ARM = (23, 24, 25)
 SHOULDER = np.array((0.22, -1.17, 0.0))  # in the model, y down
+STRIKE_REACH, STRIKE_HEIGHT = 1.25, 1.0  # where the hammers hit, from the middle of the soles
+PAPER = (246, 238, 226)
 
 
 def bro_places():
-    """Where they stand: under their feet."""
+    """Where they stand: under their feet. Of each color, the first looks to the right as seen from home plate, the next to the
+    left, and so on."""
     def bay(side, count, k, shift):
         return (k + 0.5) * side.length / count + shift
+    upper = LEFT_TOP + 0.02
     return {
-        "green": [SHED_ALLEY.at(bay(SHED_ALLEY, 2, 0, 0.5), 1.7, SHED_SILL - 0.3), SHED_CENTER.at(bay(SHED_CENTER, 4, 1, -0.6), 1.7, SHED_SILL - 0.3),
-                  SHED_CENTER.at(bay(SHED_CENTER, 4, 3, 0.4), 1.7, SHED_SILL - 0.3)],
-        "red": [FOUNDRY_ALLEY.at(bay(FOUNDRY_ALLEY, 5, 1, 0.1), 1.5, -0.7), FOUNDRY_LINE.at(bay(FOUNDRY_LINE, 3, 0, 0.2), 1.5, -0.7)],
-        "blue": [LINE.at(6.3, 1.5, PANEL_TOP), LINE.at(16.0, 1.5, PANEL_TOP), ALLEY.at(6.2, 1.5, PANEL_TOP)],
+        "green": [SHED_ALLEY.at(bay(SHED_ALLEY, 2, 0, 0.4), 2.0, SHED_SILL - 0.33), SHED_CENTER.at(bay(SHED_CENTER, 4, 0, -0.3), 2.0, SHED_SILL - 0.33),
+                  SHED_CENTER.at(bay(SHED_CENTER, 4, 2, -0.5), 2.0, SHED_SILL - 0.33), SHED_LEFT.at(bay(SHED_LEFT, 4, 0, -0.4), 1.9, upper),
+                  SHED_LEFT.at(bay(SHED_LEFT, 4, 2, 0.3), 1.9, upper),
+                  SHED_CENTER.at(bay(SHED_CENTER, 4, 1, 0.5), 2.2, SHED_SILL - 0.33), SHED_CENTER.at(bay(SHED_CENTER, 4, 3, -0.2), 2.2, SHED_SILL - 0.33)],
+        "red": [FOUNDRY_ALLEY.at(bay(FOUNDRY_ALLEY, 5, 1, 0.0), 1.6, upper), FOUNDRY_ALLEY.at(bay(FOUNDRY_ALLEY, 5, 3, 0.2), 1.6, upper),
+                FOUNDRY_LINE.at(bay(FOUNDRY_LINE, 3, 0, 0.0), 1.6, upper), FOUNDRY_LINE.at(bay(FOUNDRY_LINE, 3, 2, 0.0), 1.6, upper)],
+        "blue": [LINE.at(6.3, 1.4, PANEL_TOP), LINE.at(16.6, 1.4, PANEL_TOP), ALLEY.at(6.4, 1.4, PANEL_TOP)],
     }
 
 
-def hammer_shapes(b, center, size):
+def build_anvils(b):
+    """One beside every green Bro, where the hammer comes down."""
+    for k, (x, y, z) in enumerate(bro_places()["green"]):
+        reach = STRIKE_REACH * (-1) ** k / math.hypot(x, z)
+        side = SHED_LEFT if x < 0 else SHED_ALLEY if x > 32.9 else SHED_CENTER
+        anvil(b, side, (x + z * reach, y + STRIKE_HEIGHT, z - x * reach))
+
+
+def hammer_shapes(b, center, size, handle="post", head="bright_iron"):
     """A hammer that stands upright, with its handle's middle at center."""
     c = np.array(center, float)
-    b.lathe("post", c - (0, 0.5 * size, 0), [(0.075 * size, 0), (0.075 * size, size)], 6)
-    b.lathe("bright_iron", c + (0.0, 0.52 * size, 0.36 * size), [(0.2 * size, 0), (0.2 * size, 0.72 * size)], 8, axis=(0, 0, -1), cap="bright_iron")
-    b.disc("bright_iron", c + (0.0, 0.52 * size, 0.36 * size), 0.2 * size, (0, 0, 1), 8)
+    b.lathe(handle, c - (0, 0.5 * size, 0), [(0.075 * size, 0), (0.075 * size, size)], 5)
+    b.lathe(head, c + (0.0, 0.52 * size, 0.36 * size), [(0.2 * size, 0), (0.2 * size, 0.72 * size)], 8, axis=(0, 0, -1), cap=head)
+    b.disc(head, c + (0.0, 0.52 * size, 0.36 * size), 0.2 * size, (0, 0, 1), 8)
 
 
 def build_bros(b, bro):
-    """The Bros in the shops, looking toward -z. The game moves them and their throwing arms. All share the shapes of the green
-    one."""
+    """The Bros in the shops are cards of paper that look to the left, and what they hold is another card with a hand on it. The
+    game moves both. Returns a function that adds an arm of the 3D Bro to a part, stretched up, for the statue."""
+    for name, tool in BROS.items():
+        for part, (left, low, right, high) in ((name, body_card()), (tool, tool_card(tool))):
+            whose = f"bro_{name}" + ("" if part == name else "_hand")
+            extra = {"like": "bro_green_hand"} if whose == "bro_blue_hand" else {}
+            turned = [(x, y, z, 1.0, math.atan2(x, z)) for x, y, z in bro_places()[name]]
+            b.part(whose, origin=(0, 0, 0), copies=turned, **extra)
+            if not extra:
+                b.quad(f"paper_{part}", (left, low, 0), (right, low, 0), (right, high, 0), (left, high, 0), (0, 0, 1, 1), PAPER, lit=False, wrap=(0, 0), both_sides=True)
     points, normals, joints = bro.pose({THROWING_ARM[0]: turn_to((1, 0, 0), (0, -1, 0)), HOLDING_ARM[0]: turn_to((-1, 0, 0), (-0.75, 0.6, -0.4))})
     share = bro.share(THROWING_ARM)
 
-    def shapes(arm, origin):
+    def shapes(arm, origin, names, size):
         for (texture, wrap_s, wrap_t), corners, uvs in bro.triangles:
             if (max(share[k] for k in corners) > 0.4) != arm:
                 continue
-            places = [(points[k] - origin) * BRO_SIZE * (1, -1, 1) for k in corners]
+            places = [(points[k] - origin) * size * (1, -1, 1) for k in corners]
             colors = [np.round(min(1.14, max(b.light(normals[k] * (1, -1, 1)))) * 32) / 32 * np.full(3, 240.0) for k in corners]
-            b.triangle(f"bro{texture}", places, uvs, colors, (wrap_s, wrap_t), np.cross(places[1] - places[0], places[2] - places[0]))
-    spots = bro_places()
-    shoulder = SHOULDER * BRO_SIZE * (1, -1, 1)
-    for n, name in enumerate(BROS):
-        extra = {} if n == 0 else {"like": "bro_green", "swap": {f"bro{t}": f"bro{t}_{name}" for t in sorted({t[0][0] for t in bro.triangles})}}
-        b.part(f"bro_{name}", origin=(0, 0, 0), copies=spots[name], **extra)
-        if n == 0:
-            shapes(False, np.zeros(3))
-        if n:
-            extra["like"] += "_arm"
-        b.part(f"bro_{name}_arm", origin=(0, 0, 0), copies=[tuple(np.array(p) + shoulder) for p in spots[name]], **extra)
-        if n == 0:
-            shapes(True, SHOULDER)
-
-    def hands(names):
-        return [tuple(np.array(p) + shoulder + (0, 0.9, 0)) for name in names for p in spots[name]]
-    b.part("hammer", origin=(0, 0, 0), copies=hands(("green", "blue")))
-    hammer_shapes(b, (0, 0, 0), 1.0)
-    # A blowpipe with hot glass on it.
-    b.part("glass", origin=(0, 0, 0), copies=hands(("red",)))
-    b.beam("bright_iron", (0, -0.5, 0), (0, 0.75, 0), 0.07)
-    b.lathe("chalk_white", (0, 0.7, 0), [(0, 0), (0.17, 0.12), (0.25, 0.32), (0.17, 0.52), (0, 0.6)], 8, color=(300, 168, 62), lit=False)
+            b.triangle(names.get(f"bro{texture}", f"bro{texture}"), places, uvs, colors, (wrap_s, wrap_t), np.cross(places[1] - places[0], places[2] - places[0]))
+    return lambda names, size, arm=True: shapes(arm, SHOULDER if arm else np.zeros(3), names, BRO_SIZE * size)
 
 
 HIDDEN = -30.0
@@ -474,24 +568,29 @@ def build_collision(c):
     upright(ALLEY, end + STUD / 2, ALLEY.length, 0, BRICK_TOP)
 
     # All that is over the line is out of the park.
-    for path, top, (deep, high) in ((WOODSHOP, BRICK_TOP, WOOD_ROOF), (TOOLSHED, LUMBER_TOP, SHED_ROOF), (LOW_TOOLSHED, LEFT_TOP, LOW_ROOF), (FOUNDRY, LEFT_TOP, FOUNDRY_ROOF)):
+    for path, top, (deep, high) in ((WOODSHOP, BRICK_TOP, WOOD_ROOF), (TOOLSHED, LUMBER_TOP, SHED_ROOF), (LOW_TOOLSHED, LEFT_TOP, (LOW_ROOF[0], LEFT_TOP + 0.02)),
+                                    (FOUNDRY, LEFT_TOP, (FOUNDRY_ROOF[0], LEFT_TOP + 0.02))):
         back = offset(path, deep)
         for a, e, d, f in zip(path, path[1:], back, back[1:]):
             side = Side(a, e)
             upright(side, 0, side.length, top, top + 0.02, kind=STRUCTURE)
             c.quad((a[0], top + 0.02, a[1]), (e[0], top + 0.02, e[1]), (f[0], high, f[1]), (d[0], high, d[1]), STRUCTURE, up)
             c.quad((d[0], 0, d[1]), (f[0], 0, f[1]), (f[0], high, f[1]), (d[0], high, d[1]), STRUCTURE, (-side.out[0], 0, -side.out[1]))
+    for path, (deep, high) in ((LOW_TOOLSHED, LOW_ROOF), (FOUNDRY, FOUNDRY_ROOF)):  # the back walls of the upper floors
+        for side in SIDES:
+            if tuple(side.a) in [tuple(p) for p in path[:-1]] and tuple(side.c) in [tuple(p) for p in path[1:]]:
+                upright(side, 0, side.length, LEFT_TOP, high, deep, kind=STRUCTURE)
     # Where a tall shop ends beside a lower one, and the outer ends.
     for side, s, way, low, (deep, high), top in ((ALLEY, ALLEY.length, 1, LUMBER_TOP, WOOD_ROOF, BRICK_TOP), (SHED_CENTER, SHED_CENTER.length, 1, 0.0, SHED_ROOF, LUMBER_TOP),
-                                                 (LINE, 0.0, -1, 0.0, WOOD_ROOF, BRICK_TOP), (FOUNDRY_LINE, FOUNDRY_LINE.length, 1, 0.0, FOUNDRY_ROOF, LEFT_TOP)):
+                                                 (LINE, 0.0, -1, 0.0, WOOD_ROOF, BRICK_TOP), (FOUNDRY_LINE, FOUNDRY_LINE.length, 1, 0.0, (FOUNDRY_ROOF[0], LEFT_TOP), LEFT_TOP)):
         across(side, s, way, (low, low), (top, high), 0, deep, STRUCTURE)
     for side, s in furnaces():
         x, d = 0.95, 0.8
         for s0, s1, depth, way in ((s - x, s + x, CHIMNEY_DEPTH - d, 1), (s - x, s + x, CHIMNEY_DEPTH + d, -1)):
             n = side.out * way
-            c.quad(side.at(s0, depth, 3.0), side.at(s1, depth, 3.0), side.at(s1, depth, CHIMNEY_TOP), side.at(s0, depth, CHIMNEY_TOP), STRUCTURE, (n[0], 0, n[1]))
+            c.quad(side.at(s0, depth, 2.46), side.at(s1, depth, 2.46), side.at(s1, depth, CHIMNEY_TOP), side.at(s0, depth, CHIMNEY_TOP), STRUCTURE, (n[0], 0, n[1]))
         for e, way in ((s - x, -1), (s + x, 1)):
-            across(side, e, way, (3.0, 3.0), (CHIMNEY_TOP, CHIMNEY_TOP), CHIMNEY_DEPTH - d, CHIMNEY_DEPTH + d, STRUCTURE)
+            across(side, e, way, (2.46, 2.46), (CHIMNEY_TOP, CHIMNEY_TOP), CHIMNEY_DEPTH - d, CHIMNEY_DEPTH + d, STRUCTURE)
         flat(side, s - x, s + x, CHIMNEY_TOP, CHIMNEY_TOP, CHIMNEY_DEPTH - d, CHIMNEY_DEPTH + d, up, STRUCTURE)
 
 

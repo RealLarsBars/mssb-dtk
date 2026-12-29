@@ -2,6 +2,7 @@
 #include "game/batting/batter_types.h"
 #include "game/match_setup/game_logic_types.h"
 #include "game/match_setup/match_loading.h"
+#include "game/mods/hit_log.h"
 #include "game/mods/match_mods.h"
 #include "game/pitching/pitcher_types.h"
 #include "game/replay/replay_inputs.h"
@@ -27,14 +28,18 @@
 #define TOP_Y 112.0f
 #define LINE_PITCH 14.0f
 #define PLAYER_PITCH 34.0f
+#define NOTES_PITCH 12.5f
+#define NOTES_SIZE 9.0f
 #define NAME_SIZE 10.5f
 #define STATS_SIZE 10.0f
 
 #define TEXT_WIDTH 160.0f
 #define LINE_LENGTH 48
+#define SHOWN_NOTES 4
 
 static const MenuTextStyle nameText = { 0xFFDC3CFF, 0xFFB414FF, FALSE, TRUE };
 static const MenuTextStyle statsText = { 0xFFFFFFFF, 0xE4EAF2FF, FALSE, TRUE };
+static const MenuTextStyle notesText = { 0xC8E6FFFF, 0xA0D2FFFF, FALSE, TRUE };
 
 static s8 shownTeam = -1;
 static s8 shownBatter = -1;
@@ -79,6 +84,19 @@ static BOOL writeBatting(char* line) {
     line = appendCount(line, stats->Walks_4Balls, "BB");
     appendCount(line, stats->BasesStolen, "SB");
     return TRUE;
+}
+
+// How the batter's last times up ended, oldest first: "6-3, F8, 2B".
+static void writeNotes(char* line) {
+    int count = BatterStats_P1_P2[g_GameLogic.teamBatting][g_Batter.rosterID].plateAppearances;
+    int i;
+
+    for (i = count > SHOWN_NOTES ? count - SHOWN_NOTES : 0; i < count; i++) {
+        line = hitLog_writeAtBat(g_GameLogic.teamBatting, g_Batter.rosterID, i, line);
+        if (i + 1 < count) {
+            line = append(line, ", ");
+        }
+    }
 }
 
 static BOOL writePitching(char* line) {
@@ -144,7 +162,9 @@ void liveStats_draw(int alpha) {
     screenDraw_setAlpha(alpha);
     if (writeBatting(line)) {
         drawPlayer(y, g_GameLogic.teamBatting, g_Batter.rosterID, line);
-        y += PLAYER_PITCH;
+        writeNotes(line);
+        menuDraw_text(line, RIGHT_X, y + LINE_PITCH + NOTES_PITCH, NOTES_SIZE, &notesText, MENU_TEXT_RIGHT, TEXT_WIDTH);
+        y += PLAYER_PITCH + NOTES_PITCH;
     }
     if (writePitching(line)) {
         drawPlayer(y, g_GameLogic.teamFielding, g_Pitcher.rosterID, line);

@@ -9,6 +9,22 @@
 #include "main/team_management/character_tables.h"
 #include "main/team_management/roster_data.h"
 
+// The first batter of a match that starts later than usual
+static int firstInning; // 0: none
+static int firstHalf;
+static int firstBatter;
+
+void matchStart_noteBatter(void) {
+    firstInning = g_Scores.Inning;
+    firstHalf = g_Scores.halfInning;
+    firstBatter = g_GameLogic.currentBatterPerTeam[firstHalf];
+}
+
+BOOL matchStart_isFirstBatterUp(void) {
+    return firstInning == g_Scores.Inning && firstHalf == g_Scores.halfInning &&
+           firstBatter == g_GameLogic.currentBatterPerTeam[firstHalf];
+}
+
 static BOOL isOn(void) {
     return g_d_GameSettings.exhibitionMatchInd && g_d_GameSettings.GameModeSelected == GAME_TYPE_EXHIBITION_GAME &&
            startPoint_isSet();
@@ -63,6 +79,7 @@ void matchStart_setBases(void) {
     int side = g_GameLogic.battingTeamIsHome;
     int i;
 
+    firstInning = 0;
     if (!isOn()) {
         return;
     }
@@ -81,5 +98,6 @@ void matchStart_setBases(void) {
     g_BallsStrikesOuts.outs = g_BallsStrikesOuts.storedOuts = startPoint.outs;
     g_BallsStrikesOuts.balls = startPoint.balls;
     g_BallsStrikesOuts.strikes = startPoint.strikes;
+    matchStart_noteBatter();
     startPoint_reset();
 }

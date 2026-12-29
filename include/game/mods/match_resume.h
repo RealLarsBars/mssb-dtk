@@ -39,6 +39,7 @@ typedef struct ResumeMatch {
     PlayerAppearance appearances[TEAMS_PER_GAME][PLAYERS_PER_TEAM];
     PlateAppearanceRecord atBats[TEAMS_PER_GAME][100];
     HitLog hits[TEAMS_PER_GAME][PLAYERS_PER_TEAM];
+    AtBatNote notes[TEAMS_PER_GAME][PLAYERS_PER_TEAM][AT_BAT_NOTES];
 } ResumeMatch;
 
 // Keeps the match as it is, with the pitch just set up. The first pitch to a batter saves it too.

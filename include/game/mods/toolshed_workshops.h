@@ -20,6 +20,9 @@ void workshops_load(void);
 // Every frame, to move the tapes and the fire around a hot ball.
 void workshops_moveModels(int time);
 
+// Fire or sparks that fly apart from a place (y up). least and most: how large they are.
+void workshops_burst(const Vec* place, int count, int least, int most);
+
 // Every frame of the ball, before it moves.
 void workshops_updateBall(void);
 

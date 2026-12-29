@@ -78,15 +78,15 @@ class Builder:
         for i in ((0, 1, 2), (0, 2, 3)):
             self.triangle(tex, [p[k] for k in i], [q[k] for k in i], [colors[k] for k in i], wrap, None if both_sides else normal)
 
-    def box(self, tex, center, size, yaw=0.0, tile=1.0, color=WHITE, dark=(0.75, 1), top=None, lit=True):
-        """center is the middle of the bottom face; tile: meters that one texture covers."""
+    def box(self, tex, center, size, yaw=0.0, tile=1.0, color=WHITE, dark=(0.75, 1), top=None, lit=True, back=True):
+        """center is the middle of the bottom face; tile: meters that one texture covers. back: whether to draw the side toward -z."""
         w, h, l = size
         cy, sy = math.cos(yaw), math.sin(yaw)
 
         def at(x, y, z):
             return (center[0] + x * cy + z * sy, center[1] + y, center[2] - x * sy + z * cy)
         x, z = w / 2, l / 2
-        for a, b, length in (((-x, -z), (x, -z), w), ((x, -z), (x, z), l), ((x, z), (-x, z), w), ((-x, z), (-x, -z), l)):
+        for a, b, length in (((-x, -z), (x, -z), w), ((x, -z), (x, z), l), ((x, z), (-x, z), w), ((-x, z), (-x, -z), l))[0 if back else 1:]:
             # Seen from outside, the corners run right to left, so the normal is given.
             out = np.array(at((a[0] + b[0]) / 2, 0, (a[1] + b[1]) / 2)) - np.array(at(0, 0, 0))
             self.quad(tex, at(a[0], 0, a[1]), at(b[0], 0, b[1]), at(b[0], h, b[1]), at(a[0], h, a[1]),

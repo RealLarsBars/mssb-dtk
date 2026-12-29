@@ -8,6 +8,7 @@
 #include "game/replay/replay_inputs.h"
 #include "game/sound/m_sound.h"
 #include "main/effects/ball_water.h"
+#include "main/graphics/camera_projection.h"
 #include "main/mods/new_parks.h"
 #include "main/system/sub.h"
 #include "string.h"
@@ -61,41 +62,58 @@ static Control* steam[STEAM_MOST];
 static Vec steamHome;
 static u8 steamCount;
 
-// The Bros at work in the workshops, as in build_bros() of workshops.py: Fire Bros with glass on a blowpipe, and the others with
-// hammers.
+// The Bros at work in the workshops, as in build_bros() of workshops.py. They are made of paper: the body is one card, and the
+// hand with a hammer or a blowpipe is another one before it. On both, the Bro looks to the left as seen from home plate.
 #define BRO_COLORS 3
-#define BRO_MOST 8
-#define BRO_SHOULDER_SIDE (0.22f * BRO_SIZE)
-#define BRO_SHOULDER_HEIGHT (1.17f * BRO_SIZE)
-#define BRO_SIZE 1.5f
-#define BRO_ARM (0.52f * BRO_SIZE)
-#define HAMMER_REACH 0.45f // from the hand to the middle of what it holds
-#define GLASS_REACH 0.2f
+#define BRO_MOST 14
+#define HAND_X -0.54f // where the drawings have the hand, from the middle of the soles
+#define HAND_Y 0.93f
+#define HAND_BEFORE 0.12f
+#define FLIP_FRAMES 16   // to turn around like a page
+#define PACE_FRAMES 620  // some walk up and down with their work: there, a look at it, back, and a look at it again
+#define PACE_REST 130
+#define PACE_REACH 1.5f  // to both sides
+#define PACE_STEP 26     // frames for a step
+#define ANVIL_SPARKS 4
 #define STRIKE_FRAMES 48 // from one stroke to the next
 #define STRIKE_LIFT 26
-#define STRIKE_FALL 6
-#define STRIKE_ROW 5 // strokes, and then a look at the work
-#define ARM_DOWN 82.0f
-#define ARM_UP -25.0f
-#define GLASS_ANGLE 58.0f
+#define STRIKE_FALL 5
+#define STRIKE_ROW 5     // strokes, and then a look around
+#define STRIKE_REACH 1.25f
+#define STRIKE_HEIGHT 1.05f
+#define BLOW_FRAMES 560
+#define BLOW_START 200   // before that, the glass hangs down and turns
+#define BLOW_MOVE 24
 
 typedef enum _BRO_JOB {
     BRO_JOB_HAMMER,
-    BRO_JOB_GLASS
+    BRO_JOB_GLASS,
+    BRO_JOB_CARRY // walks with it
 } BRO_JOB;
 
 typedef struct _WorkingBro {
     Control* body;
-    Control* arm;
-    Control* tool;
+    Control* hand;
     Vec home; // y up
     u8 job;
+    u8 looksRight;
 } WorkingBro;
 
+// How a paper Bro is held. Angles in degrees; they lift what is on the left.
+typedef struct _PaperPose {
+    f32 handX;
+    f32 handY;
+    f32 handAngle;
+    f32 handSize;
+    f32 lean;
+    f32 height; // 1: as tall as drawn. The width goes the other way
+    f32 flip;   // 0: looks to the left, 1: to the right
+} PaperPose;
+
 static const char* const broNames[BRO_COLORS][2] = {
-    { "bro_green", "bro_green_arm" },
-    { "bro_red", "bro_red_arm" },
-    { "bro_blue", "bro_blue_arm" },
+    { "bro_green", "bro_green_hand" },
+    { "bro_red", "bro_red_hand" },
+    { "bro_blue", "bro_blue_hand" },
 };
 
 static WorkingBro bros[BRO_MOST];
@@ -180,6 +198,18 @@ static u8 flagCount;
 static Control* blade;
 static Control* oilCan;
 static Control* hook;
+
+// For foul balls the camera goes back over the roof of the stands, so these are away as long as it is there: the roof with the
+// wall behind it, and its flags.
+#define ROOF_CORNERS 5
+#define ROOF_BEFORE 3.5f // how far behind the front of the stands the camera is when they go
+#define ROOF_HEIGHT 19.95f // of the flags' feet
+#define HIDDEN_DEPTH 500.0f
+// The front of the stands, from the outfield to behind home plate: FOUL in toolshed.py, the same on both sides.
+static const f32 standsFront[ROOF_CORNERS][2] = {
+    { 51.0f, 42.0f }, { 37.0f, 15.0f }, { 29.0f, -5.0f }, { 19.0f, -17.0f }, { 7.0f, -22.0f },
+};
+static Control* standsRoof;
 static int parkTime; // frames since the park was loaded
 
 static BOOL isCelebrating(void) {
@@ -187,50 +217,163 @@ static BOOL isCelebrating(void) {
            g_GameLogic.gameStatus == GAME_STATUS_CHAMPIONSHIP;
 }
 
-static f32 getArmAngle(const WorkingBro* bro, int time) {
-    int stroke = time % STRIKE_FRAMES;
+static void makeTurn(f32 roll, f32 pitch, f32 yaw, Quaternion* out);
 
-    if (isCelebrating()) {
-        return 20.0f * parkShow_sway(time, 24);
+static f32 absolute(f32 value) {
+    return value < 0.0f ? -value : value;
+}
+
+// From 0 to 1 between two frames, softly at both ends.
+static f32 ease(int time, int start, int frames) {
+    f32 part;
+
+    if (time <= start) {
+        return 0.0f;
     }
-    if (bro->job == BRO_JOB_GLASS) {
-        return GLASS_ANGLE + 9.0f * parkShow_sway(time, 260);
+    if (time >= start + frames) {
+        return 1.0f;
     }
-    if (time / STRIKE_FRAMES % (STRIKE_ROW + 2) >= STRIKE_ROW) {
-        return 45.0f + 6.0f * parkShow_sway(time, 90);
+    part = (f32)(time - start) / (f32)frames;
+    return part * part * (3.0f - 2.0f * part);
+}
+
+static void moveHand(PaperPose* pose, f32 share, f32 x, f32 y, f32 angle) {
+    pose->handX += share * (x - pose->handX);
+    pose->handY += share * (y - pose->handY);
+    pose->handAngle += share * (angle - pose->handAngle);
+}
+
+static void poseHammering(PaperPose* pose, int time) {
+    int stroke = time % STRIKE_FRAMES;
+    int row = time % ((STRIKE_ROW + 2) * STRIKE_FRAMES);
+    f32 lift, down;
+
+    if (row >= STRIKE_ROW * STRIKE_FRAMES) {
+        // The hammer rests, and the Bro looks the other way for a moment.
+        int rest = row - STRIKE_ROW * STRIKE_FRAMES;
+
+        moveHand(pose, 1.0f - ease(rest, 0, 12) + ease(rest, 2 * STRIKE_FRAMES - 12, 12), -0.78f, 1.38f, -32.0f);
+        pose->flip += ease(rest, 14, FLIP_FRAMES) - ease(rest, 2 * STRIKE_FRAMES - 14 - FLIP_FRAMES, FLIP_FRAMES);
+        return;
     }
-    if (stroke < STRIKE_LIFT) {
-        return ARM_DOWN + (ARM_UP - ARM_DOWN) * (f32)stroke / (f32)STRIKE_LIFT;
+    lift = ease(stroke, 0, STRIKE_LIFT);
+    if (stroke > STRIKE_LIFT) {
+        down = (f32)(stroke - STRIKE_LIFT) / (f32)STRIKE_FALL;
+        lift = down < 1.0f ? 1.0f - down * down : 0.0f;
     }
-    if (stroke < STRIKE_LIFT + STRIKE_FALL) {
-        return ARM_UP + (ARM_DOWN - ARM_UP) * (f32)(stroke - STRIKE_LIFT) / (f32)STRIKE_FALL;
+    moveHand(pose, 1.0f, -0.78f, 1.38f, -32.0f);
+    moveHand(pose, lift, -0.72f, 2.0f, 62.0f);
+    pose->lean = 7.0f * lift - 4.0f;
+    pose->height += 0.04f * lift;
+    if (stroke > STRIKE_LIFT + STRIKE_FALL) {
+        // The stroke goes through all of the paper.
+        pose->height -= 0.06f * (1.0f - ease(stroke, STRIKE_LIFT + STRIKE_FALL, 12));
     }
-    return ARM_DOWN;
+}
+
+static void poseBlowing(PaperPose* pose, int time) {
+    int part = time % BLOW_FRAMES;
+    f32 up = ease(part, BLOW_START, BLOW_MOVE) - ease(part, BLOW_FRAMES - BLOW_MOVE, BLOW_MOVE);
+    f32 breath = up * absolute(parkShow_sway(time, 120));
+
+    pose->handAngle = 12.0f + 7.0f * parkShow_sway(time, 90);
+    moveHand(pose, up, -1.14f, 1.5f, 4.0f * parkShow_sway(time, 120));
+    pose->handSize += 0.12f * breath;
+    pose->height += 0.05f * breath;
+    pose->lean = 3.0f * up;
+}
+
+// Where a Bro who walks is on the way from -1 to 1. way: where to, or 0 while the Bro stands still.
+static f32 getPace(int time, int* way) {
+    int half = PACE_FRAMES / 2;
+    int part = time % half;
+    f32 place = part < half - PACE_REST ? 2.0f * (f32)part / (f32)(half - PACE_REST) - 1.0f : 1.0f;
+
+    *way = part < half - PACE_REST;
+    if (time / half % 2 != 0) {
+        *way = -*way;
+        return -place;
+    }
+    return place;
+}
+
+// Puts both cards where a pose wants them.
+static void showPaper(const WorkingBro* bro, const Vec* place, const PaperPose* pose) {
+    f32 distance = dolsqrtf2(place->x * place->x + place->z * place->z);
+    f32 turn = game_atan2(place->z, place->x) * TO_DEGREES + 180.0f * pose->flip;
+    f32 across, away, ahead, up, side, down;
+    Quaternion q;
+
+    // The models' y is down.
+    makeTurn(0.0f, pose->lean, turn, &q);
+    CTRLSetTranslation(bro->body, place->x, -place->y, place->z);
+    CTRLSetQuat(bro->body, q.x, q.y, q.z, q.w);
+    CTRLSetScale(bro->body, 2.0f - pose->height, pose->height, 1.0f);
+
+    getComponentsFromRad(pose->lean / TO_DEGREES, &ahead, &up);
+    getComponentsFromRad(turn / TO_DEGREES, &across, &away);
+    side = pose->handX * ahead + pose->handY * pose->height * up;
+    down = pose->handX * up - pose->handY * pose->height * ahead;
+    makeTurn(0.0f, pose->handAngle, turn, &q);
+    CTRLSetTranslation(bro->hand, place->x + side * across - HAND_BEFORE * place->x / distance, -place->y + down,
+                       place->z - side * away - HAND_BEFORE * place->z / distance);
+    CTRLSetQuat(bro->hand, q.x, q.y, q.z, q.w);
+    CTRLSetScale(bro->hand, pose->handSize, pose->handSize, 1.0f);
 }
 
 static void moveBro(int number) {
     const WorkingBro* bro = &bros[number];
     int time = parkTime + number * 67;
-    f32 angle = getArmAngle(bro, time);
-    f32 distance, turn, up, forward, reach;
+    f32 distance = dolsqrtf2(bro->home.x * bro->home.x + bro->home.z * bro->home.z);
     Vec place = bro->home;
+    PaperPose pose = { HAND_X, HAND_Y, 0.0f, 1.0f, 0.0f, 1.0f, 0.0f };
 
+    pose.flip = bro->looksRight;
+    pose.height += 0.012f * parkShow_sway(time, 110);
     if (isCelebrating()) {
-        f32 hop = parkShow_sway(time, 40);
+        // Hops with the tool in the air, and every third time all the way around.
+        int hop = time % 120;
 
-        place.y += 0.45f * (hop < 0.0f ? -hop : hop);
+        place.y += 0.5f * absolute(parkShow_sway(time, 80));
+        moveHand(&pose, 1.0f, -0.85f, 1.9f, 40.0f + 25.0f * parkShow_sway(time, 40));
+        pose.lean = 6.0f * parkShow_sway(time, 80);
+        pose.flip += 2.0f * ease(hop, 80, 36);
+    } else if (bro->job == BRO_JOB_CARRY) {
+        int half = PACE_FRAMES / 2;
+        int part = time % half;
+        int way;
+        f32 pace = PACE_REACH * getPace(time, &way);
+
+        place.x += pace * bro->home.z / distance;
+        place.z -= pace * bro->home.x / distance;
+        pose.flip = time / half % 2 == 0 ? ease(part, 0, FLIP_FRAMES) : 1.0f - ease(part, 0, FLIP_FRAMES);
+        pose.handAngle = 14.0f;
+        if (way != 0) {
+            f32 step = parkShow_sway(time, 2 * PACE_STEP);
+
+            place.y += 0.1f * absolute(step);
+            pose.lean = 5.0f * step;
+            pose.handAngle += 5.0f * absolute(step);
+        } else {
+            pose.handAngle += 6.0f * parkShow_sway(time, 90);
+        }
+    } else if (bro->job == BRO_JOB_GLASS) {
+        poseBlowing(&pose, time);
+    } else {
+        poseHammering(&pose, time);
+        if (time / STRIKE_FRAMES % (STRIKE_ROW + 2) < STRIKE_ROW && time % STRIKE_FRAMES == STRIKE_LIFT + STRIKE_FALL &&
+            g_GameLogic.gameStatus != GAME_STATUS_LIVE_BALL) {
+            // Sparks fly from what the hammer hits. Not while the ball is in play, when there is enough to draw.
+            f32 reach = (bro->looksRight ? STRIKE_REACH : -STRIKE_REACH) / distance;
+            Vec sparks;
+
+            sparks.x = place.x + reach * place.z;
+            sparks.y = place.y + STRIKE_HEIGHT;
+            sparks.z = place.z - reach * place.x;
+            workshops_burst(&sparks, ANVIL_SPARKS, 9000, 18000);
+        }
     }
-    parkShow_poseFigure(bro->body, bro->arm, &place, 0.0f, 0.0f, BRO_SHOULDER_SIDE, BRO_SHOULDER_HEIGHT, angle);
-
-    // What is in the hand goes along with the arm.
-    distance = dolsqrtf2(place.x * place.x + place.z * place.z);
-    turn = game_atan2(place.z, place.x) * TO_DEGREES;
-    getComponentsFromRad(angle / TO_DEGREES, &up, &forward);
-    reach = BRO_ARM + (bro->job == BRO_JOB_GLASS ? GLASS_REACH : HAMMER_REACH);
-    forward *= reach;
-    CTRLSetTranslation(bro->tool, place.x + (BRO_SHOULDER_SIDE * place.z - forward * place.x) / distance,
-                       -place.y - BRO_SHOULDER_HEIGHT - reach * up, place.z - (BRO_SHOULDER_SIDE * place.x + forward * place.z) / distance);
-    CTRLSetRotation(bro->tool, angle, turn, 0.0f);
+    showPaper(bro, &place, &pose);
 }
 
 static void moveJets(void) {
@@ -506,10 +649,51 @@ static void moveKayaks(void) {
     }
 }
 
+static BOOL isCameraBehindRoof(void) {
+    const camera_803c639c_s* camera = getDrawCamera(0);
+    f32 x = absolute(camera->eye.x);
+    f32 z = camera->eye.z;
+    int i;
+
+    if (g_GameLogic.gameStatus != GAME_STATUS_LIVE_BALL && g_GameLogic.gameStatus != GAME_STATUS_PAUSED && g_Stats.replayInd == 0) {
+        return FALSE;
+    }
+    if (z < standsFront[ROOF_CORNERS - 1][1] - ROOF_BEFORE) {
+        return TRUE;
+    }
+    for (i = 0; i < ROOF_CORNERS - 1; i++) {
+        f32 sideX = standsFront[i][0] - standsFront[i + 1][0];
+        f32 sideZ = standsFront[i][1] - standsFront[i + 1][1];
+        f32 behind = (x - standsFront[i + 1][0]) * sideZ - (z - standsFront[i + 1][1]) * sideX;
+
+        if (z < standsFront[0][1] && behind > ROOF_BEFORE * dolsqrtf2(sideX * sideX + sideZ * sideZ)) {
+            return TRUE;
+        }
+    }
+    return FALSE;
+}
+
+static void moveRoof(void) {
+    f32 down = isCameraBehindRoof() ? HIDDEN_DEPTH : 0.0f;
+    int i;
+
+    if (standsRoof == NULL) {
+        return;
+    }
+    CTRLSetTranslation(standsRoof, 0.0f, down, 0.0f);
+    for (i = 0; i < flagCount; i++) {
+        f32 x, y, z;
+
+        CTRLGetTranslation(flags[i], &x, &y, &z);
+        CTRLSetTranslation(flags[i], x, down - ROOF_HEIGHT, z);
+    }
+}
+
 static void moveModels(StadiumObject* object) {
     int i;
 
     parkTime++;
+    moveRoof();
     for (i = 0; i < broCount; i++) {
         moveBro(i);
     }
@@ -544,8 +728,6 @@ static u8 findAll(Control** found, int most, const char* name, int count) {
 }
 
 static void findBros(void) {
-    int hammers = 0;
-    int pipes = 0;
     int color, copy;
 
     broCount = 0;
@@ -553,18 +735,14 @@ static void findBros(void) {
         for (copy = 0; broCount < BRO_MOST; copy++) {
             WorkingBro* bro = &bros[broCount];
 
-            bro->job = color == 1 ? BRO_JOB_GLASS : BRO_JOB_HAMMER;
+            // Every other Fire Bro carries the glass around.
+            bro->job = color != 1 ? BRO_JOB_HAMMER : copy % 2 == 0 ? BRO_JOB_GLASS : BRO_JOB_CARRY;
             bro->body = parkShow_findModel(broNames[color][0], copy);
-            bro->arm = parkShow_findModel(broNames[color][1], copy);
-            bro->tool = bro->job == BRO_JOB_GLASS ? parkShow_findModel("glass", pipes) : parkShow_findModel("hammer", hammers);
-            if (bro->body == NULL || bro->arm == NULL || bro->tool == NULL) {
+            bro->hand = parkShow_findModel(broNames[color][1], copy);
+            if (bro->body == NULL || bro->hand == NULL) {
                 break;
             }
-            if (bro->job == BRO_JOB_GLASS) {
-                pipes++;
-            } else {
-                hammers++;
-            }
+            bro->looksRight = copy % 2 == 0;
             CTRLGetTranslation(bro->body, &bro->home.x, &bro->home.y, &bro->home.z);
             bro->home.y = -bro->home.y;
             broCount++;
@@ -614,6 +792,7 @@ void toolshed_load(void) {
     blade = parkShow_findModel("blade", 0);
     oilCan = parkShow_findModel("oil_can", 0);
     hook = parkShow_findModel("hook", 0);
+    standsRoof = parkShow_findModel("stands_roof", 0);
     workshops_load();
     splashState = SPLASH_STATE_TOUCHED;
     splashHitTime = 0x7FFF; // so that the first hit is a new one

@@ -3,6 +3,7 @@
 #include "game/match_setup/game_logic_types.h"
 #include "game/mods/hot_streaks.h"
 #include "game/mods/match_mods.h"
+#include "game/mods/match_start.h"
 #include "game/mods/wind.h"
 #include "game/replay/replay_inputs.h"
 #include "main/mods/doubles.h"
@@ -38,6 +39,7 @@ static const Part parts[] = {
     PART(playerAppearances, appearances),
     PART(plateAppearanceLog, atBats),
     PART(hitLog, hits),
+    PART(atBatNotes, notes),
     PART(hotStreakHits, hotStreakHits),
     PART(doublesBattingTurns, battingTurns),
 };
@@ -233,4 +235,5 @@ void matchResume_setPlay(void) {
     g_BallsStrikesOuts.outs = g_BallsStrikesOuts.storedOuts = match.outs;
     g_BallsStrikesOuts.balls = match.balls;
     g_BallsStrikesOuts.strikes = match.strikes;
+    matchStart_noteBatter();
 }

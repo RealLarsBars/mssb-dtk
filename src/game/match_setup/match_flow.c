@@ -76,6 +76,7 @@
 #include "game/mods/match_mods.h"
 #include "game/mods/match_resume.h"
 #include "game/mods/match_start.h"
+#include "game/mods/starting_lineups.h"
 #include "game/mods/walk_off.h"
 #include "game/mods/wind.h"
 #include "main/mods/mod_settings.h"
@@ -430,6 +431,12 @@ void gameStartMovie_update(void) {
         }
         break;
     case GAME_START_MOVIE_STEP_WAIT_FOR_SKIP:
+        if (startingLineups_isUsed() && g_d_GameSettings.p2_CPU_match_code != P2_CPU_CODE_CPU_VS_CPU) {
+            if (MOD_ON(MOD_INTROS) || practiceLab_isOn() || startingLineups_updateTour()) {
+                g_GameLogic.gameStatusStep = GAME_START_MOVIE_STEP_FADE_OUT;
+            }
+            break;
+        }
         if (g_GameLogic.framesInGameStatus >= FRAMES(240)) {
             if (g_d_GameSettings.GameModeSelected == GAME_TYPE_DEMO ||
                 g_d_GameSettings.p2_CPU_match_code == P2_CPU_CODE_CPU_VS_CPU) {

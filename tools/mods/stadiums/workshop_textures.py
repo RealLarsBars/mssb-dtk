@@ -184,16 +184,16 @@ def glass_shelf():
 def pegboard():
     """The back of the toolshed: a board full of holes, where every tool has its painted outline."""
     w, h = 256, 128
-    s = Sheet(w, h, (198, 150, 92))
-    s.tint(0.84 + 0.2 * s.noise(6, 60, 441) + 0.1 * s.noise(40, 40, 442))
+    s = Sheet(w, h, (112, 178, 164))
+    s.tint(0.88 + 0.2 * s.noise(6, 60, 441) + 0.1 * s.noise(40, 40, 442))
     y, x = np.mgrid[0:s.size[0], 0:s.size[1]] / OVER
     holes = np.clip(1.6 - np.hypot((x + 4) % 8 - 4, (y + 4) % 8 - 4) * 1.15, 0, 1)
-    s.put(holes * 0.75, (84, 54, 34))
+    s.put(holes * 0.75, (44, 88, 84))
     for box in ((0, 0, w, 7), (0, h - 7, w, h), (-4, 0, 4, h), (w - 4, 0, w + 4, h), (124, 0, 132, h)):
         m = s.mask(rect(*box))
         s.put(m, np.array(TIMBER) * (0.76 + 0.4 * s.noise(30, 30, 443))[..., None], 5)
 
-    def tool(parts, color, seed, high=5.0, tone=(236, 214, 160)):
+    def tool(parts, color, seed, high=5.0, tone=(236, 244, 214)):
         """parts: masks that belong together. A light outline is painted on the board behind them."""
         m = np.zeros(s.size)
         for p in parts:
@@ -207,7 +207,7 @@ def pegboard():
     # A saw.
     teeth = [(210 - 5.2 * k, 44 + (5 if k % 2 else 0) + 0.35 * k) for k in range(12)]
     tool([s.mask(shape([(212, 26), (152, 22), (152, 47)] + teeth[::-1]))], BRIGHT_IRON, 447)
-    tool([np.clip(s.mask(rect(134, 18, 158, 50, 6)) - s.mask(rect(140, 25, 151, 42, 4)), 0, 1)], (150, 62, 40), 448)
+    tool([np.clip(s.mask(rect(134, 18, 158, 50, 6)) - s.mask(rect(140, 25, 151, 42, 4)), 0, 1)], (226, 62, 40), 448)
     # Two wrenches, a square, a drill bit and pliers.
     for cx, size, turn in ((92, 1.0, 0.1), (110, 0.8, -0.08)):
         ends = []
@@ -217,12 +217,75 @@ def pegboard():
             ends.append(np.clip(ring - gap, 0, 1))
         tool(ends + [s.mask(rect(cx - 3.2 * size, 34, cx + 3.2 * size, 30 + 62 * size, 2))], (166, 166, 172), 449)
     tool([s.mask(shape([(140, 62), (147, 62), (147, 104), (184, 104), (184, 111), (140, 111)]))], (176, 176, 180), 451)
-    tool([s.mask(rect(196, 62, 202, 92, 2))], (170, 170, 178), 452), tool([s.mask(rect(192.5, 90, 205.5, 114, 5))], (206, 128, 36), 453)
-    tool([s.mask(line([(224, 60), (230, 78), (221, 112)], 5)), s.mask(line([(236, 60), (230, 78), (239, 112)], 5))], (162, 54, 40), 454)
+    tool([s.mask(rect(196, 62, 202, 92, 2))], (170, 170, 178), 452), tool([s.mask(rect(192.5, 90, 205.5, 114, 5))], (250, 176, 40), 453)
+    tool([s.mask(line([(224, 60), (230, 78), (221, 112)], 5)), s.mask(line([(236, 60), (230, 78), (239, 112)], 5))], (222, 58, 42), 454)
     tool([s.mask(lambda d, k: d.ellipse([222 * k, 18 * k, 248 * k, 44 * k], fill=255))], (112, 112, 118), 455)
     s.put(s.mask(lambda d, k: d.ellipse([228 * k, 24 * k, 242 * k, 38 * k], fill=255)), (180, 136, 80), 0)
     light(s, 64, 14, 58, 0.45, HOT), light(s, 192, 14, 58, 0.45, HOT)
     return s.done(0.9)
+
+
+PAINTS = ((214, 62, 44), (46, 156, 150), (244, 184, 44), (62, 116, 198), (112, 172, 64), (238, 126, 42), (156, 88, 172))
+
+
+def paint_wall():
+    """The other back wall of the toolshed: shelves full of paint, jars and boxes."""
+    w, h = 256, 128
+    s = Sheet(w, h, (150, 92, 58))
+    y, x = np.mgrid[0:s.size[0], 0:s.size[1]] / OVER
+    s.tint((0.8 + 0.22 * s.noise(6, 60, 521)) * (1 - 0.35 * np.clip(1 - np.abs((x % 21) - 0.6), 0, 1)))
+    rng = np.random.default_rng(522)
+    light(s, 64, 20, 70, 0.6, HOT), light(s, 192, 20, 70, 0.6, HOT)
+    last = -1
+    for floor in (38, 80, 121):
+        m = s.mask(rect(0, floor, w, floor + 6))
+        s.tint(1 - 0.5 * np.roll(blur(m, 1.5 * OVER), 6, 0) * (1 - m))
+        s.put(m, np.array(PALE_TIMBER) * (0.76 + 0.34 * s.noise(10, 40, 523))[..., None], 5)
+        cx = 8.0
+        while cx < w - 14:
+            kind = rng.integers(4)
+            pick = rng.integers(len(PAINTS))
+            pick = (pick + 1) % len(PAINTS) if pick == last else pick
+            last = pick
+            tone = np.array(PAINTS[pick], float)
+            wide, tall = ((19, 22), (12, 25), (27, 17), (15, 14))[kind]
+            x0, x1, top = cx, cx + wide, floor - tall
+            if x1 > w - 5:
+                break
+            m = s.mask(rect(x0, top, x1, floor, 2.5 if kind == 1 else 1))
+            s.tint(1 - 0.45 * np.roll(blur(m, 1.3 * OVER), (3, 4), (0, 1)) * (1 - m))
+            q = np.clip((x - x0) / wide, 0, 1)
+            if kind in (0, 3):  # a can: tin with a band of its color, and a drip
+                s.put(m, np.array((196, 196, 202)) * (0.62 + 0.55 * np.sin(math.pi * np.clip(q + 0.12, 0, 1)))[..., None], 5)
+                band = s.mask(rect(x0, top + 4, x1, floor - 3))
+                s.put(band, tone * (0.72 + 0.42 * np.sin(math.pi * np.clip(q + 0.12, 0, 1)))[..., None], 5)
+                s.put(s.mask(rect(x0 + wide * 0.6, top + 1, x0 + wide * 0.6 + 3, top + 10, 1.5)), tone * 1.1, 6)
+            elif kind == 1:  # a jar
+                s.put(m, (tone * 0.5 + 118) * (0.75 + 0.4 * np.sin(math.pi * q))[..., None], 4)
+                s.put(s.mask(rect(x0 + 2, top - 3, x1 - 2, top + 2, 1)), (222, 176, 78), 5)
+                s.put(s.mask(rect(x0 + 2.5, top + 5, x0 + 4.5, floor - 4, 1)), (255, 252, 236), 4)
+            else:  # a box with a handle
+                s.put(m, tone * (0.86 + 0.2 * s.noise(20, 20, 524))[..., None], 5)
+                s.put(np.clip(s.mask(rect(x0, top, x1, floor, 1)) - s.mask(rect(x0 + 1.6, top + 1.6, x1 - 1.6, floor - 1.6, 1)), 0, 1) * 0.6, tone * 0.5)
+                s.put(s.mask(rect(x0 + 9, top + 6, x1 - 9, top + 9, 1.5)), (238, 226, 200), 7)
+            cx = x1 + rng.uniform(2, 6)
+    for box in ((-3, 0, 4, h), (w - 4, 0, w + 3, h), (125, 0, 131, h)):
+        m = s.mask(rect(*box))
+        s.put(m, np.array(TIMBER) * (0.8 + 0.4 * s.noise(30, 30, 525))[..., None], 6)
+    return s.done(0.8)
+
+
+def drawers():
+    """The front of a chest of drawers, in white: it takes the color of the shape."""
+    w, h = 64, 64
+    s = Sheet(w, h, (250, 250, 250))
+    s.tint(0.94 + 0.08 * s.noise(9, 9, 531))
+    for y0, y1 in ((3, 13), (15, 25), (27, 41), (43, 60)):
+        m = s.mask(rect(4, y0, w - 4, y1, 1.5))
+        s.put(np.clip(blur(m, 1.0 * OVER) * 2, 0, 1) * (1 - m) * 0.85, (92, 84, 84), 0)
+        s.high += 4 * m
+        s.put(s.mask(rect(20, y0 + 3, w - 20, y0 + 6, 1.4)), (120, 116, 122), 7)
+    return s.done(0.9, wrap=False)
 
 
 def tape_case():
@@ -371,7 +434,7 @@ def planks():
 
 def workshop_textures():
     return {
-        "furnace_front": furnace_front(), "fire_bed": fire_bed(), "foundry_bay": foundry_bay(), "glass_shelf": glass_shelf(), "pegboard": pegboard(),
+        "furnace_front": furnace_front(), "fire_bed": fire_bed(), "foundry_bay": foundry_bay(), "glass_shelf": glass_shelf(), "pegboard": pegboard(), "paint_wall": paint_wall(), "drawers": drawers(),
         "tape_case": tape_case().resize((128, 64), Image.LANCZOS), "tape_strip": tape_strip(), "plywood": plywood(), "tarp": tarp(), "swirl": swirl(), "planks": planks(),
         "lumber_post": wood(64, 64, 2, [PALE_TIMBER, (182, 136, 88)], 511, True).done(0.9),
     }
