@@ -272,8 +272,8 @@ const ModText modTexts[MOD_COUNT] = {
           "pitch count before every pitch." } },
     { "Intros",
       { "ON", "OFF" },
-      { "A stadium tour plays before the game. In key moments,\n"
-          "the batter and pitcher face off in a short scene.",
+      { "A stadium tour and the lineups open the game. The batter\n"
+          "and pitcher face off in a short scene in key moments.",
         "The game starts as soon as the teams have loaded.\n"
           "The batter and pitcher have no face-off scenes." } },
     // On the Play Ball page

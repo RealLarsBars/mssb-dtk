@@ -1,14 +1,19 @@
 #include "game/mods/starting_lineups.h"
+#include "game/camera/camera.h"
+#include "game/camera/camera_script.h"
 #include "game/hud/hud_scoreboard.h"
 #include "game/hud/match_hud_state.h"
 #include "game/match_setup/game_logic_types.h"
 #include "game/match_setup/match_loading.h"
+#include "game/match_setup/scene_skip.h"
 #include "game/mods/match_mods.h"
 #include "game/replay/replay_inputs.h"
 #include "main/team_management/character_tables.h"
 #include "main/mods/character_names.h"
 #include "main/mods/menu_draw.h"
+#include "main/mods/new_parks.h"
 #include "main/mods/profiles.h"
+#include "main/mods/stadium_names.h"
 #include "main/system/scene_task_list.h"
 #include "main/team_management/roster_data.h"
 #include "main/ui/scene_transition.h"
@@ -40,6 +45,10 @@
 #define TEXT_SIZE 10.5f
 #define SMALL_TEXT_SIZE 8.5f
 #define RECORD_Y 82.0f
+#define TOUR_TEXT_Y 424.0f
+#define TOUR_TEXT_LEFT 34.0f
+#define TOUR_TEXT_RIGHT 606.0f
+#define TOUR_NAME_SIZE 20.0f
 #define RECORD_WIDTH 150.0f
 
 static const MenuTextStyle headerText = { 0xFFFFFFFF, 0xFFD27AFF, FALSE, FALSE };
@@ -47,7 +56,14 @@ static const MenuTextStyle numberText = { 0xFFE9A0FF, 0xF2A02CFF, FALSE, TRUE };
 static const MenuTextStyle nameText = { 0xFFFFFFFF, 0xE4EAF2FF, FALSE, TRUE };
 static const MenuTextStyle quietText = { 0xC8D2DEFF, 0xB0BCCCFF, FALSE, TRUE };
 
+#define CARDS_LEAST_FRAMES 30 // so that the button that ends the tour doesn't end the cards too
+#define CARDS_MOST_FRAMES 1200
+#define TOUR_BUTTONS (INPUT_BUTTON_START | INPUT_BUTTON_B | INPUT_BUTTON_A)
+
 static int shownFrames;
+static int cardFrames;
+static E(u8, BOOL) isTour;  // the flight over the park, before the cards come in
+static E(u8, BOOL) canSkip; // the players are loaded
 static E(u8, BOOL) isAverageShown;
 
 BOOL startingLineups_isUsed(void) {
@@ -97,7 +113,8 @@ static void drawPlayer(int side, int slot, f32 x, f32 y) {
     int character = getCharacter(side, slot);
     int position = g_GameLogic.battingOrderAndPositionMapping[side][slot][1];
     const CareerStats* career = getCareer(side, character);
-    int earnedRunAverage = position == FIELDING_POSITION_PITCHER && career != NULL ? careerStats_getEarnedRunAverage(career) : -1;
+    int earnedRunAverage =
+        position == FIELDING_POSITION_PITCHER && career != NULL ? careerStats_getEarnedRunAverage(career) : -1;
     f32 nameY = earnedRunAverage >= 0 ? y - 6.0f : y;
     char text[16];
 
@@ -115,7 +132,8 @@ static void drawPlayer(int side, int slot, f32 x, f32 y) {
         menuDraw_text(text, x + NAME_X, y + 7.0f, SMALL_TEXT_SIZE, &quietText, MENU_TEXT_LEFT, 0.0f);
     }
     if (position >= 0 && position < PLAYERS_PER_TEAM) {
-        menuDraw_text(positionNames[position], x + (isAverageShown ? POSITION_X : LONE_POSITION_X), y, TEXT_SIZE, &numberText, MENU_TEXT_CENTER, 0.0f);
+        menuDraw_text(positionNames[position], x + (isAverageShown ? POSITION_X : LONE_POSITION_X), y, TEXT_SIZE,
+                      &numberText, MENU_TEXT_CENTER, 0.0f);
     }
     if (career != NULL && careerStats_getAverage(career) >= 0) {
         careerStats_writeAverage(careerStats_getAverage(career), text);
@@ -135,17 +153,18 @@ static void drawSide(int side, f32 x) {
         strcat(title, " - ");
         strcat(title, profiles_getName(profile));
     }
-    screenDraw_element(side == 0 ? MATCH_UI_TAG_LOGO_TEAM_0 : MATCH_UI_TAG_LOGO_TEAM_1, teamLogoElements[logo->captain][0],
-                       logo->variationID, x + 0.5f * PANEL_WIDTH, LOGO_Y, LOGO_SCALE, LOGO_SCALE, COLOR_WHITE);
+    screenDraw_element(side == 0 ? MATCH_UI_TAG_LOGO_TEAM_0 : MATCH_UI_TAG_LOGO_TEAM_1,
+                       teamLogoElements[logo->captain][0], logo->variationID, x + 0.5f * PANEL_WIDTH, LOGO_Y,
+                       LOGO_SCALE, LOGO_SCALE, COLOR_WHITE);
     menuDraw_window(x, PANEL_Y, PANEL_WIDTH, PANEL_HEIGHT);
-    menuDraw_text(title, x + NUMBER_X - 5.0f, PANEL_Y + 15.0f, 11.0f, &headerText,
-                  MENU_TEXT_LEFT, 0.0f);
+    menuDraw_text(title, x + NUMBER_X - 5.0f, PANEL_Y + 15.0f, 11.0f, &headerText, MENU_TEXT_LEFT, 0.0f);
     if (isAverageShown) {
         menuDraw_text("AVG", x + AVERAGE_X, PANEL_Y + 15.0f, 10.0f, &headerText, MENU_TEXT_RIGHT, 0.0f);
     }
     for (slot = 1; slot <= PLAYERS_PER_TEAM; slot++, y += ROW_HEIGHT) {
         if (slot & 1) {
-            screenDraw_rect(x + MENU_WINDOW_SIDE, y, PANEL_WIDTH - 2.0f * MENU_WINDOW_SIDE, ROW_HEIGHT, MENU_WINDOW_STRIPE);
+            screenDraw_rect(x + MENU_WINDOW_SIDE, y, PANEL_WIDTH - 2.0f * MENU_WINDOW_SIDE, ROW_HEIGHT,
+                            MENU_WINDOW_STRIPE);
         }
         drawPlayer(side, slot, x, y + 0.5f * ROW_HEIGHT);
     }
@@ -191,6 +210,15 @@ static void drawHeadToHead(void) {
     menuDraw_text(text, 320.0f, RECORD_Y, TEXT_SIZE, &nameText, MENU_TEXT_CENTER, RECORD_WIDTH);
 }
 
+static void drawTour(void) {
+    screenDraw_begin(MENU_DRAW_LAYER);
+    menuDraw_text(stadiumNames_get(newParks_getStadium()), TOUR_TEXT_LEFT, TOUR_TEXT_Y, TOUR_NAME_SIZE, &nameText,
+                  MENU_TEXT_LEFT, 0.0f);
+    if (canSkip) {
+        menuDraw_text("A: Skip Tour", TOUR_TEXT_RIGHT, TOUR_TEXT_Y, TEXT_SIZE, &nameText, MENU_TEXT_RIGHT, 0.0f);
+    }
+}
+
 static void drawLineups(void) {
     f32 away;
 
@@ -201,6 +229,10 @@ static void drawLineups(void) {
         return;
     }
     if (sceneTransition.covered != 0 && shownFrames == 0) {
+        return;
+    }
+    if (isTour) {
+        drawTour();
         return;
     }
     if (shownFrames < SLIDE_FRAMES) {
@@ -217,7 +249,28 @@ static void drawLineups(void) {
     }
 }
 
+// Called each frame once the players are loaded. TRUE when the match can begin.
+BOOL startingLineups_updateTour(void) {
+    BOOL isPressed = checkForButtonPressToSkip(SKIP_INPUT_PRESSED, TOUR_BUTTONS) != 0;
+
+    canSkip = TRUE;
+    if (isTour) {
+        if (sceneTransition.covered == 0 && (isPressed || camScript_isFinished())) {
+            isTour = FALSE;
+            cardFrames = 0;
+        }
+        return FALSE;
+    }
+    if (camScript_isFinished()) { // fly on behind the cards
+        camera_switchScene(CAM_SCENE_GAME_START_MARIO_STADIUM + g_d_GameSettings.StadiumID);
+    }
+    cardFrames++;
+    return (isPressed && cardFrames >= CARDS_LEAST_FRAMES) || cardFrames >= CARDS_MOST_FRAMES;
+}
+
 void startingLineups_show(void) {
+    isTour = g_d_GameSettings.p2_CPU_match_code != P2_CPU_CODE_CPU_VS_CPU;
+    canSkip = FALSE;
     shownFrames = 0;
     isAverageShown = hasAverages();
     menuDraw_init();

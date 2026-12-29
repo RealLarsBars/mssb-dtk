@@ -115,7 +115,7 @@ MOD mods_getConflict(MOD mod, u8 choice);
 u8 mods_getNormalChoice(MOD mod);
 u8 mods_getOriginalChoice(MOD mod); // the original game's rule
 
-#define NORMAL_RULES 2 // goes up when the normal rules change
+#define NORMAL_RULES 3 // goes up when the normal rules change
 
 // Brings settings from the time of older NORMAL_RULES up to date: puts in what the normal rules changed since then, unless
 // it conflicts with another setting, and leaves the rest. 0 is from before the normal rules had changes.
