@@ -70,6 +70,8 @@ FURNACE_HALF, FURNACE_LOW, FURNACE_HIGH = 1.4, 0.3, 2.05
 FOUNDRY_ROOF = (3.7, 5.8)  # how deep the upper floor goes, and how high its back wall is
 SILL, HEAD, RECESS = 0.85, 2.0, 0.9
 CHIMNEY_DEPTH, CHIMNEY_TOP = 2.2, 8.2
+FLOOR_RISE = 0.75  # of an upper floor to its back wall, for the ball only
+END_WALL = 1.0  # how high the wall at the upper floor's end is in front
 
 # The toolshed's columns, each with a tape measure in the middle.
 SHED_COLUMNS = ((SHED_ALLEY, 2), (SHED_CENTER, 4), (SHED_LEFT, 4))
@@ -138,6 +140,41 @@ def rail(b, path, top, height=0.34):
     b.band("iron", offset(path, -0.07), offset(path, 0.25), top, top + 0.02, 2.0)
 
 
+def ledge(b, tex, path):
+    """The edge of an upper floor. The home run line runs along the wall behind it, since what lands on that floor is in play."""
+    b.strip(tex, offset(path, -0.09), LEFT_TOP - 0.2, LEFT_TOP + 0.03, 2.0, uv_v=(0, 0.2), color=(255, 232, 200))
+    b.band(tex, offset(path, -0.09), offset(path, 0.2), LEFT_TOP + 0.03, LEFT_TOP + 0.03, 2.0, (255, 236, 206))
+
+
+def panes():
+    """(side, from, to, low, high, depth) of the hard glass in the open fronts, so that the ball stays out of the shops: over the
+    counters of the foundry and the toolshed and over the panels of the woodshop. Only the furnaces and the upper floors in left
+    field are open."""
+    out = []
+    for side, kinds in FOUNDRY_COLUMNS:
+        w = side.length / len(kinds)
+        out += [(side, k * w + 0.46, (k + 1) * w - 0.46, SILL + 0.02, HEAD - 0.02, -0.02) for k, kind in enumerate(kinds) if kind == "B"]
+    for side, count in SHED_COLUMNS:
+        w = side.length / count
+        low, high = (LOW_SILL, LOW_HEAD) if side is SHED_LEFT else (SHED_SILL, SHED_HEAD)
+        out += [(side, k * w + 0.22, (k + 1) * w - 0.22, low + 0.03, high, 0.02) for k in range(count)]
+    for side, s0, s1, kind, *_ in panels():
+        if kind != "tarp":
+            out.append((side, s0 + STUD / 2, s1 - STUD / 2, PANEL_TOP + 0.2, BRICK_TOP - 0.3, 0.03))
+    return out
+
+
+def build_glass(b):
+    """Comes last in the file, because what is behind glass has to be drawn before it."""
+    b.part("glass")
+    for n, (side, s0, s1, low, high, depth) in enumerate(panes()):
+        # Wide panes are several, with the picture's own frame between them.
+        count = max(1, round((s1 - s0) / (high - low) / 1.7))
+        w = (s1 - s0) / count
+        for k in range(count):
+            face(b, "glass", side, s0 + k * w, s0 + (k + 1) * w, low, high, depth, (0.01, 0.01, 0.99, 0.99), (255, 255, 255), lit=False, wrap=(0, 0))
+
+
 def build_front(b):
     b.part("walls", shadow=True)
     build_foundry(b)
@@ -173,8 +210,8 @@ def build_foundry(b):
     b.strip("glass_shelf", back, LEFT_TOP, high, 6.8, lit=False, color=(255, 250, 240))
     b.strip("rail", offset(FOUNDRY, deep - 0.1), high - 0.3, high + 0.06, 1.4, wrap=(1, 0), color=(230, 214, 190))
     b.strip("bricks", back[::-1], 0, high, 5.0, dark=(0.6, 0.9))
-    rail(b, FOUNDRY, LEFT_TOP, 0.26)
-    gable(b, "bricks", FOUNDRY_LINE, FOUNDRY_LINE.length, (deep, LEFT_TOP), LEFT_TOP)
+    ledge(b, "paving", FOUNDRY)
+    gable(b, "bricks", FOUNDRY_LINE, FOUNDRY_LINE.length, (deep, high), LEFT_TOP + END_WALL)
     gable(b, "bricks", FOUNDRY_ALLEY, 0, (deep, LEFT_TOP), LEFT_TOP)
 
 
@@ -266,7 +303,7 @@ def build_toolshed(b):
         else:
             b.band("roof_iron", offset(path, -0.3), offset(path, roof[0]), top + 0.02, roof[1], 3.2, WARM)
         b.strip("siding", offset(path, roof[0])[::-1], 0, roof[1], 5.0, dark=(0.6, 0.9))
-        rail(b, path, top, 0.36 if not low else 0.26)
+        ledge(b, "post", path) if low else rail(b, path, top, 0.36)
     gable(b, "siding", SHED_CENTER, SHED_CENTER.length, SHED_ROOF, LUMBER_TOP)
     gable(b, "siding", SHED_ALLEY, 0, SHED_ROOF, LUMBER_TOP)
     for side, count in SHED_COLUMNS:
@@ -521,34 +558,14 @@ def build_collision(c):
     def flat(side, s0, s1, y0, y1, d0, d1, way, kind=WALL):
         c.quad(side.at(s0, d0, y0), side.at(s1, d0, y0), side.at(s1, d1, y1), side.at(s0, d1, y1), kind, way)
 
-    def bay(side, s0, s1, sill, head, deep=RECESS):
-        """An open front: a counter as steep as a chute, so that the ball rolls out again."""
-        inside = min(sill + deep * 1.05, head - 0.25)
-        flat(side, s0, s1, sill, inside, 0, deep, up)
-        upright(side, s0, s1, inside, head, deep)
-        flat(side, s0, s1, head, head, 0, deep, down)
-        across(side, s0, 1, (sill, inside), (head, head), 0, deep)
-        across(side, s1, -1, (sill, inside), (head, head), 0, deep)
-
     for side, kinds in FOUNDRY_COLUMNS:
         w = side.length / len(kinds)
         for k, kind in enumerate(kinds):
             s0, s1 = k * w, (k + 1) * w
-            if kind == "F":  # the ball goes into the mouth before it touches this
-                upright(side, s0, s1, 0, LEFT_TOP)
-                continue
-            a, e = s0 + 0.45, s1 - 0.45
-            upright(side, s0, a, 0, LEFT_TOP), upright(side, e, s1, 0, LEFT_TOP)
-            upright(side, a, e, 0, SILL), upright(side, a, e, HEAD, LEFT_TOP)
-            bay(side, a, e, SILL, HEAD)
-    for side, count in SHED_COLUMNS:
-        sill, head, top = (LOW_SILL, LOW_HEAD, LEFT_TOP) if side is SHED_LEFT else (SHED_SILL, SHED_HEAD, LUMBER_TOP)
-        upright(side, 0, side.length, 0, sill), upright(side, 0, side.length, head, top)
-        w = side.length / count
-        for k in range(count):
-            a, e = k * w + 0.21, (k + 1) * w - 0.21
-            upright(side, k * w, a, sill, head), upright(side, e, (k + 1) * w, sill, head)
-            bay(side, a, e, sill, head, RECESS if side is not SHED_LEFT else 0.5)
+            # A ball goes into a furnace's mouth before it touches this, and the bays have glass.
+            upright(side, s0, s1, 0, LEFT_TOP)
+    for side, _ in SHED_COLUMNS:  # with glass, too
+        upright(side, 0, side.length, 0, LEFT_TOP if side is SHED_LEFT else LUMBER_TOP)
     joints = {}
     for side, s0, s1, kind, d0, d1 in panels():
         a, e = s0 + STUD / 2, s1 - STUD / 2
@@ -559,8 +576,7 @@ def build_collision(c):
         for s, way, d in ((a, 1, d0), (e, -1, d1)):
             if d > 0.01:
                 across(side, s, way, (0, 0), (PANEL_TOP, PANEL_TOP), 0, d)
-        bay(side, a, e, PANEL_TOP, BRICK_TOP - 0.3)
-        upright(side, a, e, BRICK_TOP - 0.3, BRICK_TOP)
+        upright(side, a, e, PANEL_TOP, BRICK_TOP)
     for side, places in joints.values():
         for s in sorted({round(v, 6) for v in places}):
             upright(side, max(0, s - STUD / 2), min(side.length, s + STUD / 2), 0, BRICK_TOP)
@@ -568,29 +584,39 @@ def build_collision(c):
     upright(ALLEY, end + STUD / 2, ALLEY.length, 0, BRICK_TOP)
 
     # All that is over the line is out of the park.
-    for path, top, (deep, high) in ((WOODSHOP, BRICK_TOP, WOOD_ROOF), (TOOLSHED, LUMBER_TOP, SHED_ROOF), (LOW_TOOLSHED, LEFT_TOP, (LOW_ROOF[0], LEFT_TOP + 0.02)),
-                                    (FOUNDRY, LEFT_TOP, (FOUNDRY_ROOF[0], LEFT_TOP + 0.02))):
+    for path, top, (deep, high) in ((WOODSHOP, BRICK_TOP, WOOD_ROOF), (TOOLSHED, LUMBER_TOP, SHED_ROOF)):
         back = offset(path, deep)
         for a, e, d, f in zip(path, path[1:], back, back[1:]):
             side = Side(a, e)
             upright(side, 0, side.length, top, top + 0.02, kind=STRUCTURE)
             c.quad((a[0], top + 0.02, a[1]), (e[0], top + 0.02, e[1]), (f[0], high, f[1]), (d[0], high, d[1]), STRUCTURE, up)
             c.quad((d[0], 0, d[1]), (f[0], 0, f[1]), (f[0], high, f[1]), (d[0], high, d[1]), STRUCTURE, (-side.out[0], 0, -side.out[1]))
-    for path, (deep, high) in ((LOW_TOOLSHED, LOW_ROOF), (FOUNDRY, FOUNDRY_ROOF)):  # the back walls of the upper floors
-        for side in SIDES:
-            if tuple(side.a) in [tuple(p) for p in path[:-1]] and tuple(side.c) in [tuple(p) for p in path[1:]]:
-                upright(side, 0, side.length, LEFT_TOP, high, deep, kind=STRUCTURE)
+    # The upper floors in left field are in play up to the top of their back walls. They lean to the field, for the balls that the
+    # game doesn't roll into a furnace.
+    for path, (deep, high) in ((LOW_TOOLSHED, LOW_ROOF), (FOUNDRY, FOUNDRY_ROOF)):
+        back, behind = offset(path, deep), offset(path, deep + 0.6)
+        for a, e, d, f, g, h in zip(path, path[1:], back, back[1:], behind, behind[1:]):
+            out = Side(a, e).out
+            c.quad((a[0], LEFT_TOP + 0.02, a[1]), (e[0], LEFT_TOP + 0.02, e[1]), (f[0], LEFT_TOP + FLOOR_RISE, f[1]), (d[0], LEFT_TOP + FLOOR_RISE, d[1]), WALL, up)
+            for low, top, kind in ((LEFT_TOP, high, WALL), (high, high + 0.35, STRUCTURE)):
+                c.quad((d[0], low, d[1]), (f[0], low, f[1]), (f[0], top, f[1]), (d[0], top, d[1]), kind, (out[0], 0, out[1]))
+            c.quad((d[0], high + 0.35, d[1]), (f[0], high + 0.35, f[1]), (h[0], high + 0.35, h[1]), (g[0], high + 0.35, g[1]), STRUCTURE, up)
+            c.quad((g[0], 0, g[1]), (h[0], 0, h[1]), (h[0], high + 0.35, h[1]), (g[0], high + 0.35, g[1]), STRUCTURE, (-out[0], 0, -out[1]))
+    deep, high = FOUNDRY_ROOF
+    across(FOUNDRY_LINE, FOUNDRY_LINE.length, -1, (LEFT_TOP, LEFT_TOP), (LEFT_TOP + END_WALL, high), 0, deep)
+    across(SHED_CENTER, SHED_CENTER.length, 1, (LEFT_TOP, LEFT_TOP), (LOW_ROOF[1], LOW_ROOF[1]), 0, LOW_ROOF[0])
     # Where a tall shop ends beside a lower one, and the outer ends.
-    for side, s, way, low, (deep, high), top in ((ALLEY, ALLEY.length, 1, LUMBER_TOP, WOOD_ROOF, BRICK_TOP), (SHED_CENTER, SHED_CENTER.length, 1, 0.0, SHED_ROOF, LUMBER_TOP),
-                                                 (LINE, 0.0, -1, 0.0, WOOD_ROOF, BRICK_TOP), (FOUNDRY_LINE, FOUNDRY_LINE.length, 1, 0.0, (FOUNDRY_ROOF[0], LEFT_TOP), LEFT_TOP)):
+    for side, s, way, low, (deep, high), top in ((ALLEY, ALLEY.length, 1, LUMBER_TOP, WOOD_ROOF, BRICK_TOP), (SHED_CENTER, SHED_CENTER.length, 1, LOW_ROOF[1], SHED_ROOF, LUMBER_TOP),
+                                                 (LINE, 0.0, -1, 0.0, WOOD_ROOF, BRICK_TOP), (FOUNDRY_LINE, FOUNDRY_LINE.length, 1, 0.0, FOUNDRY_ROOF, LEFT_TOP + END_WALL)):
         across(side, s, way, (low, low), (top, high), 0, deep, STRUCTURE)
     for side, s in furnaces():
         x, d = 0.95, 0.8
-        for s0, s1, depth, way in ((s - x, s + x, CHIMNEY_DEPTH - d, 1), (s - x, s + x, CHIMNEY_DEPTH + d, -1)):
-            n = side.out * way
-            c.quad(side.at(s0, depth, 2.46), side.at(s1, depth, 2.46), side.at(s1, depth, CHIMNEY_TOP), side.at(s0, depth, CHIMNEY_TOP), STRUCTURE, (n[0], 0, n[1]))
-        for e, way in ((s - x, -1), (s + x, 1)):
-            across(side, e, way, (2.46, 2.46), (CHIMNEY_TOP, CHIMNEY_TOP), CHIMNEY_DEPTH - d, CHIMNEY_DEPTH + d, STRUCTURE)
+        for low, top, kind in ((2.46, FOUNDRY_ROOF[1], WALL), (FOUNDRY_ROOF[1], CHIMNEY_TOP, STRUCTURE)):
+            for s0, s1, depth, way in ((s - x, s + x, CHIMNEY_DEPTH - d, 1), (s - x, s + x, CHIMNEY_DEPTH + d, -1)):
+                n = side.out * way
+                c.quad(side.at(s0, depth, low), side.at(s1, depth, low), side.at(s1, depth, top), side.at(s0, depth, top), kind, (n[0], 0, n[1]))
+            for e, way in ((s - x, -1), (s + x, 1)):
+                across(side, e, way, (low, low), (top, top), CHIMNEY_DEPTH - d, CHIMNEY_DEPTH + d, kind)
         flat(side, s - x, s + x, CHIMNEY_TOP, CHIMNEY_TOP, CHIMNEY_DEPTH - d, CHIMNEY_DEPTH + d, up, STRUCTURE)
 
 

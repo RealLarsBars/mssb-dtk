@@ -19,6 +19,16 @@
 #define FURNACE_FIELD_MARGIN 1.2f   // it never comes down closer to the wall than this
 
 // The hot potato after that.
+// The upper floor over the furnaces, where the Bros work. A ball that lands there rolls to the closest furnace.
+#define FLOOR_ROLL_START 0.08f
+#define FLOOR_ROLL_FASTER 0.008f   // each frame
+#define FLOOR_ROLL_MOST 0.45f
+#define FLOOR_LANE_SPEED 0.09f     // on its way to the front of the floor
+#define FLOOR_GRAVITY 0.012f
+#define FLOOR_BOUNCE 0.45f
+#define FLOOR_SLOWS 0.93f          // what it keeps of the hit each frame
+#define FLOOR_BALL_SIZE 0.2f
+
 #define HOT_POTATO_BOBBLES_MIN 1
 #define HOT_POTATO_BOBBLES_MAX 2
 #define HOT_POTATO_HANDOFF_RADIUS 9.0f // another fielder this close gets it, else it goes straight up again
@@ -60,5 +70,11 @@
 // Safety: a ball inside a workshop is pushed out, and after this long it is put back in front.
 #define WORKSHOP_PUSH 0.012f
 #define WORKSHOP_STUCK_FRAMES 45
+
+// After a ball has come off the wall, the computer's fielders look again who is closest to it.
+#define RESELECT_EVERY 40   // frames
+#define RESELECT_LAST 240
+#define RESELECT_AHEAD 60   // where the ball is after that many frames
+#define RESELECT_CLOSER 6.0f
 
 #endif // !__GAME_MODS_TOOLSHED_CONFIG_H_
