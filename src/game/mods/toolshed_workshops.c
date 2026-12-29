@@ -206,6 +206,7 @@ void workshops_burst(const Vec* place, int count, int least, int most) {
     fire.count = count;
     fire.size[0] = least;
     fire.size[1] = most;
+    at.y = -at.y; // y is down for the particles
     spawnRotatingParticles(&at, NULL, &fire);
 }
 
@@ -986,6 +987,7 @@ void workshops_load(void) {
 
 #if PARK_TEST
 #define TEST_FRAMES 80
+#define TEST_HIGH_FRAMES 135
 
 // A furnace, a tarp, a panel, a stud and a tape, one after the other.
 void workshops_aimTestHit(int number) {
@@ -997,6 +999,7 @@ void workshops_aimTestHit(int number) {
     Vec place;
 
     getPlace(target->side, target->along, 0.0f, 1.2f, &place);
-    parkShow_aimTestHit(place.x, place.y, place.z, TEST_FRAMES);
+    // The furnace near the pole gets a high ball, which the third baseman can't catch.
+    parkShow_aimTestHit(place.x, place.y, place.z, target->side == WALL_SIDE_FOUNDRY_LINE ? TEST_HIGH_FRAMES : TEST_FRAMES);
 }
 #endif
