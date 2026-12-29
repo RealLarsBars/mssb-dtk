@@ -38,6 +38,7 @@
 #include "main/team_management/character_tables.h"
 #include "main/system/main.h"
 #include "main/mods/mod_settings.h"
+#include "game/mods/toolshed.h"
 
 
 // One entry of the ball trail table, indexed by trail type. `texture` holds a
@@ -295,7 +296,7 @@ void ballAnimations(void) {
     }
     ballSpinSetting();
     model->pos.x = g_Ball.ballPosition.x;
-    model->pos.y = -g_Ball.ballPosition.y;
+    model->pos.y = -g_Ball.ballPosition.y + toolshed_getSinkDepth();
     model->pos.z = g_Ball.ballPosition.z;
     model->rot.x = shortAngleToRad_Capped(BALL_SPIN.yaw);
     model->rot.y = shortAngleToRad_Capped(BALL_SPIN.pitch);
