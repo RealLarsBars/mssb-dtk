@@ -62,8 +62,8 @@ static const MenuTextStyle quietText = { 0xC8D2DEFF, 0xB0BCCCFF, FALSE, TRUE };
 
 static int shownFrames;
 static int cardFrames;
-static E(u8, BOOL) isTour;  // the flight over the park, before the cards come in
-static E(u8, BOOL) canSkip; // the players are loaded
+static E(u8, BOOL) isTour; // the flight over the park, before the cards come in
+static E(u8, BOOL) isLoaded;
 static E(u8, BOOL) isAverageShown;
 
 BOOL startingLineups_isUsed(void) {
@@ -214,9 +214,7 @@ static void drawTour(void) {
     screenDraw_begin(MENU_DRAW_LAYER);
     menuDraw_text(stadiumNames_get(newParks_getStadium()), TOUR_TEXT_LEFT, TOUR_TEXT_Y, TOUR_NAME_SIZE, &nameText,
                   MENU_TEXT_LEFT, 0.0f);
-    if (canSkip) {
-        menuDraw_text("A: Skip Tour", TOUR_TEXT_RIGHT, TOUR_TEXT_Y, TEXT_SIZE, &nameText, MENU_TEXT_RIGHT, 0.0f);
-    }
+    menuDraw_text("A: Skip Tour", TOUR_TEXT_RIGHT, TOUR_TEXT_Y, TEXT_SIZE, &nameText, MENU_TEXT_RIGHT, 0.0f);
 }
 
 static void drawLineups(void) {
@@ -230,6 +228,10 @@ static void drawLineups(void) {
     }
     if (sceneTransition.covered != 0 && shownFrames == 0) {
         return;
+    }
+    // startingLineups_updateTour does this once the players are loaded.
+    if (isTour && !isLoaded && checkForButtonPressToSkip(SKIP_INPUT_PRESSED, TOUR_BUTTONS) != 0) {
+        isTour = FALSE;
     }
     if (isTour) {
         drawTour();
@@ -253,7 +255,7 @@ static void drawLineups(void) {
 BOOL startingLineups_updateTour(void) {
     BOOL isPressed = checkForButtonPressToSkip(SKIP_INPUT_PRESSED, TOUR_BUTTONS) != 0;
 
-    canSkip = TRUE;
+    isLoaded = TRUE;
     if (isTour) {
         if (sceneTransition.covered == 0 && (isPressed || camScript_isFinished())) {
             isTour = FALSE;
@@ -270,7 +272,8 @@ BOOL startingLineups_updateTour(void) {
 
 void startingLineups_show(void) {
     isTour = g_d_GameSettings.p2_CPU_match_code != P2_CPU_CODE_CPU_VS_CPU;
-    canSkip = FALSE;
+    isLoaded = FALSE;
+    cardFrames = 0;
     shownFrames = 0;
     isAverageShown = hasAverages();
     menuDraw_init();
