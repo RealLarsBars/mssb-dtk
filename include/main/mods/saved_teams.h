@@ -49,6 +49,11 @@ void savedTeams_startRoster(int team);
 BOOL savedTeams_isRosterWaiting(int team);
 void savedTeams_fillRoster(int team);
 
+// What the rules of now change about a team: its captain has to play and replaces the ninth batter, or it has the same
+// character twice, which needs duplicates.
+BOOL savedTeams_isCaptainAdded(const SavedTeam* saved);
+BOOL savedTeams_hasRepeats(const SavedTeam* saved);
+
 // Puts a picked team in its batting order, with its batting and throwing hands and its superstars. Players who joined it
 // since get the places that are left. FALSE if most of the team changed, or it wasn't picked.
 BOOL savedTeams_arrange(int team);
