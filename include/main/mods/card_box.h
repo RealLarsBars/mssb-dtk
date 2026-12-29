@@ -36,7 +36,6 @@ typedef enum _CARD_STRENGTH {
 
 typedef struct CardBoost {
     u8 strengths[2]; // CARD_STRENGTH
-    u8 others;       // what the kind adds to everything else
     u8 amounts[CARD_STRENGTH_COUNT]; // how much each one goes up
     u32 plays[2];    // FIELDING_ABILITIES that the player learns, or 0
 } CardBoost;

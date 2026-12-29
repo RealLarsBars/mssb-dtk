@@ -50,6 +50,8 @@ void cardDraw_writeBonus(const Card* card, char* text); // the same in one line
 
 void cardDraw_writeOdds(const Card* card, char* text); // like "1 in 46 packs"
 
+extern const MenuTextStyle cardBetterText; // green, for what the kind of a card made better
+
 const char* cardDraw_getStyleName(const Card* card); // of the strength that the card builds on most, like "Slugger"
 
 // The positions that a character plays best, up to three

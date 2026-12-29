@@ -9,6 +9,7 @@
 #include "main/team_management/orderchange.h"
 #include "main/ui/spani_default.h"
 #include "menus/mods_menu/card_draw.h"
+#include "menus/mods_menu/card_look.h"
 #include "menus/mods_menu/card_pictures.h"
 #include "menus/mods_menu/card_team_menu.h"
 #include "menus/mods_menu/mods_menu.h"
@@ -156,9 +157,8 @@ BOOL cardDraftMenu_update(u16 pressed, u16 repeated) {
         return timer > CPU_FRAMES;
     }
     if (isLooking) {
-        if (pressed & (INPUT_BUTTON_A | INPUT_BUTTON_B | INPUT_BUTTON_Y)) {
+        if (cardLook_update(pressed, repeated)) {
             isLooking = FALSE;
-            playModsMenuSound(MENU_SFX_CANCEL);
         }
     } else if (!cardTeams[cardDraftMenu_getTeam()].isHuman) {
         if (timer >= CPU_FRAMES) {
@@ -167,7 +167,7 @@ BOOL cardDraftMenu_update(u16 pressed, u16 repeated) {
         }
     } else if (pressed & INPUT_BUTTON_Y) {
         isLooking = TRUE;
-        playModsMenuSound(MENU_SFX_OPEN);
+        cardLook_open();
     } else if (pressed & INPUT_BUTTON_A) {
         if (table[cursor].owner != NO_CARD) {
             playModsMenuSound(MENU_SFX_DENIED);
@@ -257,6 +257,6 @@ void cardDraftMenu_draw(int frame, const char* note) {
     }
     menuFrame_drawFooter(footer, ARRAY_COUNT(footer));
     if (isLooking) {
-        cardTeamMenu_drawLook(&table[cursor].card, table[cursor].place, PROFILE_NONE, frame);
+        cardLook_draw(&table[cursor].card, table[cursor].place, PROFILE_NONE, frame);
     }
 }
