@@ -8,6 +8,7 @@
 #include "main/mods/character_names.h"
 #include "main/mods/menu_draw.h"
 #include "main/mods/mod_settings.h"
+#include "main/mods/practice_lab.h"
 #include "main/team_management/roster_data.h"
 #include "string.h"
 
@@ -115,7 +116,7 @@ static int getAlpha(void) {
 }
 
 BOOL liveStats_open(void) {
-    if (!MOD_ON(MOD_LIVE_STATS) || !mods_isMatch()) {
+    if (!MOD_ON(MOD_LIVE_STATS) || !mods_isMatch() || practiceLab_isOn()) {
         return FALSE;
     }
     menuDraw_init();

@@ -10,6 +10,8 @@ BOOL rematch_prepareTeams(void);
 // Gives both of captainSelectedID a team, with the same steps as RANDOM on the character select screen.
 void matchTeams_draft(void);
 
+void matchTeams_draftAnyone(void); // with random captains
+
 // Makes two teams the teams of the next match.
 void matchTeams_use(const SavedTeam* first, const SavedTeam* second);
 

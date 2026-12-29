@@ -113,6 +113,11 @@ void matchTeams_draft(void) {
     setCaptainLocInRoster();
 }
 
+void matchTeams_draftAnyone(void) {
+    pickRandomCaptains();
+    matchTeams_draft();
+}
+
 void matchTeams_use(const SavedTeam* first, const SavedTeam* second) {
     const SavedTeam* teams[TEAMS_PER_GAME];
     int team;
@@ -164,8 +169,7 @@ BOOL rematch_prepareTeams(void) {
         return TRUE;
     case REMATCH_RANDOM_TEAMS:
         cardBox_stopGame();
-        pickRandomCaptains();
-        matchTeams_draft();
+        matchTeams_draftAnyone();
         return TRUE;
     case REMATCH_BRACKET:
         tournamentScreen_return();

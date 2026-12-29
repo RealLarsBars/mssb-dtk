@@ -1,6 +1,7 @@
 #include "game/batting/batter.h"
 #include "HugeAnimStruct.h"
 #include "game/mods/auto_test.h"
+#include "game/mods/lab_game.h"
 #include "main/system/system_state.h"
 
 /* batter.c never calls dolsqrtf2(), so keep it internal. With the header's
@@ -936,13 +937,13 @@ void calculateIfHitBall(void) {
         ballX = -ballX;
     }
 
-#if AUTO_TEST
-    if (ballX - g_Batter.boxPosition.x < batContactRange[g_Batter.trimmedBat].near) {
-        ballX = g_Batter.boxPosition.x + batContactRange[g_Batter.trimmedBat].near;
-    } else if (ballX - g_Batter.boxPosition.x > batContactRange[g_Batter.trimmedBat].far) {
-        ballX = g_Batter.boxPosition.x + batContactRange[g_Batter.trimmedBat].far;
+    if (AUTO_TEST || lab_isHitSet()) {
+        if (ballX - g_Batter.boxPosition.x < batContactRange[g_Batter.trimmedBat].near) {
+            ballX = g_Batter.boxPosition.x + batContactRange[g_Batter.trimmedBat].near;
+        } else if (ballX - g_Batter.boxPosition.x > batContactRange[g_Batter.trimmedBat].far) {
+            ballX = g_Batter.boxPosition.x + batContactRange[g_Batter.trimmedBat].far;
+        }
     }
-#endif
     if (ballX - g_Batter.boxPosition.x < batContactRange[g_Batter.trimmedBat].near ||
         ballX - g_Batter.boxPosition.x > batContactRange[g_Batter.trimmedBat].far) {
         return;
@@ -1782,6 +1783,7 @@ void calculateBuntHorizontalPower(void) {
 void calculateBallVelocityAcceleration(void) {
     f32 sinVert, power, cosHoriz, sinHoriz, horizPower, x, z, horizAngle, vertAngle;
 
+    lab_aimHit();
     power = g_Ball.Hit_HorizontalPower / 2.f;
     horizAngle = shortAngleToRad_Capped(g_Ball.Hit_HorizontalAngle);
     vertAngle = shortAngleToRad_Capped(g_Ball.Hit_VerticalAngle);

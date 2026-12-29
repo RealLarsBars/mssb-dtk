@@ -4,6 +4,7 @@
 #include "main/team_management/character_tables.h"
 #include "main/team_management/roster_data.h"
 #include "main/mods/mod_settings.h"
+#include "main/mods/practice_lab.h"
 
 
 // .text:0x0006D658 size:0x7C mapped:0x806AC6EC
@@ -39,7 +40,7 @@ BOOL checkFieldingStat(int team, int rosterID, E(int, FIELDING_ABILITY) ability)
 
 // .text:0x0006D564 size:0xA0 mapped:0x806AC5F8
 int getAdjustedPitcherStamina(int team, int rosterID, int amount) {
-    if (MOD_IS(MOD_STAMINA, MOD_STAMINA_ENDLESS)) {
+    if (MOD_IS(MOD_STAMINA, MOD_STAMINA_ENDLESS) || practiceLab_isOn()) {
         return pitcherStaminaChangesAndPenalties[0];
     }
 #if VERSION < VERSION_JP // in the demos stamina never goes down

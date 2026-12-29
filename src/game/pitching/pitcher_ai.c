@@ -13,6 +13,7 @@
 #include "game/batting/batter_ai.h"
 #include "game/match_setup/ai_tables.h"
 #include "header_rep_data.h"
+#include "game/mods/lab_game.h"
 
 
 
@@ -94,11 +95,13 @@ void pitcherAINewBatter(void) {
 void pitcherAI_updatePrePitch(void) {
     if (g_Pitcher.currentStateFrameCounter == 1) {
         pitcherAISelectMoundLocation();
+        lab_pickMoundSpot();
     }
     movePitcherOnMound();
     if (g_Pitcher.currentStateFrameCounter >= g_AiLogic.AIFrameToBeginPitch && g_Batter.beginningOfABAnimationOccuring == 0) {
         pitcherAISelectPitch();
         pitcherAISetCurve();
+        lab_pickPitch();
         pitcherAITransitionFromPrePitchToWindup(PITCHER_ACTION_STATE_WINDUP);
         g_Stats.snapshotState = 1;
     }

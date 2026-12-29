@@ -46,6 +46,8 @@
 #include "menus/mods_menu/side_select.h"
 #include "menus/mods_menu/tournament_menu.h"
 #include "menus/mods_menu/card_packs_menu.h"
+#include "menus/mods_menu/lab_setup.h"
+#include "main/mods/practice_lab.h"
 #include "main/mcard/mcard_message_box.h"
 #define REP_HEADER_DATA_FN getRepHeaderData_menus_main_menu
 #include "header_rep_data.h"
@@ -88,6 +90,7 @@ enum {
     MAIN_MENU_OPEN_SIDES,
     MAIN_MENU_OPEN_TOURNAMENT,
     MAIN_MENU_OPEN_CARD_PACKS,
+    MAIN_MENU_OPEN_LAB,
 };
 
 // The process codes the main menu gives updateCharacterSelectProcessCode.
@@ -326,6 +329,7 @@ void mainMenuScreen(void) {
         case MENU_SCREEN_SIDES:
         case MENU_SCREEN_TOURNAMENT:
         case MENU_SCREEN_CARD_PACKS:
+        case MENU_SCREEN_LAB:
         case MENU_SCREEN_OPTIONS:
         case MENU_SCREEN_CAPTAIN_SELECT:
         case MENU_SCREEN_STADIUM_SELECT:
@@ -489,10 +493,6 @@ static inline void selectMode(void) {
         break;
     case MAIN_MENU_OPTION_PRACTICE:
         Static_Stats_Tables.mainMenuOptionSelectedIndex = MAIN_MENU_OPTION_PRACTICE;
-        g_d_GameSettings.GameModeSelected = GAME_TYPE_PRACTICE;
-        g_d_GameSettings.StadiumID = STADIUM_ID_MARIO_STADIUM;
-        g_d_GameSettings.miniGameStadiumIndicator = STADIUM_VARIANT_PRACTICE;
-        changeScene(SCENE_TRANSITION_RANDOM_OUT, MENU_SCENE_DURATION);
         break;
     case MAIN_MENU_OPTION_OPTIONS:
         Static_Stats_Tables.mainMenuOptionSelectedIndex = MAIN_MENU_OPTION_OPTIONS;
@@ -602,6 +602,22 @@ void mainMenu_update(void) {
             menuControlVariables->currentState = MAIN_MENU_LEAVE_FOR_GAME;
             break;
         }
+        practiceLab_stop();
+        switch (labSetup_takeResult()) {
+        case LAB_RESULT_LAB:
+            tournament_stopGame();
+            cardBox_stopGame();
+            resumeGame_stop();
+            practiceLab_start();
+            menuControlVariables->currentState = MAIN_MENU_LEAVE_FOR_GAME;
+            return;
+        case LAB_RESULT_LESSONS:
+            g_d_GameSettings.GameModeSelected = GAME_TYPE_PRACTICE;
+            g_d_GameSettings.StadiumID = STADIUM_ID_MARIO_STADIUM;
+            g_d_GameSettings.miniGameStadiumIndicator = STADIUM_VARIANT_PRACTICE;
+            menuControlVariables->currentState = MAIN_MENU_LEAVE_FOR_GAME;
+            return;
+        }
         if (cardPacksScreen_isReturning()) {
             if (menuControlVariables->previousScreen < MENU_SCREEN_MAIN_MENU) {
                 assignPlayerPorts();
@@ -687,8 +703,11 @@ void mainMenu_update(void) {
             break;
         case MAIN_MENU_OPTION_TOY_FIELD:
         case MAIN_MENU_OPTION_MINIGAMES:
-        case MAIN_MENU_OPTION_PRACTICE:
             menuControlVariables->currentState = MAIN_MENU_LEAVE_FOR_GAME;
+            break;
+        case MAIN_MENU_OPTION_PRACTICE:
+            changeScene(SCENE_TRANSITION_FADE_OUT, MENU_SCENE_DURATION);
+            menuControlVariables->currentState = MAIN_MENU_OPEN_LAB;
             break;
         case MAIN_MENU_OPTION_OPTIONS:
             Static_Stats_Tables.removeMenuBackground = 1;
@@ -829,7 +848,7 @@ void mainMenu_update(void) {
         g_d_GameSettings.exhibitionMatchInd = TRUE;
 
         if (g_d_GameSettings.GameModeSelected == GAME_TYPE_EXHIBITION_GAME && !tournament_isPlaying() &&
-            !cardBox_isPlaying() && !resumeGame_isStarting()) {
+            !cardBox_isPlaying() && !resumeGame_isStarting() && !practiceLab_isOn()) {
             changeScreenVariables(MENU_SCREEN_CAPTAIN_SELECT);
         } else if (g_d_GameSettings.GameModeSelected == GAME_TYPE_CHALLENGE) {
             if (cardCheck.cardDeclined != 0) {
@@ -872,6 +891,11 @@ void mainMenu_update(void) {
 
     case MAIN_MENU_OPEN_CARD_PACKS:
         changeScreenVariables(MENU_SCREEN_CARD_PACKS);
+        mainMenuStep[0] = MAIN_MENU_STEP_INIT;
+        break;
+
+    case MAIN_MENU_OPEN_LAB:
+        changeScreenVariables(MENU_SCREEN_LAB);
         mainMenuStep[0] = MAIN_MENU_STEP_INIT;
         break;
 
