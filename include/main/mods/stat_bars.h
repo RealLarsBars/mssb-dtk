@@ -22,6 +22,9 @@ f32 statBars_rateBatting(const StatTable* stats);
 f32 statBars_ratePitching(const StatTable* stats); // from about 6.4 to 13.3
 f32 statBars_rateFielding(const StatTable* stats); // from about 4.9 to 13.3
 
+// How good the stats are for a FIELDING_POSITION: 10 is the best pitcher or fielder of the game.
+f32 statBars_ratePosition(const StatTable* stats, s32 position);
+
 // How much a star swing adds to how good a batter is, 0 to 0.17.
 f32 statBars_rateStarSwing(const StatTable* stats);
 

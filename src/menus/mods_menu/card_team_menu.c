@@ -91,10 +91,8 @@ typedef struct TeamSearch {
     s8 positions[TEAM_CARDS + 1][POSITION_SETS];
 } TeamSearch;
 
-static int rate(const Card* card, int position) {
-    int rating = mods_getPositionRatings(cardBox_getCharacter(card->number))[position];
-
-    return (int)RATING_SCALE * (position == FIELDING_POSITION_PITCHER ? PITCHER_WEIGHT * rating : rating);
+static int ratePosition(const u8* ratings, int position) {
+    return (int)RATING_SCALE * (position == FIELDING_POSITION_PITCHER ? PITCHER_WEIGHT * ratings[position] : ratings[position]);
 }
 
 // The strongest batting order
@@ -140,14 +138,16 @@ void cardTeamMenu_pickBest(CardTeam* cards) {
     for (i = 0; i < TEAM_CARDS; i++) {
         const Card* card = &cards->cards[i];
         StatTable stats;
+        u8 ratings[PLAYERS_PER_TEAM];
         int batting;
 
         memcpy(search.best[i + 1], search.best[i], sizeof(search.best[0]));
         memset(search.positions[i + 1], NO_CARD, sizeof(search.positions[0]));
         cardDraw_getStats(card, &stats);
+        cardDraw_ratePositions(card, ratings);
         batting = RATING_SCALE * BATTING_WEIGHT * statBars_rateBatting(&stats);
         for (position = 0; position < PLAYERS_PER_TEAM; position++) {
-            int value = batting + rate(card, position);
+            int value = batting + ratePosition(ratings, position);
 
             for (set = 0; set < POSITION_SETS; set++) {
                 int filled = set | 1 << position;
@@ -178,11 +178,13 @@ void cardTeamMenu_pickBest(CardTeam* cards) {
 // How much a card helps a team that has a place for it
 static int rateForTeam(const Card* card) {
     StatTable stats;
+    u8 ratings[PLAYERS_PER_TEAM];
     int best = 0;
     int i;
 
+    cardDraw_ratePositions(card, ratings);
     for (i = 0; i < PLAYERS_PER_TEAM; i++) {
-        int rating = rate(card, i);
+        int rating = ratePosition(ratings, i);
 
         if (rating > best) {
             best = rating;
@@ -583,9 +585,10 @@ static void drawHelp(const char* note) {
         menuDraw_text("CHEM links two batters in a row with good chemistry.", 320.0f, HELP_Y, 10.0f, &helpText, MENU_TEXT_CENTER,
                       580.0f);
     } else {
-        int character = cardBox_getCharacter(team->cards[getShownCard()].number);
+        const Card* card = &team->cards[getShownCard()];
+        const char* name = characterNames[cardBox_getCharacter(card->number)];
 
-        cardDraw_writePositions(character, menuFrame_append(menuFrame_append(text, characterNames[character]), " plays best at "));
+        cardDraw_writePositions(card, menuFrame_append(menuFrame_append(text, name), " plays best at "));
         strcat(text, ". CHEM marks good chemistry.");
         menuDraw_text(text, 320.0f, HELP_Y, 10.0f, &helpText, MENU_TEXT_CENTER, 580.0f);
     }

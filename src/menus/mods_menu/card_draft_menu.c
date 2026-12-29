@@ -102,12 +102,13 @@ static int findFree(int from, int step) {
 }
 
 static f32 rateCard(const TableCard* card) {
-    const u8* ratings = mods_getPositionRatings(cardBox_getCharacter(card->card.number));
+    u8 ratings[PLAYERS_PER_TEAM];
     StatTable stats;
     int best = 0;
     int i;
 
     cardDraw_getStats(&card->card, &stats);
+    cardDraw_ratePositions(&card->card, ratings);
     for (i = 0; i < PLAYERS_PER_TEAM; i++) {
         if (ratings[i] > best) {
             best = ratings[i];
@@ -229,7 +230,7 @@ static void drawHelp(const char* note) {
         cardDraw_writeBonus(card, menuFrame_append(end, " - "));
     }
     menuDraw_text(text, 320.0f, 350.0f, 13.0f, &menuValueText, MENU_TEXT_CENTER, 580.0f);
-    cardDraw_writePositions(character, menuFrame_append(text, "Plays best at "));
+    cardDraw_writePositions(card, menuFrame_append(text, "Plays best at "));
     end = text + strlen(text);
     if (friends > 0) {
         end = menuFrame_writeNumber(menuFrame_append(end, ". Good chemistry with "), friends);
