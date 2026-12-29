@@ -13,13 +13,14 @@ from bro import Bro
 from character import turn_to
 from mesh import Builder, offset, resample
 from paper_bros import paper_textures
+from paper_fans import FANS, have_fans, paper_fan
 from pinthouse import soften
 from stadium_file import CI8, CMPR, DIRT, FOUL as FOUL_SIDE, FOUL_LINE, GRASS, STRUCTURE, UNCLIMBABLE, Collision
 from toolshed_crest import draw_crest
 from toolshed_textures import DIGIT_HEIGHT, SCOREBOARD, BLADE_DRIFT, base_blade, blade_outline, own_textures
 from workshop_textures import workshop_textures
 from workshops import (ALLEY, HOLDING_ARM, THROWING_ARM, BRICK_END, BRICK_TOP, BROS, BRO_SIZE, CENTER, DEEP, FOUNDRY, FOUNDRY_ROOF, FT, LEFT, LEFT_CENTER, LEFT_POLE, LEFT_TOP, LINE,
-                       LOW_TOOLSHED, LUMBER_TOP, RIGHT, RIGHT_POLE, SHOULDER, SIGN_COLUMN, TOOLSHED, WOODSHOP, build_bros, build_front, build_moving, chimney_tops,
+                       LOW_TOOLSHED, LUMBER_TOP, RIGHT, RIGHT_POLE, SHOULDER, SIGN_COLUMN, TOOLSHED, WOODSHOP, build_bros, build_front, build_glass, build_moving, chimney_tops,
                        feet, panel_ground)
 import workshops
 
@@ -52,11 +53,11 @@ SHORE = 56.0  # x; the water in fair ground is all to the right of this, as in s
 # The crowd.
 FAN_SHEET = (256, 320)
 # Who stands where in the three pictures of fans, as in src/game/mods/park_crowd.c: (left edge, kind).
-GREEN_BRO, RED_BRO, BLUE_BRO, SMALL = 0, 1, 2, 3  # the small ones are 3 to 6
+GREEN_BRO, KOOPA, PARATROOPA, SMALL = 0, 1, 2, 3  # the small ones are 3 to 6
 CROWD_ROWS = [
-    [(0, GREEN_BRO), (64, RED_BRO), (128, BLUE_BRO), (192, SMALL), (224, SMALL + 1)],
-    [(0, GREEN_BRO), (64, RED_BRO), (128, BLUE_BRO), (192, SMALL + 2), (224, SMALL + 3)],
-    [(0, GREEN_BRO), (64, RED_BRO), (128, BLUE_BRO), (192, SMALL + 1), (224, SMALL)],
+    [(0, GREEN_BRO), (64, KOOPA), (128, PARATROOPA), (192, SMALL), (224, SMALL + 1)],
+    [(0, GREEN_BRO), (64, KOOPA), (128, PARATROOPA), (192, SMALL + 2), (224, SMALL + 3)],
+    [(0, GREEN_BRO), (64, KOOPA), (128, PARATROOPA), (192, SMALL + 1), (224, SMALL)],
 ]
 CROWD_PLACES = 4
 FAN_SPACING = 0.66  # of their height
@@ -157,17 +158,19 @@ def bro_fans(game, name):
 
 
 def crowd_textures(game):
-    """The Bros and others: four pictures of each, which the game puts together into moving fans.
+    """The fans: four pictures of each, which the game puts together into moving fans.
     Gives the pictures of the fans as they are at first, and the sheet with all of them."""
     source = game("mario_stadium", 3)
     sheet = Image.new("RGBA", FAN_SHEET)
-    for kind, name in enumerate(("hammer_bro", "fire_bro", "boomerang_bro")):
-        for frame, fan in enumerate(bro_fans(game, name)):
+    paper = have_fans(game.art)
+    for kind, name in enumerate(("hammer_bro", "koopa", "paratroopa") if paper else ("hammer_bro", "fire_bro", "boomerang_bro")):
+        for frame, fan in enumerate(paper_fan(game.art, name) if name in FANS else bro_fans(game, name)):
             sheet.paste(fan, (64 * frame, 64 * kind))
-    # A blue Toad, a Goomba, a Shy Guy and a Paratroopa.
+    # A blue Toad, a Goomba, a Shy Guy and a green Toad (a Paratroopa if they are not of paper).
     for i, (column, row) in enumerate(((6, 0), (1, 0), (0, 0), (3, 4))):
+        drawn = paper_fan(game.art, ("blue_toad", "goomba", "shy_guy", "green_toad")[i]) if paper else None
         for frame in range(4):
-            fan = source.crop((32 * column, 64 * (row + frame), 32 * column + 32, 64 * (row + frame) + 64))
+            fan = drawn[frame] if paper else source.crop((32 * column, 64 * (row + frame), 32 * column + 32, 64 * (row + frame) + 64))
             sheet.paste(fan, (128 * (i % 2) + 32 * frame, 192 + 64 * (i // 2)))
     out = {}
     for n, row in enumerate(CROWD_ROWS):
@@ -1109,7 +1112,7 @@ def build_collision():
 SMALLER = {"clouds": (512, 128), "foundry": (128, 128), "lumber": (128, 64), "shop_front": (256, 128), "houses": (128, 64), "paving": (64, 64), "shed_wall": (128, 128), "shingles": (64, 64), "siding": (64, 64),
            "jet": (32, 64), "back_boards": (128, 64)}
 FORMATS = {name: (CI8, False) for name in ("scoreboard", "crowd0", "crowd1", "crowd2", "fans", "saw_edge", "blade_shadow", "bulb", "grass_edge", "chalk",
-                                           "flame", "jet", "swirl")}
+                                           "flame", "jet", "swirl", "glass")}
 MIPMAPS = ("grass", "sawdust", "tread_plate", "dark_wood", "paving", "bricks", "lumber", "shed_wall", "siding", "shingles", "roof_iron", "waves", "bench", "seat", "foundry", "crest", "planks", "lumber_post", "paper_green", "paper_red", "paper_blue", "paper_hammer", "paper_pipe")
 
 # The pictures that the game changes come first in the file, as in src/game/mods/toolshed.c.
@@ -1158,6 +1161,7 @@ def build(game):
     koopa = Bro(game.file("magikoopa_blue/model_lod"))
     koopa_textures = {t[0][0] for t in koopa.triangles}
     build_kayaks(b, koopa)
+    build_glass(b)
     lay_ground(b.parts)
     images = {**textures(game), **workshop_textures()}
     for number in {t[0][0] for t in bro.triangles}:

@@ -51,7 +51,7 @@ static const VecXZ corners[SIDE_COUNT + 1] = {
     { 0.0f, 101.3003f }, { -30.5714f, 98.7095f }, { -50.2615f, 76.6877f }, { -62.1015f, 62.1015f },
 };
 
-static const f32 roofs[SIDE_COUNT] = { 7.3152f, 7.3152f, 6.096f, 6.096f, 2.4384f, 2.4384f, 2.4384f };
+static const f32 roofs[SIDE_COUNT] = { 7.3152f, 7.3152f, 6.096f, 6.096f, 5.2f, 5.8f, 5.8f };
 
 static WallSide sides[SIDE_COUNT];
 
@@ -73,8 +73,20 @@ static const WallPlace furnaces[FURNACE_COUNT] = {
     { WALL_SIDE_FOUNDRY_LINE, 9.3933f },
 };
 
+// Over the furnaces, and over the low part of the toolshed beside them, is a floor on which the Bros work. A ball that lands
+// there is in play: it rolls along the floor to the closest furnace of that floor.
+#define FLOOR_HEIGHT 2.46f
+#define FLOOR_DEEP 3.7f
+#define FLOOR_LANE 1.1f       // how deep it rolls, before the Bros and behind what stands at the edge
+#define FLOOR_CORNER 2.0f     // a side's floor goes on around the corner this far
+#define FLOOR_MOUTH_DEPTH 1.4f
+#define FLOOR_MOUTH_MIDDLE 3.35f
+#define FLOOR_SWIRL 0.45f
+#define FLOOR_FURNACE_HALF 1.95f
+
 typedef enum _HOT_BALL_STATE {
     HOT_BALL_STATE_NONE,
+    HOT_BALL_STATE_ROLL,    // on the upper floor, to a furnace
     HOT_BALL_STATE_FURNACE, // swirls in the mouth
     HOT_BALL_STATE_CHIMNEY, // out of sight
     HOT_BALL_STATE_FLIGHT,  // to an outfielder
@@ -91,6 +103,13 @@ static s8 hotHolder;      // whose hands it is in, or it goes to
 static u8 hotBobbles;     // that are left
 static Vec hotStart;
 static Vec hotGoal;
+static BOOL isUpstairs;   // it went into a furnace of the upper floor
+static u8 rollSide;       // where it is on that floor
+static f32 rollAlong;
+static f32 rollDepth;
+static f32 rollSpeed;
+static f32 rollFall;      // its speed upward
+static f32 rollIn;        // and to the back wall, from the hit
 
 // The tapes, as TAPES in workshops.py.
 #define TAPE_COUNT 10
@@ -324,16 +343,55 @@ static int findFurnace(void) {
     return -1;
 }
 
-static void enterFurnace(int furnace) {
+// The sides with an upper floor, with the furnace that is the closest one on the way along it.
+static int findFloor(void) {
+    const Vec* ball = (const Vec*)&g_Ball.ballPosition;
+    int i;
+
+    for (i = WALL_SIDE_TOOLSHED_LEFT; i < SIDE_COUNT; i++) {
+        f32 along;
+        f32 depth = findOnSide(i, ball->x, ball->z, &along);
+
+        if (depth > 0.0f && depth < FLOOR_DEEP + 0.3f && ball->y > FLOOR_HEIGHT - 0.1f && ball->y < sides[i].roof &&
+            along > (i == WALL_SIDE_TOOLSHED_LEFT ? 0.0f : -FLOOR_CORNER) &&
+            along < sides[i].length + (i == SIDE_COUNT - 1 ? 0.0f : FLOOR_CORNER)) {
+            rollSide = i;
+            rollAlong = along;
+            rollDepth = depth;
+            return i;
+        }
+    }
+    return -1;
+}
+
+static int findFloorFurnace(void) {
+    int side = rollSide == WALL_SIDE_TOOLSHED_LEFT ? WALL_SIDE_FOUNDRY_ALLEY : rollSide;
+    f32 along = rollSide == WALL_SIDE_TOOLSHED_LEFT ? 0.0f : rollAlong;
+    f32 least = 1000.0f;
+    int best = 0;
+    int i;
+
+    for (i = 0; i < FURNACE_COUNT; i++) {
+        f32 away = furnaces[i].along - along;
+
+        if (away < 0.0f) {
+            away = -away;
+        }
+        if (furnaces[i].side == side && away < least) {
+            least = away;
+            best = i;
+        }
+    }
+    return best;
+}
+
+// Takes the ball out of the game's hands. It counts as a hit off the wall, that nobody can catch for an out any more.
+static void takeBall(int furnace) {
     BOOL wasInAir = g_Ball.AtBat_ContactResult == BALL_RESULT_TYPE_IN_AIR;
 
     hotFurnace = furnace;
     hotHolder = -1;
     hotTotal = 0;
-    hotStart = *(Vec*)&g_Ball.ballPosition;
-    setHotState(HOT_BALL_STATE_FURNACE);
-
-    // It counts as a hit off the wall, that nobody can catch for an out any more.
     fairOrFoulBall(BALL_COLLISION_TYPE_WALL);
     if (wasInAir) {
         g_Ball.ballHitGrroundDistanceFromHome = g_Ball.ballDistanceFromHome;
@@ -345,21 +403,123 @@ static void enterFurnace(int furnace) {
     g_Ball.physicsSubstruct.velocity.x = 0.0f;
     g_Ball.physicsSubstruct.velocity.y = 0.0f;
     g_Ball.physicsSubstruct.velocity.z = 0.0f;
+}
+
+static void enterFurnace(void) {
+    hotStart = *(Vec*)&g_Ball.ballPosition;
+    setHotState(HOT_BALL_STATE_FURNACE);
     workshops_burst(&hotStart, 9, 50000, 90000);
     sound(SFX_MARIO_HAND_FIRE, &hotStart);
+}
+
+static void landOnFloor(void) {
+    const VecXZ* out = &sides[rollSide].out;
+
+    rollFall = g_Ball.physicsSubstruct.velocity.y;
+    rollIn = -(g_Ball.physicsSubstruct.velocity.x * out->x + g_Ball.physicsSubstruct.velocity.z * out->z);
+    rollSpeed = FLOOR_ROLL_START;
+    takeBall(findFloorFurnace());
+    isUpstairs = TRUE;
+    setHotState(HOT_BALL_STATE_ROLL);
+    sound(SFX_WALL_HIT_YOSHI_PARK, (Vec*)&g_Ball.ballPosition);
+}
+
+static f32 approach(f32 from, f32 to, f32 step) {
+    if (to > from) {
+        return from + step < to ? from + step : to;
+    }
+    return from - step > to ? from - step : to;
+}
+
+// How deep the floor is where the ball is: up to the back wall, or to the front of a furnace.
+static f32 getFloorBack(void) {
+    int i;
+
+    for (i = 0; i < FURNACE_COUNT; i++) {
+        f32 away = rollAlong - furnaces[i].along;
+
+        if (furnaces[i].side == rollSide && away > -FLOOR_FURNACE_HALF && away < FLOOR_FURNACE_HALF) {
+            return FLOOR_MOUTH_DEPTH - FLOOR_BALL_SIZE;
+        }
+    }
+    return FLOOR_DEEP - FLOOR_BALL_SIZE;
+}
+
+// Falls on the floor, and rolls along it faster and faster until it is before the furnace.
+static void rollBall(void) {
+    const WallPlace* furnace = &furnaces[hotFurnace];
+    Vec* ball = (Vec*)&g_Ball.ballPosition;
+    f32 y = ball->y + rollFall;
+    f32 back = getFloorBack();
+
+    rollFall -= FLOOR_GRAVITY;
+    if (y < FLOOR_HEIGHT + FLOOR_BALL_SIZE) {
+        y = FLOOR_HEIGHT + FLOOR_BALL_SIZE;
+        rollFall = rollFall < -3.0f * FLOOR_GRAVITY ? -FLOOR_BOUNCE * rollFall : 0.0f;
+    }
+    if (rollDepth > back) {
+        // It came from the side to a furnace that stands farther out.
+        back = approach(rollDepth, back, 2.0f * FLOOR_LANE_SPEED);
+    }
+    rollDepth += rollIn;
+    if (rollDepth > back) {
+        rollDepth = back;
+        if (rollIn > 0.0f) {
+            rollIn *= -FLOOR_BOUNCE;
+        }
+    }
+    if (rollDepth < FLOOR_LANE && rollIn < 0.0f) {
+        rollIn = 0.0f;
+    }
+    rollIn *= FLOOR_SLOWS;
+    if (rollIn < FLOOR_LANE_SPEED && rollIn > -FLOOR_LANE_SPEED) {
+        rollIn = 0.0f;
+        rollDepth = approach(rollDepth, FLOOR_LANE, FLOOR_LANE_SPEED);
+    }
+    if (rollSpeed < FLOOR_ROLL_MOST) {
+        rollSpeed += FLOOR_ROLL_FASTER;
+    }
+    if (rollSide != furnace->side) {
+        // Around the corner. How far past the end of a side its floor goes there depends on the depth.
+        const WallSide* from = &sides[rollSide];
+        const WallSide* to = &sides[furnace->side];
+        f32 cross = from->along.x * to->along.z - from->along.z * to->along.x;
+        f32 past = rollDepth * cross / (1.0f + from->along.x * to->along.x + from->along.z * to->along.z);
+
+        if (past < 0.0f) {
+            past = -past;
+        }
+        rollAlong += rollSpeed;
+        if (rollAlong >= from->length + past) {
+            rollAlong = rollAlong - from->length - 2.0f * past;
+            rollSide = furnace->side;
+        }
+    } else {
+        rollAlong = approach(rollAlong, furnace->along, rollSpeed);
+    }
+    getPlace(rollSide, rollAlong, rollDepth, y, ball);
+    if (rollSide == furnace->side && rollAlong == furnace->along && rollDepth == FLOOR_LANE && y < FLOOR_HEIGHT + 1.0f) {
+        enterFurnace();
+    }
+}
+
+static f32 getMouthHeight(void) {
+    return isUpstairs ? FLOOR_MOUTH_MIDDLE : FURNACE_MIDDLE;
 }
 
 // Around and around, closer to the middle and deeper in.
 static void swirlBall(void) {
     const WallPlace* furnace = &furnaces[hotFurnace];
     f32 way = (f32)hotFrames / (f32)FURNACE_CAPTURE_DELAY;
-    f32 size = FURNACE_SWIRL * (1.0f - way);
+    f32 size = (isUpstairs ? FLOOR_SWIRL : FURNACE_SWIRL) * (1.0f - way);
+    f32 front = isUpstairs ? FLOOR_MOUTH_DEPTH : 0.0f;
     f32 grab = way < 0.2f ? 5.0f * way : 1.0f;
     f32 side, up;
     Vec place;
 
     getComponentsFromRad(way * way * 22.0f, &side, &up);
-    getPlace(furnace->side, furnace->along + size * side, FURNACE_DEPTH * way - 0.2f, FURNACE_MIDDLE + size * up, &place);
+    getPlace(furnace->side, furnace->along + size * side, front + FURNACE_DEPTH * way - 0.2f, getMouthHeight() + size * up,
+             &place);
     g_Ball.ballPosition.x = hotStart.x + grab * (place.x - hotStart.x);
     g_Ball.ballPosition.y = hotStart.y + grab * (place.y - hotStart.y);
     g_Ball.ballPosition.z = hotStart.z + grab * (place.z - hotStart.z);
@@ -470,6 +630,9 @@ static void updateHotBall(void) {
         return;
     }
     switch (hotState) {
+    case HOT_BALL_STATE_ROLL:
+        rollBall();
+        break;
     case HOT_BALL_STATE_FURNACE:
         swirlBall();
         if (hotFrames >= FURNACE_CAPTURE_DELAY) {
@@ -478,7 +641,7 @@ static void updateHotBall(void) {
         break;
     case HOT_BALL_STATE_CHIMNEY:
         getPlace(furnaces[hotFurnace].side, furnaces[hotFurnace].along, CHIMNEY_DEPTH,
-                 FURNACE_MIDDLE + (CHIMNEY_TOP - FURNACE_MIDDLE) * (f32)hotFrames / (f32)FURNACE_CHIMNEY_DELAY, &hotStart);
+                 getMouthHeight() + (CHIMNEY_TOP - getMouthHeight()) * (f32)hotFrames / (f32)FURNACE_CHIMNEY_DELAY, &hotStart);
         *(Vec*)&g_Ball.ballPosition = hotStart;
         if (hotFrames >= FURNACE_CHIMNEY_DELAY) {
             leaveChimney();
@@ -613,13 +776,15 @@ static void pushOut(void) {
             const WallSide* wall = &sides[i];
             f32 along;
             f32 depth = findOnSide(i, ball->x, ball->z, &along);
+            BOOL isOnFloor = i >= WALL_SIDE_TOOLSHED_LEFT && ball->y > FLOOR_HEIGHT - 0.1f;
 
             if (along < 0.0f || along > wall->length || depth < 0.1f || depth > 4.0f || ball->y > wall->roof - 0.1f) {
                 continue;
             }
             speed->x += WORKSHOP_PUSH * wall->out.x;
             speed->z += WORKSHOP_PUSH * wall->out.z;
-            if (++insideFrames >= WORKSHOP_STUCK_FRAMES || depth > 1.6f) {
+            // The upper floor is open and leans to the field, so the ball gets the time to roll down from it.
+            if (++insideFrames >= (isOnFloor ? 4 * WORKSHOP_STUCK_FRAMES : WORKSHOP_STUCK_FRAMES) || (depth > 1.6f && !isOnFloor)) {
                 insideFrames = 0;
                 getPlace(i, along, -0.35f, ball->y, ball);
                 speed->x = 5.0f * WORKSHOP_PUSH * wall->out.x;
@@ -629,6 +794,12 @@ static void pushOut(void) {
         }
     }
     insideFrames = 0;
+}
+
+// Nobody has touched the ball since the bat did.
+static BOOL isFreshHit(void) {
+    return g_Ball.ballState == BALL_STATE_HIT && g_Ball.AtBat_ContactResult != BALL_RESULT_TYPE_FOUL &&
+           g_Ball.numFieldersWhoHandledBallDuringPlay == 0;
 }
 
 void workshops_updateBall(void) {
@@ -645,6 +816,19 @@ void workshops_updateBall(void) {
     if (g_Ball.ballState == BALL_STATE_THROWN) {
         return;
     }
+    if (toolshed_hasHazards() && isFreshHit()) {
+        furnace = findFurnace();
+        if (furnace >= 0) {
+            takeBall(furnace);
+            isUpstairs = FALSE;
+            enterFurnace();
+            return;
+        }
+        if (findFloor() >= 0) {
+            landOnFloor();
+            return;
+        }
+    }
     pushOut();
     if (!toolshed_hasHazards()) {
         return;
@@ -653,13 +837,6 @@ void workshops_updateBall(void) {
         hitPanel();
     }
     updatePlanks();
-    if (g_Ball.ballState == BALL_STATE_HIT && g_Ball.AtBat_ContactResult != BALL_RESULT_TYPE_FOUL &&
-        g_Ball.numFieldersWhoHandledBallDuringPlay == 0) {
-        furnace = findFurnace();
-        if (furnace >= 0) {
-            enterFurnace(furnace);
-        }
-    }
 }
 
 static void getSlot(const Tape* tape, Vec* out) {
@@ -925,7 +1102,7 @@ void workshops_moveModels(int time) {
         CTRLSetRotation(tape->model, 0.0f, game_atan2(tape->tip.x - slot.x, slot.z - tape->tip.z) * TO_DEGREES, 0.0f);
     }
     if (hotBall != NULL) {
-        if (hotState == HOT_BALL_STATE_NONE || hotState == HOT_BALL_STATE_CHIMNEY) {
+        if (hotState <= HOT_BALL_STATE_ROLL || hotState == HOT_BALL_STATE_CHIMNEY) {
             CTRLSetTranslation(hotBall, 0.0f, HIDDEN_Y, 0.0f);
         } else {
             f32 size = 1.0f + 0.2f * parkShow_sway(time, 9);
@@ -940,15 +1117,15 @@ void workshops_moveModels(int time) {
             CTRLSetTranslation(swirl, 0.0f, HIDDEN_Y, 0.0f);
         } else {
             const WallPlace* furnace = &furnaces[hotFurnace];
-            f32 size = 1.0f;
+            f32 size = isUpstairs ? 0.7f : 1.0f;
             Vec place;
 
             if (hotState == HOT_BALL_STATE_CHIMNEY) {
-                size = 1.0f - (f32)hotFrames / (f32)FURNACE_CHIMNEY_DELAY + 0.01f;
+                size *= 1.0f - (f32)hotFrames / (f32)FURNACE_CHIMNEY_DELAY + 0.01f;
             } else if (hotFrames < 8) {
-                size = (f32)hotFrames / 8.0f + 0.01f;
+                size *= (f32)hotFrames / 8.0f + 0.01f;
             }
-            getPlace(furnace->side, furnace->along, -0.08f, FURNACE_MIDDLE, &place);
+            getPlace(furnace->side, furnace->along, isUpstairs ? FLOOR_MOUTH_DEPTH - 0.08f : -0.08f, getMouthHeight(), &place);
             CTRLSetTranslation(swirl, place.x, -place.y, place.z);
             // It looks toward -z.
             CTRLSetRotation(swirl, 0.0f, game_atan2(-sides[furnace->side].out.z, -sides[furnace->side].out.x) * TO_DEGREES,
@@ -989,17 +1166,20 @@ void workshops_load(void) {
 #define TEST_FRAMES 80
 #define TEST_HIGH_FRAMES 135
 
-// A furnace, a tarp, a panel, a stud and a tape, one after the other.
+// A furnace, the floor over it, a tarp, a panel, a stud and a tape, one after the other.
 void workshops_aimTestHit(int number) {
     static const WallPlace targets[] = {
-        { WALL_SIDE_FOUNDRY_ALLEY, 14.7703f }, { WALL_SIDE_WOODSHOP_LINE, 10.08f }, { WALL_SIDE_WOODSHOP_LINE, 12.96f },
+        { WALL_SIDE_FOUNDRY_ALLEY, 14.7703f }, { WALL_SIDE_FOUNDRY_ALLEY, 20.7f },  { WALL_SIDE_WOODSHOP_LINE, 10.08f }, { WALL_SIDE_WOODSHOP_LINE, 12.96f },
         { WALL_SIDE_TOOLSHED_CENTER, 12.3f },  { WALL_SIDE_FOUNDRY_LINE, 9.3933f }, { WALL_SIDE_WOODSHOP_LINE, 14.3945f },
     };
-    const WallPlace* target = &targets[number % (sizeof(targets) / sizeof(targets[0]))];
+    int index = number % (sizeof(targets) / sizeof(targets[0]));
+    const WallPlace* target = &targets[index];
+    BOOL isFloor = index == 1;
     Vec place;
 
-    getPlace(target->side, target->along, 0.0f, 1.2f, &place);
+    getPlace(target->side, target->along, isFloor ? 1.5f : 0.0f, isFloor ? FLOOR_HEIGHT + 0.5f : 1.2f, &place);
     // The furnace near the pole gets a high ball, which the third baseman can't catch.
-    parkShow_aimTestHit(place.x, place.y, place.z, target->side == WALL_SIDE_FOUNDRY_LINE ? TEST_HIGH_FRAMES : TEST_FRAMES);
+    parkShow_aimTestHit(place.x, place.y, place.z,
+                         isFloor || target->side == WALL_SIDE_FOUNDRY_LINE ? TEST_HIGH_FRAMES : TEST_FRAMES);
 }
 #endif
