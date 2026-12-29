@@ -36,8 +36,8 @@ typedef enum _CARD_STRENGTH {
 
 typedef struct CardBoost {
     u8 strengths[2]; // CARD_STRENGTH
-    u8 amounts[2];   // for each of them
-    u8 others;       // for everything else
+    u8 others;       // what the kind adds to everything else
+    u8 amounts[CARD_STRENGTH_COUNT]; // how much each one goes up
     u32 plays[2];    // FIELDING_ABILITIES that the player learns, or 0
 } CardBoost;
 
@@ -54,6 +54,7 @@ typedef struct Card {
 
 BOOL cardSet_has(const u8* set, int number, CARD_KIND kind); // a set has a bit for each of ALL_CARDS
 void cardSet_add(u8* set, int number, CARD_KIND kind);
+void cardSet_remove(u8* set, int number, CARD_KIND kind);
 int cardSet_count(const u8* set, CARD_KIND kind);
 
 // A team in a game with card packs. It stays until the end of a series, for the next game's lineup.
@@ -84,6 +85,9 @@ BOOL cardBox_hasTeam(void); // whether it has enough cards for all packs of a te
 // Shuffles the box and takes a pack out of it, with its best card last. Shuffling only now makes it depend on when the
 // players pressed their buttons, as the menus' random numbers start out much the same each time.
 void cardBox_openPack(Card* cards);
+
+// One in how many packs has this very card in this kind, out of a full box. Large numbers are rounded.
+int cardBox_getOdds(const Card* card);
 
 // What the kind of a card does to its character, as a number below CARD_BOOSTS. 0: nothing
 #define CARD_BOOSTS 8

@@ -107,21 +107,56 @@ static const char* getPlayName(u32 play) {
     }
 }
 
+static const char* const strengthNames[CARD_STRENGTH_COUNT] = { "Power", "Contact", "Pitching", "Arm", "Speed" };
+
+// One line for all of the other strengths that go up by the same
+static void writeOthers(const u8* strengths, int count, int amount, char* text) {
+    int i;
+
+    if (count == CARD_STRENGTH_COUNT - 2) {
+        text = menuFrame_append(text, "The rest");
+    } else {
+        for (i = 0; i < count; i++) {
+            text = menuFrame_append(menuFrame_append(text, i == 0 ? "" : " and "), strengthNames[strengths[i]]);
+        }
+    }
+    menuFrame_writeNumber(menuFrame_append(text, " up "), amount);
+}
+
 int cardDraw_writeBoost(const Card* card, char lines[][CARD_BOOST_LENGTH]) {
-    static const char* const names[CARD_STRENGTH_COUNT] = { "Power", "Contact", "Pitching", "Arm", "Speed" };
     CardBoost boost;
     int count = 0;
     int i;
+    int j;
 
-    cardBox_readBoost(getOwnStats(cardBox_getCharacter(card->number)), cardBox_getBoost(card), &boost);
     if (card->kind == CARD_NORMAL) {
         return 0;
     }
+    cardBox_readBoost(getOwnStats(cardBox_getCharacter(card->number)), cardBox_getBoost(card), &boost);
     for (i = 0; i < 2; i++) {
-        menuFrame_writeNumber(menuFrame_append(menuFrame_append(lines[count++], names[boost.strengths[i]]), " up "), boost.amounts[i]);
+        int strength = boost.strengths[i];
+
+        if (boost.amounts[strength] != 0) {
+            menuFrame_writeNumber(menuFrame_append(menuFrame_append(lines[count++], strengthNames[strength]), " up "),
+                                  boost.amounts[strength]);
+        }
+        boost.amounts[strength] = 0;
     }
-    if (boost.others != 0) {
-        menuFrame_writeNumber(menuFrame_append(lines[count++], "The rest up "), boost.others);
+    for (i = 0; i < CARD_STRENGTH_COUNT; i++) {
+        int amount = boost.amounts[i];
+        u8 same[CARD_STRENGTH_COUNT];
+        int sameCount = 0;
+
+        if (amount == 0) {
+            continue;
+        }
+        for (j = i; j < CARD_STRENGTH_COUNT; j++) {
+            if (boost.amounts[j] == amount) {
+                same[sameCount++] = j;
+                boost.amounts[j] = 0;
+            }
+        }
+        writeOthers(same, sameCount, amount, lines[count++]);
     }
     if (boost.plays[0] != 0) {
         menuFrame_append(menuFrame_append(lines[count++], "Learns "), getPlayName(boost.plays[0]));
@@ -130,6 +165,10 @@ int cardDraw_writeBoost(const Card* card, char lines[][CARD_BOOST_LENGTH]) {
         menuFrame_append(menuFrame_append(lines[count++], "And "), getPlayName(boost.plays[1]));
     }
     return count;
+}
+
+void cardDraw_writeOdds(const Card* card, char* text) {
+    menuFrame_append(menuFrame_writeNumber(menuFrame_append(text, "1 in "), cardBox_getOdds(card)), " packs");
 }
 
 void cardDraw_writeBonus(const Card* card, char* text) {
@@ -441,7 +480,7 @@ static void drawDetails(const Card* card, const CardPose* pose, const CardRating
         static const u8 strengths[CARD_RATING_COUNT] = {
             STRENGTH_POWER, STRENGTH_CONTACT, STRENGTH_PITCHING, STRENGTH_GLOVE, STRENGTH_GLOVE, STRENGTH_SPEED,
         };
-        BOOL isBetter = card->kind != CARD_NORMAL && (strengths[i] == boost.strengths[0] || strengths[i] == boost.strengths[1]);
+        BOOL isBetter = boost.amounts[strengths[i]] > boost.others;
 
         drawRating(cardRatingNames[i], ratings->values[i], isBetter, left + (i < 3 ? 36.0f : 158.0f) * scale,
                    top + (314.0f + 22.0f * (i % 3)) * scale, scale);
