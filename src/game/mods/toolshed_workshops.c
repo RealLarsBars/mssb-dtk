@@ -802,6 +802,36 @@ static BOOL isFreshHit(void) {
            g_Ball.numFieldersWhoHandledBallDuringPlay == 0;
 }
 
+// A ball off a panel or a stud can roll far away from the one who went for it. The computer's team then lets whoever is much
+// closer to where it goes have it. A player switches with R.
+static void sendCloserFielder(void) {
+    const VecXYZ* goal = &g_Ball.physicsSubstruct.futureCoordsAndDist[RESELECT_AHEAD].pos;
+    int selected = g_FieldingLogic.selectedFielder;
+    f32 least = 1.0e6f;
+    f32 now = 0.0f;
+    int i;
+
+    if (g_Ball.framesSinceBallHitWall > RESELECT_LAST || g_Ball.framesSinceBallHitWall % RESELECT_EVERY != 0 || selected < 0 ||
+        !g_GameLogic.fieldingAIInd[g_GameLogic.fieldingTeamIsHome] || !isFreshHit()) {
+        return;
+    }
+    for (i = 0; i < PLAYERS_PER_TEAM; i++) {
+        f32 x = g_Fielders[i].pos.x - goal->x;
+        f32 z = g_Fielders[i].pos.z - goal->z;
+        f32 away = dolsqrtf2(x * x + z * z);
+
+        if (i == selected) {
+            now = away;
+        }
+        if (away < least) {
+            least = away;
+        }
+    }
+    if (least + RESELECT_CLOSER < now) {
+        g_FieldingLogic.fieldersNeedReassignInd = 1;
+    }
+}
+
 void workshops_updateBall(void) {
     int furnace;
 
@@ -832,6 +862,9 @@ void workshops_updateBall(void) {
     pushOut();
     if (!toolshed_hasHazards()) {
         return;
+    }
+    if (g_Ball.framesSinceBallHitWall > 2) {
+        sendCloserFielder();
     }
     if (g_Ball.framesSinceBallHitWall == 2) { // it was in the last frame
         hitPanel();

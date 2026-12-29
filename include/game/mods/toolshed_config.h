@@ -71,4 +71,10 @@
 #define WORKSHOP_PUSH 0.012f
 #define WORKSHOP_STUCK_FRAMES 45
 
+// After a ball has come off the wall, the computer's fielders look again who is closest to it.
+#define RESELECT_EVERY 40   // frames
+#define RESELECT_LAST 240
+#define RESELECT_AHEAD 60   // where the ball is after that many frames
+#define RESELECT_CLOSER 6.0f
+
 #endif // !__GAME_MODS_TOOLSHED_CONFIG_H_

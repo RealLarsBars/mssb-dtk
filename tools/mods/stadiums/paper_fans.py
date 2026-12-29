@@ -11,6 +11,7 @@ from scipy import ndimage
 # From the Super Mario Wiki: the drawings of a fan at rest and of the same fan who cheers, how wide the picture is and how tall the
 # fan is in it.
 FANS = {
+    "hammer_bro": ("PMCS_Hammer_Bro.png", None, 64, 57),
     "koopa": ("PMCS_Koopa_Troopa_Art.png", None, 64, 52),
     "paratroopa": ("ParatroopaPMSS.png", None, 64, 54),
     "blue_toad": ("Blue_Toad_Sticker_Star_art.png", "PMSS_-_Blue_Toad_Yay_Artwork.png", 32, 40),
