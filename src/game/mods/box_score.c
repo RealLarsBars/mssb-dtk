@@ -383,7 +383,7 @@ static void drawHeader(void) {
     int i;
 
     screenDraw_element(shownTeam == 0 ? MATCH_UI_TAG_LOGO_TEAM_0 : MATCH_UI_TAG_LOGO_TEAM_1,
-                       teamLogoElements[logo->captain][0], logo->variationID, 146.0f, HEADER_Y, 0.8f, 0.8f, COLOR_WHITE);
+                       teamLogoElements[logo->captain][0], logo->variationID, 146.0f, HEADER_Y - 4.0f, 0.65f, 0.65f, COLOR_WHITE);
     bookDraw_port(getRosterTeam(), 236.0f, HEADER_Y, 20.0f);
     for (i = 0; i < ARRAY_COUNT(pages); i++) {
         f32 x = TABS_X + TAB_WIDTH * i;
