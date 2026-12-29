@@ -21,14 +21,28 @@
 #define SPLASH_SIZE 5.0f
 #define SPLASH_HEIGHT 6.0f
 #define MOST_SPLASH_HITS 99
+// The game keeps the ball on top of the ground that is there instead of water, so only the picture of the ball sinks.
+#define SINK_SPEED 0.34f // when it falls in
+#define SINK_SLOWS 0.88f
+#define SINK_SLOWEST 0.03f
+#define SINK_DEPTH 6.0f
+#define BUBBLE_FRAMES 26 // after that the water closes over it with a small splash
+#define BUBBLE_SIZE 1.6f
+#define BUBBLE_HEIGHT 1.2f
+// Water behind the seats in right field, where fouls come down.
+#define FOUL_BAY_X 77.0f
+#define FOUL_BAY_Z 35.0f
 
 typedef enum _SPLASH_STATE {
     SPLASH_STATE_WATCH,   // the hit has touched nothing yet
     SPLASH_STATE_TOUCHED, // something else than the water
-    SPLASH_STATE_FLOAT
+    SPLASH_STATE_SINK
 } SPLASH_STATE;
 
 static u8 splashState;
+static f32 sinkDepth;
+static f32 sinkSpeed;
+static s16 sinkFrames;
 static s16 splashHitTime; // the ball's framesSinceHit when it was last looked at
 static int splashHits;    // in this match
 
@@ -814,6 +828,41 @@ static BOOL isInBay(void) {
     return g_Ball.ballPosition.x > SHORE_X && g_Ball.ballPosition.z > g_Ball.ballPosition.x && g_Ball.ballPosition.y < WATER_TOUCH_HEIGHT;
 }
 
+static BOOL isInFoulBay(void) {
+    return g_Ball.ballPosition.x > FOUL_BAY_X && g_Ball.ballPosition.z > FOUL_BAY_Z && g_Ball.ballPosition.y < WATER_TOUCH_HEIGHT;
+}
+
+static void sink(void) {
+    Vec place;
+
+    // It stays where it fell in, and goes down.
+    g_Ball.physicsSubstruct.velocity.x = 0.0f;
+    g_Ball.physicsSubstruct.velocity.y = 0.0f;
+    g_Ball.physicsSubstruct.velocity.z = 0.0f;
+    if (sinkDepth < SINK_DEPTH) {
+        sinkDepth += sinkSpeed;
+        sinkSpeed *= SINK_SLOWS;
+        if (sinkSpeed < SINK_SLOWEST) {
+            sinkSpeed = SINK_SLOWEST;
+        }
+    }
+    if (++sinkFrames == BUBBLE_FRAMES) {
+        place.x = g_Ball.ballPosition.x;
+        place.y = 0.0f;
+        place.z = g_Ball.ballPosition.z;
+        spawnScaledWaterSplash(&place, TRUE, BUBBLE_SIZE, BUBBLE_HEIGHT);
+    }
+}
+
+f32 toolshed_getSinkDepth(void) {
+    // Only for the hit that fell in, not for the next pitch.
+    if (!newParks_isIn(STADIUM_HAMMER_TOOLSHED) || splashState != SPLASH_STATE_SINK || g_Ball.ballState != BALL_STATE_HIT ||
+        g_Ball.framesSinceHit < splashHitTime || g_Ball.framesSinceHit > splashHitTime + 1) {
+        return 0.0f;
+    }
+    return sinkDepth;
+}
+
 // Looks at what the last frame did to the ball.
 static void updateSplash(void) {
     BOOL isNewHit = g_Ball.framesSinceHit < splashHitTime;
@@ -824,11 +873,8 @@ static void updateSplash(void) {
     if (isNewHit) {
         splashState = SPLASH_STATE_WATCH;
     }
-    if (splashState == SPLASH_STATE_FLOAT) {
-        // It stays where it fell in.
-        g_Ball.physicsSubstruct.velocity.x = 0.0f;
-        g_Ball.physicsSubstruct.velocity.y = 0.0f;
-        g_Ball.physicsSubstruct.velocity.z = 0.0f;
+    if (splashState == SPLASH_STATE_SINK) {
+        sink();
         return;
     }
     if (g_Ball.framesSinceLastBounce < 0 && g_Ball.numFieldersWhoHandledBallDuringPlay == 0) {
@@ -840,15 +886,17 @@ static void updateSplash(void) {
         }
         return;
     }
-    if (isInBay()) {
+    if (isInBay() || isInFoulBay()) {
         place.x = g_Ball.ballPosition.x;
         place.y = 0.0f;
         place.z = g_Ball.ballPosition.z;
         spawnScaledWaterSplash(&place, TRUE, SPLASH_SIZE, SPLASH_HEIGHT);
         playSoundEffectAtPosition(SFX_BALL_SPLASH, place.x, place.y, place.z);
-        chasePlace.x = place.x;
-        chasePlace.z = place.z;
-        chaseTime = CHASE_FRAMES;
+        if (isInBay()) {
+            chasePlace.x = place.x;
+            chasePlace.z = place.z;
+            chaseTime = CHASE_FRAMES;
+        }
         if (splashState == SPLASH_STATE_WATCH && g_Ball.deadBallReason == DEAD_BALL_REASON_HOME_RUN &&
             g_Ball.numFieldersWhoHandledBallDuringPlay == 0) {
             // A replay plays the hit again, but it is the same one.
@@ -858,7 +906,11 @@ static void updateSplash(void) {
             showSplashHits();
             jetTime = JET_FRAMES;
         }
-        splashState = SPLASH_STATE_FLOAT;
+        splashState = SPLASH_STATE_SINK;
+        sinkDepth = 0.0f;
+        sinkSpeed = SINK_SPEED;
+        sinkFrames = 0;
+        sink();
     } else {
         splashState = SPLASH_STATE_TOUCHED;
     }

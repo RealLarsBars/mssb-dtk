@@ -14,6 +14,9 @@ void toolshed_load(void);
 // Every frame of the ball.
 void toolshed_updateBall(void);
 
+// How far under the water to draw the ball, when it has fallen into the bay.
+f32 toolshed_getSinkDepth(void);
+
 // Called when the bat has hit the ball. Does something only in a test build.
 void toolshed_aimTestHit(void);
 
