@@ -201,19 +201,17 @@ static BOOL isHumanGame(int team) {
 }
 
 // What captain select, stadium select and the game setup screen leave for a match
-static void prepareMatch(void) {
+void tournamentScreen_prepareMatch(const TournamentTeam* first, const TournamentTeam* second, BOOL hasCards, int park) {
     static const u8 cpuLevels[TOURNAMENT_PLAYER_COUNT] = { 0, 3, 2, 1 }; // InningSettings.aiDifficulty
-    BOOL isTwoPlayers = isHumanGame(1);
-    const TournamentTeam* first = &tournament.teams[tournament_getMatchTeam(0)];
-    const TournamentTeam* second = &tournament.teams[tournament_getMatchTeam(1)];
+    BOOL isTwoPlayers = second->player == TOURNAMENT_PLAYER_HUMAN;
 
-    if (tournament.hasCardPacks) {
+    if (hasCards) {
         cardBox_startGame();
     } else {
         cardBox_stopGame();
     }
     matchTeams_use(&first->team, &second->team);
-    if (tournament.hasCardPacks) {
+    if (hasCards) {
         cardPacks_addBonuses(0, first->kinds);
         cardPacks_addBonuses(1, second->kinds);
         setCaptainLocInRoster();
@@ -226,10 +224,10 @@ static void prepareMatch(void) {
         inningSetting.aiDifficulty = cpuLevels[second->player];
     }
     setPortOfEachPlayer();
-    if (stadium == STADIUM_RANDOM) {
+    if (park == STADIUM_RANDOM) {
         selectRandomStadium();
     } else {
-        newParks_choose(stadium);
+        newParks_choose(park);
     }
     // The rules of the Mods menu
     Static_Stats_Tables.gameSettingsInitialized = FALSE;
@@ -685,7 +683,8 @@ void tournamentScreen(void) {
     case TOURNAMENT_STEP_LEAVE:
         if (sceneTransition.covered) {
             if (isStartingGame) {
-                prepareMatch();
+                tournamentScreen_prepareMatch(&tournament.teams[tournament_getMatchTeam(0)],
+                                              &tournament.teams[tournament_getMatchTeam(1)], tournament.hasCardPacks, stadium);
                 tournament_startGame();
             }
             isClosing = TRUE;

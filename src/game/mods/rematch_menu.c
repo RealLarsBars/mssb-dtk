@@ -57,7 +57,7 @@ static BOOL hasNextGame(void) {
 }
 
 static const char* getButtonText(void) {
-    return hasNextGame() ? "Next Game" : tournament_isPlaying() ? "Bracket" : "Rematch";
+    return hasNextGame() ? "Next Game" : tournament_isPlaying() ? (tournament_isSeason() ? "Standings" : "Bracket") : "Rematch";
 }
 
 static u8 mix(int from, int to, f32 share) {

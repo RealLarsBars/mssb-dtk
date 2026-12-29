@@ -2,6 +2,7 @@
 #include "main/frontend/mb_subfunc.h"
 #include "main/mcard/mcard.h"
 #include "main/mods/save_layout.h"
+#include "main/mods/season.h"
 #include "main/mods/series.h"
 #include "string.h"
 
@@ -23,6 +24,7 @@ Tournament tournament;
 static BOOL isPlaying;
 static BOOL hasChanged; // since it was saved
 static BOOL isChosen;
+static BOOL isSeasonWanted;
 static u8 wantedTeams = FEWEST_TEAMS;
 static BOOL areCardPacksWanted;
 
@@ -38,6 +40,14 @@ void tournament_changeWantedTeams(void) {
     wantedTeams = FEWEST_TEAMS + TOURNAMENT_MOST_TEAMS - wantedTeams;
 }
 
+BOOL tournament_isSeason(void) {
+    return isChosen && isSeasonWanted;
+}
+
+void tournament_setSeason(BOOL isIt) {
+    isSeasonWanted = isIt;
+}
+
 BOOL tournament_areCardPacksWanted(void) {
     return areCardPacksWanted;
 }
@@ -47,6 +57,9 @@ void tournament_changeCardPacks(void) {
 }
 
 BOOL tournament_isOpen(void) {
+    if (tournament_isSeason()) {
+        return season_getPhase() != SEASON_PHASE_NONE;
+    }
     return tournament.teamCount != 0 && tournament.teamCount == tournament_getWantedTeams() &&
            tournament.hasCardPacks == areCardPacksWanted;
 }
@@ -99,7 +112,8 @@ static void simulateGame(int game) {
     int side;
 
     for (side = 0; side < 2; side++) {
-        runs[side] = randRangeInclusive(0, MOST_SIMULATED_RUNS) + tournament.teams[tournament_getTeam(game, side)].player;
+        runs[side] =
+            randRangeInclusive(0, MOST_SIMULATED_RUNS) + tournament.teams[tournament_getTeam(game, side)].player;
     }
     if (runs[0] == runs[1]) {
         runs[randRangeInclusive(0, 1)]++;
@@ -154,6 +168,10 @@ void tournament_endGame(int winner, int runs0, int runs1) {
     int first;
 
     if (!isPlaying || (winner != 0 && winner != 1)) {
+        return;
+    }
+    if (tournament_isSeason()) {
+        season_endGame(winner, runs0, runs1);
         return;
     }
     scores[0] = runs0;

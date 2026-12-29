@@ -99,7 +99,7 @@ static void keepSetup(void) {
     unfinishedGame.stadium = newParks_getStadium();
     unfinishedGame.battingFirst = g_d_GameSettings.home_AwaySetting;
     unfinishedGame.playerCode = g_d_GameSettings.p2_CPU_match_code;
-    unfinishedGame.isTournament = tournament_isPlaying();
+    unfinishedGame.isTournament = !tournament_isPlaying() ? 0 : tournament_isSeason() ? 2 : 1;
     unfinishedGame.seriesLength = series_getLength();
     unfinishedGame.seriesWins[0] = series_getWins(0);
     unfinishedGame.seriesWins[1] = series_getWins(1);

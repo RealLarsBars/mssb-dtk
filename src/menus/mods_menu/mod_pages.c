@@ -16,7 +16,7 @@ const ModPage playBallMainMenuPage = {
 };
 
 const ModPage tournamentMainMenuPage = {
-    "Tournament", { "Win a bracket of 4 or 8 teams,", "with captains or card packs." }, YELLOW_TITLE, 30, 38, MOD_PAGE_NO_CHARACTER, 0, 0, 0,
+    "Tournament", { "Win a bracket of 4 or 8 teams,", "or a whole season." }, YELLOW_TITLE, 30, 38, MOD_PAGE_NO_CHARACTER, 0, 0, 0,
 };
 
 const ModPage modPages[MOD_PAGE_COUNT] = {

@@ -12,6 +12,7 @@
 #include "main/mods/save_layout.h"
 #include "main/mods/saved_teams.h"
 #include "main/mods/stat_edits.h"
+#include "main/mods/season.h"
 #include "main/mods/tournament.h"
 #include "main/sound/sound_setup.h"
 #include "main/system/scene_task_list.h"
@@ -151,6 +152,7 @@ static void loadFrom(SaveImage* image) {
         savedTeams_load(image->padding);
         cardSharing_load(image->padding);
         tournament_load(image->padding);
+        season_load(image->padding);
         statEdits_load(image->padding);
         resumeGame_load(image->padding);
     } else { // of the game without mods, or of a version with three Challenge files
@@ -170,6 +172,7 @@ void modSave_store(SaveImage* save) {
     savedTeams_store(save->padding);
     cardSharing_store(save->padding);
     tournament_store(save->padding);
+    season_store(save->padding);
     statEdits_store(save->padding);
     resumeGame_store(save->padding);
 }
@@ -184,7 +187,7 @@ BOOL modSave_isNeeded(void) {
         return FALSE;
     }
     return profiles_isSaveNeeded() || savedTeams_isSaveNeeded() || tournament_isSaveNeeded() ||
-           statEdits_isSaveNeeded() || memcmp(&current, &onCard, sizeof(current)) != 0;
+           season_isSaveNeeded() || statEdits_isSaveNeeded() || memcmp(&current, &onCard, sizeof(current)) != 0;
 }
 
 // ---- Reading the card ----

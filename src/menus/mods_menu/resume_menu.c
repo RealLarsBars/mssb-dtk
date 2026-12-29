@@ -8,6 +8,7 @@
 #include "main/mods/series.h"
 #include "main/mods/stadium_names.h"
 #include "main/mods/start_point.h"
+#include "main/mods/season.h"
 #include "main/mods/tournament.h"
 #include "main/mods/variant_chemistry.h"
 #include "main/system/input_types.h"
@@ -210,7 +211,8 @@ void resumeMenu_draw(void) {
 
     note[0] = '\0';
     if (missing >= 0) {
-        menuFrame_append(menuFrame_writeNumber(menuFrame_append(note, "Plug in controller "), missing + 1), " to resume.");
+        menuFrame_append(menuFrame_writeNumber(menuFrame_append(note, "Plug in controller "), missing + 1),
+                         " to resume.");
     }
     menuFrame_drawHeader("Unfinished Game", ICON_INNINGS);
     menuFrame_drawPanel(getRowY(ROW_COUNT) - 0.5f * ROW_PITCH + 6.0f - MENU_PANEL_Y);
@@ -224,7 +226,8 @@ void resumeMenu_draw(void) {
     drawValue(stadiumNames_get(unfinishedGame.stadium), VALUE_X, ROW_STADIUM);
     menuFrame_drawFooter(footer, ARRAY_COUNT(footer));
     menuFrame_drawHelp("Resume or Start Over",
-                       "Resume goes on from here, with the same teams, stats and rules.\nA new game replaces this one at its first pitch.",
+                       "Resume goes on from here, with the same teams, stats and rules.\nA new game replaces this one "
+                       "at its first pitch.",
                        note);
 }
 
@@ -258,11 +261,19 @@ static void prepareTeam(int team) {
 static BOOL isTournamentGame(void) {
     int team;
 
+    if (unfinishedGame.isTournament == 2) {
+        SEASON_PHASE phase = season_getPhase();
+
+        return phase != SEASON_PHASE_NONE && phase != SEASON_PHASE_OVER &&
+               SAVED_TEAM_CAPTAIN(&season.teams[0].team) == unfinishedGame.teams[0].captain &&
+               SAVED_TEAM_CAPTAIN(&season.teams[season_getOpponent()].team) == unfinishedGame.teams[1].captain;
+    }
     if (!unfinishedGame.isTournament || tournament.teamCount == 0 || tournament_getNextGame() == TOURNAMENT_NOBODY) {
         return FALSE;
     }
     for (team = 0; team < TEAMS_PER_GAME; team++) {
-        if (SAVED_TEAM_CAPTAIN(&tournament.teams[tournament_getMatchTeam(team)].team) != unfinishedGame.teams[team].captain) {
+        if (SAVED_TEAM_CAPTAIN(&tournament.teams[tournament_getMatchTeam(team)].team) !=
+            unfinishedGame.teams[team].captain) {
             return FALSE;
         }
     }
@@ -297,6 +308,7 @@ void resumeMenu_prepareMatch(void) {
         doubles_start(unfinishedGame.doublesTeams);
     }
     if (isTournamentGame()) {
+        tournament_setSeason(unfinishedGame.isTournament == 2);
         tournament_startGame();
     }
 }

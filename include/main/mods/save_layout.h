@@ -20,6 +20,8 @@
 #define SAVE_TOURNAMENT_ROOM 0x0300
 #define SAVE_SHARING_OFFSET 0x2B00 // card_sharing.c
 #define SAVE_SHARING_ROOM 0x0100
+#define SAVE_SEASON_OFFSET 0x2C00 // season.c
+#define SAVE_SEASON_ROOM 0x0500
 #define SAVE_PROFILES_OFFSET 0x3400 // profiles.c
 #define SAVE_PROFILES_ROOM (sizeof(((SaveImage*)0)->padding) - SAVE_PROFILES_OFFSET)
 

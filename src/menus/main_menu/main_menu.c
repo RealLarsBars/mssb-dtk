@@ -47,6 +47,7 @@
 #include "menus/mods_menu/tournament_menu.h"
 #include "menus/mods_menu/card_packs_menu.h"
 #include "menus/mods_menu/lab_setup.h"
+#include "menus/mods_menu/season_menu.h"
 #include "main/mods/practice_lab.h"
 #include "main/mcard/mcard_message_box.h"
 #define REP_HEADER_DATA_FN getRepHeaderData_menus_main_menu
@@ -330,6 +331,7 @@ void mainMenuScreen(void) {
         case MENU_SCREEN_TOURNAMENT:
         case MENU_SCREEN_CARD_PACKS:
         case MENU_SCREEN_LAB:
+        case MENU_SCREEN_SEASON:
         case MENU_SCREEN_OPTIONS:
         case MENU_SCREEN_CAPTAIN_SELECT:
         case MENU_SCREEN_STADIUM_SELECT:
@@ -598,7 +600,7 @@ static inline void clearGameSetupState(void) {
 void mainMenu_update(void) {
     switch (menuControlVariables->currentState) {
     case MAIN_MENU_RESET:
-        if (tournamentScreen_takeResult() || cardPacksScreen_takeResult() || sideSelect_takeResume()) {
+        if (tournamentScreen_takeResult() || seasonScreen_takeResult() || cardPacksScreen_takeResult() || sideSelect_takeResume()) {
             menuControlVariables->currentState = MAIN_MENU_LEAVE_FOR_GAME;
             break;
         }
@@ -885,7 +887,7 @@ void mainMenu_update(void) {
         break;
 
     case MAIN_MENU_OPEN_TOURNAMENT:
-        changeScreenVariables(MENU_SCREEN_TOURNAMENT);
+        changeScreenVariables(tournament_isSeason() ? MENU_SCREEN_SEASON : MENU_SCREEN_TOURNAMENT);
         mainMenuStep[0] = MAIN_MENU_STEP_INIT;
         break;
 

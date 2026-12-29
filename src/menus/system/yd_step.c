@@ -7,6 +7,7 @@
 #include "menus/mods_menu/tournament_menu.h"
 #include "menus/mods_menu/card_packs_menu.h"
 #include "menus/mods_menu/lab_setup.h"
+#include "menus/mods_menu/season_menu.h"
 #include "header_rep_data.h"
 #include "main/system/scene_task_list.h"
 #include "Dolphin/os.h"
@@ -49,6 +50,7 @@ void (*pCurrentScreenControlFunction[])(void) = {
     tournamentScreen,
     cardPacksScreen,
     labSetupScreen,
+    seasonScreen,
 };
 
 // NOTE: -inline deferred makes MWCC emit functions in REVERSE source order,

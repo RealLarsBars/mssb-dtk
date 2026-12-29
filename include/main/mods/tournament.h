@@ -50,6 +50,11 @@ void tournament_setChosen(BOOL isChosen);
 int tournament_getWantedTeams(void);
 void tournament_changeWantedTeams(void); // 4 to 8 and back
 
+// Whether the players want a season (season.h) instead. A game of it is a tournament game for everything below that has no
+// number of a game.
+BOOL tournament_isSeason(void);
+void tournament_setSeason(BOOL isIt);
+
 BOOL tournament_areCardPacksWanted(void);
 void tournament_changeCardPacks(void);
 
