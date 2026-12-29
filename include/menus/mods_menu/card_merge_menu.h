@@ -22,6 +22,13 @@ void cardMerge_drawStatusHelp(void);
 
 // The page. FALSE: there is nothing to share, and the help of the row says why.
 BOOL cardMerge_open(void);
+
+// Without the page: shares if there are new games and nobody has to choose who is who. FALSE: it doesn't. Keep calling
+// cardMerge_update until it is over.
+BOOL cardMerge_openAlone(void);
+BOOL cardMerge_isReading(void);
+BOOL cardMerge_isOver(void);
+BOOL cardMerge_isDone(void); // and it went well
 CARD_MERGE_RESULT cardMerge_update(const controllerInputStruct* input);
 void cardMerge_noteSaved(BOOL isSaved);
 void cardMerge_draw(void);

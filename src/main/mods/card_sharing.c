@@ -20,6 +20,17 @@ u32 cardSharing_makeID(void) {
     return id != 0 ? id : 1;
 }
 
+BOOL cardSharing_isUsed(void) {
+    int i;
+
+    for (i = 0; i < SHARING_MOST_CARDS; i++) {
+        if (cardSharing.given[i].cardID != 0) {
+            return TRUE;
+        }
+    }
+    return cardSharing.mainCardID != 0;
+}
+
 void cardSharing_forget(int profile) {
     int i;
     int bit;

@@ -26,6 +26,7 @@ typedef struct CardSharing {
 extern CardSharing cardSharing;
 
 u32 cardSharing_makeID(void);
+BOOL cardSharing_isUsed(void); // it has shared with another card
 
 #define SHARING_LINK_BITS 3
 void cardSharing_forget(int profile); // when it is erased here
