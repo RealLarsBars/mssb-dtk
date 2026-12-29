@@ -4,6 +4,7 @@
 #define LOWEST 40 // of the worst character
 #define STEPS 52  // from there to the best one
 #define HIGHEST 99
+#define MOST_POWER 100 // that a match counts, of either swing
 
 const char* const cardRatingNames[CARD_RATING_COUNT] = { "POW", "CON", "PIT", "FLD", "ARM", "RUN" };
 
@@ -46,6 +47,10 @@ int cardRatings_getRoom(const StatTable* stats, CARD_RATING rating) {
     f32 highest = scale->worst + (scale->best - scale->worst) * (HIGHEST - LOWEST) / STEPS;
     f32 room = (highest - getScore(stats, rating)) / scale->perPoint;
 
+    if (rating == RATING_POWER) {
+        // Each point goes to both swings, and one that is full gives the rest to the other.
+        room = 0.5f * (MOST_POWER - stats->ChargeHitPower + MOST_POWER - stats->SlapHitPower);
+    }
     return room > 0.0f ? (int)room + 1 : 0;
 }
 

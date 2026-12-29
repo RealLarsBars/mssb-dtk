@@ -67,11 +67,11 @@ typedef struct CardBuild {
 } CardBuild;
 
 static const CardBuild builds[CARD_COUNT] = {
-    { STRENGTH_POWER, STRENGTH_GLOVE, 120 }, // Bowser
+    { STRENGTH_POWER, STRENGTH_CONTACT, 135 }, // Bowser
     { STRENGTH_POWER, STRENGTH_GLOVE, 50 }, // DK
     { STRENGTH_GLOVE, STRENGTH_POWER, 50 }, // DK: throws barrels
-    { STRENGTH_POWER, STRENGTH_CONTACT, 200 }, // Petey
-    { STRENGTH_GLOVE, STRENGTH_POWER, 150 }, // Petey
+    { STRENGTH_POWER, STRENGTH_CONTACT, 150 }, // Petey
+    { STRENGTH_CONTACT, STRENGTH_POWER, 150 }, // Petey
     { STRENGTH_GLOVE, STRENGTH_POWER, 65 }, // Birdo
     { STRENGTH_PITCHING, STRENGTH_GLOVE, 100 }, // Birdo: spits an egg
     { STRENGTH_POWER, STRENGTH_GLOVE, 50 }, // Birdo
@@ -86,11 +86,11 @@ static const CardBuild builds[CARD_COUNT] = {
     { STRENGTH_SPEED, STRENGTH_PITCHING, 125 }, // Boo: chases Yoshi
     { STRENGTH_CONTACT, STRENGTH_PITCHING, 100 }, // Boo
     { STRENGTH_POWER, STRENGTH_PITCHING, 75 }, // Boo: the big one
-    { STRENGTH_POWER, STRENGTH_CONTACT, 220 }, // Hammer Bro: hammer up
-    { STRENGTH_GLOVE, STRENGTH_POWER, 200 }, // Hammer Bro
+    { STRENGTH_POWER, STRENGTH_CONTACT, 180 }, // Hammer Bro: hammer up
+    { STRENGTH_POWER, STRENGTH_SPEED, 200 }, // Hammer Bro
     { STRENGTH_CONTACT, STRENGTH_SPEED, 200 }, // Hammer Bro: jumps
     { STRENGTH_PITCHING, STRENGTH_POWER, 80 }, // Fire Bro: throws fire
-    { STRENGTH_GLOVE, STRENGTH_PITCHING, 120 }, // Fire Bro
+    { STRENGTH_CONTACT, STRENGTH_PITCHING, 120 }, // Fire Bro
     { STRENGTH_POWER, STRENGTH_CONTACT, 220 }, // Fire Bro
     { STRENGTH_CONTACT, STRENGTH_POWER, 200 }, // Boomerang Bro
     { STRENGTH_PITCHING, STRENGTH_CONTACT, 80 }, // Boomerang Bro: throws
@@ -356,6 +356,19 @@ static void movePoints(int* points, u8* amount, int room) {
     }
 }
 
+// They have the least to do in the field, so nothing of a better card goes to their arm.
+static BOOL isCatcher(int character) {
+    static const u8 catchers[] = { CHAR_ID_BOWSER, CHAR_ID_PETEY, CHAR_ID_BRO_HAMMER, CHAR_ID_BRO_FIRE, CHAR_ID_BRO_BOOMERANG };
+    int i;
+
+    for (i = 0; i < ARRAY_COUNT(catchers); i++) {
+        if (catchers[i] == character) {
+            return TRUE;
+        }
+    }
+    return FALSE;
+}
+
 // What would lift a strength above the highest rating goes to the other strengths instead: first to the character's two,
 // then to the rest, which stay level as far as they can.
 static void spreadPoints(const StatTable* stats, CardBoost* boost) {
@@ -366,7 +379,7 @@ static void spreadPoints(const StatTable* stats, CardBoost* boost) {
     int i;
 
     for (i = 0; i < CARD_STRENGTH_COUNT; i++) {
-        rooms[i] = cardRatings_getRoom(stats, (CARD_RATING)ratings[i]);
+        rooms[i] = i == STRENGTH_GLOVE && isCatcher(stats->CharID) ? 0 : cardRatings_getRoom(stats, (CARD_RATING)ratings[i]);
         if (boost->amounts[i] > rooms[i]) {
             points += boost->amounts[i] - rooms[i];
             boost->amounts[i] = rooms[i];
