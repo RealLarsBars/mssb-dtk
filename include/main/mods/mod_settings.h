@@ -41,7 +41,7 @@ typedef enum _MOD {
     MOD_TOADS,         // 0: each its own reach, 1: all the same
     // Stadiums
     MOD_HAZARDS,       // 0: on, 1: off
-    MOD_MARIO_STADIUM, // 0: day, 1: night
+    MOD_STADIUM_LOOK,  // a STADIUM_LOOK (main/mods/new_parks.h) or MOD_STADIUM_LOOK_RANDOM
     MOD_GARDEN_BLOCKS, // MOD_GARDEN_BLOCKS_*
     MOD_CASTLE_SHAKE,  // 0: on, 1: off
     MOD_WIND,          // on or off
@@ -66,6 +66,7 @@ enum { MOD_BOBBLES_NORMAL, MOD_BOBBLES_LESS, MOD_BOBBLES_OFF, MOD_BOBBLES_ALWAYS
 enum { MOD_BAD_THROWS_NORMAL, MOD_BAD_THROWS_HALF, MOD_BAD_THROWS_ALWAYS };
 enum { MOD_DROP_SPOT_LANDING, MOD_DROP_SPOT_SHADOW, MOD_DROP_SPOT_OFF };
 enum { MOD_LIVE_STATS_OFF, MOD_LIVE_STATS_START, MOD_LIVE_STATS_ALWAYS };
+enum { MOD_STADIUM_LOOK_RANDOM = 3 }; // after the STADIUM_LOOKs
 enum { MOD_CHEMISTRY_NORMAL, MOD_CHEMISTRY_VARIANTS, MOD_CHEMISTRY_ALL_GOOD, MOD_CHEMISTRY_ALL_BAD };
 enum { MOD_STATS_NORMAL, MOD_STATS_EDITED, MOD_STATS_RANDOM }; // EDITED: the players' own (main/mods/stat_edits.h)
 enum { MOD_GARDEN_BLOCKS_NORMAL, MOD_GARDEN_BLOCKS_BRICK, MOD_GARDEN_BLOCKS_METAL, MOD_GARDEN_BLOCKS_NOTE, MOD_GARDEN_BLOCKS_MYSTERY };
@@ -84,7 +85,7 @@ extern u8 modSettings[MOD_COUNT];
 
 // The mods in the order they were made. The save file and the share codes go by it, so both stay good when MOD changes.
 // MOD_BUILT_IN has the place of one that is always on now.
-#define MODS_EVER_MADE (MOD_COUNT + 4)
+#define MODS_EVER_MADE (MOD_COUNT + 5)
 #define MOD_BUILT_IN 0xFF
 extern const u8 modsByAge[MODS_EVER_MADE];
 

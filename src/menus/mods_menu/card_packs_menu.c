@@ -646,7 +646,7 @@ static void startTeam(int team) {
     } else if (isUltimate && cardTeams[team].profile != PROFILE_NONE) {
         openClub();
     } else if (cardTeams[team].isHuman) {
-        cardTeamMenu_open(team);
+        cardTeamMenu_open(team, isUltimate);
         setStep(CARD_PACKS_STEP_TEAM);
     } else {
         cardTeamMenu_pickBest(&cardTeams[team]);
@@ -720,7 +720,7 @@ static void updateClub(u16 pressed, u16 repeated) {
         }
         break;
     case CLUB_ACTION_PLAY:
-        cardTeamMenu_open(current);
+        cardTeamMenu_open(current, isUltimate);
         setStep(CARD_PACKS_STEP_TEAM);
         playModsMenuSound(MENU_SFX_CONFIRM);
         break;
@@ -841,7 +841,7 @@ static int findCaptain(const CardTeam* team, int taken) {
     return SAVED_TEAM_WITHOUT + captain;
 }
 
-#define KIND_BITS 3
+#define KIND_BITS 3 // for a number below CARD_BOOSTS
 
 static void makeTeam(const CardTeam* team, int takenCaptain, SavedTeam* made, u32* kinds) {
     int place;
@@ -859,7 +859,7 @@ static void makeTeam(const CardTeam* team, int takenCaptain, SavedTeam* made, u3
         player->character = stats.CharID;
         player->position = cardTeamMenu_getPosition(team, team->order[place]);
         player->hands = stats.BattingStance + stats.FieldingArm * 2;
-        *kinds |= (u32)card->kind << KIND_BITS * player->position;
+        *kinds |= (u32)cardBox_getBoost(card) << KIND_BITS * player->position;
     }
 }
 
@@ -887,9 +887,9 @@ void cardPacks_addBonuses(int matchTeam, u32 kinds) {
     int i;
 
     for (i = 0; i < PLAYERS_PER_TEAM; i++) {
-        CARD_KIND kind = (CARD_KIND)(kinds >> KIND_BITS * lineUpInfoStruct[matchTeam][i].fieldingPosition & ((1 << KIND_BITS) - 1));
+        int boost = kinds >> KIND_BITS * lineUpInfoStruct[matchTeam][i].fieldingPosition & (CARD_BOOSTS - 1);
 
-        cardBox_addBonus(&inMemRoster[matchTeam][i].stats, kind);
+        cardBox_addBoost(&inMemRoster[matchTeam][i].stats, boost);
     }
 }
 
@@ -900,16 +900,15 @@ static void prepareMatch(void) {
     BOOL isTwoPlayers = cardTeams[1].isHuman;
     int team;
 
-    if (isUltimate) {
-        cardBox_startUltimateGame();
-    } else {
-        cardBox_startGame();
-    }
+    cardBox_startGame();
     makeTeam(&cardTeams[0], CHAR_ID_NONE, &teams[0], &kinds[0]);
     makeTeam(&cardTeams[1], SAVED_TEAM_CAPTAIN(&teams[0]), &teams[1], &kinds[1]);
     matchTeams_use(&teams[0], &teams[1]);
     for (team = 0; team < TEAMS_PER_GAME; team++) {
         cardPacks_addBonuses(team, kinds[team]);
+    }
+    if (isUltimate) {
+        ultimateTeam_startGame();
     }
     setCaptainLocInRoster();
     g_d_GameSettings.p2_CPU_match_code = isTwoPlayers ? P2_CPU_CODE_2_PLAYER_GAME : P2_CPU_CODE_1_PLAYER_GAME;
@@ -1240,7 +1239,7 @@ static const char* writeCopies(int number, char* text) {
 }
 
 static const char* writeBonus(const Card* card, char* text) {
-    cardDraw_writeBonus((CARD_KIND)card->kind, text);
+    cardDraw_writeBonus(card, text);
     return text;
 }
 
@@ -1294,7 +1293,7 @@ static void drawPoster(void) {
         screenDraw_setAlpha((int)(255.0f * clamp(0.5f * (word - 2.0f))));
         menuDraw_text(characterNames[cardBox_getCharacter(card->number)], 320.0f, 385.0f, 16.0f, &menuValueText, MENU_TEXT_CENTER, 0.0f);
         menuDraw_text(card->kind != CARD_NORMAL ? writeBonus(card, text) : writeCopies(card->number, text), 320.0f, 411.0f, 10.0f,
-                      &menuSelectedText, MENU_TEXT_CENTER, 0.0f);
+                      &menuSelectedText, MENU_TEXT_CENTER, 600.0f);
         screenDraw_setAlpha(255);
     }
 }
@@ -1394,7 +1393,7 @@ static void drawTopCard(void) {
 
         menuDraw_text(cardDraw_getKindName((CARD_KIND)card->kind), 320.0f, 358.0f, 36.0f * blend(2.6f, 1.0f, easeOut(topTimer / 10.0f)),
                       &goldText, MENU_TEXT_CENTER, 0.0f);
-        menuDraw_text(writeBonus(card, text), 320.0f, 394.0f, 11.0f, &menuSelectedText, MENU_TEXT_CENTER, 0.0f);
+        menuDraw_text(writeBonus(card, text), 320.0f, 394.0f, 11.0f, &menuSelectedText, MENU_TEXT_CENTER, 600.0f);
     }
     if (top == TOP_CARD_CHARGE && charge == CHARGE_PITCH) {
         drawPitch();
@@ -1433,7 +1432,9 @@ static void drawResult(void) {
     const Card* card = &pack[cursor];
     CARD_RARITY rarity = cardBox_getRarity(card->number);
     CardPose pose;
+    char lines[CARD_BOOST_LINES][CARD_BOOST_LENGTH];
     char text[48];
+    int count;
     int i;
 
     for (i = 0; i < PACK_SIZE; i++) {
@@ -1451,8 +1452,12 @@ static void drawResult(void) {
 
     menuDraw_text(cardDraw_getRarityName(rarity), 126.0f, 130.0f, 17.0f, rarity >= CARD_HOME_RUN ? &goldText : &menuValueText, MENU_TEXT_CENTER, 200.0f);
     menuDraw_text(writeCopies(card->number, text), 126.0f, 158.0f, 9.5f, &menuValueText, MENU_TEXT_CENTER, 200.0f);
-    if (card->kind != CARD_NORMAL) {
-        menuDraw_text(writeBonus(card, text), 126.0f, 178.0f, 9.5f, &menuSelectedText, MENU_TEXT_CENTER, 200.0f);
+    count = cardDraw_writeBoost(card, lines);
+    if (count > 0) {
+        menuDraw_text(cardDraw_getStyleName(card), 514.0f, 172.0f, 14.0f, &goldText, MENU_TEXT_CENTER, 200.0f);
+    }
+    for (i = 0; i < count; i++) {
+        menuDraw_text(lines[i], 514.0f, 196.0f + 18.0f * i, 10.0f, &menuSelectedText, MENU_TEXT_CENTER, 210.0f);
     }
     if (leaveTimer > 0) {
         menuDraw_text(getLeaveNote(), 320.0f, 291.0f, 10.0f, &menuSelectedText, MENU_TEXT_CENTER, 560.0f);

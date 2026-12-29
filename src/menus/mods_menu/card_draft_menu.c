@@ -211,7 +211,7 @@ static void drawTableCard(int index, int frame) {
         screenDraw_rect(x - 28.5f, y - 40.0f, 57.0f, 80.0f, 0x02040CC8);
         menuDraw_text(cardTeams[card->owner].name, x, y, 9.0f, &menuValueText, MENU_TEXT_CENTER, 52.0f);
     } else if (cardTeamMenu_countFriends(cardDraftMenu_getTeam(), cardBox_getCharacter(card->card.number)) > 0) {
-        cardTeamMenu_drawFriendMark(x, y + 29.0f);
+        cardTeamMenu_drawFriendMark(x, y - 37.0f);
     }
 }
 
@@ -219,13 +219,14 @@ static void drawHelp(const char* note) {
     const Card* card = &table[cursor].card;
     int character = cardBox_getCharacter(card->number);
     int friends = cardTeamMenu_countFriends(cardDraftMenu_getTeam(), character);
-    char text[96];
+    char text[64 + CARD_BONUS_LENGTH];
     char* end;
 
     end = menuFrame_append(menuFrame_append(text, characterNames[character]), " - ");
     end = menuFrame_append(end, cardDraw_getRarityName(cardBox_getRarity(card->number)));
     if (card->kind != CARD_NORMAL) {
-        cardDraw_writeBonus((CARD_KIND)card->kind, menuFrame_append(end, " - "));
+        end = menuFrame_append(menuFrame_append(end, " - "), cardDraw_getKindName((CARD_KIND)card->kind));
+        cardDraw_writeBonus(card, menuFrame_append(end, " - "));
     }
     menuDraw_text(text, 320.0f, 350.0f, 13.0f, &menuValueText, MENU_TEXT_CENTER, 580.0f);
     cardDraw_writePositions(character, menuFrame_append(text, "Plays best at "));
@@ -256,6 +257,6 @@ void cardDraftMenu_draw(int frame, const char* note) {
     }
     menuFrame_drawFooter(footer, ARRAY_COUNT(footer));
     if (isLooking) {
-        cardTeamMenu_drawLook(&table[cursor].card, table[cursor].place, frame);
+        cardTeamMenu_drawLook(&table[cursor].card, table[cursor].place, PROFILE_NONE, frame);
     }
 }

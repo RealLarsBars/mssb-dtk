@@ -39,6 +39,7 @@ static const Part parts[] = {
     PART(playerAppearances, appearances),
     PART(plateAppearanceLog, atBats),
     PART(hitLog, hits),
+    PART(atBatNotes, notes),
     PART(hotStreakHits, hotStreakHits),
     PART(doublesBattingTurns, battingTurns),
 };

@@ -12,12 +12,23 @@
 #define STADIUM_HAMMER_TOOLSHED (STADIUM_ID_TOY_FIELD + 2)
 #define NEW_PARK_COUNT 2
 
-// Plays the next match in a STADIUM_ID or a new park. Mario Stadium is at night with MOD_MARIO_STADIUM.
+// What a stadium looks like, set by MOD_STADIUM_LOOK. game/mods/stadium_looks.h paints it.
+typedef enum _STADIUM_LOOK {
+    STADIUM_LOOK_ORIGINAL,
+    STADIUM_LOOK_NIGHT,
+    STADIUM_LOOK_SECOND, // another weather or season
+    STADIUM_LOOK_COUNT
+} STADIUM_LOOK;
+
+// Plays the next match in a STADIUM_ID or a new park, and picks its look.
 void newParks_choose(int stadium);
 
 // Where the match is: a STADIUM_ID or a new park.
 int newParks_getStadium(void);
 BOOL newParks_isIn(int park);
+
+// The look to paint. STADIUM_LOOK_ORIGINAL for Mario Stadium at night too, as the game has a file for that.
+int newParks_getLook(void);
 
 // ARAMTransfer asks for these. The first swaps the record of a file for that of the file to load instead of it, and the
 // second is TRUE for a record of a file that is in aaaa.dat, not ZZZZ.dat.

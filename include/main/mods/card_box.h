@@ -24,12 +24,37 @@ typedef enum _CARD_RARITY {
 // What a card adds to its player's stats. The better kinds are very rare.
 typedef enum _CARD_KIND { CARD_NORMAL, CARD_FOIL, CARD_IN_FORM, CARD_ALL_STAR, CARD_LEGEND, CARD_KIND_COUNT } CARD_KIND;
 
+// What the characters are good at. The better kinds of a card build on the two strengths of its character.
+typedef enum _CARD_STRENGTH {
+    STRENGTH_POWER,
+    STRENGTH_CONTACT,
+    STRENGTH_PITCHING,
+    STRENGTH_GLOVE,
+    STRENGTH_SPEED,
+    CARD_STRENGTH_COUNT
+} CARD_STRENGTH;
+
+typedef struct CardBoost {
+    u8 strengths[2]; // CARD_STRENGTH
+    u8 amounts[2];   // for each of them
+    u8 others;       // for everything else
+    u32 plays[2];    // FIELDING_ABILITIES that the player learns, or 0
+} CardBoost;
+
 typedef struct Card {
     u8 number; // of the 90, in the order of tools/mods/cards/card_pictures.py
     u8 kind; // CARD_KIND
 } Card;
 
 #define NO_CARD (-1)
+
+// Every kind of a card counts as a card of its own in the collections and the stats.
+#define ALL_CARDS (CARD_COUNT * CARD_KIND_COUNT)
+#define CARD_SET_BYTES ((ALL_CARDS + 7) / 8)
+
+BOOL cardSet_has(const u8* set, int number, CARD_KIND kind); // a set has a bit for each of ALL_CARDS
+void cardSet_add(u8* set, int number, CARD_KIND kind);
+int cardSet_count(const u8* set, CARD_KIND kind);
 
 // A team in a game with card packs. It stays until the end of a series, for the next game's lineup.
 typedef struct CardTeam {
@@ -60,8 +85,11 @@ BOOL cardBox_hasTeam(void); // whether it has enough cards for all packs of a te
 // players pressed their buttons, as the menus' random numbers start out much the same each time.
 void cardBox_openPack(Card* cards);
 
-int cardBox_getBonus(CARD_KIND kind); // for the stats, which mostly go up to 100
-void cardBox_addBonus(StatTable* stats, CARD_KIND kind);
+// What the kind of a card does to its character, as a number below CARD_BOOSTS. 0: nothing
+#define CARD_BOOSTS 8
+int cardBox_getBoost(const Card* card);
+void cardBox_readBoost(const StatTable* stats, int boost, CardBoost* read); // for a character's own stats
+void cardBox_addBoost(StatTable* stats, int boost);
 
 // From the start of a match until the players are back in the menus. Copies of a character are allowed for that long.
 void cardBox_startGame(void);

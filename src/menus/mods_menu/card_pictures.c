@@ -11,6 +11,7 @@
 
 #define CARD_WIDTH 184
 #define CARD_HEIGHT 256
+#define FIGURE_HEIGHT 192 // as wide as a card
 #define WRAPPER_WIDTH 176
 #define WRAPPER_HEIGHT 256
 #define POSTER_WIDTH 640
@@ -19,16 +20,18 @@
 
 // How many bytes each picture has in the file, and then in memory
 #define CARD_BYTES (CARD_WIDTH * CARD_HEIGHT + PALETTE_SIZE)
+#define FIGURE_BYTES (CARD_WIDTH * FIGURE_HEIGHT + PALETTE_SIZE)
 #define WRAPPER_BYTES (WRAPPER_WIDTH * WRAPPER_HEIGHT + PALETTE_SIZE)
 #define BALL_BYTES (SMALL_SIZE * SMALL_SIZE + PALETTE_SIZE)
 #define GLOW_BYTES (SMALL_SIZE * SMALL_SIZE * 2)
 #define POSTER_BYTES (POSTER_WIDTH * POSTER_HEIGHT / 2)
 
-// The file: the back of the cards with the ball and the glow, the wrappers, the cards and the posters
-#define COMMON_BYTES (CARD_BYTES + BALL_BYTES + GLOW_BYTES)
+// The file: the back of the cards with the ball, the glow and the bases, the wrappers, the characters and the posters
+#define BASES_START (CARD_BYTES + BALL_BYTES + GLOW_BYTES)
+#define COMMON_BYTES (BASES_START + CARD_BASE_COUNT * CARD_BYTES)
 #define WRAPPERS_START COMMON_BYTES
 #define CARDS_START (WRAPPERS_START + WRAPPER_KINDS * WRAPPER_BYTES)
-#define POSTERS_START (CARDS_START + CARD_COUNT * CARD_BYTES)
+#define POSTERS_START (CARDS_START + CARD_COUNT * FIGURE_BYTES)
 
 // The memory. The wrappers and the poster have the same place.
 #define SWAP_ROOM COMMON_BYTES
@@ -50,6 +53,9 @@ static u32 places[PICTURE_COUNT]; // in the file
 static SpriteTexObj textures[PICTURE_COUNT];
 static SpriteTexObj ball;
 static SpriteTexObj glow;
+static SpriteTexObj bases[CARD_BASE_COUNT];
+
+typedef char PicturesFitInTheBuffer[CARDS_ROOM + CARD_PLACES * FIGURE_BYTES + 32 <= sizeof(menuWorkBuffer) ? 1 : -1];
 
 static u8* getMemory(void) {
     return (u8*)ALIGN_NEXT((u32)&menuWorkBuffer, 32);
@@ -80,7 +86,7 @@ static int getRoom(int picture) {
     if (picture < PICTURE_POSTER) {
         return SWAP_ROOM + (picture - PICTURE_WRAPPERS) * WRAPPER_BYTES;
     }
-    return picture == PICTURE_POSTER ? SWAP_ROOM : CARDS_ROOM + (picture - PICTURE_CARDS) * CARD_BYTES;
+    return picture == PICTURE_POSTER ? SWAP_ROOM : CARDS_ROOM + (picture - PICTURE_CARDS) * FIGURE_BYTES;
 }
 
 static u32 getSize(int picture) {
@@ -90,7 +96,7 @@ static u32 getSize(int picture) {
     if (picture < PICTURE_POSTER) {
         return WRAPPER_BYTES;
     }
-    return picture == PICTURE_POSTER ? POSTER_BYTES : CARD_BYTES;
+    return picture == PICTURE_POSTER ? POSTER_BYTES : FIGURE_BYTES;
 }
 
 static void load(int picture, u32 place) {
@@ -107,12 +113,15 @@ void cardPictures_open(void) {
     initTexture(&textures[PICTURE_COMMON], memory, CARD_WIDTH, CARD_HEIGHT, GX_TF_C8);
     initTexture(&ball, memory + CARD_BYTES, SMALL_SIZE, SMALL_SIZE, GX_TF_C8);
     initTexture(&glow, memory + CARD_BYTES + BALL_BYTES, SMALL_SIZE, SMALL_SIZE, GX_TF_IA8);
+    for (i = 0; i < CARD_BASE_COUNT; i++) {
+        initTexture(&bases[i], memory + BASES_START + i * CARD_BYTES, CARD_WIDTH, CARD_HEIGHT, GX_TF_C8);
+    }
     for (i = PICTURE_WRAPPERS; i < PICTURE_POSTER; i++) {
         initTexture(&textures[i], memory + getRoom(i), WRAPPER_WIDTH, WRAPPER_HEIGHT, GX_TF_C8);
     }
     initTexture(&textures[PICTURE_POSTER], memory + SWAP_ROOM, POSTER_WIDTH, POSTER_HEIGHT, GX_TF_CMPR);
     for (i = PICTURE_CARDS; i < PICTURE_COUNT; i++) {
-        initTexture(&textures[i], memory + getRoom(i), CARD_WIDTH, CARD_HEIGHT, GX_TF_C8);
+        initTexture(&textures[i], memory + getRoom(i), CARD_WIDTH, FIGURE_HEIGHT, GX_TF_C8);
     }
     load(PICTURE_COMMON, 0);
 }
@@ -157,7 +166,7 @@ void cardPictures_loadWrappers(const u8* kinds) {
 }
 
 void cardPictures_loadCard(int place, int number) {
-    load(PICTURE_CARDS + place, CARDS_START + number * CARD_BYTES);
+    load(PICTURE_CARDS + place, CARDS_START + number * FIGURE_BYTES);
 }
 
 // The home runs are the first cards.
@@ -192,6 +201,10 @@ BOOL cardPictures_isReady(void) {
 
 const SpriteTexObj* cardPictures_getBack(void) {
     return &textures[PICTURE_COMMON];
+}
+
+const SpriteTexObj* cardPictures_getBase(CARD_BASE base) {
+    return &bases[base];
 }
 
 const SpriteTexObj* cardPictures_getBall(void) {

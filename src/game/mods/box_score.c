@@ -38,10 +38,13 @@
 #define VALUE_SIZE 12
 
 #define HEADER_Y 44.0f
-#define TABS_X 296.0f
-#define TAB_WIDTH 90.0f
+#define TABS_X 288.0f
+#define TAB_WIDTH 72.0f
 
 #define PICTURE_B 148 // of the glyph sheets
+
+#define NOTES_KEY \
+    "1 Pitcher  2 Catcher  3 First  4 Second  5 Third  6 Short  7 Left  8 Center  9 Right   F Fly  L Liner"
 
 typedef enum _VALUE_FORMAT {
     VALUE_NUMBER,
@@ -68,6 +71,7 @@ static const MenuTextStyle titleText = { 0xFFFFFFFF, 0xDCE0E4FF, FALSE, FALSE };
 static const MenuTextStyle quietTitleText = { 0xB4BEBEFF, 0x96A0A0FF, FALSE, TRUE };
 static const MenuTextStyle chosenTabText = { 0xFFFFFFFF, 0xFFFFFFFF, FALSE, TRUE };
 static const MenuTextStyle nameText = { BOOK_INK, BOOK_INK, FALSE, FALSE };
+static const MenuTextStyle hitText = { 0xC83200FF, 0xC83200FF, FALSE, FALSE };
 static const MenuTextStyle zeroText = { 0x788282FF, 0x788282FF, FALSE, FALSE };
 
 
@@ -156,10 +160,12 @@ static const Column fieldingColumns[] = {
 };
 static const Page pages[] = {
     { "Batting", battingColumns, ARRAY_COUNT(battingColumns) },
+    { "At Bats", NULL, AT_BAT_NOTES },
     { "Pitching", pitchingColumns, ARRAY_COUNT(pitchingColumns) },
     { "Fielding", fieldingColumns, ARRAY_COUNT(fieldingColumns) },
 };
-#define PAGE_PITCHING 1
+#define PAGE_AT_BATS 1 // how each one ended
+#define PAGE_PITCHING 2
 
 static char* writeNumber(int value, char* text) {
     if (value >= 10) {
@@ -273,6 +279,49 @@ static void drawValues(int team, int player, f32 y) {
     }
 }
 
+// The first time at bat that the page has: the last ones of whoever came up most often.
+static int getFirstAtBat(int team) {
+    int most = 0;
+    int i;
+
+    for (i = 0; i < PLAYERS_PER_TEAM; i++) {
+        if (BatterStats_P1_P2[team][i].plateAppearances > most) {
+            most = BatterStats_P1_P2[team][i].plateAppearances;
+        }
+    }
+    return most > AT_BAT_NOTES ? most - AT_BAT_NOTES : 0;
+}
+
+static void drawAtBats(int team, int player, f32 y) {
+    f32 width = COLUMNS_WIDTH / AT_BAT_NOTES;
+    int first = getFirstAtBat(team);
+    int count = BatterStats_P1_P2[team][player].plateAppearances;
+    int i;
+
+    for (i = first; i < count; i++) {
+        char text[AT_BAT_NOTE_LENGTH];
+        int kind = atBatNotes[team][player][i % AT_BAT_NOTES].kind;
+        BOOL isHit = kind >= AT_BAT_RESULT_SINGLE && kind <= AT_BAT_RESULT_HOME_RUN;
+
+        hitLog_writeAtBat(team, player, i, text);
+        menuDraw_text(text, COLUMNS_X + width * (i - first + 0.5f), y, TEXT_SIZE, isHit ? &hitText : &nameText,
+                      MENU_TEXT_CENTER, width - 4.0f);
+    }
+}
+
+static void drawAtBatTitles(void) {
+    f32 width = COLUMNS_WIDTH / AT_BAT_NOTES;
+    int first = getFirstAtBat(getRosterTeam());
+    int i;
+
+    for (i = 0; i < AT_BAT_NOTES; i++) {
+        char text[VALUE_SIZE];
+
+        writeValue(first + i + 1, VALUE_NUMBER, text);
+        menuDraw_text(text, COLUMNS_X + width * (i + 0.5f), PANEL_Y + 14.0f, 9.0f, &titleText, MENU_TEXT_CENTER, 0.0f);
+    }
+}
+
 static void drawRow(int row) {
     int team = getRosterTeam();
     int player = rows[row];
@@ -290,7 +339,11 @@ static void drawRow(int row) {
     } else if (position >= 0 && position < PLAYERS_PER_TEAM) {
         menuDraw_text(positionNames[position], POSITION_X, y, TEXT_SIZE, &zeroText, MENU_TEXT_CENTER, 0.0f);
     }
-    drawValues(team, player, y);
+    if (shownPage == PAGE_AT_BATS) {
+        drawAtBats(team, player, y);
+    } else {
+        drawValues(team, player, y);
+    }
 }
 
 static void drawPanel(void) {
@@ -307,12 +360,19 @@ static void drawPanel(void) {
     for (i = 1; i <= PLAYERS_PER_TEAM; i++) {
         screenDraw_rect(insideX, ROWS_Y + ROW_HEIGHT * i, insideWidth, 1.0f, 0xE1E6E1FF);
     }
-    for (i = 0; i < page->columnCount; i++) {
+    if (shownPage == PAGE_AT_BATS) {
+        drawAtBatTitles();
+    }
+    for (i = 0; i < page->columnCount && page->columns != NULL; i++) {
         menuDraw_text(page->columns[i].title, COLUMNS_X + width * (i + 0.5f), PANEL_Y + 14.0f, 9.0f, &titleText,
                       MENU_TEXT_CENTER, width - 5.0f);
     }
     for (i = 0; i < rowCount; i++) {
         drawRow(i);
+    }
+    if (shownPage == PAGE_AT_BATS) {
+        menuDraw_text(NOTES_KEY, NAME_X, totalY + 0.5f * TOTAL_HEIGHT, 9.0f, &nameText, MENU_TEXT_LEFT, 540.0f);
+        return;
     }
     menuDraw_text("Team Total", NAME_X, totalY + 0.5f * TOTAL_HEIGHT, TEXT_SIZE, &nameText, MENU_TEXT_LEFT, 0.0f);
     drawValues(getRosterTeam(), NO_VALUE, totalY + 0.5f * TOTAL_HEIGHT);

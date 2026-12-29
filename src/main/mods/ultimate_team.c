@@ -1,22 +1,28 @@
 #include "main/mods/ultimate_team.h"
 #include "main/mcard/mcard.h"
 #include "main/mods/save_layout.h"
+#include "main/team_management/team_management.h"
 #include "string.h"
 
-#define CLUBS_MAGIC 'CLUB'
+#define CLUBS_MAGIC 'CLB2'
 #define FIRST_PACKS PACKS_PER_TEAM
 #define MOST_PACKS 99
 #define MOST_DUST 60000
 #define NEW_CARD_TRIES 100
 
+typedef struct ClubPlayer {
+    u8 number; // as in Card
+    u8 kind;
+} ClubPlayer;
+
 typedef struct Club {
-    u8 kinds[CARD_COUNT / 2]; // half a byte for each card: 0 without it, or its CARD_KIND plus 1
-    u8 isStarted;
-    u8 packs;
-    u8 hasTeam;
     u16 dust;
-    s8 spots[TEAM_CARDS]; // the numbers of the cards, as in CardTeam
-    s8 order[PLAYERS_PER_TEAM];
+    u8 packs;
+    u8 isStarted : 1;
+    u8 hasTeam : 1;
+    u8 cards[CARD_SET_BYTES];
+    s8 order[PLAYERS_PER_TEAM]; // places in `players`
+    ClubPlayer players[TEAM_CARDS]; // in the order of CardTeam.spots
 } Club;
 
 typedef struct ClubsBlock {
@@ -28,29 +34,69 @@ typedef struct ClubsBlock {
 
 SAVE_CHECK_ROOM(ClubsBlock, SAVE_CLUBS_ROOM);
 
+// The first version kept only the best kind of a card.
+#define OLD_CLUBS_MAGIC 'CLUB'
+
+typedef struct OldClub {
+    u8 kinds[CARD_COUNT / 2]; // half a byte for each card: 0 without it, or its CARD_KIND plus 1
+    u8 isStarted;
+    u8 packs;
+    u8 hasTeam;
+    u16 dust;
+    s8 spots[TEAM_CARDS]; // the numbers of the cards
+    s8 order[PLAYERS_PER_TEAM];
+} OldClub;
+
+typedef struct OldClubsBlock {
+    u32 magic;
+    u16 crc; // of the clubs
+    u16 spare;
+    OldClub clubs[PROFILE_COUNT];
+} OldClubsBlock;
+
 static Club clubs[PROFILE_COUNT];
 static BOOL hasReward;
+static Card players[TEAMS_PER_GAME][PLAYERS_PER_TEAM]; // of the match, by their place in the roster
 
 // ---- Cards ----
 
-int ultimateTeam_getKind(int profile, int number) {
-    return (clubs[profile].kinds[number / 2] >> number % 2 * 4 & 0xF) - 1;
+BOOL ultimateTeam_has(int profile, int number, CARD_KIND kind) {
+    return cardSet_has(clubs[profile].cards, number, kind);
 }
 
-static void setKind(int profile, int number, CARD_KIND kind) {
-    u8* pair = &clubs[profile].kinds[number / 2];
-    int shift = number % 2 * 4;
+int ultimateTeam_getBestKind(int profile, int number) {
+    int kind;
 
-    *pair = (*pair & ~(0xF << shift)) | (kind + 1) << shift;
+    for (kind = CARD_KIND_COUNT - 1; kind >= 0 && !ultimateTeam_has(profile, number, (CARD_KIND)kind); kind--) {
+    }
+    return kind; // NO_CARD is the one before the first
+}
+
+static void addCard(int profile, int number, CARD_KIND kind) {
+    cardSet_add(clubs[profile].cards, number, kind);
     profiles_noteChange();
 }
 
-int ultimateTeam_countCards(int profile) {
+int ultimateTeam_count(int profile, CARD_KIND kind) {
+    return cardSet_count(clubs[profile].cards, kind);
+}
+
+int ultimateTeam_countAll(int profile) {
+    int count = 0;
+    int kind;
+
+    for (kind = 0; kind < CARD_KIND_COUNT; kind++) {
+        count += ultimateTeam_count(profile, (CARD_KIND)kind);
+    }
+    return count;
+}
+
+int ultimateTeam_countForTeam(int profile) {
     int count = 0;
     int i;
 
     for (i = 0; i < CARD_COUNT; i++) {
-        count += ultimateTeam_getKind(profile, i) != NO_CARD;
+        count += ultimateTeam_getBestKind(profile, i) != NO_CARD;
     }
     return count;
 }
@@ -102,7 +148,7 @@ void ultimateTeam_start(int profile) {
     if (!club->isStarted) {
         club->isStarted = TRUE;
         addPacks(profile, FIRST_PACKS);
-    } else if (club->packs == 0 && ultimateTeam_countCards(profile) < TEAM_CARDS) {
+    } else if (club->packs == 0 && ultimateTeam_countForTeam(profile) < TEAM_CARDS) {
         addPacks(profile, 1);
     }
 }
@@ -111,7 +157,7 @@ static BOOL hasAnyOf(int profile, const Card* cards) {
     int i;
 
     for (i = 0; i < PACK_SIZE; i++) {
-        if (ultimateTeam_getKind(profile, cards[i].number) != NO_CARD) {
+        if (ultimateTeam_getBestKind(profile, cards[i].number) != NO_CARD) {
             return TRUE;
         }
     }
@@ -120,7 +166,7 @@ static BOOL hasAnyOf(int profile, const Card* cards) {
 
 void ultimateTeam_openPack(int profile, Card* cards, u16* dust) {
     Club* club = &clubs[profile];
-    BOOL needsCards = ultimateTeam_countCards(profile) < TEAM_CARDS;
+    BOOL needsCards = ultimateTeam_countForTeam(profile) < TEAM_CARDS;
     int tries = 0;
     int i;
 
@@ -131,49 +177,39 @@ void ultimateTeam_openPack(int profile, Card* cards, u16* dust) {
     } while (needsCards && hasAnyOf(profile, cards) && ++tries < NEW_CARD_TRIES);
     club->packs--;
     for (i = 0; i < PACK_SIZE; i++) {
-        int old = ultimateTeam_getKind(profile, cards[i].number);
+        CARD_KIND kind = (CARD_KIND)cards[i].kind;
         int total;
 
         dust[i] = 0;
-        if (old == NO_CARD) {
-            setKind(profile, cards[i].number, (CARD_KIND)cards[i].kind);
+        if (!ultimateTeam_has(profile, cards[i].number, kind)) {
+            addCard(profile, cards[i].number, kind);
             continue;
         }
-        if (cards[i].kind > old) {
-            setKind(profile, cards[i].number, (CARD_KIND)cards[i].kind);
-            dust[i] = getDustOf(cards[i].number, old);
-        } else {
-            dust[i] = getDustOf(cards[i].number, cards[i].kind);
-        }
+        dust[i] = getDustOf(cards[i].number, kind);
         total = club->dust + dust[i];
         club->dust = total > MOST_DUST ? MOST_DUST : total;
     }
     profiles_noteChange();
 }
 
-int ultimateTeam_getUpgradePrice(int profile, int number) {
+int ultimateTeam_getUpgradePrice(int profile, int number, CARD_KIND kind) {
     static const u16 prices[CARD_KIND_COUNT] = { 200, 500, 1200, 3000, 0 }; // for the kind after each
 
-    return prices[ultimateTeam_getKind(profile, number)];
+    if (kind == CARD_LEGEND || ultimateTeam_has(profile, number, (CARD_KIND)(kind + 1))) {
+        return 0;
+    }
+    return prices[kind];
 }
 
-BOOL ultimateTeam_upgrade(int profile, int number) {
-    if (!spend(profile, ultimateTeam_getUpgradePrice(profile, number))) {
+BOOL ultimateTeam_upgrade(int profile, int number, CARD_KIND kind) {
+    if (!spend(profile, ultimateTeam_getUpgradePrice(profile, number, kind))) {
         return FALSE;
     }
-    setKind(profile, number, (CARD_KIND)(ultimateTeam_getKind(profile, number) + 1));
+    addCard(profile, number, (CARD_KIND)(kind + 1));
     return TRUE;
 }
 
 // ---- The team ----
-
-static int findCard(const CardTeam* team, int number) {
-    int i;
-
-    for (i = 0; i < TEAM_CARDS && team->cards[i].number != number; i++) {
-    }
-    return i;
-}
 
 BOOL ultimateTeam_loadTeam(int profile, CardTeam* team) {
     const Club* club = &clubs[profile];
@@ -183,13 +219,11 @@ BOOL ultimateTeam_loadTeam(int profile, CardTeam* team) {
         return FALSE;
     }
     for (i = 0; i < TEAM_CARDS; i++) {
-        team->cards[i].number = club->spots[i];
-        team->cards[i].kind = ultimateTeam_getKind(profile, club->spots[i]);
+        team->cards[i].number = club->players[i].number;
+        team->cards[i].kind = club->players[i].kind;
         team->spots[i] = i;
     }
-    for (i = 0; i < PLAYERS_PER_TEAM; i++) {
-        team->order[i] = findCard(team, club->order[i]);
-    }
+    memcpy(team->order, club->order, sizeof(team->order));
     team->count = TEAM_CARDS;
     team->isOrdered = TRUE;
     return TRUE;
@@ -198,18 +232,40 @@ BOOL ultimateTeam_loadTeam(int profile, CardTeam* team) {
 void ultimateTeam_keepTeam(int profile, const CardTeam* team) {
     Club* club = &clubs[profile];
     int i;
+    int k;
 
     for (i = 0; i < TEAM_CARDS; i++) {
-        club->spots[i] = team->cards[team->spots[i]].number;
-    }
-    for (i = 0; i < PLAYERS_PER_TEAM; i++) {
-        club->order[i] = team->cards[team->order[i]].number;
+        club->players[i].number = team->cards[team->spots[i]].number;
+        club->players[i].kind = team->cards[team->spots[i]].kind;
+        for (k = 0; k < PLAYERS_PER_TEAM; k++) {
+            if (team->order[k] == team->spots[i]) {
+                club->order[k] = i;
+            }
+        }
     }
     club->hasTeam = TRUE;
     profiles_noteChange();
 }
 
-// ---- After a match ----
+// ---- A match ----
+
+void ultimateTeam_startGame(void) {
+    int team;
+    int i;
+
+    cardBox_startUltimateGame();
+    for (team = 0; team < TEAMS_PER_GAME; team++) {
+        for (i = 0; i < PLAYERS_PER_TEAM; i++) {
+            const CardTeam* cards = &cardTeams[team];
+
+            players[team][i] = cards->cards[cards->spots[lineUpInfoStruct[team][i].fieldingPosition]];
+        }
+    }
+}
+
+const Card* ultimateTeam_getPlayer(int team, int player) {
+    return &players[team][player];
+}
 
 void ultimateTeam_endGame(void) {
     int team;
@@ -247,10 +303,46 @@ void ultimateTeam_store(u8* padding) {
     block->crc = mcardCrc16((u8*)block->clubs, sizeof(block->clubs));
 }
 
+static void loadOld(const OldClub* old, Club* club) {
+    int i;
+    int k;
+
+    club->dust = old->dust;
+    club->packs = old->packs;
+    club->isStarted = old->isStarted;
+    club->hasTeam = old->hasTeam;
+    for (i = 0; i < CARD_COUNT; i++) {
+        int kind = (old->kinds[i / 2] >> i % 2 * 4 & 0xF) - 1;
+
+        if (kind != NO_CARD) {
+            cardSet_add(club->cards, i, (CARD_KIND)kind);
+        }
+    }
+    for (i = 0; i < TEAM_CARDS; i++) {
+        club->players[i].number = old->spots[i];
+        club->players[i].kind = (old->kinds[old->spots[i] / 2] >> old->spots[i] % 2 * 4 & 0xF) - 1;
+        for (k = 0; k < PLAYERS_PER_TEAM; k++) {
+            if (old->order[k] == old->spots[i]) {
+                club->order[k] = i;
+            }
+        }
+    }
+    if (!old->hasTeam) {
+        memset(club->players, 0, sizeof(club->players));
+    }
+}
+
 void ultimateTeam_load(u8* padding) {
     const ClubsBlock* block = (ClubsBlock*)&padding[SAVE_CLUBS_OFFSET];
+    const OldClubsBlock* old = (OldClubsBlock*)block;
+    int i;
 
     if (block->magic == CLUBS_MAGIC && block->crc == mcardCrc16((u8*)block->clubs, sizeof(block->clubs))) {
         memcpy(clubs, block->clubs, sizeof(clubs));
+    } else if (old->magic == OLD_CLUBS_MAGIC && old->crc == mcardCrc16((u8*)old->clubs, sizeof(old->clubs))) {
+        memset(clubs, 0, sizeof(clubs));
+        for (i = 0; i < PROFILE_COUNT; i++) {
+            loadOld(&old->clubs[i], &clubs[i]);
+        }
     }
 }

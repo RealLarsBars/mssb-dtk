@@ -58,8 +58,23 @@ CARDS = [
     [("monty", 1), ("babyluigi", 1), ("babymario", 1), ("goomba", 1), ("paragoomba", 1), ("rtoad", 1),
      ("gkoopa", 1), ("rpara", 1), ("peach", 1), ("bshyguy", 1)],
 ]  # fmt: skip
-FRAMES = [("ffb545", "c4560c"), ("3fbf83", "0f6a48"), ("4f9bd8", "1b4f8a"), ("9aa4b6", "4c5668")]
-BOWSER_FRAME = ("fff2b8", "e08a10")
+
+# The cards under the characters, in the order of card_pictures.h: one for each rarity, then one for each of the better
+# kinds. Each has the corners of its outline, the colors of its frame, of what is behind the character and of the panel.
+PLAIN = [(24, 4), (276, 4), (296, 24), (296, 366), (270, 388), (150, 416), (30, 388), (4, 366), (4, 24)]
+ANGULAR = [(4, 22), (92, 22), (108, 4), (192, 4), (208, 22), (296, 22), (296, 360), (262, 392), (150, 417), (38, 392), (4, 360)]
+STARRED = [(4, 36), (62, 19), (122, 19), (150, 2), (178, 19), (238, 19), (296, 36), (296, 350), (276, 386), (196, 398), (150, 418), (104, 398), (24, 386), (4, 350)]
+CROWNED = [(4, 44), (28, 38), (38, 13), (110, 17), (150, 2), (190, 17), (262, 13), (272, 38), (296, 44), (296, 354), (272, 366), (262, 394), (190, 401), (150, 418), (110, 401), (38, 394), (28, 366), (4, 354)]
+BASES = [
+    ("slabs", PLAIN, ("f2f5fa", "68748a"), ("aab6c8", "3c465a"), ("39435a", "151b2a")),
+    ("chevrons", PLAIN, ("d6efff", "2470c0"), ("58b4f0", "0f3c80"), ("124488", "071a3c")),
+    ("facets", PLAIN, ("d8ffe4", "168050"), ("4cd890", "08492e"), ("0a5a3a", "042418")),
+    ("rays", PLAIN, ("fff6c8", "c87c10"), ("ffd860", "a85a08"), ("6a3c08", "281404")),
+    ("rays", CROWNED, ("ffe890", "b04008"), ("ff7038", "640810"), ("5c0c14", "200408")),
+    ("shards", ANGULAR, ("ffec90", "c08808"), ("3a3020", "050506"), ("1a160e", "040405")),
+    ("stars", STARRED, ("ffffff", "a8b8d8"), ("2c6cff", "081c70"), ("0e2a94", "050f3c")),
+    ("pearl", CROWNED, ("fffbe0", "d09c30"), ("ffffff", "d8c4f0"), ("40205c", "180a28")),
+]  # fmt: skip
 
 # Characters whose picture ends in a straight cut on the left and right. There they fade into the background.
 CUT_SIDES = {"yoshi3"}
@@ -72,6 +87,9 @@ WRAPPERS = [
 
 # The sizes in the file. A card is 300x420 and a wrapper 300x460 when they are drawn, so their pixels aren't square.
 CARD_SIZE = (184, 256)
+FIGURE_SIZE = (184, 192)
+FIGURE_BOX = (10, 6, 290, 270)  # where the character is on the card
+PANEL_TOP = 264  # of the name and the numbers
 WRAPPER_SIZE = (176, 256)
 POSTER_SIZE = (640, 448)
 GLOW_SIZE = 64
@@ -182,28 +200,146 @@ def finish(image, size):
     return image.resize(size, Image.LANCZOS)
 
 
-def draw_frame(frame):
+def get_inside(outline):
+    """How far each pixel of a card is from its outline, in units. Below 0 is outside."""
+    f = FINER
+    shape = Image.new("L", (CARD[0] * f, CARD[1] * f), 0)
+    ImageDraw.Draw(shape).polygon([(x * f, y * f) for x, y in outline], fill=255)
+    shape = np.array(shape.filter(ImageFilter.GaussianBlur(3 * f))) > 127  # takes the corners off
+    return np.where(shape, ndimage.distance_transform_edt(shape), -1) / f
+
+
+def shade(image, points, fill):
+    layer = Image.new("RGBA", image.size)
+    ImageDraw.Draw(layer).polygon([(x * FINER, y * FINER) for x, y in points], fill=fill)
+    image.alpha_composite(layer)
+
+
+def draw_pattern(kind, image, random):
+    """What is behind the character."""
+    f = FINER
+    size = image.size
+    x, y = grid(size)
+    across, down = x * CARD[0] - 168, y * CARD[1] - 140
+    reach, angle = np.hypot(across, down), np.arctan2(down, across)
+    if kind == "slabs":
+        for at, width, light in ((40, 60, 34), (130, 26, 50), (190, 90, 28), (310, 40, 44)):
+            shade(image, [(at, 0), (at + width, 0), (at + width - 150, 420), (at - 150, 420)], (255, 255, 255, light))
+    elif kind == "chevrons":
+        for i in range(9):
+            top = -120 + 56 * i
+            points = [(0, top + 110), (150, top), (300, top + 110), (300, top + 132), (150, top + 22), (0, top + 132)]
+            shade(image, points, (190, 236, 255, 26 + 9 * (i % 3)))
+    elif kind == "facets":
+        for row in range(8):
+            for column in range(-1, 7):
+                left, top = 60 * column + 30 * (row % 2), 60 * row - 20
+                shade(image, [(left, top), (left + 60, top), (left + 30, top + 60)], (220, 255, 230, int(random.integers(4, 60))))
+                shade(image, [(left + 60, top), (left + 90, top + 60), (left + 30, top + 60)], (0, 30, 20, int(random.integers(4, 60))))
+    elif kind == "rays":
+        light = np.clip(4 * np.sin(14 * angle), 0, 1) * np.clip(1.1 - reach / 330, 0, 1)
+        image.alpha_composite(mix((255, 250, 200, 0), (255, 250, 200, 130), light))
+        dots = np.hypot(across % 12 - 6, down % 12 - 6) < 5 * np.clip((reach - 90) / 200, 0, 1)
+        image.alpha_composite(mix((90, 30, 0, 0), (90, 30, 0, 80), dots.astype(np.float32)))
+    elif kind == "shards":
+        image.alpha_composite(mix((255, 178, 30, 235), (255, 120, 0, 0), reach / 170))
+        for i in range(34):
+            turn = 2 * np.pi * (i + random.uniform(-0.3, 0.3)) / 34
+            near, far, width = random.uniform(66, 130), random.uniform(190, 330), random.uniform(0.02, 0.075)
+            points = [(168 + r * np.cos(a), 140 + r * np.sin(a)) for r, a in ((near, turn), (far, turn - width), (far * 1.1, turn + width))]
+            shade(image, points, [(255, 214, 84, 235), (255, 160, 20, 200), (22, 18, 10, 255), (120, 84, 16, 230)][i % 4])
+    elif kind == "stars":
+        for side in (-1, 1):
+            for i, (fill, inner) in enumerate((((236, 34, 52, 255), 96), ((255, 255, 255, 255), 118), ((236, 34, 52, 255), 130))):
+                outer = (118, 128, 146)[i]
+                points = [(150 + side * inner, 0), (150 + side * outer, 0), (150 + side * (outer + 40), 420), (150 + side * (inner + 40), 420)]
+                shade(image, points, fill)
+        image.alpha_composite(mix((150, 200, 255, 210), (90, 150, 255, 0), reach / 150))
+        for radius, alpha in ((150, 60), (112, 90), (76, 120)):
+            shade(image, star((168, 146), radius, 0.45, 5), (255, 255, 255, alpha))
+        for _ in range(36):
+            at = random.uniform(20, 280), random.uniform(10, 262)
+            shade(image, star(at, random.uniform(3, 8), 0.4, 5), (255, 255, 255, 220))
+    elif kind == "pearl":
+        hue = angle / (2 * np.pi) + reach / 260
+        light = np.dstack([232 + 23 * np.cos(2 * np.pi * (2 * hue + part)) for part in (0, 0.33, 0.67)])
+        pearl = np.dstack([light - 26 * np.clip(np.sin(3 * angle + reach / 30), 0, 1)[..., None] * (0.2, 0.9, 0.1), np.full_like(x, 255)])
+        image.paste(Image.fromarray(np.uint8(np.clip(pearl, 0, 255)), "RGBA"))
+        light = np.clip(5 * np.sin(12 * angle) - 2.6, 0, 1) * np.clip(1.2 - reach / 300, 0, 1)
+        image.alpha_composite(mix((244, 196, 72, 0), (244, 196, 72, 215), light))
+        for radius in (86, 124, 129, 168):
+            ring = np.clip(1.6 - np.abs(reach - radius), 0, 1)
+            image.alpha_composite(mix((206, 150, 40, 0), (206, 150, 40, 235), ring))
+        image.alpha_composite(mix((255, 255, 255, 240), (255, 255, 255, 0), reach / 105))
+
+
+def draw_base(number):
+    """A card without its character and its numbers."""
+    kind, outline, frame, behind, panel = BASES[number]
     f = FINER
     size = (CARD[0] * f, CARD[1] * f)
-    card = Image.new("RGBA", size)
-    card.paste(color("a88a6c"), (0, 0), rounded(size, (f, f, size[0] - f, size[1] - f), 16 * f))
-    card.paste(color("06070c"), (0, 0), rounded(size, (4 * f, 4 * f, size[0] - 4 * f, size[1] - 4 * f), 14 * f))
+    inside = get_inside(outline)
     x, y = grid(size)
-    shine = mix(color(frame[0]), color(frame[1]), 1 - np.abs(x + y - 1))
-    card.paste(shine, (0, 0), rounded(size, (10 * f, 10 * f, size[0] - 10 * f, size[1] - 10 * f), 9 * f))
-    return card
+    random = np.random.default_rng(7 + number)  # the same shapes every time
 
+    art = mix(color(behind[0]), color(behind[1]), np.hypot((x - 0.56) * 1.1, y - 0.3) * 1.5)
+    draw_pattern(kind, art, random)
+    art.alpha_composite(mix((0, 0, 0, 0), (0, 0, 0, 120), (0.24 - x) / 0.2 * np.clip((0.5 - y) / 0.2, 0, 1)))  # behind the big number
+    lower = mix(color(panel[0]), color(panel[1]), (y * CARD[1] - PANEL_TOP) / 130)
+    shine = np.clip(1 - np.abs(x - 0.35 + 0.5 * (y - 0.8)) / 0.16, 0, 1)
+    lower.alpha_composite(mix((255, 255, 255, 0), (255, 255, 255, 34), shine))
+    metal = mix(color(frame[0]), color(frame[1]), 0.5 + 0.5 * np.sin(5.4 * (x + 1.4 * y) - 1.2))
 
-def draw_card(name, image, frame):
-    f = FINER
-    card = draw_frame(frame)
-    inside = (15 * f, 15 * f, card.width - 15 * f, card.height - 15 * f)
-    size = (inside[2] - inside[0], inside[3] - inside[1])
-    window = draw_art(name, image, size, (0.5, 0.43), (0.94, 0.72))
-    layer = Image.new("RGBA", card.size)
-    layer.paste(window, inside[:2])
-    card.paste(layer, (0, 0), rounded(card.size, inside, 6 * f))
+    card = Image.new("RGBA", size)
+
+    def fill(image, mask):
+        card.paste(image, (0, 0), Image.fromarray(np.uint8(255 * np.clip(mask, 0, 1))))
+
+    height = y * CARD[1]
+    fill(color("05060a"), (inside + 0.3) * f)
+    fill(metal, (inside - 2.5) * f)
+    fill(color("05060a"), (inside - 9.5) * f)
+    fill(metal, (inside - 11.5) * f)
+    window = np.clip((inside - 13.5) * f, 0, 1)
+    fill(art, window * (height < PANEL_TOP))
+    fill(lower, window * (height >= PANEL_TOP))
+    fill(metal, window * (np.abs(height - PANEL_TOP) < 1.6))
+    line = np.clip(1 - np.abs(x - 0.5) / 0.38, 0, 1) * (np.abs(height - 298) < 0.8)
+    fill(metal, window * line)
+    fill(metal, window * 0.7 * (np.abs(x * CARD[0] - 150) < 0.8) * (height > 306) * (height < 374))
     return finish(card, CARD_SIZE)
+
+
+def draw_figure(name, image):
+    """The character of a card, to go on any of the bases."""
+    f = FINER
+    left, top, right, bottom = FIGURE_BOX
+    size = ((right - left) * f, (bottom - top) * f)
+    layer = Image.new("RGBA", size)
+    if name in PAINTINGS:
+        window = np.min([get_inside(outline) for outline in (PLAIN, ANGULAR, STARRED, CROWNED)], axis=0)
+        window = np.clip((window[top * f : bottom * f, left * f : right * f] - 13.5) * f, 0, 1)
+        window *= np.mgrid[0 : size[1], 0 : size[0]][0] < (PANEL_TOP - 1.6 - top) * f
+        factor = max(size[0] / image.width, size[1] / image.height)
+        image = scale(image, factor)
+        x, y = PAINTINGS[name]
+        corner = round((image.width - size[0]) * x), round((image.height - size[1]) * y)
+        art = image.crop((*corner, corner[0] + size[0], corner[1] + size[1]))
+        across, down = grid(size)
+        art.alpha_composite(mix((0, 0, 0, 0), (0, 0, 0, 190), (0.3 - across) / 0.2 * np.clip((0.62 - down) / 0.12, 0, 1)))
+        layer.paste(art, (0, 0), Image.fromarray(np.uint8(255 * window)))
+        return finish(layer, FIGURE_SIZE)
+    room = (222 * f, 240 * f)
+    figure = scale(image, min(room[0] / image.width, room[1] / image.height))
+    middle = 176 if figure.width < 190 * f else 164
+    corner = (round((middle - left) * f - figure.width / 2), round((258 - top) * f - figure.height - (room[1] - figure.height) * 0.4))
+    shadow = Image.new("RGBA", size)
+    shadow.paste((6, 8, 20, 150), (corner[0] + 5 * f, corner[1] + 4 * f), figure.getchannel("A"))
+    layer.alpha_composite(shadow.filter(ImageFilter.GaussianBlur(4 * f)))
+    character = Image.new("RGBA", size)
+    character.paste(figure, corner)
+    layer.alpha_composite(character)
+    return finish(layer, FIGURE_SIZE)
 
 
 def draw_ball(radius):
@@ -374,6 +510,7 @@ def main():
         return image
 
     common = encode(keep("back", draw_back())) + encode(keep("ball", finish(draw_ball(BALL_SIZE * 2), (BALL_SIZE, BALL_SIZE)))) + encode_glow()
+    common += b"".join(encode(keep(f"base{i}", draw_base(i))) for i in range(len(BASES)))
     wrappers = b"".join(
         encode(keep(f"wrapper{i}", draw_wrapper(load(args.art, name), light, dark))) for i, (name, light, dark) in enumerate(WRAPPERS)
     )
@@ -382,7 +519,7 @@ def main():
             for copy in range(count):
                 name = character if count == 1 else f"{character}{copy + 1}"
                 image = load(args.art, name)
-                cards += encode(keep(name, draw_card(name, image, BOWSER_FRAME if name == "bowser" else FRAMES[tier])))
+                cards += encode(keep(name, draw_figure(name, image)))
                 if tier == 0:
                     poster = draw_art(name, image, (POSTER_SIZE[0] * 2, POSTER_SIZE[1] * 2), (0.5, 0.41), (0.9, 0.76))
                     posters += encode_cmpr(keep(f"poster_{name}", finish(poster, POSTER_SIZE)))
