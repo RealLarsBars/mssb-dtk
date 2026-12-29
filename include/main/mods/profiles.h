@@ -39,6 +39,7 @@ void profiles_rename(int profile, const char* name); // makes a new one too. It 
 BOOL profiles_isMade(int profile);
 BOOL profiles_isUsed(const Profile* profile); // the same, for one from anywhere
 const char* profiles_getNameOf(const Profile* profile, int place); // of a used one
+BOOL profiles_isFirstName(const char* name); // one that nobody has typed
 int profiles_getFree(void); // the first one that nobody has made, or PROFILE_NONE
 void profiles_erase(int profile);
 

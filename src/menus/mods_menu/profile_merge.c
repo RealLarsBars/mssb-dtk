@@ -3,7 +3,7 @@
 #include "main/mods/saved_teams.h"
 #include "string.h"
 
-#define SHARED_MAGIC 'GIVN'
+#define SNAPSHOT_MAGIC 'GIVN'
 #define MOST_COUNTED 0xFFFF
 
 MergeLine mergeLines[PROFILE_COUNT];
@@ -11,13 +11,14 @@ int mergeTeams;
 
 static CardSharing other;
 static Profile* theirs;
-static BOOL isKnown[PROFILE_COUNT]; // `given` is about this profile
-static BOOL isAllGiven;             // the last time stopped halfway: the games are here already, but the other card doesn't know
+static const GivenCard* earlier; // what this card knows about the other one. NULL: nothing yet
+static const Snapshot* baseline; // of the games that this card has already, or NULL
+static BOOL isBaselineLost;      // they shared before, but one of the cards is an old copy
 static const Profile nothing;
-static Profile ours; // the profile here that one of a copied card goes into, with its records in the order of that card
+static Profile ours; // a profile here, with its records in the order of the other card
 
-static u16 getCrc(SharedProfiles* shared) {
-    return mcardCrc16((u8*)&shared->round, sizeof(*shared) - OFFSET_OF(SharedProfiles, round));
+static u16 getCrc(Snapshot* snapshot) {
+    return mcardCrc16((u8*)&snapshot->round, sizeof(*snapshot) - OFFSET_OF(Snapshot, round));
 }
 
 static GivenCard* findGiven(u32 cardID) {
@@ -36,7 +37,8 @@ static GivenCard* findGiven(u32 cardID) {
 // The stats are 16-bit counts, apart from these.
 static BOOL isBest(int kind, int offset) {
     return kind == 0 ? offset == OFFSET_OF(CareerStats, longestHomer) / 2
-                     : offset == OFFSET_OF(CareerDetails, topHitSpeed) / 2 || offset == OFFSET_OF(CareerDetails, topPitchSpeed) / 2;
+                     : offset == OFFSET_OF(CareerDetails, topHitSpeed) / 2 ||
+                           offset == OFFSET_OF(CareerDetails, topPitchSpeed) / 2;
 }
 
 static void addCount(u16* to, u16 now, u16 before) {
@@ -80,7 +82,8 @@ static BOOL hasAtLeast(const Profile* now, const Profile* before) {
     return TRUE;
 }
 
-// TRUE if both come from the same card: they have a character with the same stats, down to the speed of all hits together.
+// TRUE if both come from the same card: they have a character with the same stats, down to the speed of all hits
+// together.
 static BOOL isSameOrigin(const Profile* a, const Profile* b) {
     int i;
 
@@ -94,85 +97,219 @@ static BOOL isSameOrigin(const Profile* a, const Profile* b) {
     return FALSE;
 }
 
-// What this profile of the other card already had when the cards last had the same games.
-static const Profile* findBefore(int from, const SharedProfiles* shared) {
-    const MergeLine* line = &mergeLines[from];
-    const Profile* to = &profiles[line->target];
+// Like `ours`, for a profile whose earlier games aren't known: only what it has more than the one here gets added.
+static const Profile* findOurs(int from) {
+    const Profile* to = &profiles[mergeLines[from].target];
     int i;
 
-    if (isKnown[from]) {
-        return &shared->given[from];
-    }
-    if (line->isNew || !isSameOrigin(&theirs[from], to)) {
-        return &nothing;
-    }
-    // A copy of this card, so everything that is here counts already.
     ours = *to;
     for (i = 0; i < PROFILE_COUNT; i++) {
-        int opponent = i == from || mergeLines[i].target == PROFILE_NONE ? line->target : mergeLines[i].target;
+        int opponent =
+            i == from || mergeLines[i].target == PROFILE_NONE ? mergeLines[from].target : mergeLines[i].target;
 
         ours.records[i] = to->records[opponent];
     }
     return &ours;
 }
 
+// The baseline is about this profile, and nobody else got its place. It may have a new name since then.
+static BOOL isInBaseline(int from) {
+    return baseline != NULL && baseline->names[from][0] != '\0' &&
+           hasAtLeast(&theirs[from], &baseline->saved[from]) &&
+           (strcmp(baseline->names[from], mergeLines[from].name) == 0 ||
+            isSameOrigin(&theirs[from], &baseline->saved[from]));
+}
+
+// What this profile of the other card had when the one here last got its games.
+static const Profile* findBefore(int from) {
+    const MergeLine* line = &mergeLines[from];
+
+    if (line->isNew) {
+        return &nothing;
+    }
+    if (line->isLinked && !isBaselineLost) {
+        return &baseline->saved[from];
+    }
+    if (line->isLinked || (isBaselineLost && strcmp(line->name, profiles_getName(line->target)) == 0) ||
+        isSameOrigin(&theirs[from], &profiles[line->target])) {
+        return findOurs(from);
+    }
+    return &nothing;
+}
+
 // ---- The plan ----
 
-static int findTarget(const char* name, const BOOL* isTaken) {
+static BOOL isTarget(int target) {
     int i;
 
     for (i = 0; i < PROFILE_COUNT; i++) {
-        if (!isTaken[i] && profiles_isMade(i) && strcmp(profiles_getName(i), name) == 0) {
+        if (mergeLines[i].name != NULL && mergeLines[i].target == target) {
+            return TRUE;
+        }
+    }
+    return FALSE;
+}
+
+static int findTarget(int from) {
+    const char* name = mergeLines[from].name;
+    int i;
+
+    for (i = 0; i < PROFILE_COUNT; i++) {
+        // Two people who never changed the name that they got aren't the same one.
+        if (!isTarget(i) && profiles_isMade(i) && strcmp(profiles_getName(i), name) == 0 &&
+            (!profiles_isFirstName(name) || isSameOrigin(&theirs[from], &profiles[i]))) {
             return i;
         }
     }
     return PROFILE_NONE;
 }
 
-static void planProfiles(const SharedProfiles* shared) {
-    BOOL isTaken[PROFILE_COUNT] = { FALSE };
+static int getLink(int from) {
+    int link = earlier != NULL ? ((earlier->links >> (from * SHARING_LINK_BITS)) & 7) - 1 : PROFILE_NONE;
+
+    return link != PROFILE_NONE && link < PROFILE_COUNT && profiles_isMade(link) ? link : PROFILE_NONE;
+}
+
+static int countAll(const Profile* player) {
+    return player->wins + player->losses;
+}
+
+static void countGames(void) {
+    int i;
+
+    for (i = 0; i < PROFILE_COUNT; i++) {
+        MergeLine* line = &mergeLines[i];
+        int games;
+
+        line->games = 0;
+        line->gamesOwed = 0;
+        if (line->name == NULL || line->target == PROFILE_NONE) {
+            continue;
+        }
+        if (line->isSent) {
+            line->gamesOwed = countAll(&profiles[line->target]);
+            continue;
+        }
+        games = countAll(&theirs[i]) - countAll(findBefore(i));
+        line->games = games > 0 ? games : 0;
+        if (!line->isNew) {
+            games = countAll(&profiles[line->target]) + line->games - countAll(&theirs[i]);
+            line->gamesOwed = games > 0 ? games : 0;
+        }
+    }
+}
+
+// The ones who are only here go to the free places of the other card. Those who were erased there don't go again.
+static void planSent(void) {
+    int i, k;
+
+    for (i = 0; i < PROFILE_COUNT; i++) {
+        if (mergeLines[i].isSent) {
+            memset(&mergeLines[i], 0, sizeof(mergeLines[i]));
+        }
+    }
+    for (k = 0; k < PROFILE_COUNT; k++) {
+        BOOL isErased = FALSE;
+
+        for (i = 0; i < PROFILE_COUNT; i++) {
+            isErased = isErased || (baseline != NULL && baseline->isGiven && baseline->names[i][0] != '\0' && getLink(i) == k);
+        }
+        for (i = 0; !isErased && profiles_isMade(k) && !isTarget(k) && i < PROFILE_COUNT; i++) {
+            if (mergeLines[i].name == NULL) {
+                mergeLines[i].name = profiles_getName(k);
+                mergeLines[i].target = k;
+                mergeLines[i].isSent = TRUE;
+            }
+        }
+    }
+}
+
+// Those who aren't here yet get the free places.
+static void planNew(void) {
     int i, k;
 
     for (i = 0; i < PROFILE_COUNT; i++) {
         MergeLine* line = &mergeLines[i];
 
-        line->name = NULL;
-        line->target = PROFILE_NONE;
-        line->isNew = FALSE;
-        line->games = 0;
-        if (profiles_isUsed(&theirs[i])) {
-            line->name = profiles_getNameOf(&theirs[i], i);
-            line->target = findTarget(line->name, isTaken);
-            if (line->target != PROFILE_NONE) {
-                isTaken[line->target] = TRUE;
-            }
-        }
-    }
-    // Those who aren't here yet get the free places.
-    for (i = 0; i < PROFILE_COUNT; i++) {
-        MergeLine* line = &mergeLines[i];
-        const Profile* before;
-        int games;
-
         for (k = 0; line->name != NULL && line->target == PROFILE_NONE && k < PROFILE_COUNT; k++) {
-            if (!isTaken[k] && !profiles_isMade(k)) {
+            if (!isTarget(k) && !profiles_isMade(k)) {
                 line->target = k;
                 line->isNew = TRUE;
-                isTaken[k] = TRUE;
             }
         }
-        if (line->target == PROFILE_NONE) {
-            continue;
-        }
-        isKnown[i] = shared->magic == SHARED_MAGIC && !line->isNew && strcmp(shared->joined[i], line->name) == 0 &&
-                     hasAtLeast(&theirs[i], &shared->given[i]);
-        if (isAllGiven && !line->isNew) {
-            continue;
-        }
-        before = findBefore(i, shared);
-        games = theirs[i].wins + theirs[i].losses - before->wins - before->losses;
-        line->games = games > 0 ? games : 0;
     }
+}
+
+static void planProfiles(void) {
+    int i;
+
+    memset(mergeLines, 0, sizeof(mergeLines));
+    for (i = 0; i < PROFILE_COUNT; i++) {
+        mergeLines[i].target = PROFILE_NONE;
+    }
+    // First those who shared before, then those with the same name.
+    for (i = 0; i < PROFILE_COUNT; i++) {
+        MergeLine* line = &mergeLines[i];
+
+        if (profiles_isUsed(&theirs[i])) {
+            int link = getLink(i);
+
+            line->name = profiles_getNameOf(&theirs[i], i);
+            if (link != PROFILE_NONE && !isTarget(link) && (isBaselineLost || isInBaseline(i))) {
+                line->target = link;
+                line->isLinked = TRUE;
+            }
+        }
+    }
+    for (i = 0; i < PROFILE_COUNT; i++) {
+        if (mergeLines[i].name != NULL && mergeLines[i].target == PROFILE_NONE) {
+            mergeLines[i].target = findTarget(i);
+        }
+    }
+    planNew();
+    planSent();
+    countGames();
+}
+
+BOOL profileMerge_changeTarget(int from, int direction) {
+    MergeLine* line = &mergeLines[from];
+    s8 choices[PROFILE_COUNT];
+    BOOL hasNew = FALSE;
+    int count = 0;
+    int now = -1;
+    int i;
+
+    if (line->name == NULL || line->isLinked || line->isSent) {
+        return FALSE;
+    }
+    for (i = 0; i < PROFILE_COUNT; i++) {
+        BOOL isOther = FALSE;
+        BOOL isFree = !profiles_isMade(i);
+        int k;
+
+        for (k = 0; k < PROFILE_COUNT; k++) {
+            isOther = isOther ||
+                      (k != from && mergeLines[k].name != NULL && !mergeLines[k].isSent && mergeLines[k].target == i);
+        }
+        // One free place is enough to choose from.
+        if (isOther || (isFree && (line->isNew ? i != line->target : hasNew))) {
+            continue;
+        }
+        hasNew = hasNew || isFree;
+        if (i == line->target) {
+            now = count;
+        }
+        choices[count++] = i;
+    }
+    if (count == 0 || (count == 1 && now == 0)) {
+        return FALSE;
+    }
+    line->target = now < 0 ? choices[0] : choices[(now + count + direction) % count];
+    line->isNew = !profiles_isMade(line->target);
+    planSent();
+    planNew(); // there may be room for one more now
+    countGames();
+    return TRUE;
 }
 
 static void planTeams(u8* padding) {
@@ -191,8 +328,49 @@ static void planTeams(u8* padding) {
     }
 }
 
+static const Snapshot* findSnapshot(SharedProfiles* shared, int round, BOOL isGiven) {
+    int i;
+
+    for (i = 0; i < SHARED_PARTS; i++) {
+        Snapshot* snapshot = &shared->parts[i].snapshot;
+
+        if (snapshot->magic == SNAPSHOT_MAGIC && snapshot->cardID == other.cardID && snapshot->round == round &&
+            snapshot->isGiven == isGiven && snapshot->crc == getCrc(snapshot)) {
+            return snapshot;
+        }
+    }
+    return NULL;
+}
+
+// After sharing, both cards have the same round. If only this one has it, the other one stopped before it got the
+// totals, and this one has the games that it had when they were taken.
+static void findBaseline(SharedProfiles* shared) {
+    baseline = NULL;
+    if (earlier == NULL) {
+        isBaselineLost = other.mainCardID != 0; // this card is a copy from before they shared
+        return;
+    }
+    if (earlier->round > other.round) {
+        baseline = findSnapshot(shared, earlier->round, FALSE);
+    }
+    if (baseline == NULL && earlier->round >= other.round) {
+        baseline = findSnapshot(shared, other.round, TRUE);
+    }
+    isBaselineLost = baseline == NULL;
+}
+
+static BOOL hasGiven(const CardSharing* sharing) {
+    int i;
+
+    for (i = 0; i < SHARING_MOST_CARDS; i++) {
+        if (sharing->given[i].cardID != 0) {
+            return TRUE;
+        }
+    }
+    return FALSE;
+}
+
 MERGE_CHECK profileMerge_check(u8* padding, SharedProfiles* shared) {
-    const GivenCard* given;
     int i;
 
     theirs = profiles_findIn(padding);
@@ -200,38 +378,65 @@ MERGE_CHECK profileMerge_check(u8* padding, SharedProfiles* shared) {
     if (theirs == NULL) {
         return MERGE_CHECK_NO_PROFILES;
     }
-    if (shared->magic != SHARED_MAGIC || shared->crc != getCrc(shared)) {
-        memset(shared, 0, sizeof(*shared));
-    }
     if (other.cardID != 0 && other.cardID == cardSharing.cardID) {
         return MERGE_CHECK_SAME_CARD;
     }
     if (cardSharing.mainCardID != 0) {
-        return MERGE_CHECK_NOT_MAIN;
+        return cardSharing.mainCardID == other.cardID ? MERGE_CHECK_SWITCHED : MERGE_CHECK_NOT_MAIN;
     }
     if (other.mainCardID != 0 && other.mainCardID != cardSharing.cardID) {
         return MERGE_CHECK_OTHER_MAIN;
     }
-    for (i = 0; i < SHARING_MOST_CARDS; i++) {
-        if (other.given[i].cardID != 0) {
-            return MERGE_CHECK_IS_MAIN;
-        }
+    if (hasGiven(&other)) {
+        return hasGiven(&cardSharing) ? MERGE_CHECK_TWO_MAINS : MERGE_CHECK_SWITCHED;
     }
-    given = other.cardID != 0 ? findGiven(other.cardID) : NULL;
-    if (given == NULL && findGiven(0) == NULL) {
+    earlier = other.cardID != 0 ? findGiven(other.cardID) : NULL;
+    if (earlier == NULL && findGiven(0) == NULL) {
         return MERGE_CHECK_TOO_MANY;
     }
-    isAllGiven = given != NULL && (given->round != other.round || given->round != shared->round || shared->cardID != other.cardID);
-    if (given == NULL) {
-        // It never gave this card anything, or this one has an older save file.
-        memset(shared, 0, sizeof(*shared));
-    }
-    planProfiles(shared);
+    findBaseline(shared);
+    planProfiles();
     planTeams(padding);
-    return MERGE_CHECK_OK;
+    for (i = 0; i < PROFILE_COUNT; i++) {
+        if (mergeLines[i].name != NULL && !mergeLines[i].isSent) {
+            return MERGE_CHECK_OK;
+        }
+    }
+    return MERGE_CHECK_NO_PROFILES;
 }
 
-void profileMerge_stamp(u8* padding) {
+// ---- Merging ----
+
+static int getNextRound(void) {
+    int round = earlier != NULL ? earlier->round : 0;
+
+    return (round > other.round ? round : other.round) + 1;
+}
+
+// Writes the profiles of the other card in the part that isn't needed if everything stops now. Returns which one.
+static int takeSnapshot(SharedProfiles* shared, const Snapshot* needed, int round, BOOL isGiven) {
+    int part = needed == &shared->parts[0].snapshot;
+    Snapshot* snapshot = &shared->parts[part].snapshot;
+    int i;
+
+    memset(&shared->parts[part], 0, sizeof(shared->parts[part]));
+    strcpy(shared->parts[part].comment[0], "Mario Superstar Baseball");
+    strcpy(shared->parts[part].comment[1], "Shared profiles");
+    snapshot->magic = SNAPSHOT_MAGIC;
+    snapshot->round = round;
+    snapshot->cardID = other.cardID;
+    snapshot->isGiven = isGiven;
+    for (i = 0; i < PROFILE_COUNT; i++) {
+        if (mergeLines[i].name != NULL && mergeLines[i].target != PROFILE_NONE && (isGiven || !mergeLines[i].isSent)) {
+            strcpy(snapshot->names[i], mergeLines[i].name);
+            snapshot->saved[i] = theirs[i];
+        }
+    }
+    snapshot->crc = getCrc(snapshot);
+    return part;
+}
+
+int profileMerge_stamp(u8* padding, SharedProfiles* shared) {
     if (cardSharing.cardID == 0) {
         cardSharing.cardID = cardSharing_makeID();
     }
@@ -239,9 +444,8 @@ void profileMerge_stamp(u8* padding) {
         other.cardID = cardSharing_makeID() ^ 0x5A5A5A5A;
         cardSharing_write(padding, &other);
     }
+    return takeSnapshot(shared, baseline, getNextRound(), FALSE);
 }
-
-// ---- Merging ----
 
 static void addProfile(int from, const Profile* before) {
     const MergeLine* line = &mergeLines[from];
@@ -265,7 +469,8 @@ static void addProfile(int from, const Profile* before) {
     for (i = 0; i < NUM_CHOOSABLE_CHARACTERS; i++) {
         CareerDetails* details = &to->details[i];
 
-        addCounts((u16*)&to->stats[i], (const u16*)&now->stats[i], (const u16*)&before->stats[i], 0, sizeof(CareerStats) / 2, 0);
+        addCounts((u16*)&to->stats[i], (const u16*)&now->stats[i], (const u16*)&before->stats[i], 0,
+                  sizeof(CareerStats) / 2, 0);
         if (now->details[i].totalHitSpeed > before->details[i].totalHitSpeed) {
             details->totalHitSpeed += now->details[i].totalHitSpeed - before->details[i].totalHitSpeed;
         }
@@ -274,14 +479,15 @@ static void addProfile(int from, const Profile* before) {
     }
 }
 
-void profileMerge_apply(u8* padding, const SharedProfiles* shared) {
+void profileMerge_apply(u8* padding) {
     const SavedTeam* teams = savedTeams_findIn(padding);
+    int round = getNextRound();
     GivenCard* given = findGiven(other.cardID);
     int i;
 
     for (i = 0; i < PROFILE_COUNT; i++) {
-        if (mergeLines[i].target != PROFILE_NONE && (!isAllGiven || mergeLines[i].isNew)) {
-            addProfile(i, findBefore(i, shared));
+        if (mergeLines[i].name != NULL && mergeLines[i].target != PROFILE_NONE && !mergeLines[i].isSent) {
+            addProfile(i, findBefore(i));
         }
     }
     for (i = 0; teams != NULL && i < SAVED_TEAM_COUNT; i++) {
@@ -292,49 +498,49 @@ void profileMerge_apply(u8* padding, const SharedProfiles* shared) {
     if (given == NULL) {
         given = findGiven(0);
         given->cardID = other.cardID;
-        given->round = 0;
     }
-    given->round++;
-    other.round = given->round;
+    given->round = round;
+    given->links = 0;
+    for (i = 0; i < PROFILE_COUNT; i++) {
+        if (mergeLines[i].name != NULL) {
+            given->links |= (mergeLines[i].target + 1) << (i * SHARING_LINK_BITS);
+        }
+    }
+    other.round = round;
     other.mainCardID = cardSharing.cardID;
     profiles_noteChange();
 }
 
-void profileMerge_giveBack(u8* padding, SharedProfiles* shared) {
+int profileMerge_giveBack(u8* padding, SharedProfiles* shared) {
+    const Snapshot* taken = findSnapshot(shared, other.round, FALSE);
     int i, k;
 
-    memset(shared, 0, sizeof(*shared));
-    strcpy(shared->comment[0], "Mario Superstar Baseball");
-    strcpy(shared->comment[1], "Shared profiles");
-    shared->magic = SHARED_MAGIC;
-    shared->round = other.round;
-    shared->cardID = other.cardID;
     for (i = 0; i < PROFILE_COUNT; i++) {
         const MergeLine* line = &mergeLines[i];
         Profile* to = &theirs[i];
         const Profile* from = &profiles[line->target];
         ProfileRecord records[PROFILE_COUNT];
+        char name[PROFILE_NAME_LENGTH + 4];
 
-        if (line->target == PROFILE_NONE) {
+        if (line->name == NULL || line->target == PROFILE_NONE) {
             continue;
         }
-        strcpy(shared->joined[i], line->name);
+        strcpy(name, line->name);
         memcpy(records, to->records, sizeof(records));
         *to = *from;
-        strcpy(to->name, shared->joined[i]);
+        strcpy(to->name, name);
         // The places of the opponents are the other card's own.
         for (k = 0; k < PROFILE_COUNT; k++) {
             if (k == i) {
                 to->records[k] = from->records[line->target];
-            } else if (mergeLines[k].target != PROFILE_NONE) {
+            } else if (mergeLines[k].name != NULL && mergeLines[k].target != PROFILE_NONE) {
                 to->records[k] = from->records[mergeLines[k].target];
             } else {
                 to->records[k] = records[k];
             }
         }
-        shared->given[i] = *to;
     }
-    shared->crc = getCrc(shared);
     cardSharing_write(padding, &other);
     profiles_stampIn(padding);
+    return takeSnapshot(shared, taken, other.round, TRUE);
 }
