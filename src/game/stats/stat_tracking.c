@@ -1675,7 +1675,7 @@ void postPlayTrackStats(void) {
     }
     SATURATING_INCREMENT(storedInningInfo.pitching[g_GameLogic.fieldingTeamIsHome].nABs);
     updateStatsBasedOnABResult(g_Batter.rosterID, result, fielder, rbis);
-    hitLog_endAtBat(g_Batter.rosterID, result);
+    hitLog_endAtBat(g_Batter.rosterID, result, fielder);
     mods_recordAtBat(result);
     g_Stats.prevAtBatResult = result;
     if (g_RunningLogic.runnersInScoringPosition != 0) {
