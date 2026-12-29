@@ -5,7 +5,7 @@
 
 // Two pages: the nine cards of a team on the field with the others on the bench, then its batting order (menus/mods_menu/card_packs_menu.h).
 
-void cardTeamMenu_open(int team);
+void cardTeamMenu_open(int team, BOOL hasClub); // whether its cards are from Ultimate Team
 
 // TRUE when the team is done.
 BOOL cardTeamMenu_update(u16 pressed, u16 repeated);
@@ -26,7 +26,8 @@ int cardTeamMenu_countFriends(int team, int character);
 void cardTeamMenu_drawFriendMark(f32 x, f32 y);
 
 // One card in front of everything
-void cardTeamMenu_drawLook(const Card* card, int place, int frame);
+// With what its kind adds, and with its stats if it is a card of an Ultimate Team profile. Otherwise PROFILE_NONE.
+void cardTeamMenu_drawLook(const Card* card, int place, int profile, int frame);
 
 // A window with a team's batting order, for two next to each other
 #define CARD_TEAM_WIDTH 300.0f

@@ -6,9 +6,8 @@
 // The cards that each profile has ever pulled, and its record in games with card packs. In the save file.
 
 void cardBinder_add(int profile, const Card* card);
-BOOL cardBinder_has(int profile, int number);
-BOOL cardBinder_hasFoil(int profile, int number);
-int cardBinder_count(int profile, BOOL isFoil);
+BOOL cardBinder_has(int profile, int number, CARD_KIND kind);
+int cardBinder_count(int profile, CARD_KIND kind);
 
 void cardBinder_endGame(int profile, BOOL isWon);
 int cardBinder_getWins(int profile);
