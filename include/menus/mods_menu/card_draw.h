@@ -42,11 +42,13 @@ const char* cardDraw_getKindName(CARD_KIND kind);
 u32 cardDraw_getKindColor(CARD_KIND kind);
 
 // What the kind of a card adds, in up to CARD_BOOST_LINES lines like "Power up 18". Returns how many.
-#define CARD_BOOST_LINES 5
+#define CARD_BOOST_LINES 7
 #define CARD_BOOST_LENGTH 40
 int cardDraw_writeBoost(const Card* card, char lines[][CARD_BOOST_LENGTH]);
 #define CARD_BONUS_LENGTH (CARD_BOOST_LINES * CARD_BOOST_LENGTH)
 void cardDraw_writeBonus(const Card* card, char* text); // the same in one line
+
+void cardDraw_writeOdds(const Card* card, char* text); // like "1 in 46 packs"
 
 const char* cardDraw_getStyleName(const Card* card); // of the strength that the card builds on most, like "Slugger"
 

@@ -49,6 +49,7 @@ enum {
 #define NOTES_WIDTH 300.0f
 #define NOTES_PITCH 24.0f
 #define CARD_FACTS 6
+#define MOST_WIDE_ROWS 13 // more of them move closer together
 
 static const MenuTextStyle titleText = { 0xFFFFFFFF, 0xFFD27AFF, FALSE, FALSE };
 static const MenuTextStyle positionText = { 0xFFE7A6FF, 0xD98A22FF, FALSE, FALSE };
@@ -198,36 +199,46 @@ static int rateForTeam(const Card* card) {
     return best + (int)(RATING_SCALE * BATTING_WEIGHT * statBars_rateBatting(&stats));
 }
 
+// Puts a card in its place among the best ones so far, unless there are enough better ones.
+static void addIfGood(CardTeam* cards, int* ratings, const Card* card, int rating) {
+    int at;
+
+    if (cards->count < TEAM_CARDS) {
+        cards->count++;
+    } else if (rating <= ratings[TEAM_CARDS - 1]) {
+        return;
+    }
+    for (at = cards->count - 1; at > 0 && ratings[at - 1] < rating; at--) {
+        ratings[at] = ratings[at - 1];
+        cards->cards[at] = cards->cards[at - 1];
+    }
+    ratings[at] = rating;
+    cards->cards[at] = *card;
+}
+
 void cardTeamMenu_pickBestOfClub(CardTeam* cards) {
     int ratings[TEAM_CARDS];
-    int count = 0;
+    int kind;
     int i;
 
-    for (i = 0; i < CARD_COUNT; i++) {
-        int kind = ultimateTeam_getBestKind(cards->profile, i);
-        Card card;
-        int rating;
-        int at;
+    cards->count = 0;
+    for (kind = 0; kind < CARD_KIND_COUNT; kind++) {
+        for (i = 0; i < CARD_COUNT; i++) {
+            int copies = ultimateTeam_getCopies(cards->profile, i, (CARD_KIND)kind);
+            Card card;
+            int rating;
 
-        if (kind == NO_CARD) {
-            continue;
+            if (copies == 0) {
+                continue;
+            }
+            card.number = i;
+            card.kind = kind;
+            rating = rateForTeam(&card);
+            for (; copies > 0; copies--) {
+                addIfGood(cards, ratings, &card, rating);
+            }
         }
-        card.number = i;
-        card.kind = kind;
-        rating = rateForTeam(&card);
-        if (count < TEAM_CARDS) {
-            count++;
-        } else if (rating <= ratings[TEAM_CARDS - 1]) {
-            continue;
-        }
-        for (at = count - 1; at > 0 && ratings[at - 1] < rating; at--) {
-            ratings[at] = ratings[at - 1];
-            cards->cards[at] = cards->cards[at - 1];
-        }
-        ratings[at] = rating;
-        cards->cards[at] = card;
     }
-    cards->count = count;
     cardTeamMenu_pickBest(cards);
 }
 
@@ -604,7 +615,7 @@ static void writeRate(int value, BOOL isAverage, char* text) {
 }
 
 // What this card has done in the profile's games
-static void drawCardStats(const Card* card, int profile, f32 y) {
+static void drawCardStats(const Card* card, int profile, f32 y, f32 pitch) {
     static const CardStats nothing;
     const CardStats* stats = cardStats_find(profile, card);
     CareerStats career;
@@ -620,46 +631,50 @@ static void drawCardStats(const Card* card, int profile, f32 y) {
     menuFrame_writeNumber(text, stats->games);
     drawFact("Games", text, y);
     writeRate(careerStats_getAverage(&career), TRUE, text);
-    drawFact("Batting average", text, y + NOTES_PITCH);
+    drawFact("Batting average", text, y + pitch);
     menuFrame_writeNumber(text, stats->homeRuns);
-    drawFact("Home runs", text, y + 2.0f * NOTES_PITCH);
+    drawFact("Home runs", text, y + 2.0f * pitch);
     menuFrame_writeNumber(text, stats->runsBattedIn);
-    drawFact("Runs batted in", text, y + 3.0f * NOTES_PITCH);
+    drawFact("Runs batted in", text, y + 3.0f * pitch);
     writeRate(careerStats_getEarnedRunAverage(&career), FALSE, text);
-    drawFact("Earned run average", text, y + 4.0f * NOTES_PITCH);
+    drawFact("Earned run average", text, y + 4.0f * pitch);
     menuFrame_writeNumber(text, stats->strikeouts);
-    drawFact("Strikeouts pitched", text, y + 5.0f * NOTES_PITCH);
+    drawFact("Strikeouts pitched", text, y + 5.0f * pitch);
 }
 
-// Next to the card: what its kind adds, and its stats
+// Next to the card: what its kind adds, how rare it is, and its stats
 static void drawNotes(const Card* card, int profile) {
     char lines[CARD_BOOST_LINES][CARD_BOOST_LENGTH];
     int count = cardDraw_writeBoost(card, lines);
-    int rows = count + (count > 0) + (profile != PROFILE_NONE ? CARD_FACTS : 0);
-    f32 height = MENU_WINDOW_TOP + rows * NOTES_PITCH + MENU_WINDOW_BOTTOM;
+    int rows = count + 1 + (profile != PROFILE_NONE ? CARD_FACTS + 1 : 0);
+    f32 pitch = rows > MOST_WIDE_ROWS ? NOTES_PITCH * MOST_WIDE_ROWS / rows : NOTES_PITCH;
+    f32 height = MENU_WINDOW_TOP + rows * pitch + MENU_WINDOW_BOTTOM;
     f32 y = 218.0f - 0.5f * height;
-    char title[40];
+    char text[40];
     int i;
 
     menuDraw_window(NOTES_X, y, NOTES_WIDTH, height);
-    menuFrame_append(menuFrame_append(title, cardDraw_getKindName((CARD_KIND)card->kind)), " card");
-    menuDraw_text(title, NOTES_X + 22.0f, y + 15.0f, 11.0f, &titleText, MENU_TEXT_LEFT, 150.0f);
-    if (count > 0) {
+    menuFrame_append(menuFrame_append(text, cardDraw_getKindName((CARD_KIND)card->kind)), " card");
+    menuDraw_text(text, NOTES_X + 22.0f, y + 15.0f, 11.0f, &titleText, MENU_TEXT_LEFT, 150.0f);
+    if (card->kind != CARD_NORMAL) {
         menuDraw_text(cardDraw_getStyleName(card), NOTES_X + NOTES_WIDTH - 22.0f, y + 15.0f, 11.0f, &titleText, MENU_TEXT_RIGHT, 0.0f);
     }
-    y += MENU_WINDOW_TOP + 0.5f * NOTES_PITCH;
+    y += MENU_WINDOW_TOP + 0.5f * pitch;
     for (i = 0; i < count; i++) {
         menuDraw_text(lines[i], NOTES_X + 24.0f, y, 11.0f, &menuSelectedText, MENU_TEXT_LEFT, NOTES_WIDTH - 48.0f);
-        y += NOTES_PITCH;
+        y += pitch;
     }
+    cardDraw_writeOdds(card, text);
+    drawFact("Odds", text, y);
     if (profile != PROFILE_NONE) {
-        drawCardStats(card, profile, count > 0 ? y + NOTES_PITCH : y);
+        menuFrame_writeNumber(text, ultimateTeam_getCopies(profile, card->number, (CARD_KIND)card->kind));
+        drawFact("Copies you have", text, y + pitch);
+        drawCardStats(card, profile, y + 2.0f * pitch, pitch);
     }
 }
 
 void cardTeamMenu_drawLook(const Card* card, int place, int profile, int frame) {
-    BOOL hasNotes = card->kind != CARD_NORMAL || profile != PROFILE_NONE;
-    f32 x = hasNotes ? 172.0f : 320.0f;
+    f32 x = 172.0f;
     CardPose pose;
 
     screenDraw_rect(0.0f, 0.0f, 640.0f, 448.0f, 0x02040CDC);
@@ -667,9 +682,7 @@ void cardTeamMenu_drawLook(const Card* card, int place, int profile, int frame) 
     cardDraw_setPose(&pose, x, 218.0f, 380.0f);
     cardDraw_card(card, place, &pose, frame, 255);
     cardDraw_sheen(&pose, (frame % 170) / 45.0f, 150);
-    if (hasNotes) {
-        drawNotes(card, profile);
-    }
+    drawNotes(card, profile);
 }
 
 void cardTeamMenu_draw(int frame, const char* note) {

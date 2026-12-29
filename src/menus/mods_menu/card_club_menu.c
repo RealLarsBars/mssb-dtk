@@ -86,7 +86,7 @@ static CLUB_ACTION chooseRow(void) {
             cursor = CLUB_ROW_OPEN;
             playModsMenuSound(MENU_SFX_CONFIRM);
         } else {
-            deny("Not enough dust. Cards that you already have turn into dust.");
+            deny("Not enough dust. Turn spare copies into dust in My Cards.");
         }
         break;
     case CLUB_ROW_CARDS:
@@ -183,7 +183,7 @@ void cardClubMenu_draw(int frame) {
     static const char* const help[CLUB_ROW_COUNT] = {
         "Set up your nine and your batting order, then play.",
         "You earn a pack for every finished game against another person.",
-        "Cards that you already have turn into dust, which buys packs.",
+        "Dust buys packs. Turn spare copies into dust in My Cards.",
         "Look at your cards, put them on your team or upgrade them.",
     };
 

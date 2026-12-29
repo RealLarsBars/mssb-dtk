@@ -131,6 +131,21 @@ static void addSeasonStats(void) {
     }
 }
 
+// Whether a player before this one is a copy of the same card. All copies share their stats, but it is one game for them.
+static BOOL playsAlready(int team, int player) {
+    const Card* card = ultimateTeam_getPlayer(team, player);
+    int i;
+
+    for (i = 0; i < player; i++) {
+        const Card* other = ultimateTeam_getPlayer(team, i);
+
+        if (other->number == card->number && other->kind == card->kind) {
+            return TRUE;
+        }
+    }
+    return FALSE;
+}
+
 // Each card keeps its own stats for the profile that has it.
 static void addCardStats(int team) {
     int i;
@@ -140,7 +155,7 @@ static void addCardStats(int team) {
         const StatisticsPitcher* pitching = &PitcherStats_P1_P2[team][i];
         CardStats game;
 
-        game.games = 1;
+        game.games = !playsAlready(team, i);
         game.atBats = batting->AtBats;
         game.hits = batting->Hits;
         game.homeRuns = batting->HomeRuns;

@@ -145,7 +145,7 @@ static u8 lastHome; // home_AwaySetting of the game before
 
 // The pack that is being opened
 static Card* pack;
-static u16 packDust[PACK_SIZE]; // what the cards that a profile had already turned into
+static u16 packDust[PACK_SIZE]; // what the cards that a profile has no room for turned into
 static u32 packSeed; // its sparks and turns are its own
 static u8 wrapperKinds[WRAPPERS_SHOWN];
 static int cursor; // on the wrappers, then on the cards of the result
@@ -1452,6 +1452,8 @@ static void drawResult(void) {
 
     menuDraw_text(cardDraw_getRarityName(rarity), 126.0f, 130.0f, 17.0f, rarity >= CARD_HOME_RUN ? &goldText : &menuValueText, MENU_TEXT_CENTER, 200.0f);
     menuDraw_text(writeCopies(card->number, text), 126.0f, 158.0f, 9.5f, &menuValueText, MENU_TEXT_CENTER, 200.0f);
+    cardDraw_writeOdds(card, text);
+    menuDraw_text(text, 126.0f, 178.0f, 9.5f, &menuValueText, MENU_TEXT_CENTER, 200.0f);
     count = cardDraw_writeBoost(card, lines);
     if (count > 0) {
         menuDraw_text(cardDraw_getStyleName(card), 514.0f, 172.0f, 14.0f, &goldText, MENU_TEXT_CENTER, 200.0f);
@@ -1463,9 +1465,15 @@ static void drawResult(void) {
         menuDraw_text(getLeaveNote(), 320.0f, 291.0f, 10.0f, &menuSelectedText, MENU_TEXT_CENTER, 560.0f);
     }
     if (isUltimate && packDust[cursor] != 0) {
-        menuFrame_append(menuFrame_writeNumber(menuFrame_append(text, "You had this one. "), packDust[cursor]), " dust");
+        menuFrame_append(menuFrame_writeNumber(menuFrame_append(text, "You have enough. "), packDust[cursor]), " dust");
     } else if (isUltimate) {
-        strcpy(text, "A new card for you");
+        int copies = ultimateTeam_getCopies(cardTeams[current].profile, card->number, (CARD_KIND)card->kind);
+
+        if (copies > 1) {
+            menuFrame_append(menuFrame_writeNumber(menuFrame_append(text, "You have "), copies), " of this card now");
+        } else {
+            strcpy(text, "A new card for you");
+        }
     } else if (packNumber + 1 == teamCount * PACKS_PER_TEAM) {
         strcpy(text, "All packs are open.");
     } else {

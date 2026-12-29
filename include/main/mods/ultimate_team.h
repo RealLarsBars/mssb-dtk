@@ -4,30 +4,36 @@
 #include "main/mods/card_box.h"
 
 // Ultimate Team: each profile has cards of its own for good, and a team made of them. A game between two people earns
-// both a pack. A card that the profile has already, in the same kind, turns into dust, which buys packs and makes cards better. In the save
-// file. The screens are in menus/mods_menu/card_club_menu.h.
+// both a pack. Copies that the profile doesn't need can be turned into dust, which buys packs and makes cards better. In the
+// save file. The screens are in menus/mods_menu/card_club_menu.h.
 
 #define ULTIMATE_PACK_PRICE 200 // in dust
+#define MOST_COPIES 7 // of a card in the same kind. Any more turn into dust
 
 // Gives a profile its first packs, and a pack if it hasn't enough cards for a team and no way to get more.
 void ultimateTeam_start(int profile);
 
 // Every kind of a card is one of its own, so a profile can have all five of the same number.
 BOOL ultimateTeam_has(int profile, int number, CARD_KIND kind);
-int ultimateTeam_getBestKind(int profile, int number); // or NO_CARD without any
+int ultimateTeam_getCopies(int profile, int number, CARD_KIND kind);
 int ultimateTeam_count(int profile, CARD_KIND kind);
 int ultimateTeam_countAll(int profile);     // of ALL_CARDS
-int ultimateTeam_countForTeam(int profile); // the different numbers, as a team can only have one kind of each
+int ultimateTeam_countForTeam(int profile); // with all copies, as a team can have them too
 int ultimateTeam_getDust(int profile);
 int ultimateTeam_getPacks(int profile); // that wait to be opened
 
 BOOL ultimateTeam_buyPack(int profile); // FALSE: not enough dust
 
-// Opens a waiting pack from a full box and keeps its cards. `dust` is what each card turned into, or 0 for one that is kept.
+// Opens a waiting pack from a full box and keeps its cards. `dust` is what each card turned into, or 0 for one that is kept,
+// as nearly all are.
 void ultimateTeam_openPack(int profile, Card* cards, u16* dust);
 
+// Turning a copy of a card into dust
+int ultimateTeam_getCardDust(int number, CARD_KIND kind);
+void ultimateTeam_giveUp(int profile, int number, CARD_KIND kind);
+
 // An upgrade adds the next kind of a card. The card itself stays.
-int ultimateTeam_getUpgradePrice(int profile, int number, CARD_KIND kind); // 0: the profile has the next one, or there is none
+int ultimateTeam_getUpgradePrice(int profile, int number, CARD_KIND kind); // 0: there is no next one, or no room for it
 BOOL ultimateTeam_upgrade(int profile, int number, CARD_KIND kind);        // FALSE: not enough dust
 
 // The team as the profile left it, without the pictures. FALSE: there is none yet.
