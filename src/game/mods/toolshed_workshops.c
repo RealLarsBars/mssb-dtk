@@ -802,33 +802,51 @@ static BOOL isFreshHit(void) {
            g_Ball.numFieldersWhoHandledBallDuringPlay == 0;
 }
 
-// A ball off a panel or a stud can roll far away from the one who went for it. The computer's team then lets whoever is much
-// closer to where it goes have it. A player switches with R.
-static void sendCloserFielder(void) {
-    const VecXYZ* goal = &g_Ball.physicsSubstruct.futureCoordsAndDist[RESELECT_AHEAD].pos;
-    int selected = g_FieldingLogic.selectedFielder;
-    f32 least = 1.0e6f;
-    f32 now = 0.0f;
-    int i;
+// About how many frames someone needs to meet the ball, which gets slower on the grass.
+static int getMeetingTime(const InMemFielder* fielder) {
+    f32 x = g_Ball.ballPosition.x - fielder->pos.x;
+    f32 z = g_Ball.ballPosition.z - fielder->pos.z;
+    f32 speedX = g_Ball.physicsSubstruct.velocity.x;
+    f32 speedZ = g_Ball.physicsSubstruct.velocity.z;
+    f32 reach = CHASE_REACH;
+    int time;
 
-    if (g_Ball.framesSinceBallHitWall > RESELECT_LAST || g_Ball.framesSinceBallHitWall % RESELECT_EVERY != 0 || selected < 0 ||
+    for (time = 0; time < CHASE_LONGEST && x * x + z * z > reach * reach; time++) {
+        x += speedX;
+        z += speedZ;
+        speedX *= CHASE_BALL_SLOWS;
+        speedZ *= CHASE_BALL_SLOWS;
+        reach += CHASE_RUN;
+    }
+    return time;
+}
+
+// A ball off the wall can roll far away from the one who went for it. The computer's team then sends whoever gets to it much
+// sooner. A player switches with R.
+static void sendCloserFielder(void) {
+    int selected = g_FieldingLogic.selectedFielder;
+    int best = selected;
+    int least, i;
+
+    if (g_Ball.framesSinceBallHitWall > CHASE_LAST || g_Ball.framesSinceBallHitWall % CHASE_EVERY != 0 || selected < 0 ||
         !g_GameLogic.fieldingAIInd[g_GameLogic.fieldingTeamIsHome] || !isFreshHit()) {
         return;
     }
-    for (i = 0; i < PLAYERS_PER_TEAM; i++) {
-        f32 x = g_Fielders[i].pos.x - goal->x;
-        f32 z = g_Fielders[i].pos.z - goal->z;
-        f32 away = dolsqrtf2(x * x + z * z);
+    least = getMeetingTime(&g_Fielders[selected]) - CHASE_SOONER;
+    for (i = FIELDING_POSITION_FIRST_BASE; i < PLAYERS_PER_TEAM; i++) {
+        int time;
 
-        if (i == selected) {
-            now = away;
+        if (i == selected || !canCatch(i)) {
+            continue;
         }
-        if (away < least) {
-            least = away;
+        time = getMeetingTime(&g_Fielders[i]);
+        if (time < least) {
+            least = time;
+            best = i;
         }
     }
-    if (least + RESELECT_CLOSER < now) {
-        g_FieldingLogic.fieldersNeedReassignInd = 1;
+    if (best != selected) {
+        setNewSelectedFielder_determinePriorSelectedFielder_sAutoMovement(best, TRUE);
     }
 }
 

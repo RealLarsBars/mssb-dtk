@@ -71,10 +71,13 @@
 #define WORKSHOP_PUSH 0.012f
 #define WORKSHOP_STUCK_FRAMES 45
 
-// After a ball has come off the wall, the computer's fielders look again who is closest to it.
-#define RESELECT_EVERY 40   // frames
-#define RESELECT_LAST 240
-#define RESELECT_AHEAD 60   // where the ball is after that many frames
-#define RESELECT_CLOSER 6.0f
+// After a ball has come off the wall, the computer's fielders look again who gets to it first.
+#define CHASE_EVERY 12         // frames
+#define CHASE_LAST 360
+#define CHASE_LONGEST 400
+#define CHASE_SOONER 30        // only someone who is there this much sooner takes over
+#define CHASE_RUN 0.125f
+#define CHASE_REACH 1.5f
+#define CHASE_BALL_SLOWS 0.995f
 
 #endif // !__GAME_MODS_TOOLSHED_CONFIG_H_
