@@ -49,6 +49,11 @@ void savedTeams_startRoster(int team);
 BOOL savedTeams_isRosterWaiting(int team);
 void savedTeams_fillRoster(int team);
 
+// What the rules of now change about a team: its captain has to play and replaces the ninth batter, or it has the same
+// character twice, which needs duplicates.
+BOOL savedTeams_isCaptainAdded(const SavedTeam* saved);
+BOOL savedTeams_hasRepeats(const SavedTeam* saved);
+
 // Puts a picked team in its batting order, with its batting and throwing hands and its superstars. Players who joined it
 // since get the places that are left. FALSE if most of the team changed, or it wasn't picked.
 BOOL savedTeams_arrange(int team);
@@ -57,5 +62,9 @@ BOOL savedTeams_arrange(int team);
 BOOL savedTeams_isSaveNeeded(void);
 void savedTeams_store(u8* padding);
 void savedTeams_load(u8* padding);
+const SavedTeam* savedTeams_findIn(u8* padding); // the teams in another save file, or NULL
+BOOL savedTeams_isIn(const SavedTeam* team);      // whether savedTeams has the same one
+int savedTeams_getFree(void);                     // or SAVED_TEAM_NONE
+void savedTeams_add(const SavedTeam* team);       // if there is a free place
 
 #endif // !__MODS_SAVED_TEAMS_H_

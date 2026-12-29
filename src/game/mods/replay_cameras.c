@@ -20,14 +20,13 @@
 // Every shot looks along or down on the field: no wall may be right behind what it shows.
 
 typedef enum SHOT {
-    // The windup
-    SHOT_PITCHER,      // low, in front of the pitcher
-    SHOT_BATTER,       // low, from behind the batter's free side, with the field behind them
-    SHOT_SHOULDER,     // over the pitcher's shoulder
-    // The pitch
-    SHOT_RIDE,         // behind the ball, all the way to the plate
-    SHOT_PLATE_VIEW,   // from beside the catcher
-    SHOT_PITCH_SIDE,   // along with the ball, from the side
+    // The windup and the pitch, in one shot
+    SHOT_CENTER_FIELD, // over the pitcher to the plate, as games are shown on television
+    SHOT_HOME_HIGH,    // over the batter to the pitcher and the whole field
+    SHOT_SIDELINE,     // from beside the infield, with the pitcher and the batter
+    // After a strikeout
+    SHOT_PITCHER,      // in front of the pitcher
+    SHOT_BATTER,       // from behind the batter's free side, with the field behind them
     // The swing
     SHOT_SWING_ORBIT,  // the play stops at contact, and the camera goes around the batter
     SHOT_SWING_LOW,    // from the ground beside the plate, up past the batter
@@ -56,12 +55,11 @@ typedef struct ShotStyle {
 } ShotStyle;
 
 static const ShotStyle shotStyles[SHOT_COUNT] = {
+    { 27.0f, 0.20f, 0.10f }, // SHOT_CENTER_FIELD
+    { 46.0f, 0.20f, 0.10f }, // SHOT_HOME_HIGH
+    { 66.0f, 0.20f, 0.10f }, // SHOT_SIDELINE
     { 44.0f, 0.20f, 0.20f }, // SHOT_PITCHER
     { 44.0f, 0.20f, 0.20f }, // SHOT_BATTER
-    { 40.0f, 0.20f, 0.20f }, // SHOT_SHOULDER
-    { 50.0f, 0.35f, 0.30f }, // SHOT_RIDE
-    { 38.0f, 0.20f, 0.25f }, // SHOT_PLATE_VIEW
-    { 54.0f, 0.30f, 0.40f }, // SHOT_PITCH_SIDE
     { 50.0f, 0.50f, 0.50f }, // SHOT_SWING_ORBIT
     { 52.0f, 0.20f, 0.20f }, // SHOT_SWING_LOW
     { 58.0f, 0.15f, 0.30f }, // SHOT_SWING_BEHIND
@@ -85,12 +83,11 @@ typedef struct Cut {
 } Cut;
 
 #define MOST_CUTS 10
-#define SHORTEST_SHOT 22
+#define SHORTEST_SHOT 30
 
 #define SWING_LEAD 5 // the shot of the swing starts this long before contact
 #define ORBIT_FREEZE_FRAMES 55
 #define CATCH_FREEZE_FRAMES 40
-#define RELEASE_LEAD 8
 #define LANDING_LEAD 70
 #define TROT_DELAY 40
 #define SHOW_AFTER_RUN 100
@@ -120,6 +117,8 @@ typedef struct Cut {
 #define VIEW_ANGLES 11
 #define VIEW_ANGLE_STEP 0.45f
 #define VIEW_HEIGHTS 3
+#define VIEW_DISTANCES 3 // each shorter than the one before, for people who are close to a wall
+#define VIEW_DISTANCE_PART 0.7f
 #define VIEW_HEIGHT_STEP 1.8f
 #define VIEW_CHECK_FRAMES 6
 #define VIEW_SEARCH_FRAMES 24 // before looking at all the angles again
@@ -156,6 +155,8 @@ static f32 viewAngle; // of the camera around a person
 static f32 viewHeight;
 static f32 wantedViewAngle;
 static f32 wantedViewHeight;
+static f32 viewNearness; // the part of the shot's distance that the camera keeps
+static f32 wantedViewNearness;
 static int nextViewCheck; // in frames of the shot
 
 // ---- The plan ----
@@ -193,10 +194,19 @@ static void addCut(int frame, SHOT shot) {
 }
 
 static void planPitch(void) {
-    int release = SCRIPT->pitchReleaseFrame;
+    addCut(0, choose(SHOT_CENTER_FIELD, 3));
+}
 
-    addCut(0, choose(SHOT_PITCHER, 3));
-    addCut(release - RELEASE_LEAD, choose(SHOT_RIDE, 3));
+// In frames after contact.
+static int getSwingLength(SHOT swing) {
+    switch (swing) {
+        case SHOT_SWING_ORBIT:
+            return 26; // and the time the play stops
+        case SHOT_SWING_BEHIND:
+            return 80;
+        default:
+            return 40;
+    }
 }
 
 static void planFlight(int start, int end) {
@@ -206,7 +216,7 @@ static void planFlight(int start, int end) {
     if (end - start < 2 * SHORTEST_SHOT) {
         return;
     }
-    if (end - start < 110) {
+    if (end - start < 150) {
         addCut(start, choose(SHOT_CHASE, 3));
         return;
     }
@@ -218,7 +228,6 @@ static void planHomeRun(BOOL isSecond) {
     int contact = SCRIPT->contactFrame;
     int gone = SCRIPT->deadBallFrame != 0 ? SCRIPT->deadBallFrame : g_Stats.recordedFrames;
     SHOT swing = isSecond ? (SHOT)(SHOT_SWING_LOW + getRandom(2)) : SHOT_SWING_ORBIT;
-    int flight = contact + (swing == SHOT_SWING_BEHIND ? 40 : 20);
 
     planPitch();
     addCut(contact - SWING_LEAD, swing);
@@ -226,7 +235,7 @@ static void planHomeRun(BOOL isSecond) {
         freezeFrame = contact + 1;
         freezeLength = ORBIT_FREEZE_FRAMES;
     }
-    planFlight(flight, gone - LANDING_LEAD);
+    planFlight(contact + getSwingLength(swing), gone - LANDING_LEAD);
     addCut(gone - LANDING_LEAD, choose(SHOT_PRESS_BOX, 2));
     if (gone + TROT_DELAY + SHORTEST_SHOT < g_Stats.recordedFrames) {
         addCut(gone + TROT_DELAY, SHOT_TROT);
@@ -239,7 +248,7 @@ static void planSwingAndFlight(int end) {
 
     planPitch();
     addCut(contact - SWING_LEAD, swing);
-    planFlight(contact + (swing == SHOT_SWING_BEHIND ? 40 : 20), end);
+    planFlight(contact + getSwingLength(swing), end);
 }
 
 static void planRun(BOOL isCaught) {
@@ -372,10 +381,6 @@ static f32 getOpenSide(void) {
     return g_Batter.batterPos.x < 0.0f ? 1.0f : -1.0f;
 }
 
-static BOOL isPitchReleased(void) {
-    return SCRIPT->pitchReleaseFrame == 0 || g_Stats.playFrameCounter >= SCRIPT->pitchReleaseFrame;
-}
-
 static int findOutfielder(void) {
     int nearest = FIRST_OUTFIELDER;
     f32 least = 10000.0f;
@@ -455,43 +460,33 @@ static f32 ease(f32 part) {
 }
 
 static void takePitchShot(SHOT shot, f32 side) {
-    const VecXYZ* ball = &g_Ball.ballPosition;
     f32 open = getOpenSide();
+    f32 closer = ease((f32)shotFrame / 150.0f);
     VecXYZ pitcher;
     VecXYZ batter;
 
     getFielder(FIELDING_POSITION_PITCHER, &pitcher);
     getBatter(&batter);
     switch (shot) {
+        case SHOT_CENTER_FIELD:
+            setVec(&wantedEye, -open * 3.0f, 5.2f - 0.6f * closer, 42.0f - 4.0f * closer);
+            setVec(&wantedAim, 0.0f, 0.9f, 6.0f);
+            break;
+        case SHOT_HOME_HIGH:
+            setVec(&wantedEye, -open * 1.9f, 3.9f, -9.0f + 0.8f * closer);
+            setVec(&wantedAim, 0.0f, 1.0f, 12.0f);
+            break;
+        case SHOT_SIDELINE:
+            setVec(&wantedEye, open * (16.5f - 1.0f * closer), 3.6f, 7.0f + closer);
+            setVec(&wantedAim, 0.0f, 0.8f, 8.6f);
+            break;
         case SHOT_PITCHER:
-            orbit(&pitcher, 2.0f * QUARTER_TURN + side * (0.75f - 0.007f * shotFrame), 3.4f, 0.55f);
+            orbit(&pitcher, 2.0f * QUARTER_TURN + side * (0.75f - 0.004f * shotFrame), 7.0f, 1.6f);
             wantedAim = pitcher;
             break;
-        case SHOT_BATTER:
-            orbit(&batter, open * (2.2f + 0.003f * shotFrame), 3.8f - 0.004f * shotFrame, 1.4f);
-            wantedAim = batter;
-            break;
-        case SHOT_SHOULDER:
-            orbit(&pitcher, side * 0.28f, 4.4f - 0.010f * shotFrame, 1.0f + pitcher.y);
-            setVec(&wantedAim, 0.0f, 0.8f, 0.0f);
-            break;
-        case SHOT_RIDE:
-            if (isPitchReleased()) {
-                setVec(&wantedEye, ball->x + side * 0.35f, ball->y + 0.5f, ball->z + 2.8f);
-                setVec(&wantedAim, 0.5f * ball->x, 0.9f, 0.0f);
-            } else {
-                orbit(&pitcher, side * 0.30f, 3.6f, 1.2f + pitcher.y);
-                setVec(&wantedAim, 0.0f, 1.0f, 0.0f);
-            }
-            break;
-        case SHOT_PLATE_VIEW:
-            setVec(&wantedEye, open * 1.9f, 0.75f, -4.4f + 0.008f * shotFrame);
-            wantedAim = *ball;
-            break;
         default:
-            // The batter comes into the picture before the ball gets there.
-            setVec(&wantedEye, open * 6.0f, 1.5f, 0.45f * ball->z + 1.5f);
-            setVec(&wantedAim, ball->x, 1.0f, 0.75f * ball->z);
+            orbit(&batter, open * (2.2f + 0.003f * shotFrame), 6.8f - 0.004f * shotFrame, 1.9f);
+            wantedAim = batter;
             break;
     }
 }
@@ -508,18 +503,18 @@ static void takeSwingShot(SHOT shot) {
         case SHOT_SWING_ORBIT:
             // From the free side, across the back, to the batter's side: the field is always behind them.
             done = ease((f32)shotFrame / (SWING_LEAD + ORBIT_FREEZE_FRAMES + 12));
-            orbit(&batter, open * (1.75f + 2.6f * done), 3.6f, 0.5f + 1.1f * done);
+            orbit(&batter, open * (1.75f + 2.6f * done), 7.0f, 1.1f + 1.4f * done);
             wantedAim = batter;
             wantedAim.x *= 0.6f;
             break;
         case SHOT_SWING_LOW:
-            orbit(&batter, open * (2.1f + 0.005f * shotFrame), 3.5f, 1.0f);
+            orbit(&batter, open * (2.1f + 0.005f * shotFrame), 6.5f, 1.5f);
             wantedAim = batter;
             wantedAim.y += 0.2f;
             break;
         default:
             done = isHit ? ease((f32)(g_Stats.playFrameCounter - SCRIPT->contactFrame) / 120.0f) : 0.0f;
-            setVec(&wantedEye, open * 1.5f, 1.3f + 9.0f * done, -4.8f - 4.0f * done);
+            setVec(&wantedEye, open * 2.4f, 2.6f + 11.0f * done, -7.0f - 2.0f * done);
             wantedAim = *ball;
             break;
     }
@@ -561,27 +556,27 @@ static void takeFlightShot(SHOT shot, f32 side) {
             wantedEye = shotStart;
             break;
         case SHOT_AHEAD:
-            place(ball, &ballWay, 7.5f, 2.0f * side, ball->y + 3.0f);
+            place(ball, &ballWay, 14.0f, 4.0f * side, ball->y + 5.0f);
             break;
         case SHOT_CHASE:
-            place(ball, &ballWay, -9.0f, 1.5f * side, ball->y + 3.5f);
+            place(ball, &ballWay, -16.0f, 2.5f * side, ball->y + 6.0f);
             stayOverField(FARTHEST_EYE);
             aimTowardOutfielder();
             break;
         case SHOT_DRONE:
-            place(ball, &ballWay, -6.0f, 9.0f * side, ball->y + 5.0f);
+            place(ball, &ballWay, -11.0f, 14.0f * side, ball->y + 8.0f);
             stayOverField(FARTHEST_EYE);
             aimTowardOutfielder();
             break;
         case SHOT_PRESS_BOX:
-            setVec(&wantedEye, 5.0f * side, 9.0f, -4.0f + 0.03f * shotFrame);
+            setVec(&wantedEye, 6.0f * side, 13.0f, -6.0f + 0.03f * shotFrame);
             break;
         default:
             getFielder(watchedFielder, &outfielder);
             way.x = 0.0f;
             way.z = 1.0f;
             turnWay(&way, outfielder.x, outfielder.z, 1.0f);
-            place(&outfielder, &way, -9.0f, 2.5f * side, 4.0f);
+            place(&outfielder, &way, -15.0f, 4.0f * side, 6.5f);
             stayOverField(FARTHEST_EYE);
             aimTowardOutfielder();
             break;
@@ -656,21 +651,28 @@ static void viewPerson(const VecXYZ* person, const VecXZ* front, f32 angle, f32 
     if (isStart) {
         wantedViewAngle = angle;
         wantedViewHeight = height;
+        wantedViewNearness = 1.0f;
     }
     if (isStart || shotFrame >= nextViewCheck) {
         nextViewCheck = shotFrame + VIEW_CHECK_FRAMES;
-        placeAround(person, front, wantedViewAngle, distance, wantedViewHeight);
+        placeAround(person, front, wantedViewAngle, distance * wantedViewNearness, wantedViewHeight);
         if (!isOpenView(person, &wantedEye)) {
             nextViewCheck = shotFrame + VIEW_SEARCH_FRAMES;
-            for (i = 0; i < VIEW_ANGLES * VIEW_HEIGHTS; i++) {
+            for (i = 0; i < VIEW_ANGLES * VIEW_HEIGHTS * VIEW_DISTANCES; i++) {
                 int turns = i % VIEW_ANGLES;
+                int step = i / VIEW_ANGLES;
                 f32 tryAngle = angle + VIEW_ANGLE_STEP * (turns % 2 == 0 ? turns / 2 : -(turns / 2 + 1));
-                f32 tryHeight = height + VIEW_HEIGHT_STEP * (i / VIEW_ANGLES);
+                f32 tryHeight = height + VIEW_HEIGHT_STEP * (step % VIEW_HEIGHTS);
+                f32 tryNearness = 1.0f;
 
-                placeAround(person, front, tryAngle, distance, tryHeight);
+                for (step /= VIEW_HEIGHTS; step > 0; step--) {
+                    tryNearness *= VIEW_DISTANCE_PART;
+                }
+                placeAround(person, front, tryAngle, distance * tryNearness, tryHeight);
                 if (isOpenView(person, &wantedEye)) {
                     wantedViewAngle = tryAngle;
                     wantedViewHeight = tryHeight;
+                    wantedViewNearness = tryNearness;
                     break;
                 }
             }
@@ -679,10 +681,12 @@ static void viewPerson(const VecXYZ* person, const VecXZ* front, f32 angle, f32 
     if (isStart) {
         viewAngle = wantedViewAngle;
         viewHeight = wantedViewHeight;
+        viewNearness = wantedViewNearness;
     }
     viewAngle += (wantedViewAngle - viewAngle) * VIEW_TURN_PART;
     viewHeight += (wantedViewHeight - viewHeight) * VIEW_TURN_PART;
-    placeAround(person, front, viewAngle, distance, viewHeight);
+    viewNearness += (wantedViewNearness - viewNearness) * VIEW_TURN_PART;
+    placeAround(person, front, viewAngle, distance * viewNearness, viewHeight);
     // While the camera still turns to an open view, it stays on the person's side of the wall.
     for (i = 0; i < WALL_STEPS; i++) {
         VecXYZ behind;
@@ -719,20 +723,20 @@ static void takePersonShot(SHOT shot, f32 side) {
     }
     switch (shot) {
         case SHOT_FIELDER:
-            viewPerson(&person, &out, 0.35f * side, 4.6f, 1.5f + person.y);
+            viewPerson(&person, &out, 0.35f * side, 9.0f, 2.6f + person.y);
             break;
         case SHOT_CATCH:
-            distance = 5.4f - 0.02f * shotFrame;
-            if (distance < 3.8f) {
-                distance = 3.8f;
+            distance = 9.5f - 0.02f * shotFrame;
+            if (distance < 7.5f) {
+                distance = 7.5f;
             }
-            viewPerson(&person, &out, 0.8f * side, distance, 0.7f + 0.8f * person.y);
+            viewPerson(&person, &out, 0.8f * side, distance, 1.7f + 0.8f * person.y);
             break;
         case SHOT_RUNNER:
-            viewPerson(&person, &runnerWay, 0.42f * side, 4.6f, 1.4f);
+            viewPerson(&person, &runnerWay, 0.42f * side, 8.5f, 2.2f);
             break;
         case SHOT_HOME_PLATE:
-            setVec(&wantedEye, 2.6f, 1.3f, -3.8f);
+            setVec(&wantedEye, 4.2f, 2.6f, -6.5f);
             wantedAim = person;
             // A runner who has scored goes on to the dugout.
             if (g_Stats.playFrameCounter > SCRIPT->runnerScoredFrame + 25 && getLength(person.x, person.z) > 6.0f) {
@@ -740,7 +744,7 @@ static void takePersonShot(SHOT shot, f32 side) {
             }
             break;
         default:
-            viewPerson(&person, &runnerWay, 0.48f * side, 4.9f - 0.005f * shotFrame, 1.5f);
+            viewPerson(&person, &runnerWay, 0.48f * side, 8.5f - 0.005f * shotFrame, 2.3f);
             break;
     }
 }
@@ -787,7 +791,7 @@ static void takeShot(void) {
     SHOT shot = (SHOT)cuts[currentCut].shot;
     f32 side = cuts[currentCut].side;
 
-    if (shot <= SHOT_PITCH_SIDE) {
+    if (shot <= SHOT_BATTER) {
         takePitchShot(shot, side);
     } else if (shot <= SHOT_SWING_BEHIND) {
         takeSwingShot(shot);

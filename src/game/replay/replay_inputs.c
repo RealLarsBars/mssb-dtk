@@ -33,6 +33,7 @@
 #include "musyx/musyx.h"
 #include "main/model/model.h"
 #include "main/mods/mod_settings.h"
+#include "main/mods/practice_lab.h"
 
 
 // Common .bss owned by this TU (0x13748-0x31ACC). MWCC emits common symbols in
@@ -288,7 +289,7 @@ void determineIfReplayShouldPlay(void) {
     int runnersOn;
     int runnersInScoringPosition;
 
-    if (g_GameLogic.freeFieldingPracticeInd != 0) {
+    if (g_GameLogic.freeFieldingPracticeInd != 0 || practiceLab_isOn()) {
         return;
     }
     if (ball->deadBallReason == DEAD_BALL_REASON_HOME_RUN) {

@@ -27,6 +27,7 @@
 #include "game/stats/score_types.h"
 #include "main/frontend/game_settings_types.h"
 #include "main/mods/mod_settings.h"
+#include "main/mods/practice_lab.h"
 #include "main/system/input_types.h"
 #include "main/team_management/character_tables.h"
 #include "main/team_management/roster_data.h"
@@ -813,7 +814,7 @@ void homeRunTrot(void) {
 
 // Challenge mode shows its scout missions on this screen, so there it stays.
 static BOOL areFaceOffsOff(void) {
-    return MOD_ON(MOD_INTROS) && g_d_GameSettings.exhibitionMatchInd != 0;
+    return (MOD_ON(MOD_INTROS) || practiceLab_isOn()) && g_d_GameSettings.exhibitionMatchInd != 0;
 }
 
 // .text:0x000234BC size:0x3D4 mapped:0x80662550

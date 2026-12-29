@@ -5,6 +5,7 @@
 #include "main/mcard/mcard_message_box.h"
 #include "main/mods/always_on.h"
 #include "main/mods/card_binder.h"
+#include "main/mods/card_sharing.h"
 #include "main/mods/mod_settings.h"
 #include "main/mods/profiles.h"
 #include "main/mods/resume_game.h"
@@ -16,6 +17,7 @@
 #include "main/system/scene_task_list.h"
 #include "main/system/main.h"
 #include "main/system/system_state.h"
+#include "main/mods/ultimate_team.h"
 #include "string.h"
 
 #define SLOT_A 0
@@ -145,7 +147,9 @@ static void loadFrom(SaveImage* image) {
     if (loadSetups(&image->padding[SAVE_SETUP_OFFSET])) {
         profiles_load(image->padding);
         cardBinder_load(image->padding);
+        ultimateTeam_load(image->padding);
         savedTeams_load(image->padding);
+        cardSharing_load(image->padding);
         tournament_load(image->padding);
         statEdits_load(image->padding);
         resumeGame_load(image->padding);
@@ -162,7 +166,9 @@ void modSave_store(SaveImage* save) {
     memcpy(&save->padding[SAVE_SETUP_OFFSET], &onCard, sizeof(onCard));
     profiles_store(save->padding);
     cardBinder_store(save->padding);
+    ultimateTeam_store(save->padding);
     savedTeams_store(save->padding);
+    cardSharing_store(save->padding);
     tournament_store(save->padding);
     statEdits_store(save->padding);
     resumeGame_store(save->padding);

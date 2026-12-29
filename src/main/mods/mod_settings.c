@@ -51,7 +51,7 @@ static const u8 choiceCounts[MOD_COUNT] = {
     2, 3, 2, 2, 2,                                              // Pitching
     4, 3, 3,                                                    // Fielding
     2, 2, 7, 3, 4, 2, 2, 2,                                     // Teams
-    2, 5, 2, 2,                                                 // Stadiums
+    2, 2, 5, 2, 2,                                              // Stadiums
     2, 2, 2, 3, 2,                                              // Extras
     4,                                                          // Series
 };
@@ -92,6 +92,7 @@ const u8 modsByAge[MODS_EVER_MADE] = {
     MOD_GARDEN_BLOCKS, MOD_CASTLE_SHAKE, MOD_REPLAYS, MOD_BALL_TRAIL,
     MOD_DUPLICATES, MOD_HOT_STREAKS, MOD_WIND, MOD_HOMER_DISTANCE, MOD_INTROS,
     MOD_SERIES, MOD_BUILT_IN /* tournament, on the main menu now */, MOD_STATS, MOD_LIVE_STATS, MOD_CAPTAINS, MOD_STAR_FATIGUE,
+    MOD_HAZARDS,
 };
 
 static u8 normalSettings[MOD_COUNT];

@@ -38,11 +38,16 @@ void cardDraw_mark(f32 x, f32 y, f32 size, int bases);
 const char* cardDraw_getRarityName(CARD_RARITY rarity);
 u32 cardDraw_getRarityColor(CARD_RARITY rarity);
 
+const char* cardDraw_getKindName(CARD_KIND kind);
+u32 cardDraw_getKindColor(CARD_KIND kind);
+#define CARD_BONUS_LENGTH 40
+void cardDraw_writeBonus(CARD_KIND kind, char* text); // "In-Form card, stats up by 15"
+
 // The positions that a character plays best, up to three
 #define CARD_POSITIONS_LENGTH 10
 void cardDraw_writePositions(int character, char* text);
 
-// The stats that a card gives its player in the match, with those of the foil.
+// The stats that a card gives its player in the match, with those of its kind.
 void cardDraw_getStats(const Card* card, StatTable* stats);
 
 #endif // !__MENUS_MODS_MENU_CARD_DRAW_H_

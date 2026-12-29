@@ -8,6 +8,7 @@
 #include "main/mods/doubles.h"
 #include "main/mods/mod_settings.h"
 #include "main/mods/new_parks.h"
+#include "main/mods/practice_lab.h"
 #include "main/mods/profiles.h"
 #include "main/mods/rematch.h"
 #include "main/mods/resume_game.h"
@@ -42,7 +43,8 @@ static const Part parts[] = {
 };
 
 static BOOL isOn(void) {
-    return g_d_GameSettings.exhibitionMatchInd && g_d_GameSettings.GameModeSelected == GAME_TYPE_EXHIBITION_GAME;
+    return g_d_GameSettings.exhibitionMatchInd && g_d_GameSettings.GameModeSelected == GAME_TYPE_EXHIBITION_GAME &&
+           !practiceLab_isOn();
 }
 
 // ---- Keeping ----

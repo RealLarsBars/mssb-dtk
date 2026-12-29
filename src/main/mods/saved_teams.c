@@ -93,14 +93,34 @@ BOOL savedTeams_isRosterWaiting(int team) {
     return isWaiting[team];
 }
 
+BOOL savedTeams_isCaptainAdded(const SavedTeam* saved) {
+    return saved->captain >= SAVED_TEAM_WITHOUT && !mods_isCaptainOptional();
+}
+
+BOOL savedTeams_hasRepeats(const SavedTeam* saved) {
+    int i;
+    int j;
+
+    for (i = 1; i < PLAYERS_PER_TEAM; i++) {
+        for (j = 0; j < i; j++) {
+            if (saved->players[i].character == saved->players[j].character) {
+                return TRUE;
+            }
+        }
+    }
+    return FALSE;
+}
+
 void savedTeams_fillRoster(int team) {
     const SavedTeam* saved = pickedTeams[team];
     int captain = Static_Stats_Tables.captainSelectedID[team];
+    BOOL isOwn = savedTeams_getPicked(team) != SAVED_TEAM_NONE; // the others can always go without their captain
+    int replaced = isOwn && savedTeams_isCaptainAdded(saved) ? PLAYERS_PER_TEAM - 1 : saved->captain;
     int slot = 1;
     int i;
 
     isWaiting[team] = FALSE;
-    if (saved->captain >= SAVED_TEAM_WITHOUT) {
+    if (replaced >= SAVED_TEAM_WITHOUT) {
         slot = 0;
         if (cursorPositions.roster.rosterCharID[team][0] == captain) {
             Static_Stats_Tables.charOnCharacterGridSelected[captain] = FALSE;
@@ -115,7 +135,7 @@ void savedTeams_fillRoster(int team) {
         int id = player->character;
 
         // The captain is in the first slot already.
-        if (i == saved->captain) {
+        if (i == replaced) {
             cursorPositions.roster.positionSwapMapping[team][0] = player->position;
             continue;
         }
@@ -227,5 +247,42 @@ void savedTeams_load(u8* padding) {
 
     if (block->magic == TEAMS_MAGIC && block->crc == getCrc(block)) {
         memcpy(savedTeams, block->teams, sizeof(savedTeams));
+    }
+}
+
+const SavedTeam* savedTeams_findIn(u8* padding) {
+    TeamsBlock* block = (TeamsBlock*)&padding[SAVE_TEAMS_OFFSET];
+
+    return block->magic == TEAMS_MAGIC && block->crc == getCrc(block) ? block->teams : NULL;
+}
+
+BOOL savedTeams_isIn(const SavedTeam* team) {
+    int i;
+
+    for (i = 0; i < SAVED_TEAM_COUNT; i++) {
+        if (memcmp(&savedTeams[i], team, sizeof(SavedTeam)) == 0) {
+            return TRUE;
+        }
+    }
+    return FALSE;
+}
+
+int savedTeams_getFree(void) {
+    int i;
+
+    for (i = 0; i < SAVED_TEAM_COUNT; i++) {
+        if (!savedTeams_isSaved(i)) {
+            return i;
+        }
+    }
+    return SAVED_TEAM_NONE;
+}
+
+void savedTeams_add(const SavedTeam* team) {
+    int free = savedTeams_getFree();
+
+    if (free != SAVED_TEAM_NONE) {
+        savedTeams[free] = *team;
+        hasNewTeam = TRUE;
     }
 }

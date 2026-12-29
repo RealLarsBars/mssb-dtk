@@ -64,6 +64,7 @@
 #include "main/mods/tournament.h"
 #include "game/mods/auto_test.h"
 #include "game/mods/doubles_turns.h"
+#include "game/mods/lab_game.h"
 #include "game/mods/match_mods.h"
 
 CutsceneState cutsceneStateStorage;
@@ -205,6 +206,7 @@ void simulate1FrameOfTheGame(void) {
     }
     UpdateRandomInts();
     doubles_takeTurns();
+    lab_takeControls();
     UpdateControllerInputs();
     if (g_d_GameSettings.GameModeSelected != GAME_TYPE_TOY_FIELD &&
         g_d_GameSettings.GameModeSelected != GAME_TYPE_MINIGAMES) {

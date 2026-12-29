@@ -22,7 +22,7 @@ typedef enum _TOURNAMENT_PLAYER {
 typedef struct TournamentTeam {
     u8 player; // TOURNAMENT_PLAYER
     u8 spare;
-    u16 foils; // with card packs. Bit i: the player at FIELDING_POSITION i is from a foil card
+    u32 kinds; // with card packs, as cardPacks_getTeam gives them
     SavedTeam team;
 } TournamentTeam;
 

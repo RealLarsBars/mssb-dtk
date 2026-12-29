@@ -13,6 +13,7 @@
 #include "game/replay/replay_inputs.h"
 #include "main/frontend/game_settings_types.h"
 #include "main/mods/mod_settings.h"
+#include "main/mods/practice_lab.h"
 #include "main/mods/stat_bars.h"
 #include "main/system/input_types.h"
 #include "main/team_management/character_tables.h"
@@ -166,7 +167,7 @@ void mods_startPitch(void) {
 }
 
 BOOL mods_isPitchClockUp(void) {
-    if (!MOD_ON(MOD_PITCH_CLOCK) || !mods_isMatch()) {
+    if (!MOD_ON(MOD_PITCH_CLOCK) || !mods_isMatch() || practiceLab_isOn()) {
         return FALSE;
     }
     if (framesOnPitchClock < PITCH_CLOCK_FRAMES) {

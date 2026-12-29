@@ -22,6 +22,7 @@
 #include "game/stadium/sta_c6.h"
 #include "game/practice/fielding_practice.h"
 #include "game/mods/auto_test.h"
+#include "game/mods/lab_game.h"
 
 // Row of batterAIReadPitchProb for a garlic star pitch, and for a pitch down the middle.
 #define READ_PITCH_ROW_GARLIC 5
@@ -233,6 +234,7 @@ void batterAIPlanNextPitch(void) {
                 g_AiLogic.batterAIBoxMoveState = BATTER_AI_BOX_MOVE_STAY;
             }
             batterAIGuessPitchType();
+            lab_planSwing();
         }
     }
     g_AiLogic.batterAIBoxPosXVelo = 0.0f;
@@ -695,6 +697,7 @@ void batterAIFrameToSwingAndStickInput(void) {
     } else {
         g_AiLogic.batterAIUpDownInput = RandomIndexFromWeights(batterAIUpDownWeights[g_Batter.characterClass], 3);
     }
+    lab_timeSwing();
 }
 
 // Where a pitch is headed, for the swing chance: the middle, the edges, or outside the plate.
@@ -716,6 +719,9 @@ BOOL batterAIRollSwingAtPitch(void) {
 #if AUTO_TEST
     return TRUE;
 #endif
+    if (lab_isHitSet()) {
+        return TRUE;
+    }
     if (g_Pitcher.starPitchType == CAPTAIN_STAR_TYPE_WARIO || g_Pitcher.starPitchType == CAPTAIN_STAR_TYPE_WALUIGI) {
         zoneKind = SWING_ZONE_KIND_MIDDLE;
     } else if (g_Pitcher.starPitchType == CAPTAIN_STAR_TYPE_PEACH || g_Pitcher.starPitchType == CAPTAIN_STAR_TYPE_DAISY) {

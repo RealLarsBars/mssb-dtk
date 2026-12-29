@@ -12,6 +12,7 @@
 #include "main/mods/saved_teams.h"
 #include "main/mods/series.h"
 #include "main/mods/stadium_names.h"
+#include "main/mods/ultimate_team.h"
 #include "main/system/controller.h"
 #include "main/system/controller_init.h"
 #include "main/system/input_types.h"
@@ -24,6 +25,7 @@
 #include "main/ui/spani_default.h"
 #include "math.h"
 #include "menus/mods_menu/card_binder_menu.h"
+#include "menus/mods_menu/card_club_menu.h"
 #include "menus/mods_menu/card_draft_menu.h"
 #include "menus/mods_menu/card_draw.h"
 #include "menus/mods_menu/card_pictures.h"
@@ -52,6 +54,8 @@ typedef enum _CARD_PACKS_STEP {
     CARD_PACKS_STEP_RESULT, // look at all five
     CARD_PACKS_STEP_BINDER, // of the player who is about to open their first pack
     CARD_PACKS_STEP_DRAFT,
+    CARD_PACKS_STEP_CLUB, // of Ultimate Team
+    CARD_PACKS_STEP_CLUB_CARDS,
     CARD_PACKS_STEP_TEAM,
     CARD_PACKS_STEP_MATCHUP,
     CARD_PACKS_STEP_LEAVE,
@@ -97,6 +101,7 @@ typedef enum _SPARKS { SPARKS_EMBERS, SPARKS_CONFETTI, SPARKS_BALLS, SPARKS_COUN
 #define POSTER_FRAMES 165
 #define POSTER_SKIP_FRAMES 30
 #define LAND_FRAMES 70
+#define SPECIAL_SHOW_FRAMES 150
 #define RESULT_CPU_FRAMES 200
 #define LEAVE_FRAMES 180 // to press B again
 
@@ -129,6 +134,8 @@ static int current; // the team that opens a pack or picks its nine
 static int stadium = STADIUM_RANDOM;
 static u8 cpuLevel = 1;
 static BOOL isDraft; // all cards are for both teams, who take turns picking them
+static BOOL isUltimate; // everybody plays with the cards that they have for good
+static BOOL isReward; // after such a game, only to open the packs that it earned
 static BOOL isReturning; // to the same cards, for the next game of a series
 static BOOL isNextGame;
 static u8 teamCount = TEAMS_PER_GAME; // who open packs here
@@ -138,6 +145,7 @@ static u8 lastHome; // home_AwaySetting of the game before
 
 // The pack that is being opened
 static Card* pack;
+static u16 packDust[PACK_SIZE]; // what the cards that a profile had already turned into
 static u32 packSeed; // its sparks and turns are its own
 static u8 wrapperKinds[WRAPPERS_SHOWN];
 static int cursor; // on the wrappers, then on the cards of the result
@@ -272,7 +280,9 @@ static void startPack(void) {
     int i;
     int j;
 
-    current = (firstTeam + packNumber) % teamCount;
+    if (!isUltimate) {
+        current = (firstTeam + packNumber) % teamCount;
+    }
     packSeed = menuRandomSeed;
     for (i = 0; i < WRAPPERS_SHOWN; i++) {
         do {
@@ -292,8 +302,15 @@ static void pickPack(void) {
     CardTeam* team = &cardTeams[current];
     int i;
 
+    if (isUltimate) {
+        team->count = 0; // the team comes back from its profile after this
+    }
     pack = &team->cards[team->count];
-    cardBox_openPack(pack);
+    if (isUltimate) {
+        ultimateTeam_openPack(team->profile, pack, packDust);
+    } else {
+        cardBox_openPack(pack);
+    }
     for (i = 0; i < PACK_SIZE; i++) {
         team->places[team->count + i] = CARD_PLACE(current, team->count + i);
         cardPictures_loadCard(team->places[team->count + i], pack[i].number);
@@ -322,6 +339,11 @@ static BOOL isHomeRun(int index) {
     return cardBox_getRarity(pack[index].number) >= CARD_HOME_RUN;
 }
 
+// What gets the long reveal
+static BOOL isBig(int index) {
+    return isHomeRun(index) || pack[index].kind >= CARD_IN_FORM;
+}
+
 static BOOL isPerfect(void) {
     int i;
 
@@ -334,12 +356,13 @@ static BOOL isPerfect(void) {
 }
 
 static int getRevealFrames(void) {
-    return cardBox_getRarity(pack[topIndex].number) == CARD_GRAND_SLAM ? SLAM_REVEAL_FRAMES : REVEAL_FRAMES;
+    return cardBox_getRarity(pack[topIndex].number) == CARD_GRAND_SLAM || pack[topIndex].kind >= CARD_IN_FORM ? SLAM_REVEAL_FRAMES
+                                                                                                              : REVEAL_FRAMES;
 }
 
 // The binder needs the places of the player's cards, which are free before the first pack.
 static BOOL hasBinder(void) {
-    return cardTeams[current].profile != PROFILE_NONE && cardTeams[current].count == 0;
+    return !isUltimate && cardTeams[current].profile != PROFILE_NONE && cardTeams[current].count == 0;
 }
 
 static BOOL isWrapperReady(void) {
@@ -353,6 +376,48 @@ static BOOL isWrapperReady(void) {
     return cardPictures_isReady();
 }
 
+// ---- Ultimate Team ----
+
+static void openClub(void) {
+    cardClubMenu_open(current);
+    setStep(CARD_PACKS_STEP_CLUB);
+}
+
+// Everybody without a profile gets the cards of three packs for this game.
+static void lendCards(int number) {
+    CardTeam* team = &cardTeams[number];
+    int i;
+
+    cardBox_fill();
+    for (team->count = 0; team->count < TEAM_CARDS; team->count += PACK_SIZE) {
+        cardBox_openPack(&team->cards[team->count]);
+    }
+    for (i = 0; i < TEAM_CARDS; i++) {
+        team->places[i] = CARD_PLACE(number, i);
+        cardPictures_loadCard(team->places[i], team->cards[i].number);
+    }
+}
+
+// The packs that a game earned, one team after the other
+static void startReward(int team) {
+    for (; team < TEAMS_PER_GAME; team++) {
+        if (cardTeams[team].profile != PROFILE_NONE && ultimateTeam_getPacks(cardTeams[team].profile) > 0) {
+            current = team;
+            startPack();
+            return;
+        }
+    }
+    leave(FALSE);
+}
+
+static void closePack(void) {
+    if (isReward) {
+        startReward(current + 1);
+    } else {
+        openClub();
+    }
+}
+
 static void updatePick(u16 pressed, u16 repeated) {
     if (!isWrapperReady()) {
         timer = 0;
@@ -362,7 +427,12 @@ static void updatePick(u16 pressed, u16 repeated) {
         playModsMenuSound(MENU_SFX_OPEN);
     }
     if (pressed & INPUT_BUTTON_B) {
-        pressBack();
+        if (isUltimate) {
+            playModsMenuSound(MENU_SFX_CANCEL);
+            closePack(); // it stays for later
+        } else {
+            pressBack();
+        }
         return;
     }
     if (timer < PICK_IN_FRAMES) {
@@ -432,7 +502,9 @@ static void startCharge(void) {
             charge = (CHARGE)randRangeInclusive(0, CHARGE_COUNT - 1);
         } while (charge == last);
     }
-    cardPictures_loadPoster(pack[topIndex].number);
+    if (isHomeRun(topIndex)) {
+        cardPictures_loadPoster(pack[topIndex].number);
+    }
     setTop(TOP_CARD_CHARGE);
     playModsMenuSound(MENU_SFX_MESSAGE_WAIT);
 }
@@ -476,7 +548,7 @@ static void updateCharge(void) {
         }
         break;
     }
-    if (topTimer >= chargeFrames[charge] && cardPictures_getPoster() != NULL) {
+    if (topTimer >= chargeFrames[charge] && (!isHomeRun(topIndex) || cardPictures_getPoster() != NULL)) {
         setTop(TOP_CARD_REVEAL);
         rumble(24);
         playModsMenuSound(MENU_SFX_MINIGAME_START);
@@ -503,7 +575,7 @@ static void updateCards(u16 pressed) {
     switch (top) {
     case TOP_CARD_WAIT:
         if (isNext || ((isFast || !cardTeams[current].isHuman) && topTimer >= (isFast ? 6 : TURN_WAIT_FRAMES))) {
-            if (isHomeRun(topIndex)) {
+            if (isBig(topIndex)) {
                 startCharge();
             } else {
                 setTop(TOP_CARD_TURN);
@@ -514,7 +586,7 @@ static void updateCards(u16 pressed) {
     case TOP_CARD_TURN:
         if (topTimer >= TURN_FRAMES) {
             setTop(TOP_CARD_SHOW);
-            if (cardBox_getRarity(pack[topIndex].number) == CARD_TRIPLE || pack[topIndex].isFoil) {
+            if (cardBox_getRarity(pack[topIndex].number) == CARD_TRIPLE || pack[topIndex].kind != CARD_NORMAL) {
                 rumble(6);
                 playModsMenuSound(MENU_SFX_SCORE_UPDATE);
             }
@@ -529,7 +601,7 @@ static void updateCards(u16 pressed) {
         }
         if (topTimer >= getRevealFrames()) {
             rumble(30);
-            setTop(TOP_CARD_POSTER);
+            setTop(isHomeRun(topIndex) ? TOP_CARD_POSTER : TOP_CARD_SHOW);
         }
         break;
     case TOP_CARD_POSTER:
@@ -541,7 +613,7 @@ static void updateCards(u16 pressed) {
         }
         break;
     case TOP_CARD_SHOW:
-        showFrames = isHomeRun(topIndex) ? LAND_FRAMES : isFast ? FAST_SHOW_FRAMES : SHOW_FRAMES;
+        showFrames = pack[topIndex].kind >= CARD_IN_FORM ? SPECIAL_SHOW_FRAMES : isHomeRun(topIndex) ? LAND_FRAMES : isFast ? FAST_SHOW_FRAMES : SHOW_FRAMES;
         if (topTimer >= showFrames || (isNext && topTimer >= 6)) {
             setTop(TOP_CARD_MOVE);
         }
@@ -552,7 +624,7 @@ static void updateCards(u16 pressed) {
             setTop(TOP_CARD_WAIT);
             if (topIndex == PACK_SIZE) {
                 cardTeams[current].count += PACK_SIZE;
-                if (cardTeams[current].profile != PROFILE_NONE && !isDraft) {
+                if (cardTeams[current].profile != PROFILE_NONE && !isDraft && !isUltimate) {
                     addToBinder();
                 }
                 cursor = PACK_SIZE - 1;
@@ -571,6 +643,8 @@ static void startTeam(int team) {
         leave(FALSE);
     } else if (team == TEAMS_PER_GAME) {
         setStep(CARD_PACKS_STEP_MATCHUP);
+    } else if (isUltimate && cardTeams[team].profile != PROFILE_NONE) {
+        openClub();
     } else if (cardTeams[team].isHuman) {
         cardTeamMenu_open(team);
         setStep(CARD_PACKS_STEP_TEAM);
@@ -581,7 +655,14 @@ static void startTeam(int team) {
 }
 
 static void updateResult(u16 pressed, u16 repeated) {
-    if (pressed & INPUT_BUTTON_B) {
+    if (isUltimate && (pressed & (INPUT_BUTTON_A | INPUT_BUTTON_B | INPUT_BUTTON_START))) {
+        playModsMenuSound(MENU_SFX_CONFIRM);
+        if (!(pressed & INPUT_BUTTON_B) && ultimateTeam_getPacks(cardTeams[current].profile) > 0) {
+            startPack();
+        } else {
+            closePack();
+        }
+    } else if (pressed & INPUT_BUTTON_B) {
         pressBack();
     } else if ((pressed & (INPUT_BUTTON_A | INPUT_BUTTON_START)) || (!cardTeams[current].isHuman && timer >= RESULT_CPU_FRAMES)) {
         playModsMenuSound(MENU_SFX_CONFIRM);
@@ -601,9 +682,20 @@ static void updateResult(u16 pressed, u16 repeated) {
 }
 
 static void updateTeam(u16 pressed, u16 repeated) {
+    BOOL isClub = isUltimate && cardTeams[current].profile != PROFILE_NONE;
+
     if ((pressed & INPUT_BUTTON_B) && !cardTeamMenu_takesBack()) {
-        pressBack();
+        if (isClub) {
+            ultimateTeam_keepTeam(cardTeams[current].profile, &cardTeams[current]);
+            openClub();
+            playModsMenuSound(MENU_SFX_CANCEL);
+        } else {
+            pressBack();
+        }
     } else if (cardTeamMenu_update(pressed, repeated)) {
+        if (isClub) {
+            ultimateTeam_keepTeam(cardTeams[current].profile, &cardTeams[current]);
+        }
         playModsMenuSound(MENU_SFX_CONFIRM);
         startTeam(current + 1);
     }
@@ -614,6 +706,32 @@ static void updateDraft(u16 pressed, u16 repeated) {
         pressBack();
     } else if (cardDraftMenu_update(pressed, repeated)) {
         startTeam(0);
+    }
+}
+
+static void updateClub(u16 pressed, u16 repeated) {
+    switch (cardClubMenu_update(pressed, repeated)) {
+    case CLUB_ACTION_BACK:
+        if (current == 0) {
+            leave(FALSE);
+        } else {
+            startTeam(0);
+            playModsMenuSound(MENU_SFX_CANCEL);
+        }
+        break;
+    case CLUB_ACTION_PLAY:
+        cardTeamMenu_open(current);
+        setStep(CARD_PACKS_STEP_TEAM);
+        playModsMenuSound(MENU_SFX_CONFIRM);
+        break;
+    case CLUB_ACTION_OPEN_PACK:
+        startPack();
+        playModsMenuSound(MENU_SFX_CONFIRM);
+        break;
+    case CLUB_ACTION_CARDS:
+        cardBinderMenu_openClub(current);
+        setStep(CARD_PACKS_STEP_CLUB_CARDS);
+        break;
     }
 }
 
@@ -679,6 +797,14 @@ static void update(void) {
     case CARD_PACKS_STEP_DRAFT:
         updateDraft(pressed, repeated);
         break;
+    case CARD_PACKS_STEP_CLUB:
+        updateClub(pressed, repeated);
+        break;
+    case CARD_PACKS_STEP_CLUB_CARDS:
+        if (cardBinderMenu_update(pressed, repeated)) {
+            openClub();
+        }
+        break;
     case CARD_PACKS_STEP_TEAM:
         updateTeam(pressed, repeated);
         break;
@@ -715,13 +841,15 @@ static int findCaptain(const CardTeam* team, int taken) {
     return SAVED_TEAM_WITHOUT + captain;
 }
 
-static void makeTeam(const CardTeam* team, int takenCaptain, SavedTeam* made, u16* foils) {
+#define KIND_BITS 3
+
+static void makeTeam(const CardTeam* team, int takenCaptain, SavedTeam* made, u32* kinds) {
     int place;
 
     memset(made, 0, sizeof(*made));
     strcpy(made->name, team->name);
     made->captain = findCaptain(team, takenCaptain);
-    *foils = 0;
+    *kinds = 0;
     for (place = 0; place < PLAYERS_PER_TEAM; place++) {
         const Card* card = &team->cards[team->order[place]];
         SavedPlayer* player = &made->players[place];
@@ -731,15 +859,15 @@ static void makeTeam(const CardTeam* team, int takenCaptain, SavedTeam* made, u1
         player->character = stats.CharID;
         player->position = cardTeamMenu_getPosition(team, team->order[place]);
         player->hands = stats.BattingStance + stats.FieldingArm * 2;
-        *foils |= (card->isFoil != 0) << player->position;
+        *kinds |= (u32)card->kind << KIND_BITS * player->position;
     }
 }
 
-void cardPacks_getTeam(int player, SavedTeam* team, u16* foils) {
-    makeTeam(&cardTeams[player], CHAR_ID_NONE, team, foils);
+void cardPacks_getTeam(int player, SavedTeam* team, u32* kinds) {
+    makeTeam(&cardTeams[player], CHAR_ID_NONE, team, kinds);
 }
 
-void cardPacks_makeCpuTeam(int number, SavedTeam* team, u16* foils) {
+void cardPacks_makeCpuTeam(int number, SavedTeam* team, u32* kinds) {
     CardTeam cards;
 
     memset(&cards, 0, sizeof(cards));
@@ -752,32 +880,36 @@ void cardPacks_makeCpuTeam(int number, SavedTeam* team, u16* foils) {
         cardBox_openPack(&cards.cards[cards.count]);
     }
     cardTeamMenu_pickBest(&cards);
-    makeTeam(&cards, CHAR_ID_NONE, team, foils);
+    makeTeam(&cards, CHAR_ID_NONE, team, kinds);
 }
 
-void cardPacks_addFoils(int matchTeam, u16 foils) {
+void cardPacks_addBonuses(int matchTeam, u32 kinds) {
     int i;
 
     for (i = 0; i < PLAYERS_PER_TEAM; i++) {
-        if (foils >> lineUpInfoStruct[matchTeam][i].fieldingPosition & 1) {
-            cardBox_addFoil(&inMemRoster[matchTeam][i].stats);
-        }
+        CARD_KIND kind = (CARD_KIND)(kinds >> KIND_BITS * lineUpInfoStruct[matchTeam][i].fieldingPosition & ((1 << KIND_BITS) - 1));
+
+        cardBox_addBonus(&inMemRoster[matchTeam][i].stats, kind);
     }
 }
 
 static void prepareMatch(void) {
     static const u8 aiLevels[] = { 3, 2, 1 }; // InningSettings.aiDifficulty
     SavedTeam teams[TEAMS_PER_GAME];
-    u16 foils[TEAMS_PER_GAME];
+    u32 kinds[TEAMS_PER_GAME];
     BOOL isTwoPlayers = cardTeams[1].isHuman;
     int team;
 
-    cardBox_startGame();
-    makeTeam(&cardTeams[0], CHAR_ID_NONE, &teams[0], &foils[0]);
-    makeTeam(&cardTeams[1], SAVED_TEAM_CAPTAIN(&teams[0]), &teams[1], &foils[1]);
+    if (isUltimate) {
+        cardBox_startUltimateGame();
+    } else {
+        cardBox_startGame();
+    }
+    makeTeam(&cardTeams[0], CHAR_ID_NONE, &teams[0], &kinds[0]);
+    makeTeam(&cardTeams[1], SAVED_TEAM_CAPTAIN(&teams[0]), &teams[1], &kinds[1]);
     matchTeams_use(&teams[0], &teams[1]);
     for (team = 0; team < TEAMS_PER_GAME; team++) {
-        cardPacks_addFoils(team, foils[team]);
+        cardPacks_addBonuses(team, kinds[team]);
     }
     setCaptainLocInRoster();
     g_d_GameSettings.p2_CPU_match_code = isTwoPlayers ? P2_CPU_CODE_2_PLAYER_GAME : P2_CPU_CODE_1_PLAYER_GAME;
@@ -809,11 +941,17 @@ static void prepareMatch(void) {
 // ---- Drawing the packs ----
 
 static void drawTitle(const char* title) {
-    char text[16];
+    char text[32];
 
     menuFrame_drawHeader(title, ICON_TEAMS);
     menuDraw_text(cardTeams[current].name, 30.0f, 43.0f, 11.0f, &menuSelectedText, MENU_TEXT_LEFT, 180.0f);
-    menuFrame_append(menuFrame_writeNumber(menuFrame_append(text, "Pack "), packNumber / teamCount + 1), " of 3");
+    if (!isUltimate) {
+        menuFrame_append(menuFrame_writeNumber(menuFrame_append(text, "Pack "), packNumber / teamCount + 1), " of 3");
+    } else if (step == CARD_PACKS_STEP_RESULT) {
+        menuFrame_append(menuFrame_writeNumber(text, ultimateTeam_getDust(cardTeams[current].profile)), " dust");
+    } else {
+        menuFrame_append(menuFrame_writeNumber(text, ultimateTeam_getPacks(cardTeams[current].profile)), " waiting");
+    }
     menuDraw_text(text, 610.0f, 43.0f, 11.0f, &menuValueText, MENU_TEXT_RIGHT, 0.0f);
 }
 
@@ -1101,6 +1239,11 @@ static const char* writeCopies(int number, char* text) {
     return text;
 }
 
+static const char* writeBonus(const Card* card, char* text) {
+    cardDraw_writeBonus((CARD_KIND)card->kind, text);
+    return text;
+}
+
 static void drawPoster(void) {
     const Card* card = &pack[topIndex];
     const SpriteTexObj* poster = cardPictures_getPoster();
@@ -1109,7 +1252,7 @@ static void drawPoster(void) {
     f32 panX = 26.0f * (scatter(5) - 0.5f) * way;
     f32 panY = 20.0f * (scatter(6) - 0.5f) * way;
     f32 word = (topTimer - 14) / 9.0f;
-    char text[32];
+    char text[CARD_BONUS_LENGTH];
     Vec points[4];
     u32 colors[4];
     int i;
@@ -1150,8 +1293,8 @@ static void drawPoster(void) {
     if (word > 2.0f) {
         screenDraw_setAlpha((int)(255.0f * clamp(0.5f * (word - 2.0f))));
         menuDraw_text(characterNames[cardBox_getCharacter(card->number)], 320.0f, 385.0f, 16.0f, &menuValueText, MENU_TEXT_CENTER, 0.0f);
-        menuDraw_text(card->isFoil ? "Foil card, stats up by 10" : writeCopies(card->number, text), 320.0f, 411.0f, 10.0f, &menuSelectedText,
-                      MENU_TEXT_CENTER, 0.0f);
+        menuDraw_text(card->kind != CARD_NORMAL ? writeBonus(card, text) : writeCopies(card->number, text), 320.0f, 411.0f, 10.0f,
+                      &menuSelectedText, MENU_TEXT_CENTER, 0.0f);
         screenDraw_setAlpha(255);
     }
 }
@@ -1183,8 +1326,10 @@ static void drawDeck(int first, f32 y) {
 static void drawTopCard(void) {
     const Card* card = &pack[topIndex];
     CARD_RARITY rarity = cardBox_getRarity(card->number);
-    BOOL isHero = rarity >= CARD_HOME_RUN;
-    u32 color = cardDraw_getRarityColor(rarity) & 0xFFFFFF00;
+    BOOL isSpecial = card->kind >= CARD_IN_FORM;
+    BOOL isHero = isBig(topIndex);
+    u32 color = (isSpecial ? cardDraw_getKindColor((CARD_KIND)card->kind) : cardDraw_getRarityColor(rarity)) & 0xFFFFFF00;
+    BOOL isKnown = top != TOP_CARD_WAIT && top != TOP_CARD_CHARGE;
     f32 out = top == TOP_CARD_MOVE ? ease((f32)topTimer / MOVE_FRAMES) : 0.0f;
     f32 dim = 0.0f;
     f32 light = 0.0f;
@@ -1217,7 +1362,7 @@ static void drawTopCard(void) {
         break;
     case TOP_CARD_SHOW:
         details = 255.0f * clamp(topTimer / 8.0f);
-        light = isHero ? 0.8f : rarity == CARD_TRIPLE || card->isFoil ? 0.6f * (1.0f - clamp(topTimer / 40.0f)) : 0.0f;
+        light = isHero ? 0.8f : rarity == CARD_TRIPLE || card->kind != CARD_NORMAL ? 0.6f * (1.0f - clamp(topTimer / 40.0f)) : 0.0f;
         break;
     case TOP_CARD_MOVE:
         details = 255.0f * clamp(1.0f - topTimer / 5.0f);
@@ -1233,16 +1378,23 @@ static void drawTopCard(void) {
     // Before a home run turns around, its light doesn't tell whether it is Bowser.
     if (light > 0.0f) {
         if (isHero) {
-            cardDraw_rays(pose.x, pose.y, 520.0f, (scatter(2) < 0.5f ? -0.006f : 0.006f) * frame, COLOR_ALPHA(0xFFCF6000, (int)(130.0f * clamp(light))));
+            cardDraw_rays(pose.x, pose.y, 520.0f, (scatter(2) < 0.5f ? -0.006f : 0.006f) * frame, COLOR_ALPHA(isSpecial && isKnown ? color : 0xFFCF6000, (int)(130.0f * clamp(light))));
         }
-        cardDraw_glow(pose.x, pose.y, 150.0f + 130.0f * light, COLOR_ALPHA(isHero ? 0xFFB03000 : color, (int)(200.0f * clamp(light))));
+        cardDraw_glow(pose.x, pose.y, 150.0f + 130.0f * light, COLOR_ALPHA(isHero && !(isSpecial && isKnown) ? 0xFFB03000 : color, (int)(200.0f * clamp(light))));
     }
     if (top == TOP_CARD_CHARGE && charge == CHARGE_BASES) {
         drawBasesLap();
     }
     cardDraw_card(card, getPackPlace(topIndex), &pose, frame, details);
-    if (top == TOP_CARD_SHOW && (rarity >= CARD_TRIPLE || card->isFoil)) {
+    if (top == TOP_CARD_SHOW && (rarity >= CARD_TRIPLE || card->kind != CARD_NORMAL)) {
         cardDraw_sheen(&pose, (topTimer - 6) / 26.0f, 190);
+    }
+    if (top == TOP_CARD_SHOW && isSpecial) {
+        char text[CARD_BONUS_LENGTH];
+
+        menuDraw_text(cardDraw_getKindName((CARD_KIND)card->kind), 320.0f, 358.0f, 36.0f * blend(2.6f, 1.0f, easeOut(topTimer / 10.0f)),
+                      &goldText, MENU_TEXT_CENTER, 0.0f);
+        menuDraw_text(writeBonus(card, text), 320.0f, 394.0f, 11.0f, &menuSelectedText, MENU_TEXT_CENTER, 0.0f);
     }
     if (top == TOP_CARD_CHARGE && charge == CHARGE_PITCH) {
         drawPitch();
@@ -1269,6 +1421,8 @@ static void drawCards(void) {
         drawFlash(1.0f - (f32)topTimer / FLASH_FRAMES);
     } else if (top == TOP_CARD_REVEAL) {
         drawFlash((topTimer - getRevealFrames() + 9) / 8.0f);
+    } else if (top == TOP_CARD_SHOW && isBig(topIndex) && !isHomeRun(topIndex)) {
+        drawFlash(1.0f - (f32)topTimer / FLASH_FRAMES);
     } else if (top == TOP_CARD_SHOW && isHomeRun(topIndex)) {
         screenDraw_rect(0.0f, 0.0f, 640.0f, 448.0f, COLOR_ALPHA(DARKNESS, (int)(255.0f * clamp(1.0f - topTimer / 8.0f))));
     }
@@ -1291,19 +1445,23 @@ static void drawResult(void) {
     cardDraw_glow(CARD_X, CARD_Y, 190.0f, COLOR_ALPHA(cardDraw_getRarityColor(rarity), 90));
     cardDraw_setPose(&pose, CARD_X, CARD_Y, CARD_HEIGHT);
     cardDraw_card(card, getPackPlace(cursor), &pose, frame, 255);
-    if (rarity >= CARD_TRIPLE || card->isFoil) {
+    if (rarity >= CARD_TRIPLE || card->kind != CARD_NORMAL) {
         cardDraw_sheen(&pose, (frame % 150) / 40.0f, 150);
     }
 
     menuDraw_text(cardDraw_getRarityName(rarity), 126.0f, 130.0f, 17.0f, rarity >= CARD_HOME_RUN ? &goldText : &menuValueText, MENU_TEXT_CENTER, 200.0f);
     menuDraw_text(writeCopies(card->number, text), 126.0f, 158.0f, 9.5f, &menuValueText, MENU_TEXT_CENTER, 200.0f);
-    if (card->isFoil) {
-        menuDraw_text("Foil, stats up by 10", 126.0f, 178.0f, 9.5f, &menuSelectedText, MENU_TEXT_CENTER, 200.0f);
+    if (card->kind != CARD_NORMAL) {
+        menuDraw_text(writeBonus(card, text), 126.0f, 178.0f, 9.5f, &menuSelectedText, MENU_TEXT_CENTER, 200.0f);
     }
     if (leaveTimer > 0) {
         menuDraw_text(getLeaveNote(), 320.0f, 291.0f, 10.0f, &menuSelectedText, MENU_TEXT_CENTER, 560.0f);
     }
-    if (packNumber + 1 == teamCount * PACKS_PER_TEAM) {
+    if (isUltimate && packDust[cursor] != 0) {
+        menuFrame_append(menuFrame_writeNumber(menuFrame_append(text, "You had this one. "), packDust[cursor]), " dust");
+    } else if (isUltimate) {
+        strcpy(text, "A new card for you");
+    } else if (packNumber + 1 == teamCount * PACKS_PER_TEAM) {
         strcpy(text, "All packs are open.");
     } else {
         strcpy(text, cardTeams[current ^ 1].name);
@@ -1341,7 +1499,7 @@ static void drawMatchup(void) {
         { FOOTER_ARROWS, "Stadium" }, { FOOTER_X, "CPU Level" }, { FOOTER_A, "Play Ball" }, { FOOTER_B, "Back" },
     };
 
-    menuFrame_drawHeader("Card Packs", ICON_TEAMS);
+    menuFrame_drawHeader(isUltimate ? "Ultimate Team" : "Card Packs", ICON_TEAMS);
     cardTeamMenu_drawTeam(0, 14.0f);
     cardTeamMenu_drawTeam(1, 626.0f - CARD_TEAM_WIDTH);
     menuDraw_pill(190.0f, 338.0f, 260.0f, 28.0f, 0x10588EFF);
@@ -1390,6 +1548,12 @@ static void drawTask(void) {
     case CARD_PACKS_STEP_BINDER:
         cardBinderMenu_draw(frame);
         break;
+    case CARD_PACKS_STEP_CLUB:
+        cardClubMenu_draw(frame);
+        break;
+    case CARD_PACKS_STEP_CLUB_CARDS:
+        cardBinderMenu_draw(frame);
+        break;
     case CARD_PACKS_STEP_DRAFT:
         cardDraftMenu_draw(frame, getLeaveNote());
         break;
@@ -1416,6 +1580,20 @@ static void openBackgroundTask(void) {
 
 // ---- The screen ----
 
+static void startUltimate(void) {
+    int team;
+
+    isDraft = FALSE;
+    teamCount = TEAMS_PER_GAME;
+    for (team = 0; team < TEAMS_PER_GAME; team++) {
+        initTeam(team);
+        if (cardTeams[team].profile == PROFILE_NONE) {
+            lendCards(team);
+        }
+    }
+    startTeam(0);
+}
+
 // The teams still have their cards from the game before.
 static void startNextGame(void) {
     int team;
@@ -1439,6 +1617,9 @@ void cardPacksScreen_return(void) {
 BOOL cardPacksScreen_isReturning(void) {
     BOOL result = isReturning;
 
+    if (ultimateTeam_takeReward() && !isReturning) {
+        isReward = result = TRUE;
+    }
     isReturning = FALSE;
     return result;
 }
@@ -1457,8 +1638,13 @@ void cardPacksScreen(void) {
         isClosing = isStartingGame = FALSE;
         menuRandomSeed += OSGetTick();
         cardPictures_open();
-        if (isNextGame) {
+        isUltimate = isReward || (isNextGame ? cardBox_isUltimate() : tournamentPlayers == 0 && sideSelect_isUltimateTeam());
+        if (isReward) {
+            startReward(0);
+        } else if (isNextGame) {
             startNextGame();
+        } else if (isUltimate) {
+            startUltimate();
         } else {
             cardBox_fill();
             for (team = 0; team < TEAMS_PER_GAME; team++) {
@@ -1485,7 +1671,7 @@ void cardPacksScreen(void) {
                 prepareMatch();
             }
             step = CARD_PACKS_STEP_ENTER;
-            isNextGame = FALSE;
+            isNextGame = isReward = FALSE;
             changeScreenVariables(tournamentPlayers != 0 ? MENU_SCREEN_TOURNAMENT : MENU_SCREEN_MAIN_MENU);
             tournamentPlayers = 0;
         }

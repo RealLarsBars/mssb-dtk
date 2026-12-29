@@ -258,7 +258,11 @@ static void drawListHelp(void) {
         }
     } else if (savedTeams_isSaved(menu.row)) {
         help = "Picks this captain and fills in the whole team.\nYou can still make changes before the game.";
-        if (!mods_areDuplicatesAllowed()) {
+        if (savedTeams_isCaptainAdded(&savedTeams[menu.row])) {
+            note = "Captains have to play in these rules. This one replaces the ninth batter.";
+        } else if (!mods_areDuplicatesAllowed() && savedTeams_hasRepeats(&savedTeams[menu.row])) {
+            note = "Duplicates are off, so a random character replaces each repeated one.";
+        } else if (!mods_areDuplicatesAllowed()) {
             note = "If the other team has one of them, a random character takes that spot.";
         }
     } else {

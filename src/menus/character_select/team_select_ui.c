@@ -3346,9 +3346,7 @@ void css_showCharacterStats(MenuScene *scene, s32 channel) {
     }
     careerCard_setCharacter(channel, character);
     if (character != CHAR_ID_NONE && setVariantsSelected(0, character, 2) && g_d_GameSettings.GameModeSelected != GAME_TYPE_CHALLENGE) {
-        CHANNEL_RECORD(scene, channel, 0xB2)->flags |= UI_FLAG_VISIBLE;
-        CHANNEL_RECORD(scene, channel, 0xB2)->frame = 0;
-        CHANNEL_RECORD(scene, channel, 0xB2)->playMode = UI_PLAY_FORWARD;
+        // The "Change Color" sign (0xB2) stays away: it lies on the stat names, and A opens the color popup by itself.
         variant = css_getVariantColor(character);
         CHANNEL_RECORD(scene, channel, 0xAE)->flags |= UI_FLAG_VISIBLE;
         CHANNEL_RECORD(scene, channel, 0xAE)->frame = UI_FRAME(variant);

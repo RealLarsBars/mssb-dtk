@@ -71,12 +71,15 @@
 #include "game/mods/career_game.h"
 #include "game/mods/doubles_turns.h"
 #include "game/mods/hot_streaks.h"
+#include "game/mods/lab_game.h"
+#include "game/mods/lab_menu.h"
 #include "game/mods/match_mods.h"
 #include "game/mods/match_resume.h"
 #include "game/mods/match_start.h"
 #include "game/mods/walk_off.h"
 #include "game/mods/wind.h"
 #include "main/mods/mod_settings.h"
+#include "main/mods/practice_lab.h"
 #include "main/mods/rematch.h"
 #include "main/mods/series.h"
 #include "main/mods/tournament.h"
@@ -435,7 +438,7 @@ void gameStartMovie_update(void) {
                 g_GameLogic.gameStatusStep = GAME_START_MOVIE_STEP_FADE_OUT;
             }
         }
-        if (camScript_isFinished() != 0 || MOD_ON(MOD_INTROS)) {
+        if (camScript_isFinished() != 0 || MOD_ON(MOD_INTROS) || practiceLab_isOn()) {
             g_GameLogic.gameStatusStep = GAME_START_MOVIE_STEP_FADE_OUT;
         }
         break;
@@ -518,6 +521,7 @@ void matchTransitionPrepareNextAB(void) {
         g_BallsStrikesOuts.balls = 0;
         g_BallsStrikesOuts.pitcherChargedWithWalk = -1;
         g_BallsStrikesOuts.unused_21 = 0;
+        lab_setCount();
         g_GameLogic.playersResetPending = 1;
         g_GameLogic.playersJustReset = 1;
         g_GameLogic.frameCountdownAtBeginningOfAtBatLockout = AT_BAT_LOCKOUT_FRAMES;
@@ -564,10 +568,12 @@ void matchTransitionPrepareNextAB(void) {
             break;
         }
         SetGameStatus(GAME_STATUS_VS_SCREEN);
-        cpuCheckPitcherRelief();
+        if (!practiceLab_isOn()) {
+            cpuCheckPitcherRelief();
+        }
         g_GameLogic.starChanceState = STAR_CHANCE_STATE_NONE;
         g_MatchHudState[MATCH_HUD_STAR_CHANCE] = HUD_OPEN_STATE_CLOSED;
-        if (inningSetting.starSkillsSetting != 0) {
+        if (inningSetting.starSkillsSetting != 0 && !practiceLab_isOn()) {
             if (!g_d_GameSettings.exhibitionMatchInd) {
                 if (scoutState.scoutMissionID != SCOUT_MISSION_NONE) {
                     break;
@@ -671,6 +677,13 @@ void atBatScreen(void) {
         if (g_Practice.pauseMenuLoading != 0) {
             return;
         }
+    } else if (practiceLab_isOn()) {
+        if (labMenu_update()) {
+            highLevelSimulationFlag[0] = 1;
+            atBat_Fielders();
+            running_main();
+            return;
+        }
     } else {
         match_checkForPause();
         if (pauseControl.isPaused != 0) {
@@ -686,7 +699,7 @@ void atBatScreen(void) {
     atBat_Fielders();
     running_main();
     processScoreChanges(0);
-    if (g_GameLogic.freeFieldingPracticeInd == 0) {
+    if (g_GameLogic.freeFieldingPracticeInd == 0 && !practiceLab_isOn()) {
         if (g_BallsStrikesOuts.outs >= OUTS_PER_HALF_INNING || (g_BallsStrikesOuts.storedOuts == OUTS_PER_HALF_INNING - 1 && g_Pitcher.strikeOutOrWalk == AT_BAT_END_STRIKEOUT)) {
             if (g_GameLogic.EventTriggers_EndOfGame == 0) {
                 endOfGameCheck(0);
@@ -1158,7 +1171,9 @@ int handleABEndEvent(void) {
 
 // .text:0x0005DA9C size:0x244 mapped:0x8069CB30
 void settingGameStatus(void) {
+    lab_clearScene();
     releaseRunnerActors();
+    lab_setScene();
     if (g_GameLogic.EventTriggers_EndOfGame != 0) {
         if (!g_d_GameSettings.exhibitionMatchInd) {
             if (g_GameLogic.team0IsHome ^ (g_Scores.winnerCd == g_d_GameSettings.humanTeamNumber)) {
@@ -1312,7 +1327,7 @@ void resetInningState(void) {
 
 // .text:0x0005D094 size:0x368 mapped:0x8069C128
 void endOfGameCheck(int afterRunScored) {
-    if (g_GameLogic.EventTriggers_EndOfGame != 0) {
+    if (g_GameLogic.EventTriggers_EndOfGame != 0 || practiceLab_isOn()) {
         return;
     }
     if (afterRunScored == 0) {

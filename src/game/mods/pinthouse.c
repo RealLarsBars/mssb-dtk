@@ -17,6 +17,7 @@
 #include "game/math/vec_math.h"
 #include "game/replay/replay_inputs.h"
 #include "game/mods/match_mods.h"
+#include "game/mods/hazards_off.h"
 #include "game/mods/park_show.h"
 #include "game/sound/m_sound.h"
 #include "game/stadium/sta_c0.h"
@@ -38,15 +39,24 @@
 #define COASTER_TURN 0.6f // degrees a frame. At the edge that is about as fast as a slow fielder
 #define COASTER_PUSH (COASTER_TURN * 0.0174532925f)
 #define COASTER_BALL_HEIGHT 0.4f // a ball lower than this touches the coaster
-#define COASTER_GRIP 0.06f       // how much of the coaster's speed a rolling ball takes over in a frame
-#define COASTER_BOUNCE_GRIP 0.6f // and a bouncing one, each time it comes down
+// They whip the ball around: it bends along with the turn and gets faster, and never slower.
+#define COASTER_BEND 0.09f      // of the ball's way toward that of the turn, in a frame at the edge
+#define COASTER_INWARD 0.5f     // how much that leans toward the middle, so that the ball stays on for longer
+#define COASTER_GAIN 1.01f      // the speed of a rolling ball, in a frame
+#define COASTER_KICK 0.001f     // and what even the slowest one gets
+#define COASTER_BOUNCE_BEND 6.0f // a bouncing ball gets this many frames at once each time it comes down
+#define COASTER_BOUNCE_GAIN 1.35f
+#define COASTER_BALL_FASTEST 0.8f // a ball that is faster than this keeps its speed
 
 #define MONSTER_END_X -29.0f
 
-// The rowdy Piantas sit in rows that rise behind this line, from right field to center field.
-#define ROWDY_CORNERS 3
-#define ROWDY_FIRST_ROW 3.6f
+// The rowdy Piantas sit in rows that rise right behind the wall, from the right field pole to center field.
+#define ROWDY_CORNERS 5
+#define ROWDY_FIRST_ROW 2.4f
 #define ROWDY_RISE (8.0f / 13.2f)
+#define ROWDY_FRONT_DEPTH 0.7f    // a ball closer to the wall than this is still for the fielders
+#define ROWDY_WALL_TOP 3.1f       // a lower ball hits the wall
+#define ROWDY_POLE_GAP 1.0f       // no throw goes through the foul pole
 #define ROWDY_REACH 3.2f          // from a row's floor to their hands
 #define ROWDY_SHALLOW_DEPTH 9.0f // only the front rows throw the ball back
 // In a test build the rowdy Piantas throw every shallow home run back, and a hit with Z held goes to them.
@@ -57,10 +67,11 @@
 #define ROWDY_CHANCE 20 // percent
 #endif
 #define ROWDY_LOOK_AHEAD 180
+#define ROWDY_SET_OFF 45 // frames before the ball comes down
 
 #define ROWDY_WIND_UP 24 // before they get ready to throw, at least
 #define ROWDY_PITCH 29   // from then until the ball leaves the hand
-#define ROWDY_GRAB 6     // the ball goes from where it was caught to the hand
+#define ROWDY_GRAB 10    // the ball goes from where it was caught to the hand
 #define ROWDY_FOLLOW 43  // after the throw, before the way back
 #define ROWDY_LEAP 26    // the way back
 #define ROWDY_LANDING 14 // after the catch, until they stand in their row
@@ -133,9 +144,11 @@ static int careerHits;
 static s16 shownStats[BATTER_STAT_COUNT];
 
 static const VecXZ rowdyFront[ROWDY_CORNERS] = {
-    { 54.5f, 90.5f }, // 2 m in, so that no throw goes through the seats around the foul pole
-    { 36.8f, 102.3f },
-    { 22.8f, 114.0f },
+    { 56.29f, 55.26f }, // rowdy_path() in pinthouse.py
+    { 57.71f, 73.30f },
+    { 49.65f, 86.20f },
+    { 32.41f, 96.12f },
+    { 17.97f, 108.25f },
 };
 
 // Those who throw stand among the crowd, two or three of each color: the game's own Piantas, with a right arm that moves.
@@ -143,7 +156,7 @@ static const VecXZ rowdyFront[ROWDY_CORNERS] = {
 // The giant behind center field is one of them too, only larger.
 // tools/mods/stadiums/pinthouse.py builds them, and has the same sizes.
 #define ROWDY_COLORS 3
-#define ROWDY_MOST 10
+#define ROWDY_MOST 12
 #define ROWDY_SHOULDER_SIDE 0.63f
 #define ROWDY_SHOULDER_HEIGHT 2.37f
 #define ROWDY_ARM 1.05f
@@ -218,8 +231,10 @@ static s16 catcherLeap;  // frames that the ball needs to get to them
 static s16 catcherPitch; // frames since they got ready to throw
 static Vec catcherPlace; // where they catch it
 static f32 catcherFloor; // of the row below that
+static Vec catcherNow;   // where they are
 static Vec throwHand;    // of the thrower, from its place and before it is turned
 static Vec catchPoint;
+static s16 catchFrames; // until the ball is there
 static Vec catcherHand;
 
 static u8 rowdyState;
@@ -262,6 +277,9 @@ static const Vec vendorEnds[VENDORS_MOST] = {
 static void turnCoasters(void) {
     int i;
 
+    if (mods_areHazardsOff()) {
+        return;
+    }
     coasterAngle += COASTER_TURN;
     if (coasterAngle >= 360.0f) {
         coasterAngle -= 360.0f;
@@ -413,6 +431,8 @@ static void poseCatcher(void) {
     place.z = pianta->home.z + (catcherPlace.z - pianta->home.z) * way;
     place.y = pianta->home.y + (catcherPlace.y - pianta->home.y) * way + 6.0f * way * (1.0f - way);
 
+    catcherNow = place;
+
     hidePianta(pianta);
     moveThrower(time);
     x = place.x - base->x;
@@ -430,12 +450,25 @@ static void poseCatcher(void) {
     catcherHand.z = place.z - throwHand.x * x + throwHand.z * z;
 }
 
+// The one who has set off goes home again: a fielder has the ball after all, or it stayed in the park.
+static void callBackCatcher(void) {
+    rowdyState = ROWDY_STATE_LET_GO;
+    catcherPlace = catcherNow;
+    catcherPitch = 0;
+    catcherTime = -ROWDY_FOLLOW; // there was no throw
+}
+
 // They bounce with the crowd, and wave their arms while the ball is in play.
 static void moveRowdies(void) {
     BOOL isLive = g_GameLogic.gameStatus == GAME_STATUS_LIVE_BALL || g_GameLogic.gameStatus == GAME_STATUS_HOMERUN_END ||
                   g_GameLogic.gameStatus == GAME_STATUS_HOMERUN_LAP;
     int i;
 
+    if (rowdyState == ROWDY_STATE_REACH &&
+        (g_Ball.AtBat_ContactResult != BALL_RESULT_TYPE_IN_AIR || g_Ball.ballState != BALL_STATE_HIT ||
+         g_Ball.numFieldersWhoHandledBallDuringPlay != 0 || g_Ball.deadBallReason != DEAD_BALL_REASON_NONE)) {
+        callBackCatcher();
+    }
     if (catcher >= 0) {
         poseCatcher();
     }
@@ -796,7 +829,7 @@ void pinthouse_load(void) {
 void pinthouse_moveFielders(void) {
     int i, k;
 
-    if (g_GameLogic.gameStatus != GAME_STATUS_LIVE_BALL || !newParks_isIn(STADIUM_PIANTA_PINTHOUSE)) {
+    if (g_GameLogic.gameStatus != GAME_STATUS_LIVE_BALL || !newParks_isIn(STADIUM_PIANTA_PINTHOUSE) || mods_areHazardsOff()) {
         return;
     }
     for (i = 0; i < PLAYERS_PER_TEAM; i++) {
@@ -816,24 +849,52 @@ void pinthouse_moveFielders(void) {
     }
 }
 
-// The coasters take a ball that rolls or bounces on them along.
+// The coasters whip a ball that rolls or bounces on them around with their turn. Throws are left alone.
 static void turnBall(void) {
+    f32* velocityX = &g_Ball.physicsSubstruct.velocity.x;
+    f32* velocityZ = &g_Ball.physicsSubstruct.velocity.z;
     int k;
 
     if (g_Ball.ballPosition.y > COASTER_BALL_HEIGHT || g_Ball.deadBallReason != DEAD_BALL_REASON_NONE ||
-        !newParks_isIn(STADIUM_PIANTA_PINTHOUSE)) {
+        g_Ball.ballState == BALL_STATE_THROWN) {
         return;
     }
+    if (!g_Ball.ballIsRollingIndicator && g_Ball.framesSinceLastBounce != 0) {
+        return; // between two bounces
+    }
     for (k = 0; k < COASTER_COUNT; k++) {
-        f32 x = g_Ball.ballPosition.x - coasterPlaces[k].x;
-        f32 z = g_Ball.ballPosition.z - coasterPlaces[k].z;
+        // From the middle, in shares of the radius.
+        f32 x = (g_Ball.ballPosition.x - coasterPlaces[k].x) / COASTER_RADIUS;
+        f32 z = (g_Ball.ballPosition.z - coasterPlaces[k].z) / COASTER_RADIUS;
 
-        if (x * x + z * z < COASTER_RADIUS * COASTER_RADIUS) {
-            f32 push = coasterTurns[k] > 0.0f ? COASTER_PUSH : -COASTER_PUSH;
-            f32 grip = g_Ball.framesSinceLastBounce == 0 ? COASTER_BOUNCE_GRIP : COASTER_GRIP;
+        if (x * x + z * z < 1.0f) {
+            f32 speed = dolsqrtf2(*velocityX * *velocityX + *velocityZ * *velocityZ);
+            f32 side = coasterTurns[k] > 0.0f ? 1.0f : -1.0f;
+            f32 bend = COASTER_BEND;
+            f32 faster = speed * COASTER_GAIN + COASTER_KICK;
+            f32 wayX, wayZ, length;
 
-            g_Ball.physicsSubstruct.velocity.x += grip * (push * z - g_Ball.physicsSubstruct.velocity.x);
-            g_Ball.physicsSubstruct.velocity.z += grip * (-push * x - g_Ball.physicsSubstruct.velocity.z);
+            if (!g_Ball.ballIsRollingIndicator) {
+                bend *= COASTER_BOUNCE_BEND;
+                faster = speed * COASTER_BOUNCE_GAIN + COASTER_KICK;
+            }
+            if (faster > COASTER_BALL_FASTEST) {
+                faster = COASTER_BALL_FASTEST;
+            }
+            if (faster < speed) {
+                faster = speed;
+            }
+            wayX = bend * (side * z - COASTER_INWARD * x);
+            wayZ = bend * (-side * x - COASTER_INWARD * z);
+            if (speed > 0.0f) {
+                wayX += *velocityX / speed;
+                wayZ += *velocityZ / speed;
+            }
+            length = dolsqrtf2(wayX * wayX + wayZ * wayZ);
+            if (length > 0.0f) {
+                *velocityX = faster * wayX / length;
+                *velocityZ = faster * wayZ / length;
+            }
         }
     }
 }
@@ -844,44 +905,66 @@ BOOL pinthouse_isMonster(const Vec* point) {
 
 // How far a point is behind the front row, or -1 if it is not over the seats.
 static f32 getRowdyDepth(f32 x, f32 z) {
+    f32 farthest = -1.0f;
+    f32 along = 0.0f;
+    f32 length = 0.0f;
+    int side = 0;
     int i;
 
+    // The wall bends around the field, so the side that a point is farthest behind is the one that it belongs to.
     for (i = 0; i < ROWDY_CORNERS - 1; i++) {
         f32 sideX = rowdyFront[i + 1].x - rowdyFront[i].x;
         f32 sideZ = rowdyFront[i + 1].z - rowdyFront[i].z;
-        f32 length = dolsqrtf2(sideX * sideX + sideZ * sideZ);
-        f32 along = ((x - rowdyFront[i].x) * sideX + (z - rowdyFront[i].z) * sideZ) / length;
-        f32 depth = ((x - rowdyFront[i].x) * sideZ - (z - rowdyFront[i].z) * sideX) / length;
+        f32 sideLength = dolsqrtf2(sideX * sideX + sideZ * sideZ);
+        f32 depth = ((x - rowdyFront[i].x) * sideZ - (z - rowdyFront[i].z) * sideX) / sideLength;
 
-        if (along >= 0.0f && along <= length && depth >= 0.0f) {
-            return depth;
+        if (depth > farthest) {
+            farthest = depth;
+            along = ((x - rowdyFront[i].x) * sideX + (z - rowdyFront[i].z) * sideZ) / sideLength;
+            length = sideLength;
+            side = i;
         }
     }
-    return -1.0f;
+    if (farthest < 0.0f || (side == 0 && along < 0.0f) || (side == ROWDY_CORNERS - 2 && along > length)) {
+        return -1.0f;
+    }
+    return farthest;
 }
 
 static BOOL isInRowdyHands(f32 x, f32 y, f32 z) {
-    f32 depth = getRowdyDepth(x, z);
+    f32 depth;
 
-    return depth >= 0.0f && depth <= ROWDY_SHALLOW_DEPTH && y <= ROWDY_FIRST_ROW + depth * ROWDY_RISE + ROWDY_REACH;
+    // First base and the pole are both on the foul line, so whoever is in fair ground can throw past the pole.
+    if (z - x < ROWDY_POLE_GAP) {
+        return FALSE;
+    }
+    depth = getRowdyDepth(x, z);
+    return depth >= ROWDY_FRONT_DEPTH && depth <= ROWDY_SHALLOW_DEPTH && y <= ROWDY_FIRST_ROW + depth * ROWDY_RISE + ROWDY_REACH;
 }
 
-// Whether the ball comes down in the front rows. Sets catchPoint and catcherLeap.
-static BOOL isShallowHomeRun(void) {
+// Whether the ball comes down in the front rows within so many frames. Sets catchPoint and catchFrames.
+static BOOL isShallowHomeRun(int frames) {
     Vec position = *(Vec*)&g_Ball.ballPosition;
     Vec velocity = *(Vec*)&g_Ball.physicsSubstruct.velocity;
+    const Vec* push = (const Vec*)&g_Ball.physicsSubstruct.acceleration; // wind and curved hits
     f32 air = parkShow_getAirFactor();
     int i;
 
-    for (i = 0; i < ROWDY_LOOK_AHEAD; i++) {
+    for (i = 0; i <= frames; i++) {
         if (isInRowdyHands(position.x, position.y, position.z)) {
+            if (position.y < ROWDY_WALL_TOP) {
+                return FALSE;
+            }
             catchPoint = position;
-            catcherLeap = i;
+            catchFrames = i;
             return TRUE;
         }
-        velocity.x *= air;
-        velocity.y = (velocity.y - g_Ball.physicsSubstruct.gravity) * air;
-        velocity.z *= air;
+        if (position.y < 0.0f) {
+            return FALSE;
+        }
+        velocity.x = velocity.x * air + push->x;
+        velocity.y = (velocity.y - g_Ball.physicsSubstruct.gravity) * air + push->y;
+        velocity.z = velocity.z * air + push->z;
         position.x += velocity.x;
         position.y += velocity.y;
         position.z += velocity.z;
@@ -893,34 +976,58 @@ static BOOL isShallowHomeRun(void) {
 #define ROWDY_TEST_FRAMES 230
 #define ROWDY_TEST_DEPTH 4.0f
 
-void pinthouse_aimTestHit(void) {
-    const VecXZ* from = &rowdyFront[0];
-    const VecXZ* to = &rowdyFront[1];
+// One after the other to each side of the wall, from the pole to center field.
+static void aimTestHit(void) {
+    static int testHits;
+    const VecXZ* from = &rowdyFront[testHits % (ROWDY_CORNERS - 1)];
+    const VecXZ* to = from + 1;
     f32 sideX = to->x - from->x;
     f32 sideZ = to->z - from->z;
     f32 length = dolsqrtf2(sideX * sideX + sideZ * sideZ);
 
-    if (newParks_isIn(STADIUM_PIANTA_PINTHOUSE)) {
+    if (parkShow_isTestHit()) {
+        testHits++;
         parkShow_aimTestHit((from->x + to->x) / 2.0f + ROWDY_TEST_DEPTH * sideZ / length,
                             ROWDY_FIRST_ROW + ROWDY_TEST_DEPTH * ROWDY_RISE + ROWDY_REACH / 2.0f,
                             (from->z + to->z) / 2.0f - ROWDY_TEST_DEPTH * sideX / length, ROWDY_TEST_FRAMES);
     }
 }
-#else
-void pinthouse_aimTestHit(void) {
-}
 #endif
+
+void pinthouse_onHit(void) {
+    if (!newParks_isIn(STADIUM_PIANTA_PINTHOUSE) || mods_areHazardsOff()) {
+        return;
+    }
+    rowdyState = ROWDY_STATE_WATCH;
+#if ROWDY_TEST
+    aimTestHit();
+#endif
+}
 
 static int getFirstBaseFielder(void) {
     return g_FieldingLogic.fielderAssignedLocationIndex[COVER_LOCATION_FIRST];
 }
 
-// The nearest of them sets off to be there with a hand up when the ball comes down.
-static void sendCatcher(void) {
+// Where the one who goes for the ball has to be, with a hand up, when it comes down.
+static void placeCatcher(void) {
     const VecXZ* base = &base_MoundCoordinates[COVER_LOCATION_FIRST];
     f32 x = catchPoint.x - base->x;
     f32 z = catchPoint.z - base->z;
     f32 distance = dolsqrtf2(x * x + z * z);
+
+    // The shoulder is beside the body.
+    catcherPlace.x = catchPoint.x - ROWDY_SHOULDER_SIDE * z / distance;
+    catcherPlace.z = catchPoint.z + ROWDY_SHOULDER_SIDE * x / distance;
+    catcherPlace.y = catchPoint.y - ROWDY_SHOULDER_HEIGHT - ROWDY_ARM;
+    catcherFloor = ROWDY_FIRST_ROW + getRowdyDepth(catchPoint.x, catchPoint.z) * ROWDY_RISE;
+    if (catcherPlace.y < catcherFloor) {
+        catcherPlace.y = catcherFloor;
+    }
+    catcherLeap = catcherTime + catchFrames;
+}
+
+// The nearest of them sets off.
+static void sendCatcher(void) {
     f32 best = 0.0f;
     int i;
 
@@ -935,15 +1042,24 @@ static void sendCatcher(void) {
             best = away;
         }
     }
+    if (catcher >= 0) {
+        catcherNow = rowdies[catcher].home;
+    }
     catcherTime = 0;
     catcherPitch = 0;
-    // The shoulder is beside the body.
-    catcherPlace.x = catchPoint.x - ROWDY_SHOULDER_SIDE * z / distance;
-    catcherPlace.z = catchPoint.z + ROWDY_SHOULDER_SIDE * x / distance;
-    catcherPlace.y = catchPoint.y - ROWDY_SHOULDER_HEIGHT - ROWDY_ARM;
-    catcherFloor = ROWDY_FIRST_ROW + getRowdyDepth(catchPoint.x, catchPoint.z) * ROWDY_RISE;
-    if (catcherPlace.y < catcherFloor) {
-        catcherPlace.y = catcherFloor;
+    placeCatcher();
+}
+
+// Once for each hit that comes down in the front rows: does one of them go for it?
+static void watchHomeRun(int frames) {
+    if (rowdyState != ROWDY_STATE_WATCH || g_Ball.numFieldersWhoHandledBallDuringPlay != 0 || getFirstBaseFielder() < 0 ||
+        !isShallowHomeRun(frames)) {
+        return;
+    }
+    rowdyState = ROWDY_STATE_LET_GO;
+    if (RandomInt_Game(100) < ROWDY_CHANCE) {
+        rowdyState = ROWDY_STATE_REACH;
+        sendCatcher();
     }
 }
 
@@ -965,24 +1081,17 @@ static void catchHomeRun(void) {
 }
 
 BOOL pinthouse_keepsHomeRun(BOOL hasLanded) {
-    if (!newParks_isIn(STADIUM_PIANTA_PINTHOUSE)) {
+    if (!newParks_isIn(STADIUM_PIANTA_PINTHOUSE) || mods_areHazardsOff()) {
         return FALSE;
     }
-    if (rowdyState == ROWDY_STATE_WATCH) {
-        rowdyState = ROWDY_STATE_LET_GO;
-        if (g_Ball.numFieldersWhoHandledBallDuringPlay == 0 && getFirstBaseFielder() >= 0 && isShallowHomeRun() &&
-            RandomInt_Game(100) < ROWDY_CHANCE) {
-            rowdyState = ROWDY_STATE_REACH;
-            sendCatcher();
-        }
-    }
+    watchHomeRun(ROWDY_LOOK_AHEAD);
     if (rowdyState != ROWDY_STATE_REACH) {
         return FALSE;
     }
     if (isInRowdyHands(g_Ball.ballPosition.x, g_Ball.ballPosition.y, g_Ball.ballPosition.z)) {
         catchHomeRun();
     } else if (hasLanded) {
-        rowdyState = ROWDY_STATE_LET_GO;
+        callBackCatcher();
         return FALSE;
     }
     return TRUE;
@@ -1060,8 +1169,18 @@ static void throwToFirstBase(int receiver) {
 void pinthouse_updateBall(void) {
     int receiver;
 
-    if (g_Ball.AtBat_ContactResult == BALL_RESULT_TYPE_IN_AIR && g_Ball.matchFramesAndBallAngle.ballOverWallFrames == 0) {
-        rowdyState = ROWDY_STATE_WATCH;
+    if (!newParks_isIn(STADIUM_PIANTA_PINTHOUSE) || mods_areHazardsOff()) {
+        return;
+    }
+    if (g_Ball.AtBat_ContactResult == BALL_RESULT_TYPE_IN_AIR && g_Ball.ballState == BALL_STATE_HIT) {
+        watchHomeRun(ROWDY_SET_OFF);
+        if (rowdyState == ROWDY_STATE_REACH) {
+            if (isInRowdyHands(g_Ball.ballPosition.x, g_Ball.ballPosition.y, g_Ball.ballPosition.z)) {
+                catchHomeRun();
+            } else if (isShallowHomeRun(ROWDY_SET_OFF)) {
+                placeCatcher(); // follows a ball that the wind moves
+            }
+        }
     }
     if (rowdyState != ROWDY_STATE_HOLD) {
         turnBall();
