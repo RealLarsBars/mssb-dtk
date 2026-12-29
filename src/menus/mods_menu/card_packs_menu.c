@@ -841,7 +841,7 @@ static int findCaptain(const CardTeam* team, int taken) {
     return SAVED_TEAM_WITHOUT + captain;
 }
 
-#define KIND_BITS 3 // for a number below CARD_BOOSTS
+#define KIND_BITS 3
 
 static void makeTeam(const CardTeam* team, int takenCaptain, SavedTeam* made, u32* kinds) {
     int place;
@@ -858,8 +858,8 @@ static void makeTeam(const CardTeam* team, int takenCaptain, SavedTeam* made, u3
         cardDraw_getStats(card, &stats);
         player->character = stats.CharID;
         player->position = cardTeamMenu_getPosition(team, team->order[place]);
-        player->hands = stats.BattingStance + stats.FieldingArm * 2;
-        *kinds |= (u32)cardBox_getBoost(card) << KIND_BITS * player->position;
+        player->hands = stats.BattingStance + stats.FieldingArm * 2 + SAVED_PLAYER_CARD * (card->number - cardBox_getFirst(stats.CharID));
+        *kinds |= (u32)card->kind << KIND_BITS * player->position;
     }
 }
 
@@ -883,13 +883,24 @@ void cardPacks_makeCpuTeam(int number, SavedTeam* team, u32* kinds) {
     makeTeam(&cards, CHAR_ID_NONE, team, kinds);
 }
 
-void cardPacks_addBonuses(int matchTeam, u32 kinds) {
+void cardPacks_addBonuses(int matchTeam, const SavedTeam* team, u32 kinds) {
     int i;
+    int k;
 
     for (i = 0; i < PLAYERS_PER_TEAM; i++) {
-        int boost = kinds >> KIND_BITS * lineUpInfoStruct[matchTeam][i].fieldingPosition & (CARD_BOOSTS - 1);
+        for (k = 0; k < PLAYERS_PER_TEAM; k++) {
+            const SavedPlayer* player = &team->players[k];
+            Card card;
 
-        cardBox_addBoost(&inMemRoster[matchTeam][i].stats, boost);
+            if (player->position != lineUpInfoStruct[matchTeam][i].fieldingPosition) {
+                continue;
+            }
+            card.number = cardBox_getFirst(player->character) + player->hands / SAVED_PLAYER_CARD;
+            card.kind = kinds >> KIND_BITS * player->position & ((1 << KIND_BITS) - 1);
+            if (card.kind < CARD_KIND_COUNT) {
+                cardBox_addBoost(&inMemRoster[matchTeam][i].stats, &card);
+            }
+        }
     }
 }
 
@@ -905,7 +916,7 @@ static void prepareMatch(void) {
     makeTeam(&cardTeams[1], SAVED_TEAM_CAPTAIN(&teams[0]), &teams[1], &kinds[1]);
     matchTeams_use(&teams[0], &teams[1]);
     for (team = 0; team < TEAMS_PER_GAME; team++) {
-        cardPacks_addBonuses(team, kinds[team]);
+        cardPacks_addBonuses(team, &teams[team], kinds[team]);
     }
     if (isUltimate) {
         ultimateTeam_startGame();

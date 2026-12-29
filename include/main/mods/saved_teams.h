@@ -10,10 +10,12 @@
 #define SAVED_TEAM_NONE (-1)
 #define SAVED_TEAM_NAME_LENGTH MODS_PRESET_NAME_LENGTH
 
+#define SAVED_PLAYER_CARD 4
+
 typedef struct SavedPlayer {
     u8 character; // CHAR_ID
     u8 position;  // FIELDING_POSITION
-    u8 hands;     // BattingStance + FieldingArm * 2
+    u8 hands;     // BattingStance + FieldingArm * 2 + SAVED_PLAYER_CARD * which of the character's cards it is, for card packs
     u8 isSuperstar;
 } SavedPlayer;
 

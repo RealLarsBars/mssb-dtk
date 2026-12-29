@@ -24,7 +24,7 @@ typedef enum _CARD_RARITY {
 // What a card adds to its player's stats. The better kinds are very rare.
 typedef enum _CARD_KIND { CARD_NORMAL, CARD_FOIL, CARD_IN_FORM, CARD_ALL_STAR, CARD_LEGEND, CARD_KIND_COUNT } CARD_KIND;
 
-// What the characters are good at. The better kinds of a card build on the two strengths of its character.
+// What the characters are good at. The better kinds of a card build on two of these.
 typedef enum _CARD_STRENGTH {
     STRENGTH_POWER,
     STRENGTH_CONTACT,
@@ -76,6 +76,7 @@ extern CardTeam cardTeams[TEAMS_PER_GAME];
 
 int cardBox_getCharacter(int number); // CHAR_ID
 CARD_RARITY cardBox_getRarity(int number);
+int cardBox_getFirst(int character); // the number of its first card. The others follow
 int cardBox_getCopies(int number); // how many cards the box has of the same character
 
 void cardBox_fill(void); // puts all cards back in the box
@@ -88,11 +89,9 @@ void cardBox_openPack(Card* cards);
 // One in how many packs has this very card in this kind, out of a full box. Large numbers are rounded.
 int cardBox_getOdds(const Card* card);
 
-// What the kind of a card does to its character, as a number below CARD_BOOSTS. 0: nothing
-#define CARD_BOOSTS 8
-int cardBox_getBoost(const Card* card);
-void cardBox_readBoost(const StatTable* stats, int boost, CardBoost* read); // for a character's own stats
-void cardBox_addBoost(StatTable* stats, int boost);
+// What the kind of a card does to the own stats of its character. The cards of a character each have their own way.
+void cardBox_readBoost(const StatTable* stats, const Card* card, CardBoost* read);
+void cardBox_addBoost(StatTable* stats, const Card* card);
 
 // From the start of a match until the players are back in the menus. Copies of a character are allowed for that long.
 void cardBox_startGame(void);

@@ -12,54 +12,151 @@ typedef struct CardGroup {
     u8 character; // CHAR_ID
     u8 copies;
     u8 rarity; // CARD_RARITY
-    u8 strengths[2]; // CARD_STRENGTH: what the character is best at, and what comes next
-    u8 growth; // in percent: weak characters gain more, so that everybody is a star in the best kinds
 } CardGroup;
 
 static const CardGroup groups[] = {
-    { CHAR_ID_BOWSER, 1, CARD_GRAND_SLAM, { STRENGTH_POWER, STRENGTH_GLOVE }, 120 },
-    { CHAR_ID_DK, 2, CARD_HOME_RUN, { STRENGTH_GLOVE, STRENGTH_POWER }, 50 },
-    { CHAR_ID_PETEY, 2, CARD_HOME_RUN, { STRENGTH_POWER, STRENGTH_GLOVE }, 150 },
-    { CHAR_ID_BIRDO, 3, CARD_HOME_RUN, { STRENGTH_GLOVE, STRENGTH_POWER }, 55 },
-    { CHAR_ID_YOSHI, 3, CARD_HOME_RUN, { STRENGTH_SPEED, STRENGTH_GLOVE }, 175 },
-    { CHAR_ID_KINGBOO, 4, CARD_HOME_RUN, { STRENGTH_POWER, STRENGTH_PITCHING }, 60 },
-    { CHAR_ID_BOO, 4, CARD_HOME_RUN, { STRENGTH_PITCHING, STRENGTH_CONTACT }, 100 },
-    { CHAR_ID_BRO_HAMMER, 3, CARD_HOME_RUN, { STRENGTH_POWER, STRENGTH_CONTACT }, 220 },
-    { CHAR_ID_BRO_FIRE, 3, CARD_HOME_RUN, { STRENGTH_POWER, STRENGTH_CONTACT }, 225 },
-    { CHAR_ID_BRO_BOOMERANG, 3, CARD_HOME_RUN, { STRENGTH_CONTACT, STRENGTH_POWER }, 220 },
-    { CHAR_ID_MAGIKOOPA_BLUE, 3, CARD_HOME_RUN, { STRENGTH_GLOVE, STRENGTH_CONTACT }, 150 },
-    { CHAR_ID_MAGIKOOPA_RED, 3, CARD_HOME_RUN, { STRENGTH_GLOVE, STRENGTH_CONTACT }, 140 },
-    { CHAR_ID_MAGIKOOPA_YELLOW, 3, CARD_HOME_RUN, { STRENGTH_GLOVE, STRENGTH_PITCHING }, 215 },
-    { CHAR_ID_MAGIKOOPA_GREEN, 3, CARD_HOME_RUN, { STRENGTH_GLOVE, STRENGTH_PITCHING }, 200 },
-    { CHAR_ID_MARIO, 3, CARD_TRIPLE, { STRENGTH_CONTACT, STRENGTH_SPEED }, 100 },
-    { CHAR_ID_LUIGI, 3, CARD_TRIPLE, { STRENGTH_SPEED, STRENGTH_CONTACT }, 100 },
-    { CHAR_ID_WALUIGI, 3, CARD_TRIPLE, { STRENGTH_GLOVE, STRENGTH_PITCHING }, 220 },
-    { CHAR_ID_WARIO, 3, CARD_TRIPLE, { STRENGTH_POWER, STRENGTH_GLOVE }, 185 },
-    { CHAR_ID_TOADSWORTH, 3, CARD_TRIPLE, { STRENGTH_CONTACT, STRENGTH_GLOVE }, 180 },
-    { CHAR_ID_PIANTA_RED, 3, CARD_TRIPLE, { STRENGTH_GLOVE, STRENGTH_POWER }, 110 },
-    { CHAR_ID_DRYBONES_GREEN, 4, CARD_TRIPLE, { STRENGTH_CONTACT, STRENGTH_PITCHING }, 90 },
-    { CHAR_ID_NOKI_GREEN, 4, CARD_TRIPLE, { STRENGTH_SPEED, STRENGTH_PITCHING }, 170 },
-    { CHAR_ID_PARATROOPA_GREEN, 4, CARD_TRIPLE, { STRENGTH_SPEED, STRENGTH_PITCHING }, 150 },
-    { CHAR_ID_TOADETTE, 1, CARD_DOUBLE, { STRENGTH_SPEED, STRENGTH_GLOVE }, 225 },
-    { CHAR_ID_DAISY, 1, CARD_DOUBLE, { STRENGTH_CONTACT, STRENGTH_PITCHING }, 85 },
-    { CHAR_ID_BOWSERJR, 1, CARD_DOUBLE, { STRENGTH_POWER, STRENGTH_GLOVE }, 190 },
-    { CHAR_ID_DIDDY, 1, CARD_DOUBLE, { STRENGTH_PITCHING, STRENGTH_SPEED }, 170 },
-    { CHAR_ID_DIXIE, 1, CARD_DOUBLE, { STRENGTH_SPEED, STRENGTH_PITCHING }, 180 },
-    { CHAR_ID_PIANTA_BLUE, 1, CARD_DOUBLE, { STRENGTH_GLOVE, STRENGTH_POWER }, 110 },
-    { CHAR_ID_NOKI_BLUE, 1, CARD_DOUBLE, { STRENGTH_SPEED, STRENGTH_GLOVE }, 215 },
-    { CHAR_ID_DRYBONES_BLUE, 1, CARD_DOUBLE, { STRENGTH_CONTACT, STRENGTH_PITCHING }, 110 },
-    { CHAR_ID_DRYBONES_RED, 1, CARD_DOUBLE, { STRENGTH_PITCHING, STRENGTH_CONTACT }, 80 },
-    { CHAR_ID_PIANTA_YELLOW, 1, CARD_DOUBLE, { STRENGTH_GLOVE, STRENGTH_POWER }, 115 },
-    { CHAR_ID_MONTY, 1, CARD_SINGLE, { STRENGTH_SPEED, STRENGTH_CONTACT }, 200 },
-    { CHAR_ID_BABYLUIGI, 1, CARD_SINGLE, { STRENGTH_SPEED, STRENGTH_PITCHING }, 185 },
-    { CHAR_ID_BABYMARIO, 1, CARD_SINGLE, { STRENGTH_SPEED, STRENGTH_CONTACT }, 185 },
-    { CHAR_ID_GOOMBA, 1, CARD_SINGLE, { STRENGTH_SPEED, STRENGTH_CONTACT }, 200 },
-    { CHAR_ID_PARAGOOMBA, 1, CARD_SINGLE, { STRENGTH_SPEED, STRENGTH_GLOVE }, 220 },
-    { CHAR_ID_TOAD_RED, 1, CARD_SINGLE, { STRENGTH_CONTACT, STRENGTH_SPEED }, 170 },
-    { CHAR_ID_KOOPA_GREEN, 1, CARD_SINGLE, { STRENGTH_CONTACT, STRENGTH_PITCHING }, 110 },
-    { CHAR_ID_PARATROOPA_RED, 1, CARD_SINGLE, { STRENGTH_SPEED, STRENGTH_GLOVE }, 205 },
-    { CHAR_ID_PEACH, 1, CARD_SINGLE, { STRENGTH_PITCHING, STRENGTH_CONTACT }, 90 },
-    { CHAR_ID_SHYGUY_BLACK, 1, CARD_SINGLE, { STRENGTH_CONTACT, STRENGTH_PITCHING }, 125 },
+    { CHAR_ID_BOWSER, 1, CARD_GRAND_SLAM },
+    { CHAR_ID_DK, 2, CARD_HOME_RUN },
+    { CHAR_ID_PETEY, 2, CARD_HOME_RUN },
+    { CHAR_ID_BIRDO, 3, CARD_HOME_RUN },
+    { CHAR_ID_YOSHI, 3, CARD_HOME_RUN },
+    { CHAR_ID_KINGBOO, 4, CARD_HOME_RUN },
+    { CHAR_ID_BOO, 4, CARD_HOME_RUN },
+    { CHAR_ID_BRO_HAMMER, 3, CARD_HOME_RUN },
+    { CHAR_ID_BRO_FIRE, 3, CARD_HOME_RUN },
+    { CHAR_ID_BRO_BOOMERANG, 3, CARD_HOME_RUN },
+    { CHAR_ID_MAGIKOOPA_BLUE, 3, CARD_HOME_RUN },
+    { CHAR_ID_MAGIKOOPA_RED, 3, CARD_HOME_RUN },
+    { CHAR_ID_MAGIKOOPA_YELLOW, 3, CARD_HOME_RUN },
+    { CHAR_ID_MAGIKOOPA_GREEN, 3, CARD_HOME_RUN },
+    { CHAR_ID_MARIO, 3, CARD_TRIPLE },
+    { CHAR_ID_LUIGI, 3, CARD_TRIPLE },
+    { CHAR_ID_WALUIGI, 3, CARD_TRIPLE },
+    { CHAR_ID_WARIO, 3, CARD_TRIPLE },
+    { CHAR_ID_TOADSWORTH, 3, CARD_TRIPLE },
+    { CHAR_ID_PIANTA_RED, 3, CARD_TRIPLE },
+    { CHAR_ID_DRYBONES_GREEN, 4, CARD_TRIPLE },
+    { CHAR_ID_NOKI_GREEN, 4, CARD_TRIPLE },
+    { CHAR_ID_PARATROOPA_GREEN, 4, CARD_TRIPLE },
+    { CHAR_ID_TOADETTE, 1, CARD_DOUBLE },
+    { CHAR_ID_DAISY, 1, CARD_DOUBLE },
+    { CHAR_ID_BOWSERJR, 1, CARD_DOUBLE },
+    { CHAR_ID_DIDDY, 1, CARD_DOUBLE },
+    { CHAR_ID_DIXIE, 1, CARD_DOUBLE },
+    { CHAR_ID_PIANTA_BLUE, 1, CARD_DOUBLE },
+    { CHAR_ID_NOKI_BLUE, 1, CARD_DOUBLE },
+    { CHAR_ID_DRYBONES_BLUE, 1, CARD_DOUBLE },
+    { CHAR_ID_DRYBONES_RED, 1, CARD_DOUBLE },
+    { CHAR_ID_PIANTA_YELLOW, 1, CARD_DOUBLE },
+    { CHAR_ID_MONTY, 1, CARD_SINGLE },
+    { CHAR_ID_BABYLUIGI, 1, CARD_SINGLE },
+    { CHAR_ID_BABYMARIO, 1, CARD_SINGLE },
+    { CHAR_ID_GOOMBA, 1, CARD_SINGLE },
+    { CHAR_ID_PARAGOOMBA, 1, CARD_SINGLE },
+    { CHAR_ID_TOAD_RED, 1, CARD_SINGLE },
+    { CHAR_ID_KOOPA_GREEN, 1, CARD_SINGLE },
+    { CHAR_ID_PARATROOPA_RED, 1, CARD_SINGLE },
+    { CHAR_ID_PEACH, 1, CARD_SINGLE },
+    { CHAR_ID_SHYGUY_BLACK, 1, CARD_SINGLE },
+};
+
+// Every card of a character gets better in its own way, which goes with its picture.
+typedef struct CardBuild {
+    u8 strengths[2]; // CARD_STRENGTH: what it builds on most, and what comes next
+    u8 growth; // in percent: weak characters gain more, so that everybody is a star in the best kinds
+} CardBuild;
+
+static const CardBuild builds[CARD_COUNT] = {
+    { STRENGTH_POWER, STRENGTH_GLOVE, 120 }, // Bowser
+    { STRENGTH_POWER, STRENGTH_GLOVE, 50 }, // DK
+    { STRENGTH_GLOVE, STRENGTH_POWER, 50 }, // DK: throws barrels
+    { STRENGTH_POWER, STRENGTH_CONTACT, 200 }, // Petey
+    { STRENGTH_GLOVE, STRENGTH_POWER, 150 }, // Petey
+    { STRENGTH_GLOVE, STRENGTH_POWER, 65 }, // Birdo
+    { STRENGTH_PITCHING, STRENGTH_GLOVE, 100 }, // Birdo: spits an egg
+    { STRENGTH_POWER, STRENGTH_GLOVE, 50 }, // Birdo
+    { STRENGTH_GLOVE, STRENGTH_SPEED, 175 }, // Yoshi: tongue
+    { STRENGTH_SPEED, STRENGTH_GLOVE, 175 }, // Yoshi
+    { STRENGTH_CONTACT, STRENGTH_POWER, 80 }, // Yoshi: on a throne
+    { STRENGTH_PITCHING, STRENGTH_POWER, 55 }, // King Boo: haunts the mansion
+    { STRENGTH_GLOVE, STRENGTH_PITCHING, 80 }, // King Boo
+    { STRENGTH_SPEED, STRENGTH_POWER, 100 }, // King Boo: motorcycle
+    { STRENGTH_POWER, STRENGTH_PITCHING, 70 }, // King Boo
+    { STRENGTH_PITCHING, STRENGTH_CONTACT, 100 }, // Boo: wizard
+    { STRENGTH_SPEED, STRENGTH_PITCHING, 125 }, // Boo: chases Yoshi
+    { STRENGTH_CONTACT, STRENGTH_PITCHING, 100 }, // Boo
+    { STRENGTH_POWER, STRENGTH_PITCHING, 75 }, // Boo: the big one
+    { STRENGTH_POWER, STRENGTH_CONTACT, 220 }, // Hammer Bro: hammer up
+    { STRENGTH_GLOVE, STRENGTH_POWER, 200 }, // Hammer Bro
+    { STRENGTH_CONTACT, STRENGTH_SPEED, 200 }, // Hammer Bro: jumps
+    { STRENGTH_PITCHING, STRENGTH_POWER, 80 }, // Fire Bro: throws fire
+    { STRENGTH_GLOVE, STRENGTH_PITCHING, 120 }, // Fire Bro
+    { STRENGTH_POWER, STRENGTH_CONTACT, 225 }, // Fire Bro
+    { STRENGTH_CONTACT, STRENGTH_POWER, 220 }, // Boomerang Bro
+    { STRENGTH_PITCHING, STRENGTH_CONTACT, 85 }, // Boomerang Bro: throws
+    { STRENGTH_SPEED, STRENGTH_CONTACT, 185 }, // Boomerang Bro: runs
+    { STRENGTH_PITCHING, STRENGTH_GLOVE, 200 }, // Blue Magikoopa: casts
+    { STRENGTH_CONTACT, STRENGTH_PITCHING, 135 }, // Blue Magikoopa
+    { STRENGTH_GLOVE, STRENGTH_CONTACT, 150 }, // Blue Magikoopa
+    { STRENGTH_SPEED, STRENGTH_GLOVE, 190 }, // Red Magikoopa: flies
+    { STRENGTH_GLOVE, STRENGTH_PITCHING, 190 }, // Red Magikoopa
+    { STRENGTH_PITCHING, STRENGTH_CONTACT, 115 }, // Red Magikoopa: casts
+    { STRENGTH_SPEED, STRENGTH_GLOVE, 205 }, // Yellow Magikoopa: on a broom
+    { STRENGTH_GLOVE, STRENGTH_PITCHING, 215 }, // Yellow Magikoopa
+    { STRENGTH_CONTACT, STRENGTH_POWER, 140 }, // Yellow Magikoopa
+    { STRENGTH_POWER, STRENGTH_GLOVE, 115 }, // Green Magikoopa
+    { STRENGTH_PITCHING, STRENGTH_CONTACT, 115 }, // Green Magikoopa: casts
+    { STRENGTH_GLOVE, STRENGTH_PITCHING, 200 }, // Green Magikoopa
+    { STRENGTH_SPEED, STRENGTH_CONTACT, 100 }, // Mario: flies
+    { STRENGTH_PITCHING, STRENGTH_POWER, 60 }, // Mario: throws fire
+    { STRENGTH_CONTACT, STRENGTH_POWER, 100 }, // Mario
+    { STRENGTH_GLOVE, STRENGTH_CONTACT, 120 }, // Luigi: deals cards
+    { STRENGTH_SPEED, STRENGTH_CONTACT, 110 }, // Luigi
+    { STRENGTH_CONTACT, STRENGTH_POWER, 110 }, // Luigi
+    { STRENGTH_CONTACT, STRENGTH_PITCHING, 130 }, // Waluigi
+    { STRENGTH_GLOVE, STRENGTH_CONTACT, 180 }, // Waluigi
+    { STRENGTH_PITCHING, STRENGTH_GLOVE, 220 }, // Waluigi: with a baseball
+    { STRENGTH_CONTACT, STRENGTH_POWER, 195 }, // Wario
+    { STRENGTH_POWER, STRENGTH_SPEED, 200 }, // Wario
+    { STRENGTH_GLOVE, STRENGTH_POWER, 185 }, // Wario
+    { STRENGTH_CONTACT, STRENGTH_PITCHING, 95 }, // Toadsworth
+    { STRENGTH_GLOVE, STRENGTH_CONTACT, 180 }, // Toadsworth
+    { STRENGTH_SPEED, STRENGTH_CONTACT, 160 }, // Toadsworth: when he was young
+    { STRENGTH_POWER, STRENGTH_GLOVE, 120 }, // Red Pianta
+    { STRENGTH_SPEED, STRENGTH_POWER, 180 }, // Red Pianta: dances
+    { STRENGTH_GLOVE, STRENGTH_POWER, 110 }, // Red Pianta
+    { STRENGTH_CONTACT, STRENGTH_PITCHING, 100 }, // Green Dry Bones
+    { STRENGTH_PITCHING, STRENGTH_CONTACT, 80 }, // Green Dry Bones
+    { STRENGTH_GLOVE, STRENGTH_CONTACT, 170 }, // Green Dry Bones
+    { STRENGTH_SPEED, STRENGTH_CONTACT, 150 }, // Green Dry Bones: with wings
+    { STRENGTH_SPEED, STRENGTH_PITCHING, 170 }, // Green Noki
+    { STRENGTH_CONTACT, STRENGTH_SPEED, 170 }, // Green Noki
+    { STRENGTH_GLOVE, STRENGTH_SPEED, 210 }, // Green Noki
+    { STRENGTH_PITCHING, STRENGTH_SPEED, 170 }, // Green Noki
+    { STRENGTH_SPEED, STRENGTH_PITCHING, 150 }, // Green Paratroopa
+    { STRENGTH_GLOVE, STRENGTH_SPEED, 200 }, // Green Paratroopa: flies
+    { STRENGTH_PITCHING, STRENGTH_SPEED, 150 }, // Green Paratroopa
+    { STRENGTH_CONTACT, STRENGTH_SPEED, 160 }, // Green Paratroopa: runs
+    { STRENGTH_SPEED, STRENGTH_GLOVE, 225 }, // Toadette
+    { STRENGTH_CONTACT, STRENGTH_PITCHING, 85 }, // Daisy
+    { STRENGTH_POWER, STRENGTH_GLOVE, 190 }, // Bowser Jr.
+    { STRENGTH_PITCHING, STRENGTH_SPEED, 170 }, // Diddy
+    { STRENGTH_SPEED, STRENGTH_PITCHING, 180 }, // Dixie
+    { STRENGTH_GLOVE, STRENGTH_POWER, 110 }, // Blue Pianta
+    { STRENGTH_SPEED, STRENGTH_GLOVE, 215 }, // Blue Noki
+    { STRENGTH_CONTACT, STRENGTH_PITCHING, 110 }, // Blue Dry Bones
+    { STRENGTH_PITCHING, STRENGTH_CONTACT, 80 }, // Red Dry Bones
+    { STRENGTH_GLOVE, STRENGTH_POWER, 115 }, // Yellow Pianta
+    { STRENGTH_SPEED, STRENGTH_CONTACT, 200 }, // Monty Mole
+    { STRENGTH_SPEED, STRENGTH_PITCHING, 185 }, // Baby Luigi
+    { STRENGTH_SPEED, STRENGTH_CONTACT, 185 }, // Baby Mario
+    { STRENGTH_SPEED, STRENGTH_CONTACT, 200 }, // Goomba
+    { STRENGTH_SPEED, STRENGTH_GLOVE, 220 }, // Paragoomba
+    { STRENGTH_CONTACT, STRENGTH_SPEED, 170 }, // Red Toad
+    { STRENGTH_CONTACT, STRENGTH_PITCHING, 110 }, // Green Koopa
+    { STRENGTH_SPEED, STRENGTH_GLOVE, 205 }, // Red Paratroopa
+    { STRENGTH_PITCHING, STRENGTH_CONTACT, 90 }, // Peach
+    { STRENGTH_CONTACT, STRENGTH_PITCHING, 125 }, // Black Shy Guy
 };
 
 // The cards of a pack come from three piles.
@@ -90,6 +187,16 @@ int cardBox_getCharacter(int number) {
 
 CARD_RARITY cardBox_getRarity(int number) {
     return (CARD_RARITY)getGroup(number)->rarity;
+}
+
+int cardBox_getFirst(int character) {
+    int number = 0;
+    int i;
+
+    for (i = 0; i < ARRAY_COUNT(groups) - 1 && groups[i].character != character; i++) {
+        number += groups[i].copies;
+    }
+    return number;
 }
 
 int cardBox_getCopies(int number) {
@@ -216,29 +323,6 @@ int cardBox_getOdds(const Card* card) {
 
 // ---- What the better kinds add ----
 
-// Foil makes both strengths better by the same, so only the kinds after it have a second way.
-#define SWAPPED_KINDS (CARD_KIND_COUNT - CARD_IN_FORM)
-
-int cardBox_getBoost(const Card* card) {
-    const CardGroup* group = groups;
-    int copy = card->number;
-
-    while (copy >= group->copies) {
-        copy -= group->copies;
-        group++;
-    }
-    // Every other card of a character turns its two strengths around, so that they aren't all the same.
-    return copy % 2 != 0 && card->kind >= CARD_IN_FORM ? card->kind + SWAPPED_KINDS : card->kind;
-}
-
-static const CardGroup* findCharacter(int character) {
-    int i;
-
-    for (i = 0; i < ARRAY_COUNT(groups) - 1 && groups[i].character != character; i++) {
-    }
-    return &groups[i];
-}
-
 // Of a play that the character has already, the card gives the other one that goes with the strength.
 static u32 findPlay(CARD_STRENGTH strength, u32 owned) {
     static const u32 plays[CARD_STRENGTH_COUNT][2] = {
@@ -301,33 +385,32 @@ static void spreadPoints(const StatTable* stats, CardBoost* boost) {
     } while (points != before);
 }
 
-void cardBox_readBoost(const StatTable* stats, int boost, CardBoost* read) {
+void cardBox_readBoost(const StatTable* stats, const Card* card, CardBoost* read) {
     static const u8 amounts[CARD_KIND_COUNT][3] = {
         { 0, 0, 0 }, { 8, 8, 0 }, { 16, 10, 3 }, { 23, 15, 6 }, { 30, 20, 10 },
     };
-    const CardGroup* group = findCharacter(stats->CharID);
-    BOOL isSwapped = boost >= CARD_KIND_COUNT;
-    int kind = isSwapped ? boost - SWAPPED_KINDS : boost;
+    const CardBuild* build = &builds[card->number];
+    int kind = card->kind;
     int i;
 
-    read->strengths[0] = group->strengths[isSwapped];
-    read->strengths[1] = group->strengths[!isSwapped];
+    read->strengths[0] = build->strengths[0];
+    read->strengths[1] = build->strengths[1];
     for (i = 0; i < CARD_STRENGTH_COUNT; i++) {
-        read->amounts[i] = amounts[kind][2] * group->growth / 100;
+        read->amounts[i] = amounts[kind][2] * build->growth / 100;
     }
-    read->amounts[read->strengths[0]] = amounts[kind][0] * group->growth / 100;
-    read->amounts[read->strengths[1]] = amounts[kind][1] * group->growth / 100;
+    read->amounts[read->strengths[0]] = amounts[kind][0] * build->growth / 100;
+    read->amounts[read->strengths[1]] = amounts[kind][1] * build->growth / 100;
     spreadPoints(stats, read);
     read->plays[0] = kind >= CARD_ALL_STAR ? findPlay((CARD_STRENGTH)read->strengths[0], stats->FieldingStats) : 0;
     read->plays[1] =
         kind == CARD_LEGEND ? findPlay((CARD_STRENGTH)read->strengths[1], stats->FieldingStats | read->plays[0]) : 0;
 }
 
-void cardBox_addBoost(StatTable* stats, int boost) {
+void cardBox_addBoost(StatTable* stats, const Card* card) {
     CardBoost read;
     int contact, pitching, speed, bunting;
 
-    cardBox_readBoost(stats, boost, &read);
+    cardBox_readBoost(stats, card, &read);
     contact = read.amounts[STRENGTH_CONTACT];
     pitching = read.amounts[STRENGTH_PITCHING];
     speed = read.amounts[STRENGTH_SPEED];
