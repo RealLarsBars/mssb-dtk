@@ -23,6 +23,7 @@
 #include "game/animation/scene_effects.h"
 #include "game/animation/scene_fx.h"
 #include "game/stadium/sta_c5.h"
+#include "game/mods/stadium_looks.h"
 #include "C3/actor/act.h"
 #include "C3/actor/actorAnim.h"
 #include "C3/geoPalette/geoPalette.h"
@@ -358,6 +359,20 @@ static StadiumViewCallback viewProjectionTasks[4][2] = {
     {{2, setStadiumViewProjection, 3}, {2, setStadiumViewProjection, 3}},
 };
 
+// Mod: the lamps of a stadium look, over the stadium. They have the same tasks as the stadium itself.
+static StadiumDrawTask glowTasks[2][2];
+
+static void addGlowTask(int viewIndex) {
+    StadiumDrawTask* task = &glowTasks[viewIndex][drawBufferIndex];
+
+    if (stadiumLooks_get() != NULL && stadiumLooks_get()->glowCount != 0) {
+        task->tag = 2;
+        task->draw = stadiumSky_drawGlows;
+        PSMTXCopy(getDrawCamera(viewIndex)->view, task->view);
+        addDrawCallback(0, task); // the last one that is added is drawn first
+    }
+}
+
 // Mod: every stadium is as clear as Mario Stadium. The game blurs most of the others, and Peach Garden and DK Jungle have fog too.
 static void removeHaze(StadiumDrawSettings* settings) {
     int i;
@@ -419,6 +434,7 @@ void initStadiumFile(void* file) {
     s16 pointerCount;
     s32 index;
 
+    stadiumLooks_paint(file);
     pointerCount = rebaseStadiumPointerTable(pointerBlock,
         (void***)&g_StadiumDetails.pCollisionBoxes);
     g_StadiumDetails.numCollisionBoxes = pointerCount;
@@ -449,7 +465,7 @@ void initStadiumFile(void* file) {
     UpdateTexturePalettePointers((DODisplayDataPtr)geometry, texture);
     haveActLayoutPointToGeoHeader(actor, geometry);
     STADIUM_DRAW_STATE->skyTasks[0].tag = 2;
-    STADIUM_DRAW_STATE->skyTasks[0].draw = drawStadiumLayout;
+    STADIUM_DRAW_STATE->skyTasks[0].draw = stadiumLooks_get() != NULL ? stadiumSky_draw : drawStadiumLayout;
     STADIUM_DRAW_STATE->skyTasks[0].layout = (ActorLayoutFile*)actor;
     STADIUM_DRAW_STATE->skyTasks[1] = STADIUM_DRAW_STATE->skyTasks[0];
     STADIUM_DRAW_STATE->skyTasksView1[0] = STADIUM_DRAW_STATE->skyTasks[0];
@@ -489,6 +505,7 @@ void initStadiumFile(void* file) {
 
 void freeStadiumFile(void) {
     u8* bytes = (u8*)hugeAnimStruct.stadiumFileHeader;
+    stadiumLooks_unload();
     unregisterUIContainer(5);
     GEOFreePaletteTextures((DODisplayDataPtr)(bytes + ((StadiumFileHeader*)bytes)->skyGeometry));
     GEOFreePaletteTextures((DODisplayDataPtr)(bytes + ((StadiumFileHeader*)bytes)->stadiumGeometry));
@@ -595,7 +612,7 @@ void drawStadiumObjects(void) {
     if (hugeAnimStruct.stadiumVisible == 0) {
         return;
     }
-    g_SceneEffects.sunActive = g_GameLogic.sceneID != SCENE_ID_AT_BAT;
+    g_SceneEffects.sunActive = g_GameLogic.sceneID != SCENE_ID_AT_BAT && stadiumLooks_get() == NULL;
     if (g_SceneEffects.sunActive) {
         updateSunScreenPos(getCameraByMode(0)->view);
     }
@@ -606,6 +623,7 @@ void drawStadiumObjects(void) {
     }
 
     if (getScissorMode() >= 2) {
+        addGlowTask(1);
         task = &STADIUM_DRAW_STATE->stadiumTasksView1[drawBufferIndex];
         task->viewIndex = 1;
         PSMTXCopy(getDrawCamera(1)->view, task->view);
@@ -637,6 +655,7 @@ void drawStadiumObjects(void) {
             addDrawCallback(0, &viewProjectionTasks[i + 2][drawBufferIndex]);
         }
     }
+    addGlowTask(0);
     task = &STADIUM_DRAW_STATE->stadiumTasks[drawBufferIndex];
     task->viewIndex = 0;
     PSMTXCopy(getDrawCamera(0)->view, task->view);
