@@ -5,8 +5,8 @@
 
 Writes a .wav and an .mp3 of every track to listen to, and music.dat for tools/mods/pack_code.py. With names, records only
 those and leaves music.dat alone. The songs are in songs.py and are all in the public domain. The recordings are our own:
-a computed organ (organ.py) and a band from a free sound set (band.py). Needs numpy, a C compiler, ffmpeg, and FluidSynth
-with FluidR3 (Debian packages fluidsynth and fluid-soundfont-gm). The Maple Leaf Rag also needs music21, for its score.
+a computed organ (organ.py), with claps and cymbals from a free sound set (band.py). Needs numpy, a C compiler, ffmpeg, and FluidSynth
+with FluidR3 (Debian packages fluidsynth and fluid-soundfont-gm).
 
 music.dat is the tracks in the order of TRACKS, which is that of OWN_TRACK in include/main/mods/own_music.h. Each starts at
 a multiple of 32 KB, as the disc drive wants. The sizes, one word per track, fill the first 32 KB.
@@ -23,22 +23,13 @@ import numpy as np
 import band
 import organ
 import songs
-from band import (BASS, CLAP, CLARINET, CRASH, HAT, HIGH_TOM, KICK, KIT, LOW_TOM, MID_TOM, OPEN_HAT, PEDAL_HAT, PIANO,
-                  RIDE, SNARE, STICK, TAMBOURINE, TROMBONE, TRUMPET, TUBA)  # fmt: skip
+from band import CLAP, CRASH, KIT
 from organ import RATE
 
 SECTOR = 0x8000
-MENU_LOUDNESS = -17.0  # the menus' own sounds have to come through
-SWING = 2 / 3  # where the second half of a beat falls
 
 
 # ---- Helpers ----
-
-
-def swing(beat):
-    whole = int(beat // 1)
-    part = beat - whole
-    return whole + (part * 2 * SWING if part <= 0.5 else SWING + (part - 0.5) * 2 * (1 - SWING))
 
 
 def near(pitches, low):
@@ -46,12 +37,8 @@ def near(pitches, low):
     return sorted(low + (pitch - low) % 12 for pitch in pitches)
 
 
-def seconds(notes, tempo, start=0.0, swung=False):
-    out = []
-    for at, length, key, loudness in notes:
-        begin, end = (swing(at), swing(at + length)) if swung else (at, at + length)
-        out.append((start + begin * 60 / tempo, (end - begin) * 60 / tempo, key, loudness))
-    return out
+def seconds(notes, tempo):
+    return [(at * 60 / tempo, length * 60 / tempo, key, loudness) for at, length, key, loudness in notes]
 
 
 def shift(notes, beats=0.0, keys=0, gain=1.0):
@@ -104,11 +91,11 @@ def master(stereo, loudness, fade=0.0):
     return stereo
 
 
-# ---- The band's parts ----
+# ---- The left hand and the pedals ----
 
 
 def two_beat(chords, beats, loudness=0.72):
-    """Tuba: root on 1, fifth on 3."""
+    """The pedals: root on 1, fifth on 3."""
     out = []
     for bar, name in enumerate(chords):
         root, pitches, bass = songs.chord(name)
@@ -121,24 +108,6 @@ def two_beat(chords, beats, loudness=0.72):
     return out
 
 
-def walk(chords, loudness=0.8):
-    """A bass that walks four to the bar: chord notes, and a half step into the next root."""
-    out = []
-    at_key = 36
-    for bar, name in enumerate(chords):
-        _, pitches, bass = songs.chord(name)
-        following = songs.chord(chords[(bar + 1) % len(chords)])[2]
-        root = min((k for k in range(28, 50) if k % 12 == bass), key=lambda k: abs(k - at_key))
-        up = root < 38
-        target = min((k for k in range(28, 50) if k % 12 == following), key=lambda k: abs(k - (root + (7 if up else -5))))
-        scale = [k for k in (range(root + 1, root + 13) if up else range(root - 1, root - 13, -1)) if k % 12 in pitches]
-        into = target - 1 if target > scale[1] or target - 1 != scale[1] and up else target + 1
-        out += [(bar * 4 + i, 0.88, key, loudness * (1.0 if i % 2 == 0 else 0.92))
-                for i, key in enumerate((root, scale[0], scale[1], into))]  # fmt: skip
-        at_key = target
-    return out
-
-
 def off_beats(chords, beats, low=53, loudness=0.42, hits=(1.0, 3.0), length=0.32):
     out = []
     for bar, name in enumerate(chords):
@@ -147,249 +116,15 @@ def off_beats(chords, beats, low=53, loudness=0.42, hits=(1.0, 3.0), length=0.32
     return out
 
 
-def swing_kit(bars, loudness=0.6, ride=True, fills=True):
-    out = []
-    for bar in range(bars):
-        at = bar * 4
-        for beat, strength in ((0, 0.75), (1, 0.95), (1.5, 0.6), (2, 0.75), (3, 0.95), (3.5, 0.6)):
-            out.append((at + beat, 0.2, RIDE if ride else HAT, loudness * strength * (0.7 if ride else 0.8)))
-        for beat in (1, 3):
-            out.append((at + beat, 0.2, PEDAL_HAT, loudness * 0.7))
-            out.append((at + beat, 0.2, SNARE, loudness * (0.62 if ride else 0.5)))
-        for beat in (0, 2):
-            out.append((at + beat, 0.2, KICK, loudness * 0.85))
-        if fills and bar % 8 == 7:
-            for i, key in enumerate((SNARE, SNARE, HIGH_TOM, HIGH_TOM, MID_TOM, LOW_TOM)):
-                out.append((at + 2 + i / 3, 0.2, key, loudness * (0.75 + 0.07 * i)))
-            out.append((at + 4, 0.5, CRASH, loudness * 0.8))
-    return out
+# ---- The tracks ----
 
 
-def march_kit(bars, loudness=0.6):
-    """2 beats per bar"""
-    out = []
-    for bar in range(bars):
-        at = bar * 2
-        out += [(at, 0.2, KICK, loudness), (at + 1, 0.2, KICK, loudness * 0.8)]
-        out += [(at + 0.5, 0.2, SNARE, loudness * 0.7), (at + 1.5, 0.2, SNARE, loudness * 0.75)]
-        out += [(at + i / 4, 0.1, HAT, loudness * (0.5 if i % 2 == 0 else 0.3)) for i in range(8)]
-        if bar % 8 == 7:
-            out += [(at + 1 + i / 8, 0.1, SNARE, loudness * (0.45 + 0.05 * i)) for i in range(8)]
-            out.append((at + 2, 0.5, CRASH, loudness * 0.75))
-    return out
-
-
-def obbligato(chords, low, high, loudness=0.5, seed=5):
-    """A clarinet that runs through the chords in eighth notes, always landing on a chord note on the beat."""
-    human = np.random.default_rng(seed)
-    out = []
-    key, up = (low + high) // 2, True
-    for bar, name in enumerate(chords):
-        pitches = songs.chord(name)[1]
-        if bar % 8 == 7:  # breathe
-            out.append((bar * 4, 1.6, min((k for k in range(low, high) if k % 12 in pitches), key=lambda k: abs(k - key)), loudness))
-            continue
-        for eighth in range(8):
-            if eighth in (0, 3, 6) and human.random() < 0.18:
-                continue
-            step = range(key + 1, high + 1) if up else range(key - 1, low - 1, -1)
-            following = next((k for k in step if k % 12 in pitches), None)
-            if following is None:
-                up = not up
-                step = range(key + 1, high + 1) if up else range(key - 1, low - 1, -1)
-                following = next(k for k in step if k % 12 in pitches)
-            if eighth % 2:  # between the beats: lean into the next note from a half step below
-                after = following
-                passing = after - 1 if up and after - key > 2 else after
-                out.append((bar * 4 + eighth / 2, 0.42, passing, loudness * 0.8))
-                key = passing if passing == after else key
-            else:
-                out.append((bar * 4 + eighth / 2, 0.45, following, loudness))
-                key = following
-            if human.random() < 0.12:
-                up = not up
-    return out
-
-
-def button(beat, root, loudness=0.9):
-    """Shave and a haircut, two bits: (melody, beats). `root` is the key of the tune's last note."""
-    tune = [(0, 0.9, 0), (1, 0.42, -5), (1.5, 0.42, -5), (2, 0.9, -3), (3, 0.9, -5), (5, 0.8, -1), (6, 0.9, 0)]
-    return [(beat + at, length, root + step, loudness) for at, length, step in tune]
-
-
-# ---- Menu music ----
-
-# How the ball game waltz goes in 4/4: the beats that a bar's 1, 2 or 3 notes come on, from plain to jazzy.
-PLAIN = {1: ((0, 3.6),), 2: ((0, 2.8), (3, 0.9)), 3: ((0, 0.95), (1, 0.95), (2, 1.8))}
-JAZZY = {1: ((-0.5, 4.0),), 2: ((0, 2.3), (2.5, 1.3)), 3: ((0, 0.9), (1.5, 0.9), (3, 0.95))}
-
-
-def ball_game_in_four(style, keys, loudness=1.0, bars=songs.BALL_GAME):
-    out = []
-    for bar, text in enumerate(bars):
-        notes = [note for note in songs.melody(text)[0]]
-        rests = text.startswith("-")
-        if len(notes) == 2 and rests:  # "for it's"
-            spots = ((2, 0.9), (3, 0.9))
-        elif len(notes) == 1 and rests:
-            continue
-        else:
-            spots = (style if bar % 4 != 3 else PLAIN)[len(notes)] if notes else ()
-        for (at, length), (_, _, key) in zip(spots, notes):
-            out.append((max(0, bar * 4 + at), length, key + keys, loudness))
-    return out
-
-
-def menu_ball_game():
-    """Take Me Out to the Ball Game as a swing tune: organ, then trumpet and clarinet, then everybody a step higher."""
-    tempo = 184
-    chords = songs.BALL_GAME_CHORDS
-    intro, tag = 4, 12
-    human = band.Humans(2)
-    parts = {name: [] for name in (KIT, BASS, TUBA, PIANO, TRUMPET, CLARINET, TROMBONE)}
-    keys = []
-
-    def moved(name, keys_up):
-        root, _, bass = songs.chord(name)
-        names = "C C# D D# E F F# G G# A A# B".split()
-        kind = name.partition("/")[0][len(name.partition("/")[0].rstrip("m67o")) :]
-        slash = "" if bass == root else "/" + names[(bass + keys_up) % 12]
-        return names[(root + keys_up) % 12] + kind + slash
-
-    def at(bar):
-        return bar * 4
-
-    in_f = [moved(name, 5) for name in chords]
-    in_g = [moved(name, 7) for name in chords]
-
-    # In: the last line of the song over a drum pickup
-    line = ball_game_in_four(PLAIN, 5, 0.95, songs.BALL_GAME[28:31])
-    keys += line + shift(line, 0, -12, 0.6)
-    parts[KIT] += [(i, 0.2, STICK, 0.7) for i in range(4)] + shift(swing_kit(3, 0.5, ride=False, fills=False), 4)
-    parts[TUBA] += two_beat(in_f[28:31] + ["C7"], 4)
-    parts[PIANO] += off_beats(in_f[28:31] + ["C7"], 4, 57)
-    parts[KIT] += [(12 + i / 3, 0.2, key, 0.5 + 0.03 * i) for i, key in enumerate([SNARE] * 6 + [HIGH_TOM] * 3 + [LOW_TOM] * 3)]
-
-    # First time: organ over a two-beat rhythm
-    start = at(intro)
-    line = ball_game_in_four(PLAIN, 5)
-    keys += shift(harmonize(line, lambda beat: in_f[int(beat // 4) % 32]), start)
-    parts[TUBA] += shift(two_beat(in_f, 4), start)
-    parts[PIANO] += shift(off_beats(in_f, 4, 57), start)
-    parts[KIT] += shift(swing_kit(32, 0.55, ride=False), start)
-
-    # Second time: the trumpet has the tune and the clarinet runs around it. The organ only stabs.
-    start = at(intro + 32)
-    line = ball_game_in_four(JAZZY, 5, 0.82)
-    parts[TRUMPET] += shift(line, start)
-    parts[CLARINET] += shift(obbligato(in_f, 65, 86, 0.6), start)
-    parts[BASS] += shift(walk(in_f), start)
-    parts[PIANO] += shift(off_beats(in_f, 4, 57, 0.4, (1.5, 3.0)), start)
-    keys += shift(off_beats(in_f, 4, 60, 0.42, (3.5,), 0.4), start)
-    parts[KIT] += shift(swing_kit(32, 0.62), start)
-
-    # Third time, a step higher: organ and trumpet together, trombone below
-    start = at(intro + 64)
-    line = ball_game_in_four(JAZZY, 7)
-    keys += shift(harmonize(line, lambda beat: in_g[int(beat // 4) % 32]), start) + shift(line, start, 12, 0.3)
-    parts[TRUMPET] += shift(line, start, 0, 0.8)
-    parts[TROMBONE] += shift(
-        [(bar * 4 + hit, length, near(songs.chord(name)[1], 50)[(bar + i) % 3], 0.7)
-         for bar, name in enumerate(in_g) for i, (hit, length) in enumerate(((0, 2.4), (2.5, 1.3)))], start)  # fmt: skip
-    parts[CLARINET] += shift(obbligato(in_g, 74, 91, 0.45, 11), start)
-    parts[BASS] += shift(walk(in_g), start)
-    parts[PIANO] += shift(off_beats(in_g, 4, 59, 0.44), start)
-    parts[KIT] += shift(swing_kit(32, 0.72), start)
-
-    # Out: "at the old ball game" twice more, and shave and a haircut
-    start = at(intro + 96)
-    last = songs.BALL_GAME[27:31]
-    end_chords = [moved(name, 7) for name in ("A7", "D7", "G7", "C")]
-    for again in range(2):
-        line = ball_game_in_four(PLAIN, 7, 1.0, last)
-        keys += shift(harmonize(line, lambda beat: end_chords[int(beat // 4) % 4]), start)
-        parts[TRUMPET] += shift(line, start, 0, 0.8)
-        parts[BASS] += shift(walk(end_chords), start)
-        parts[PIANO] += shift(off_beats(end_chords, 4, 59, 0.44), start)
-        parts[KIT] += shift(swing_kit(4, 0.72, fills=False), start)
-        start += 16
-    end = button(start, 67)
-    keys += end + shift(end, 0, 12, 0.5) + [(start + 6, 1.6, key, 0.7) for key in (59, 62, 71, 74)]
-    for name, down in ((TRUMPET, 0), (CLARINET, -12), (TROMBONE, 12), (TUBA, 24)):
-        parts[name] += shift(end, 0, 12 - down if name == CLARINET else -down, 0.85)
-    parts[KIT] += [(start + 5, 0.2, SNARE, 0.9), (start + 6, 0.2, SNARE, 0.95), (start + 6, 0.2, KICK, 0.95), (start + 6, 1, CRASH, 0.8)]
-
-    total = swing(start + 8) * 60 / tempo + 1.2
-    played = {name: human(seconds(notes, tempo, swung=True)) for name, notes in parts.items()}
-    room = band.play(played, total)
-    keyboard = organ.rotate(organ.play(human(seconds(keys, tempo, swung=True), touch=0.02), total))
-    mix = 0.36 * keyboard / np.abs(keyboard).max() + 0.60 * room / np.abs(room).max()
-    # The first two times have fewer players
-    bar = 4 * 60 / tempo * RATE
-    mix *= 10 ** (np.interp(np.arange(mix.shape[1]) / bar, (35, 36, 67, 68), (4.5, 2.0, 2.0, 0.0)) / 20)
-    return master(organ.echo(mix, 1.1, 0.16), MENU_LOUDNESS)
-
-
-def _maple_leaf():
-    """The Maple Leaf Rag's notes, from the free score in the music21 library: (right hand, left hand, beats)."""
-    from music21 import corpus
-
-    score = corpus.parse("joplin/maple_leaf_rag")
-    hands = []
-    total = 0.0
-    for part in score.parts[:2]:
-        part = part.expandRepeats() if part.hasMeasures() else part
-        notes = []
-        for note in part.flatten().stripTies(matchByPitch=True).notes:
-            for pitch in note.pitches:
-                notes.append((float(note.offset), float(note.quarterLength), pitch.midi, 0.8))
-        hands.append(notes)
-        total = max(total, max(at + length for at, length, _, _ in notes))
-    return hands[0], hands[1], total
-
-
-def menu_maple_leaf():
-    """Scott Joplin's Maple Leaf Rag of 1899, for organ, piano, tuba and drums."""
-    tempo = 88
-    human = band.Humans(4)
-    right, left, beats = _maple_leaf()
-    top = {}
-    for note in right:
-        if note[0] not in top or note[2] > top[note[0]][2]:
-            top[note[0]] = note
-    low = [note for note in left if note[2] < 48]
-    bottom = {}
-    for note in low:
-        if note[0] not in bottom or note[2] < bottom[note[0]][2]:
-            bottom[note[0]] = note
-    section = 32.0  # 16 bars
-    parts = {KIT: [], TUBA: [], PIANO: [], CLARINET: [], TRUMPET: []}
-    parts[TUBA] = [(at, min(length, 0.45), key + 12 if key < 29 else key, 0.75) for at, length, key, _ in bottom.values()]
-    parts[PIANO] = [(at, length, key, 0.55) for at, length, key, _ in left + right]
-    parts[KIT] = shift(march_kit(int(beats // 2), 0.5), right[0][0] // 1 if right[0][0] > 1 else 0.5 if left[0][0] == 0 else 0)
-    for note in top.values():  # every other section has horns on top of the tune
-        part = int(note[0] // section) % 4
-        if part == 1:
-            parts[CLARINET].append((note[0], note[1] * 0.9, note[2], 0.6))
-        elif part == 3:
-            parts[TRUMPET].append((note[0], note[1] * 0.85, note[2] - 12 if note[2] > 84 else note[2], 0.6))
-    keys = [(at, length * 0.9, key, 0.8) for at, length, key, _ in right]
-    total = beats * 60 / tempo + 1.6
-    room = band.play({name: human(seconds(notes, tempo), spread=0.004) for name, notes in parts.items()}, total)
-    keyboard = organ.rotate(organ.play(seconds(keys, tempo), total))
-    mix = 0.36 * keyboard / np.abs(keyboard).max() + 0.60 * room / np.abs(room).max()
-    return master(organ.echo(mix, 1.1, 0.16), MENU_LOUDNESS)
-
-
-# ---- The stadium organ alone ----
-
-
-def organ_track(keys, tempo, beats, swung=False, drawbars=organ.BRIGHT, kit=(), tail=1.7, loudness=-14.5):
+def organ_track(keys, tempo, beats, drawbars=organ.BRIGHT, kit=(), tail=1.7, loudness=-14.5):
     total = beats * 60 / tempo + tail
-    sound = organ.rotate(organ.play(seconds(keys, tempo, swung=swung), total, drawbars))
+    sound = organ.rotate(organ.play(seconds(keys, tempo), total, drawbars))
     sound = 0.45 * sound / np.abs(sound).max()
     if kit:
-        room = band.play({KIT: seconds(list(kit), tempo, swung=swung)}, total)
+        room = band.play({KIT: seconds(list(kit), tempo)}, total)
         sound = sound + 0.42 * room / np.abs(room).max()
     return master(organ.echo(sound, 1.9, 0.34, slap=0.5), loudness, fade=0.6)
 
@@ -405,47 +140,42 @@ def with_chords(text, chords, beats, keys=0, hits=(0.5, 1.5), low=52, pickup=0.0
     return shift(out, 0, keys), length
 
 
-def menu_medley():
-    """The ballpark organist's favorites: Camptown Races, the Can-Can, Yankee Doodle and the William Tell finale."""
-    tempo = 126
-    keys, at = [], 0.0
-    keys += [(0, 0.45, 67, 0.9), (0.5, 0.45, 69, 0.9), (1, 0.45, 71, 0.9), (1.5, 0.45, 74, 0.9), (2, 1.8, 65, 0.8), (2, 1.8, 71, 0.8), (2, 1.8, 74, 0.9), (2, 1.8, 77, 0.9), (2, 1.8, 43, 0.9)]  # fmt: skip
-    at = 4.0
-    drums = [(2 + i / 4, 0.1, SNARE, 0.3 + 0.05 * i) for i in range(8)]
-    yankee = "C G7 C G7 C F G7 C".split()
-    for text, chords, up in (
-        (songs.CAMPTOWN, songs.CAMPTOWN_CHORDS, 5),
-        (songs.CAMPTOWN, songs.CAMPTOWN_CHORDS, 7),
-        (songs.CAN_CAN, songs.CAN_CAN_CHORDS, 0),
-        (songs.CAN_CAN, songs.CAN_CAN_CHORDS, 2),
-        (songs.YANKEE_DOODLE, yankee, -2),
-        (songs.YANKEE_DOODLE, yankee, 0),
-        (songs.WILLIAM_TELL, songs.WILLIAM_TELL_CHORDS, 5),
-        (songs.WILLIAM_TELL, songs.WILLIAM_TELL_CHORDS, 7),
-    ):
-        low = 52 if up >= 0 else 54
-        notes, length = with_chords(text, chords, 2, up, low=low)
-        keys += shift(notes, at)
-        drums += shift(march_kit(int(length // 2), 0.5), at)
-        at += length
-    end = [(at + 0.5 * beat, 0.5 * length, key, loud) for beat, length, key, loud in button(0, 79)]
-    keys += end + shift(end, 0, -12, 0.7) + [(at + 3, 0.9, key, 0.8) for key in (43, 59, 62, 71, 74)]
-    drums += [(at + 2.5, 0.2, SNARE, 0.9), (at + 3, 0.2, SNARE, 0.9), (at + 3, 0.2, KICK, 0.9), (at + 3, 1, CRASH, 0.7)]
-    return organ_track(keys, tempo, at + 4, kit=drums, loudness=MENU_LOUDNESS, tail=1.4)
+# What answers the singer in the bars with a long note, in C: bar number, then the notes
+ANSWERS = {
+    2: "-:1 B4:.5 D5:.5 F5:.5 D5:.5", 3: "-:1 F5:.5 D5:.5 B4:.5 G4:.5",
+    6: "-:1 D5:.5 E5:.5 F5:.5 F#5:.5", 7: "G5:.5 F5:.5 E5:.5 D5:.5 B4:.5 G4:.5",
+    11: "-:1 F5:.5 E5:.5 D5:.5 A4:.5", 18: "-:1 B4:.5 D5:.5 F5:.5 D5:.5", 22: "-:1 F5:.5 E5:.5 C5:.5 A4:.5",
+    24: "-:1 A4+F5:.4 -:.6 A4+F5:.4", 25: "-:1 A4+F5:.4 -:.6 A4+F5:.4",
+    28: "-:1 F#4+D5:.4 -:.6 F#4+D5:.4", 29: "-:1 F4+D5:.4 -:.6 F4+D5:.4",
+    30: "-:1 E5:.5 G5:.5 A5:.5 B5:.5", 31: "G5:.5 E5:.5 D5:.5 C5:.5 B4:.5 G4:.5",
+}  # fmt: skip
+
+
+def ball_game(first=0, last=32, keys=0, loudness=1.0, longest=1.7):
+    """The tune. Its long notes let go early, which leaves room for an answer and keeps it moving."""
+    notes, _ = songs.melody(" ".join(songs.BALL_GAME[first:last]))
+    return [(at, min(length * 0.92, longest), key + keys, loudness) for at, length, key in notes]
+
+
+def answers(first=0, last=32, keys=0, loudness=0.6):
+    out = []
+    for bar in range(first, last):
+        if bar in ANSWERS:
+            out += shift(lead(ANSWERS[bar], loudness, keys, 0.85)[0], (bar - first) * 3)
+    return out
 
 
 def stretch():
-    """Take Me Out to the Ball Game the way a ballpark sings it: a slow line to find the note, then the chorus."""
-    tempo = 144  # include/game/mods/stretch.h has the times of the words
+    """Take Me Out to the Ball Game the way a ballpark sings it: one line to find the note, then the chorus."""
+    tempo = 180  # include/game/mods/stretch.h has the times of the words
     chords = songs.BALL_GAME_CHORDS
     line, _ = lead(" ".join(songs.BALL_GAME[28:32]), 0.9)
     start = 12.0
     keys = harmonize(line, lambda at: ("D7", "G7", "C", "G7")[min(3, int(at // 3))])
     keys += [(bar * 3, 2.7, 29 + (songs.chord(name)[2] - 29) % 12, 0.8) for bar, name in enumerate(("D7", "G7", "C", "G7"))]
     keys += [(bar * 3, 2.7, key, 0.35) for bar, name in enumerate(("D7", "G7", "C", "G7")) for key in near(songs.chord(name)[1], 52)]
-    tune, length = lead(" ".join(songs.BALL_GAME))
-    tune = harmonize(tune, lambda at: chords[min(31, int(at // 3))])
-    keys += shift(tune, start)
+    tune = harmonize(ball_game(longest=2.2), lambda at: chords[min(31, int(at // 3))])
+    keys += shift(tune + answers(0, 31, 0, 0.5), start)
     for bar, name in enumerate(chords[:31]):
         bass = 29 + (songs.chord(name)[2] - 29) % 12
         keys.append((start + bar * 3, 0.85, bass, 0.85))
@@ -523,9 +253,6 @@ def three_blind_mice():
 
 # In the order of OWN_TRACK
 TRACKS = {
-    "menu_ball_game": menu_ball_game,
-    "menu_maple_leaf": menu_maple_leaf,
-    "menu_medley": menu_medley,
     "stretch": stretch,
     # Rallies
     "rally_climb": rally_climb,
@@ -544,7 +271,6 @@ TRACKS = {
     # Strikeouts
     "funeral_march": funeral_march,
     "three_blind_mice": three_blind_mice,
-    # A new pitcher
     "weasel": lambda: tune_track(songs.POP_GOES_THE_WEASEL, "C C C C Dm C", 2, 132, 5, hits=(1,)),
 }
 

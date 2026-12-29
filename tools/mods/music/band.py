@@ -1,6 +1,5 @@
-"""The band around the organ, played by FluidSynth with the free FluidR3 sounds (MIT license)."""
+"""The claps and cymbals around the organ, played by FluidSynth with the free FluidR3 sounds (MIT license)."""
 
-import random
 import struct
 import subprocess
 import tempfile
@@ -14,10 +13,8 @@ from organ import RATE
 SOUNDS = Path("/usr/share/sounds/sf2/FluidR3_GM.sf2")
 TICKS = 480
 
-PIANO, BANJO, BASS, TUBA, TRUMPET, TROMBONE, CLARINET = 0, 105, 32, 58, 56, 57, 71
 KIT = "kit"
-KICK, STICK, SNARE, CLAP, HAT, OPEN_HAT, PEDAL_HAT, CRASH, RIDE, TAMBOURINE = 36, 37, 38, 39, 42, 46, 44, 49, 51, 54
-LOW_TOM, MID_TOM, HIGH_TOM = 43, 47, 50
+CLAP, CRASH = 39, 49
 
 
 def _length(value):
@@ -61,17 +58,3 @@ def play(parts, seconds):
             data = np.frombuffer(sound.readframes(sound.getnframes()), "<i2").reshape(-1, 2).T / 32768
     size = int((seconds + 0.5) * RATE)
     return np.pad(data, ((0, 0), (0, max(0, size - data.shape[1]))))[:, :size]
-
-
-class Humans:
-    """Nobody plays exactly on the beat."""
-
-    def __init__(self, seed=1):
-        self.random = random.Random(seed)
-
-    def __call__(self, notes, late=0.0, spread=0.006, touch=0.05):
-        return [
-            (max(0.0, at + late + self.random.gauss(0, spread)), length, key,
-             max(0.05, loudness * (1 + self.random.gauss(0, touch))))
-            for at, length, key, loudness in notes
-        ]  # fmt: skip
