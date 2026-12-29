@@ -14,15 +14,6 @@ int cardFanfare_getClimbFrames(CARD_KIND kind);
 int cardFanfare_updateClimb(const Card* card, int timer); // plays the sounds. Returns for how many frames to rumble
 void cardFanfare_drawClimb(const Card* card, int place, const CardPose* pose, int timer, int frame);
 
-// ---- The walkout ----
-
-// The best players walk out of the tunnel of a stadium, all black against the light. They give themselves away bit by bit:
-// their position, their style and their rating.
-BOOL cardFanfare_hasWalkout(const Card* card);
-int cardFanfare_getWalkoutFrames(void);
-int cardFanfare_updateWalkout(const Card* card, int timer); // the same as cardFanfare_updateClimb
-void cardFanfare_drawWalkout(const Card* card, int place, int timer, int frame);
-
 // ---- While it turns around, and after that ----
 
 int cardFanfare_getTurnFrames(CARD_KIND kind);

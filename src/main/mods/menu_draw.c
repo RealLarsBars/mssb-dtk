@@ -7,6 +7,8 @@
 
 #include "mods/menu_font.inc" // made by tools/mods/build_menu_font.py
 
+typedef char LettersAreAsInHeader[MENU_FONT_LINE == LETTER_ROWS && MENU_FONT_ABOVE == LETTER_ABOVE && MENU_FONT_CAPITAL == LETTER_CAPITAL ? 1 : -1];
+
 // The pieces of the pause menu's window, in the glyph sheets
 #define PICTURE_WINDOW_SIDE 84
 #define PICTURE_WINDOW_BOTTOM_CORNER 85
@@ -103,6 +105,19 @@ static const u16* getLetter(char character, BOOL isSlanted, f32* scale) {
     return menuFontLetters[index];
 }
 
+const u16* menuDraw_getLetter(char character, BOOL isSlanted) {
+    f32 scale;
+
+    return getLetter(character, isSlanted, &scale);
+}
+
+int menuDraw_getLetterLevel(int x, int y) {
+    int place = (y / 8 * (MENU_FONT_WIDTH / 8) + x / 8) * 64 + y % 8 * 8 + x % 8;
+    u8 pair = font->pixels[place / 2];
+
+    return place % 2 == 0 ? pair >> 4 : pair & 0xF;
+}
+
 #define NARROWEST_LETTERS 0.93f
 
 static f32 getTextPixels(const char* text, BOOL isSlanted) {
@@ -121,8 +136,7 @@ f32 menuDraw_textWidth(const char* text, f32 size, const MenuTextStyle* style) {
     return getTextPixels(text, style->isSlanted) * size / MENU_FONT_CAPITAL;
 }
 
-// The color at a row of the letter picture, when `top` is at the top of the capitals and `bottom` at their foot.
-static u32 getRowColor(const MenuTextStyle* style, int row) {
+u32 menuDraw_getRowColor(const MenuTextStyle* style, int row) {
     u32 color = 0;
     int shift;
 
@@ -186,8 +200,8 @@ f32 menuDraw_text(const char* text, f32 x, f32 centerY, f32 size, const MenuText
 
         drawLetters(text, x, centerY, scaleX, scaleY, style->isSlanted, &outlineFont, color, color);
     }
-    drawLetters(text, x, centerY, scaleX, scaleY, style->isSlanted, &faceFont, getRowColor(style, 0),
-                getRowColor(style, MENU_FONT_LINE));
+    drawLetters(text, x, centerY, scaleX, scaleY, style->isSlanted, &faceFont, menuDraw_getRowColor(style, 0),
+                menuDraw_getRowColor(style, MENU_FONT_LINE));
     return width;
 }
 

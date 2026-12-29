@@ -26,6 +26,7 @@
 #include "main/ui/scene_transition.h"
 #include "main/ui/spani_default.h"
 #include "math.h"
+#include "menus/mods_menu/big_letters.h"
 #include "menus/mods_menu/card_binder_menu.h"
 #include "menus/mods_menu/card_club_menu.h"
 #include "menus/mods_menu/card_draft_menu.h"
@@ -71,8 +72,7 @@ typedef enum _TOP_CARD {
     TOP_CARD_TURN,
     TOP_CARD_CHARGE, // something is about to happen
     TOP_CARD_CLIMB,  // the light of the very rare kinds, see card_fanfare.h
-    TOP_CARD_WALKOUT, // of the best cards, also there
-    TOP_CARD_REVEAL,  // it turns around
+    TOP_CARD_REVEAL, // it turns around
     TOP_CARD_POSTER,
     TOP_CARD_SHOW,
     TOP_CARD_MOVE, // to its place in the row
@@ -353,7 +353,7 @@ static BOOL isSpecial(int index) {
 
 // What gets the long reveal
 static BOOL isBig(int index) {
-    return isHomeRun(index) || isSpecial(index) || cardFanfare_hasWalkout(&pack[index]);
+    return isHomeRun(index) || isSpecial(index);
 }
 
 static BOOL isPerfect(void) {
@@ -537,26 +537,15 @@ static void startReveal(void) {
     playModsMenuSound(MENU_SFX_MINIGAME_START);
 }
 
-static void startWalkout(void) {
-    if (cardFanfare_hasWalkout(&pack[topIndex])) {
-        setTop(TOP_CARD_WALKOUT);
-    } else {
-        startReveal();
-    }
-}
-
-static void updateFanfare(BOOL isSkipped) {
+static void updateClimb(void) {
     const Card* card = &pack[topIndex];
-    BOOL isClimb = top == TOP_CARD_CLIMB;
-    int frames = isClimb ? cardFanfare_updateClimb(card, topTimer) : cardFanfare_updateWalkout(card, topTimer);
+    int frames = cardFanfare_updateClimb(card, topTimer);
 
     if (frames > 0) {
         rumble(frames);
     }
-    if (isSkipped || (!isClimb && topTimer >= cardFanfare_getWalkoutFrames())) {
+    if (topTimer >= cardFanfare_getClimbFrames((CARD_KIND)card->kind)) {
         startReveal();
-    } else if (isClimb && topTimer >= cardFanfare_getClimbFrames((CARD_KIND)card->kind)) {
-        startWalkout();
     }
 }
 
@@ -595,7 +584,7 @@ static void updateCharge(void) {
         if (isSpecial(topIndex)) {
             setTop(TOP_CARD_CLIMB);
         } else {
-            startWalkout();
+            startReveal();
         }
     }
 }
@@ -654,8 +643,7 @@ static void updateCards(u16 pressed) {
         updateCharge();
         break;
     case TOP_CARD_CLIMB:
-    case TOP_CARD_WALKOUT:
-        updateFanfare((pressed & INPUT_BUTTON_START) != 0);
+        updateClimb();
         break;
     case TOP_CARD_REVEAL:
         if (topTimer % 10 == 0) {
@@ -1118,7 +1106,7 @@ static void drawPerfectPack(void) {
     }
     cardDraw_rays(320.0f, 214.0f, 560.0f, 0.012f * frame, COLOR_ALPHA(getPackLight(), 90));
     if (word > 0.0f) {
-        menuDraw_text("All Home Runs", 320.0f, 224.0f, 40.0f * blend(2.6f, 1.0f, easeOut(word)), &goldText, MENU_TEXT_CENTER, 0.0f);
+        bigLetters_draw("All Home Runs", 320.0f, 224.0f, 40.0f * blend(2.6f, 1.0f, easeOut(word)), &goldText);
     }
 }
 
@@ -1315,11 +1303,6 @@ static const char* writeCopies(int number, char* text) {
     return text;
 }
 
-static const char* writeBonus(const Card* card, char* text) {
-    cardDraw_writeBonus(card, text);
-    return text;
-}
-
 static void drawPoster(void) {
     const Card* card = &pack[topIndex];
     const SpriteTexObj* poster = cardPictures_getPoster();
@@ -1328,7 +1311,7 @@ static void drawPoster(void) {
     f32 panX = 26.0f * (scatter(5) - 0.5f) * way;
     f32 panY = 20.0f * (scatter(6) - 0.5f) * way;
     f32 word = (topTimer - 14) / 9.0f;
-    char text[CARD_BONUS_LENGTH];
+    char text[48];
     Vec points[4];
     u32 colors[4];
     int i;
@@ -1364,13 +1347,14 @@ static void drawPoster(void) {
         } else {
             x += 700.0f * (1.0f - easeOut(word)) * (scatter(8) < 0.5f ? -1.0f : 1.0f);
         }
-        menuDraw_text(name, x, 340.0f, size, &goldText, MENU_TEXT_CENTER, 0.0f);
+        bigLetters_draw(name, x, 340.0f, size, &goldText);
     }
     if (word > 2.0f) {
         screenDraw_setAlpha((int)(255.0f * clamp(0.5f * (word - 2.0f))));
         menuDraw_text(characterNames[cardBox_getCharacter(card->number)], 320.0f, 385.0f, 16.0f, &menuValueText, MENU_TEXT_CENTER, 0.0f);
-        menuDraw_text(card->kind != CARD_NORMAL ? writeBonus(card, text) : writeCopies(card->number, text), 320.0f, 411.0f, 10.0f,
-                      &menuSelectedText, MENU_TEXT_CENTER, 600.0f);
+        if (card->kind == CARD_NORMAL) {
+            menuDraw_text(writeCopies(card->number, text), 320.0f, 411.0f, 10.0f, &menuSelectedText, MENU_TEXT_CENTER, 600.0f);
+        }
         screenDraw_setAlpha(255);
     }
 }
@@ -1435,9 +1419,6 @@ static void drawTopCard(void) {
     case TOP_CARD_CLIMB:
         cardFanfare_drawClimb(card, getPackPlace(topIndex), &pose, topTimer, frame);
         return;
-    case TOP_CARD_WALKOUT:
-        cardFanfare_drawWalkout(card, getPackPlace(topIndex), topTimer, frame);
-        return;
     case TOP_CARD_REVEAL:
         if (isSpecial(topIndex)) {
             cardFanfare_poseTurn(kind, topTimer, &pose);
@@ -1483,12 +1464,7 @@ static void drawTopCard(void) {
         cardFanfare_drawInFront(kind, &pose, since, frame, clamp(light));
     }
     if (top == TOP_CARD_SHOW && isSpecial(topIndex)) {
-        char text[CARD_BONUS_LENGTH];
-
-        cardFanfare_drawName(kind, 358.0f, topTimer);
-        screenDraw_setAlpha((int)(255.0f * clamp((topTimer - 14) / 10.0f)));
-        menuDraw_text(writeBonus(card, text), 320.0f, 398.0f, 11.0f, &menuValueText, MENU_TEXT_CENTER, 600.0f);
-        screenDraw_setAlpha(255);
+        cardFanfare_drawName(kind, 374.0f, topTimer);
     }
     if (top == TOP_CARD_CHARGE && charge == CHARGE_PITCH) {
         drawPitch();
@@ -1527,9 +1503,7 @@ static void drawResult(void) {
     const Card* card = &pack[cursor];
     CARD_RARITY rarity = cardBox_getRarity(card->number);
     CardPose pose;
-    char lines[CARD_BOOST_LINES][CARD_BOOST_LENGTH];
     char text[48];
-    int count;
     int i;
 
     for (i = 0; i < PACK_SIZE; i++) {
@@ -1549,12 +1523,8 @@ static void drawResult(void) {
     menuDraw_text(writeCopies(card->number, text), 126.0f, 158.0f, 9.5f, &menuValueText, MENU_TEXT_CENTER, 200.0f);
     cardDraw_writeOdds(card, text);
     menuDraw_text(text, 126.0f, 178.0f, 9.5f, &menuValueText, MENU_TEXT_CENTER, 200.0f);
-    count = cardDraw_writeBoost(card, lines);
-    if (count > 0) {
+    if (card->kind != CARD_NORMAL) {
         menuDraw_text(cardDraw_getStyleName(card), 514.0f, 172.0f, 14.0f, &goldText, MENU_TEXT_CENTER, 200.0f);
-    }
-    for (i = 0; i < count; i++) {
-        menuDraw_text(lines[i], 514.0f, 196.0f + 18.0f * i, 10.0f, &menuSelectedText, MENU_TEXT_CENTER, 210.0f);
     }
     if (leaveTimer > 0) {
         menuDraw_text(getLeaveNote(), 320.0f, 291.0f, 10.0f, &menuSelectedText, MENU_TEXT_CENTER, 560.0f);
@@ -1766,6 +1736,7 @@ void cardPacksScreen(void) {
             startPack();
         }
         menuDraw_init();
+        bigLetters_init();
         insertSceneTask(openBackgroundTask, 0x3000);
         insertSceneTask(drawTask, SCREEN_DRAW_PRIORITY);
         changeScene(SCENE_TRANSITION_FADE_IN, MENU_SCENE_DURATION);

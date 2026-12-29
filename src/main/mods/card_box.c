@@ -67,7 +67,7 @@ typedef struct CardBuild {
 } CardBuild;
 
 static const CardBuild builds[CARD_COUNT] = {
-    { STRENGTH_POWER, STRENGTH_GLOVE, 120 }, // Bowser
+    { STRENGTH_POWER, STRENGTH_CONTACT, 135 }, // Bowser
     { STRENGTH_POWER, STRENGTH_GLOVE, 50 }, // DK
     { STRENGTH_GLOVE, STRENGTH_POWER, 50 }, // DK: throws barrels
     { STRENGTH_POWER, STRENGTH_CONTACT, 200 }, // Petey
