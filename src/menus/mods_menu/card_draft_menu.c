@@ -219,13 +219,13 @@ static void drawHelp(const char* note) {
     const Card* card = &table[cursor].card;
     int character = cardBox_getCharacter(card->number);
     int friends = cardTeamMenu_countFriends(cardDraftMenu_getTeam(), character);
-    char text[80];
+    char text[96];
     char* end;
 
     end = menuFrame_append(menuFrame_append(text, characterNames[character]), " - ");
     end = menuFrame_append(end, cardDraw_getRarityName(cardBox_getRarity(card->number)));
-    if (card->isFoil) {
-        menuFrame_append(end, " - Foil, stats up by 10");
+    if (card->kind != CARD_NORMAL) {
+        cardDraw_writeBonus((CARD_KIND)card->kind, menuFrame_append(end, " - "));
     }
     menuDraw_text(text, 320.0f, 350.0f, 13.0f, &menuValueText, MENU_TEXT_CENTER, 580.0f);
     cardDraw_writePositions(character, menuFrame_append(text, "Plays best at "));

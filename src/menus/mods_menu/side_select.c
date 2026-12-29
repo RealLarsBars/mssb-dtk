@@ -91,7 +91,7 @@ static int lastPort; // the controller that did something last. The help is abou
 static f32 tagX[PAD_MAX_CONTROLLERS];
 static u8 stops[PAD_MAX_CONTROLLERS]; // STOP
 
-typedef enum _TEAMS_FROM { TEAMS_FROM_ANYONE, TEAMS_FROM_PACKS, TEAMS_FROM_DRAFT, TEAMS_FROM_COUNT } TEAMS_FROM;
+typedef enum _TEAMS_FROM { TEAMS_FROM_ANYONE, TEAMS_FROM_PACKS, TEAMS_FROM_DRAFT, TEAMS_FROM_CLUB, TEAMS_FROM_COUNT } TEAMS_FROM;
 static u8 teamsFrom; // kept for the next game
 
 // Kept for the next game.
@@ -588,6 +588,7 @@ static const char* getTeamsHelp(void) {
         "Both teams pick their players from all characters.",
         "Everyone opens 3 packs of 5 cards and builds a team\nfrom the characters inside.",
         "6 packs are opened for everyone to see, and the players\ntake turns picking cards for their teams.",
+        "Your profile keeps its cards. Build your best team, and get\na new pack after every finished game between two people.",
     };
 
     if (isTournament()) {
@@ -660,7 +661,7 @@ static void drawTask(void) {
     static const char* const sideNames[SIDE_COUNT] = { "LEFT TEAM", "NOT PLAYING", "RIGHT TEAM" };
     static const char* const brackets[] = { "4 TEAMS", "8 TEAMS" };
     static const char* const series[] = { "1 GAME", "BEST OF 3", "BEST OF 5", "BEST OF 7" };
-    static const char* const teams[] = { "PICK ANYONE", "CARD PACKS", "CARD DRAFT" };
+    static const char* const teams[] = { "PICK ANYONE", "CARD PACKS", "CARD DRAFT", "ULTIMATE TEAM" };
     static const char* const tournamentTeams[] = { "PICK CAPTAINS", "CARD PACKS" };
     f32 pitch = getRowPitch();
     f32 y = ROW_FIRST_Y;
@@ -796,6 +797,10 @@ BOOL sideSelect_takeResult(void) {
 // A tournament opens its own packs.
 BOOL sideSelect_hasCardPacks(void) {
     return teamsFrom != TEAMS_FROM_ANYONE && tournament_getWantedTeams() == 0;
+}
+
+BOOL sideSelect_isUltimateTeam(void) {
+    return teamsFrom == TEAMS_FROM_CLUB;
 }
 
 BOOL sideSelect_isCardDraft(void) {

@@ -21,9 +21,12 @@ typedef enum _CARD_RARITY {
     CARD_GRAND_SLAM, // only Bowser. Its mark is that of a home run
 } CARD_RARITY;
 
+// What a card adds to its player's stats. The better kinds are very rare.
+typedef enum _CARD_KIND { CARD_NORMAL, CARD_FOIL, CARD_IN_FORM, CARD_ALL_STAR, CARD_LEGEND, CARD_KIND_COUNT } CARD_KIND;
+
 typedef struct Card {
     u8 number; // of the 90, in the order of tools/mods/cards/card_pictures.py
-    u8 isFoil;
+    u8 kind; // CARD_KIND
 } Card;
 
 #define NO_CARD (-1)
@@ -38,6 +41,7 @@ typedef struct CardTeam {
     u8 places[TEAM_CARDS];     // where menus/mods_menu/card_pictures.h has them
     s8 spots[TEAM_CARDS];      // the card at each FIELDING_POSITION, then those on the bench. NO_CARD until they are picked
     s8 order[PLAYERS_PER_TEAM]; // the cards of the nine as they bat
+    u8 isOrdered;               // the player changed the batting order, so it stays
 } CardTeam;
 
 extern CardTeam cardTeams[TEAMS_PER_GAME];
@@ -56,12 +60,14 @@ BOOL cardBox_hasTeam(void); // whether it has enough cards for all packs of a te
 // players pressed their buttons, as the menus' random numbers start out much the same each time.
 void cardBox_openPack(Card* cards);
 
-// What a foil card adds to its player's stats.
-void cardBox_addFoil(StatTable* stats);
+int cardBox_getBonus(CARD_KIND kind); // for the stats, which mostly go up to 100
+void cardBox_addBonus(StatTable* stats, CARD_KIND kind);
 
 // From the start of a match until the players are back in the menus. Copies of a character are allowed for that long.
 void cardBox_startGame(void);
+void cardBox_startUltimateGame(void); // with the cards that the profiles have for good
 void cardBox_stopGame(void);
 BOOL cardBox_isPlaying(void);
+BOOL cardBox_isUltimate(void);
 
 #endif // !__MODS_CARD_BOX_H_

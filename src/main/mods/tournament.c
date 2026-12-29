@@ -5,7 +5,7 @@
 #include "main/mods/series.h"
 #include "string.h"
 
-#define TOURNAMENT_MAGIC 'CUP1'
+#define TOURNAMENT_MAGIC 'CUP2'
 
 #define FEWEST_TEAMS 4
 #define MOST_SIMULATED_RUNS 6

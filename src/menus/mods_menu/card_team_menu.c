@@ -4,6 +4,7 @@
 #include "main/mods/smart_batting_order.h"
 #include "main/mods/smart_random_teams.h"
 #include "main/mods/stat_bars.h"
+#include "main/mods/ultimate_team.h"
 #include "main/system/input_types.h"
 #include "main/team_management/character_tables.h"
 #include "main/ui/spani_default.h"
@@ -76,7 +77,6 @@ static TEAM_PAGE page;
 static int cursor; // on the spots, or on the batting order
 static int held; // the spot or the batter that the player picked up, or NO_CARD
 static BOOL isLooking; // at one card
-static BOOL isOrdered[TEAMS_PER_GAME]; // the player changed the batting order, so it stays
 
 // ---- The best positions ----
 
@@ -170,6 +170,57 @@ void cardTeamMenu_pickBest(CardTeam* cards) {
         }
     }
     chooseOrder(cards);
+    cards->isOrdered = FALSE;
+}
+
+// How much a card helps a team that has a place for it
+static int rateForTeam(const Card* card) {
+    StatTable stats;
+    int best = 0;
+    int i;
+
+    for (i = 0; i < PLAYERS_PER_TEAM; i++) {
+        int rating = rate(card, i);
+
+        if (rating > best) {
+            best = rating;
+        }
+    }
+    cardDraw_getStats(card, &stats);
+    return best + (int)(RATING_SCALE * BATTING_WEIGHT * statBars_rateBatting(&stats));
+}
+
+void cardTeamMenu_pickBestOfClub(CardTeam* cards) {
+    int ratings[TEAM_CARDS];
+    int count = 0;
+    int i;
+
+    for (i = 0; i < CARD_COUNT; i++) {
+        int kind = ultimateTeam_getKind(cards->profile, i);
+        Card card;
+        int rating;
+        int at;
+
+        if (kind == NO_CARD) {
+            continue;
+        }
+        card.number = i;
+        card.kind = kind;
+        rating = rateForTeam(&card);
+        if (count < TEAM_CARDS) {
+            count++;
+        } else if (rating <= ratings[TEAM_CARDS - 1]) {
+            continue;
+        }
+        for (at = count - 1; at > 0 && ratings[at - 1] < rating; at--) {
+            ratings[at] = ratings[at - 1];
+            cards->cards[at] = cards->cards[at - 1];
+        }
+        ratings[at] = rating;
+        cards->cards[at] = card;
+    }
+    cards->count = count;
+    cardTeamMenu_pickBest(cards);
 }
 
 // ---- Chemistry ----
@@ -233,7 +284,7 @@ static void swapSpots(int first, int second) {
         }
     }
     swapCards(team->spots, first, second);
-    if (!isOrdered[teamNumber]) {
+    if (!team->isOrdered) {
         chooseOrder(team);
     }
 }
@@ -253,7 +304,6 @@ void cardTeamMenu_open(int number) {
     openPage(TEAM_PAGE_FIELD);
     if (team->spots[0] == NO_CARD) {
         cardTeamMenu_pickBest(team);
-        isOrdered[number] = FALSE;
     }
 }
 
@@ -313,7 +363,7 @@ static void moveCursor(u16 repeated) {
 
         if (held != NO_CARD && next >= 0 && next < PLAYERS_PER_TEAM) {
             swapCards(team->order, cursor, next); // the batter moves along
-            isOrdered[teamNumber] = TRUE;
+            team->isOrdered = TRUE;
             cursor = held = next;
         } else if (held == NO_CARD) {
             cursor = (next + PLAYERS_PER_TEAM) % PLAYERS_PER_TEAM;
@@ -360,8 +410,8 @@ BOOL cardTeamMenu_update(u16 pressed, u16 repeated) {
             cardTeamMenu_pickBest(team);
         } else {
             chooseOrder(team);
+            team->isOrdered = FALSE;
         }
-        isOrdered[teamNumber] = FALSE;
         held = NO_CARD;
         playModsMenuSound(MENU_SFX_CONFIRM);
     } else if (pressed & INPUT_BUTTON_Y) {
@@ -502,9 +552,10 @@ static void drawPlayer(const CardTeam* cards, int place, f32 x, f32 y, f32 width
     menuDraw_text(positionNames[cardTeamMenu_getPosition(cards, cards->order[place])], x + 40.0f, y, 11.0f, &positionText,
                   MENU_TEXT_CENTER, 0.0f);
     screenDraw_icon(GLYPHS, PICTURE_FACES + character, x + 72.0f, y, height - 3.0f, 0, COLOR_WHITE);
-    menuDraw_text(characterNames[character], x + 92.0f, y, 10.0f, &menuValueText, MENU_TEXT_LEFT, width - 92.0f - 42.0f);
-    if (card->isFoil) {
-        menuDraw_text("FOIL", x + width - 8.0f, y, 8.0f, &positionText, MENU_TEXT_RIGHT, 0.0f);
+    menuDraw_text(characterNames[character], x + 92.0f, y, 10.0f, &menuValueText, MENU_TEXT_LEFT,
+                  width - 92.0f - (card->kind != CARD_NORMAL ? 64.0f : 8.0f));
+    if (card->kind != CARD_NORMAL) {
+        menuDraw_text(cardDraw_getKindName((CARD_KIND)card->kind), x + width - 8.0f, y, 8.0f, &positionText, MENU_TEXT_RIGHT, 0.0f);
     }
 }
 

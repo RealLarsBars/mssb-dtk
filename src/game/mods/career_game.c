@@ -6,6 +6,7 @@
 #include "game/stats/result_stats.h"
 #include "main/mods/card_binder.h"
 #include "main/mods/profiles.h"
+#include "main/mods/ultimate_team.h"
 #include "main/team_management/roster_data.h"
 
 // A pitch covers a 240th of its speed in a frame. See hit_log.c for the rest.
@@ -120,6 +121,7 @@ void mods_addGameToCareers(void) {
         return;
     }
     achievementGame_reset();
+    ultimateTeam_endGame();
     counts[0] = getProfiles(0, found[0]);
     counts[1] = getProfiles(1, found[1]);
     for (team = 0; team < TEAMS_PER_GAME; team++) {

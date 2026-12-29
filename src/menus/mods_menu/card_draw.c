@@ -24,6 +24,7 @@
 #define FOIL_STEP 45
 #define FOIL_BANDS 16
 #define SHEEN_STEP 30.0f
+#define LEGEND_FRAMES 60 // until the frame of a legend has its next color
 
 #define TEAR_PIXEL 29 // the row of the wrapper's picture where it tears
 #define TEAR_Y 52.0f
@@ -56,13 +57,27 @@ u32 cardDraw_getRarityColor(CARD_RARITY rarity) {
     return colors[rarity - CARD_SINGLE];
 }
 
+const char* cardDraw_getKindName(CARD_KIND kind) {
+    static const char* const names[CARD_KIND_COUNT] = { "Normal", "Foil", "In-Form", "All-Star", "Legend" };
+
+    return names[kind];
+}
+
+u32 cardDraw_getKindColor(CARD_KIND kind) {
+    static const u32 colors[CARD_KIND_COUNT] = { 0xC8D2E0FF, 0x9AE6FFFF, 0xFFC23AFF, 0x4A90FFFF, 0xFFF4D0FF };
+
+    return colors[kind];
+}
+
+void cardDraw_writeBonus(CARD_KIND kind, char* text) {
+    menuFrame_writeNumber(menuFrame_append(menuFrame_append(text, cardDraw_getKindName(kind)), " card, stats up by "), cardBox_getBonus(kind));
+}
+
 void cardDraw_getStats(const Card* card, StatTable* stats) {
     int character = cardBox_getCharacter(card->number);
 
     *stats = Static_Stats_Tables.characterStats[character / CHAR_STATS_PER_ROW][character % CHAR_STATS_PER_ROW].stats;
-    if (card->isFoil) {
-        cardBox_addFoil(stats);
-    }
+    cardBox_addBonus(stats, (CARD_KIND)card->kind);
 }
 
 // ---- Shapes on something that is turned ----
@@ -157,6 +172,64 @@ static void drawFoil(const CardPose* pose, int frame) {
     }
     // They move until every color is where the same one was before.
     drawBands(pose, EDGE - frame % (FOIL_COLORS * FOIL_STEP), FOIL_STEP, colors, FOIL_BANDS);
+}
+
+static u32 blendColors(u32 from, u32 to, f32 amount) {
+    u32 blended = 0xFF;
+    int shift;
+
+    for (shift = 8; shift < 32; shift += 8) {
+        int first = from >> shift & 0xFF;
+        int last = to >> shift & 0xFF;
+
+        blended |= (u32)(first + (int)((last - first) * amount)) << shift;
+    }
+    return blended;
+}
+
+// The very rare kinds have a frame and a corner in their own colors, and a slow light over the art.
+static void drawSpecial(const CardPose* pose, CARD_KIND kind, int frame) {
+    static const u32 lights[CARD_KIND_COUNT][FOIL_COLORS] = {
+        { 0 },
+        { 0 },
+        { 0x14100060, 0xFFC03A20, 0xFFE9A060, 0xFFC03A20, 0x14100060, 0x14100060 },
+        { 0x2458FF48, 0x2458FF20, 0xFFFFFF50, 0xFF304820, 0xFF304848, 0xFFFFFF28 },
+        { 0xFFF4C050, 0xFF9AD048, 0xA0C8FF50, 0xA8FFC848, 0xFFF4A050, 0xFFFFFF60 },
+    };
+    static const u32 legendColors[] = { 0xFFF2B8FF, 0xFFA6D2FF, 0xA9C4FFFF, 0xA6F5D0FF };
+    int step = frame / LEGEND_FRAMES % ARRAY_COUNT(legendColors);
+    u32 color = kind == CARD_LEGEND ? blendColors(legendColors[step], legendColors[(step + 1) % ARRAY_COUNT(legendColors)],
+                                               frame % LEGEND_FRAMES / (f32)LEGEND_FRAMES) : cardDraw_getKindColor(kind);
+    u32 inner = kind == CARD_IN_FORM ? 0x120E04FF : kind == CARD_ALL_STAR ? 0xE8323CFF : 0xD8A030FF;
+    u32 colors[FOIL_BANDS];
+    Vec points[4];
+    u32 corners[4];
+    int i;
+
+    for (i = 0; i < FOIL_BANDS; i++) {
+        colors[i] = lights[kind][i % FOIL_COLORS];
+    }
+    drawBands(pose, EDGE - frame % (FOIL_COLORS * FOIL_STEP), FOIL_STEP, colors, FOIL_BANDS);
+    for (i = 0; i < 2; i++) {
+        f32 near = i == 0 ? 6.0f : 17.0f;
+        f32 far = i == 0 ? 17.0f : 23.0f;
+        u32 side = i == 0 ? color : inner;
+
+        drawBox(pose, near, near, CARD_WIDTH - near, far, side);
+        drawBox(pose, near, CARD_HEIGHT - far, CARD_WIDTH - near, CARD_HEIGHT - near, side);
+        drawBox(pose, near, far, far, CARD_HEIGHT - far, side);
+        drawBox(pose, CARD_WIDTH - far, far, CARD_WIDTH - near, CARD_HEIGHT - far, side);
+    }
+    for (i = 0; i < 2; i++) {
+        f32 reach = i == 0 ? 112.0f : 98.0f;
+
+        place(pose, CARD_HEIGHT, CARD_WIDTH - 6.0f - reach, 6.0f, &points[0]);
+        place(pose, CARD_HEIGHT, CARD_WIDTH - 6.0f, 6.0f + reach, &points[1]);
+        place(pose, CARD_HEIGHT, CARD_WIDTH - 6.0f, 6.0f, &points[2]);
+        points[3] = points[2];
+        setColors(corners, i == 0 ? inner : color);
+        screenDraw_shape(points, corners, NULL);
+    }
 }
 
 void cardDraw_sheen(const CardPose* pose, f32 progress, int alpha) {
@@ -278,9 +351,13 @@ static void drawDetails(const Card* card, const CardPose* pose, int alpha) {
     drawBar("PIT", bars.pitching, textLeft + 64.0f * scale, barsY, scale);
     drawBar("FLD", bars.fielding, textLeft + 128.0f * scale, barsY, scale);
     drawBar("RUN", bars.running, textLeft + 192.0f * scale, barsY, scale);
-    if (card->isFoil) {
+    if (card->kind == CARD_FOIL) {
         screenDraw_rect(left + 210.0f * scale, top + 20.0f * scale, 70.0f * scale, 30.0f * scale, SHADE_COLOR);
         menuDraw_text("FOIL", left + 245.0f * scale, top + 35.0f * scale, 14.0f * scale, &positionText, MENU_TEXT_CENTER, 0.0f);
+    } else if (card->kind != CARD_NORMAL) {
+        screenDraw_rect(left + 90.0f * scale, top + 278.0f * scale, 120.0f * scale, 30.0f * scale, SHADE_COLOR);
+        menuDraw_text(cardDraw_getKindName((CARD_KIND)card->kind), pose->x, top + 293.0f * scale, 16.0f * scale, &positionText,
+                      MENU_TEXT_CENTER, 0.0f);
     }
     screenDraw_setAlpha(255);
 }
@@ -311,8 +388,10 @@ void cardDraw_card(const Card* card, int cardPlace, const CardPose* pose, int fr
         return;
     }
     drawWhole(pose, CARD_HEIGHT, front);
-    if (card->isFoil) {
+    if (card->kind == CARD_FOIL) {
         drawFoil(pose, frame);
+    } else if (card->kind != CARD_NORMAL) {
+        drawSpecial(pose, (CARD_KIND)card->kind, frame);
     }
     if (isSmall) {
         drawBox(pose, 20.0f, 20.0f, 92.0f, 92.0f, SHADE_COLOR);

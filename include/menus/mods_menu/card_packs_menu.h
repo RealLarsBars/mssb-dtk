@@ -11,7 +11,8 @@ void cardPacksScreen(void);
 // TRUE once after the players started the match, for the main menu to go on to it.
 BOOL cardPacksScreen_takeResult(void);
 
-// After a game of a series, the players go back to their cards to change their lineup. The main menu opens the screen then.
+// After a game of a series, the players go back to their cards to change their lineup. The main menu opens the screen then,
+// and after a game of Ultimate Team that earned packs.
 void cardPacksScreen_return(void);
 BOOL cardPacksScreen_isReturning(void);
 
@@ -20,9 +21,9 @@ BOOL cardPacksScreen_isReturning(void);
 void cardPacksScreen_openForTournament(int players);
 BOOL cardPacksScreen_hasTournamentTeams(void); // TRUE once if they finished
 
-// Teams of cards, in batting order. Bit i of foils is the player at FIELDING_POSITION i.
-void cardPacks_getTeam(int player, SavedTeam* team, u16* foils);
-void cardPacks_makeCpuTeam(int number, SavedTeam* team, u16* foils); // the best nine of three packs, as "CPU 3"
-void cardPacks_addFoils(int matchTeam, u16 foils);                   // after matchTeams_use
+// Teams of cards, in batting order. `kinds` has three bits with the CARD_KIND for each FIELDING_POSITION.
+void cardPacks_getTeam(int player, SavedTeam* team, u32* kinds);
+void cardPacks_makeCpuTeam(int number, SavedTeam* team, u32* kinds); // the best nine of three packs, as "CPU 3"
+void cardPacks_addBonuses(int matchTeam, u32 kinds);                 // after matchTeams_use
 
 #endif // !__MENUS_MODS_MENU_CARD_PACKS_MENU_H_
