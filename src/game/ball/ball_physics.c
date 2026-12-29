@@ -462,7 +462,7 @@ void setLiveBallVariablesAfterContact(void) {
                 g_Batter.predictedHitOutcome = PREDICTED_HIT_OUTCOME_FOUL_BUNT;
             }
         }
-        pinthouse_aimTestHit();
+        pinthouse_onHit();
         toolshed_aimTestHit();
         magicHouse_aimTestHit();
         estimateAndSetFutureCoords(FUTURE_COORDS_MODE_AT_CONTACT);

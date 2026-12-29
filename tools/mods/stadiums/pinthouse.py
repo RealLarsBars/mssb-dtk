@@ -44,7 +44,9 @@ FENCE = [LEFT_POLE, MONSTER_END, CENTER, TRIANGLE, BULLPEN, RIGHT_CENTER, RIGHT,
 FIELD = Polygon(FOUL + FENCE[-2:0:-1])
 
 CORNER_ROWS = 7  # of the seats around the foul poles
-CORNER_SLANT = 0.72  # how much further each meter of rows reaches, beside the path of the rowdy seats' throws
+ROWDY_ROWS, ROWDY_RUN, ROWDY_RISE = 6, 2.2, 1.6
+ROWDY_COUNT = 11  # who can throw the ball back
+ROWDY_FLOOR = 2.2  # of their first row, right behind the wall
 MUG = (-7.0, 122.0)
 PIANTA = (-32.0, 116.0)
 
@@ -64,10 +66,13 @@ WOOD, AMBER, PLASTER = (255, 226, 190), (255, 214, 160), (318, 298, 262)
 
 
 def corner_paths():
-    """The seats that go on from the stands beside the bases, around the foul poles: (right field, left field).
-    The right ones follow the wall like at Fenway, up to where the rowdy seats' throws to first base pass."""
-    end = tuple(np.array(RIGHT) * 0.45 + np.array(RIGHT_CENTER) * 0.55)
-    return [FOUL[-2], RIGHT_POLE, RIGHT, end], [LEFT_POLE, FOUL[1]]
+    """The seats that go on from the stands beside the bases to the foul poles: (right field, left field)."""
+    return [FOUL[-2], RIGHT_POLE], [LEFT_POLE, FOUL[1]]
+
+
+def rowdy_path():
+    """The front of the rowdy seats, right behind the wall from the right field pole to center field."""
+    return offset([RIGHT_POLE, RIGHT, RIGHT_CENTER, BULLPEN, TRIANGLE], 0.95)
 
 
 FAN_SHEET = (256, 320)
@@ -308,14 +313,6 @@ def build_walls(b):
     wall_rail(b, FOUL, FOUL_TOP, 0.35)
 
 
-def slanted(path, distance, slant):
-    """offset(), with the far end moved on by slant meters for each meter back."""
-    out = offset(path, distance)
-    way = np.subtract(path[-1], path[-2])
-    out[-1] = tuple(np.array(out[-1]) + way / np.linalg.norm(way) * slant * distance)
-    return out
-
-
 def add_fans(b, path, y, size, bright, rng, empty=None):
     """A row of fans, each a picture of its own that the game turns toward the camera. empty: an area without any."""
     taken = [(sx, sz) for sx, sy, sz in rowdy_seats() if abs(sy - y) < 0.5]
@@ -355,7 +352,7 @@ def stair(b, p, n, d, run, y, rise, level):
     b.quad("white", at(d - 0.02, 1, y - rise), at(d - 0.02, -1, y - rise), at(d - 0.02, -1, y + 0.03), at(d - 0.02, 1, y + 0.03), color=stone, dark=(0.7, 0.8), normal=(-n[0], 0, -n[1]))
 
 
-def stand(b, path, rows, low, rise, run, setback, crowd_height, seed, extra_dark=1.0, slant=0.0, aisles=(), empty=None):
+def stand(b, path, rows, low, rise, run, setback, crowd_height, seed, extra_dark=1.0, aisles=(), empty=None):
     """Rows of long beer hall benches with a crowd. Returns the path and height of the top row's back.
     aisles: stairs through the rows, (point on the path, direction away from the field). empty: more room without fans."""
     ways = [LineString([np.add(p, np.multiply(n, setback)), np.add(p, np.multiply(n, setback + rows * run))]).buffer(1.05, cap_style=2) for p, n in aisles]
@@ -369,18 +366,18 @@ def stand(b, path, rows, low, rise, run, setback, crowd_height, seed, extra_dark
         for v in ends:
             b.beam("brass", v, np.add(v, (0, 0.85, 0)), 0.1)
     for row in range(rows):
-        front, back = slanted(path, d, slant), slanted(path, d + run, slant)
+        front, back = offset(path, d), offset(path, d + run)
         level = extra_dark * (0.86 + 0.14 * row / max(1, rows - 1))
         tint = tuple(int(v * level) for v in WOOD)
         b.strip("bench", front, y - rise, y, 4.0, color=tint, dark=(0.6, 0.95))
         b.band("bench", front, back, y, y, 4.0, tint)
         bright = int(250 * level)
-        add_fans(b, slanted(path, d + run * 0.55, slant), y - 0.05, crowd_height, bright, rng, empty)
+        add_fans(b, offset(path, d + run * 0.55), y - 0.05, crowd_height, bright, rng, empty)
         for p, n in aisles:
             stair(b, p, n, d, run, y, rise, level)
         y += rise
         d += run
-    return slanted(path, d, slant), y - rise
+    return offset(path, d), y - rise
 
 
 # Where the stairs go through the rows behind the infield: (segment of the path, how far along it).
@@ -557,28 +554,26 @@ def build_stands(b):
     # The lower rows go on around both foul poles.
     for path, seed in zip(corner_paths(), (11, 12)):
         b.strip("bench", path, FOUL_TOP - 0.4, 2.2, 4.0)
-        top, y = stand(b, path, CORNER_ROWS, 2.2, 0.95, 1.5, 0.6, 2.3, seed, slant=CORNER_SLANT if seed == 11 else 0)
+        top, y = stand(b, path, CORNER_ROWS, 2.2, 0.95, 1.5, 0.6, 2.3, seed)
         b.strip("barrel_wall", top, y, y + 2.6, 5.2, dark=(0.8, 1.05))
         b.strip("dark_wood", offset(top, 0.8)[::-1], 0, y + 2.6, 4)
         wall_rail(b, top, y + 2.6, 0.8)
         ends = (path[-1], top[-1]) if seed == 11 else (top[0], path[0])
         b.strip("bench", ends if seed == 12 else ends[::-1], 0, (y + 2.6, 2.6), 5.0, both_sides=True)
 
-    # The rowdy seats behind the bullpens.
+    # The rowdy seats, all the way along the right field wall.
     b.part("bleachers")
     path = rowdy_path()
-    b.strip("barrel_wall", path, 0, 3.4, 6.8, dark=(0.6, 1))
-    b.strip("bunting", offset(path, -0.1), 1.9, 3.3, 6.0, wrap=(1, 0), lit=False)
-    top, y = stand(b, path, 6, 3.4, 1.6, 2.2, 0.0, 3.9, 3)
+    top, y = stand(b, path, ROWDY_ROWS, ROWDY_FLOOR, ROWDY_RISE, ROWDY_RUN, 0.0, 3.9, 3)
     b.strip("dark_wood", offset(top, 0.2)[::-1], 0, y + 2, 4)
     b.strip("dark_wood", top, y, y + 1.6, 4)
     for i, order in ((0, -1), (-1, 1)):
         front, back = path[i], top[i]
         ends = (front, back) if i == 0 else (back, front)
-        b.strip("dark_wood", ends, 0, (3.4, y + 1.6) if i == 0 else (y + 1.6, 3.4), 4.0)
+        b.strip("dark_wood", ends, 0, (ROWDY_FLOOR, y + 1.6) if i == 0 else (y + 1.6, ROWDY_FLOOR), 4.0)
     # The sign over the last row, between two warp pipes.
-    left, right = np.array(top[2]), np.array(top[0])
-    middle = np.array(top[1])
+    left, right = np.array(top[4]), np.array(top[2])
+    middle = np.array(top[3])
     f = -middle / np.linalg.norm(middle)
     side = np.array((-f[1], f[0]))
     for k in (-1, 1):
@@ -955,21 +950,19 @@ def build_collision():
     slope(offset(inner, 5.6), offset(inner, 16.5), 19.5, 24.1, foul)
     wall(offset(inner, 5.6), 18.7, 19.5, foul)
 
-    # The rows around the poles. What is past the right pole is fair.
+    # The rows beside the poles.
     right, left = corner_paths()
     depth = 0.6 + 1.5 * CORNER_ROWS
     high = 2.2 + 0.95 * CORNER_ROWS
-    for path, slant, spans in ((right, CORNER_SLANT, ((0, 2, foul), (1, 4, STRUCTURE))), (left, 0, ((0, 2, foul),))):
-        front, back = slanted(path, 0.95, slant), slanted(path, depth, slant)
-        for first, last, kind in spans:
-            slope(front[first:last], back[first:last], 2.7, high, kind)
-            wall(back[first:last], high, high + 3.0, kind)
+    for path in (right, left):
+        slope(offset(path, 0.95), offset(path, depth), 2.7, high, foul)
+        wall(offset(path, depth), high, high + 3.0, foul)
 
     # The rowdy seats, the mug with its tap, and the big Pianta.
     path = rowdy_path()
-    wall(path, 0, 3.4, STRUCTURE)
-    slope(path, offset(path, 13.2), 3.6, 11.6, STRUCTURE)
-    wall(offset(path, 13.2), 11.6, 16.0, STRUCTURE)
+    depth, high = ROWDY_ROWS * ROWDY_RUN, ROWDY_FLOOR + 0.2 + (ROWDY_ROWS - 1) * ROWDY_RISE
+    slope(path, offset(path, depth), ROWDY_FLOOR + 0.2, high, STRUCTURE)
+    wall(offset(path, depth), high, high + 4.4, STRUCTURE)
     tower(*MUG, 6.0, 21.0, STRUCTURE)
     tower(MUG[0] + 12.5, MUG[1], 1.8, 31.0, STRUCTURE)
     tower(*PIANTA, 6.5, 23.0, STRUCTURE)
@@ -1005,12 +998,6 @@ def lay_ground(parts):
                     corners[i] = ((x, -0.06, z), uv, color)
 
 
-def rowdy_path():
-    """The front of the seats behind the bullpens."""
-    path = offset([RIGHT_CENTER, BULLPEN, TRIANGLE], 8.5)
-    return [(path[0][0] + 3.0, path[0][1] - 3.5), path[1], path[2]]
-
-
 def vendor_ways():
     """Where those who sell beer go up and down, (x, y, z) at both ends: two aisles and the deck of the Monster.
     src/game/mods/pinthouse.c has the far ends."""
@@ -1025,13 +1012,12 @@ def vendor_ways():
 
 
 def rowdy_seats():
-    """Where the rowdy Piantas stand in the first and the third row, (x, y, z)."""
-    path = rowdy_path()
+    """Where the rowdy Piantas stand in the first and the third row, (x, y, z), from the pole to center field."""
+    rows = [LineString(offset(rowdy_path(), 1.0 + ROWDY_RUN * row)) for row in (0, 2)]
     seats = []
-    for i, p in enumerate(resample([np.add(path[0], (-1.6, 1.2)), path[1], np.add(path[2], (1.6, -0.6))], 6.0)):
-        row = 2 if i % 2 else 0
-        out = np.array(p) / np.linalg.norm(p) * (1.0 + 2.2 * row)
-        seats.append((p[0] + out[0], 3.4 + 1.6 * row, p[1] + out[1]))
+    for i in range(ROWDY_COUNT):
+        p = rows[i % 2].interpolate((i + 0.45) / ROWDY_COUNT, normalized=True)
+        seats.append((p.x, ROWDY_FLOOR + ROWDY_RISE * 2 * (i % 2), p.y))
     return seats
 
 
