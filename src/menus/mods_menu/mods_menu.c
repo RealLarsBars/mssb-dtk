@@ -8,7 +8,7 @@
 #include "main/ui/scene_transition.h"
 #include "main/ui/spani_default.h"
 #include "main/ui/ui_records.h"
-#include "menus/mods_menu/menu_frame.h"
+#include "main/mods/menu_frame.h"
 #include "menus/mods_menu/menu_keyboard.h"
 #include "menus/mods_menu/mod_codes.h"
 #include "menus/mods_menu/stat_editor.h"
@@ -122,7 +122,7 @@ static void describeSettings(char* out, const u8* settings) {
     int i;
 
     for (i = 0; i < MOD_COUNT; i++) {
-        if (i != MOD_INNINGS && i != MOD_MERCY && i != MOD_SERIES && settings[i] != mods_getNormalChoice((MOD)i)) {
+        if (i != MOD_INNINGS && i != MOD_MERCY && i != MOD_SERIES && settings[i] != mods_getOriginalChoice((MOD)i)) {
             changed++;
         }
     }
@@ -373,10 +373,10 @@ static void updateKeyboard(u16 pressed) {
 
 // ---- Drawing ----
 
-void modsMenu_drawButtonName(const char* name, int row, int frame, u8 alpha) {
-    f32 y = BUTTON_FIRST_Y + row * BUTTON_PITCH + 16.0f;
+void modsMenu_drawButtonName(const char* name, f32 y, int frame, u8 alpha) {
     f32 growth = 1.0f;
 
+    y += 16.0f; // the middle of the button
     if (frame >= NAME_LOOP_FRAMES) {
         frame = NAME_GROW_FRAMES + (frame - NAME_GROW_FRAMES) % (NAME_LOOP_FRAMES - NAME_GROW_FRAMES);
     }
@@ -401,7 +401,7 @@ static void drawButton(int i, const char* name) {
     } else {
         screenDraw_element(PICTURES, ELEMENT_BUTTON, 0, 41.0f, y, 1.0f, 1.0f, COLOR_WHITE);
     }
-    modsMenu_drawButtonName(name, i, isSelected ? menu.nameFrame : 0, 255);
+    modsMenu_drawButtonName(name, y, isSelected ? menu.nameFrame : 0, 255);
 }
 
 void modsMenu_drawPreview(const ModPage* page, u8 alpha) {

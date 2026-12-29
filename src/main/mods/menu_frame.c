@@ -1,7 +1,6 @@
-#include "menus/mods_menu/menu_frame.h"
+#include "main/mods/menu_frame.h"
 #include "menus/system/menu_screen.h"
 #include "main/ui/ui_records.h"
-#include "menus/mods_menu/mod_pages.h"
 
 #define GLYPHS UI_TAG_GLYPH_SHEETS
 #define LAST_FRAME 9999 // of a layout element: its final state
@@ -112,7 +111,7 @@ void menuFrame_drawRow(const char* name, f32 y, BOOL isFirst, BOOL isSelected) {
 }
 
 void menuFrame_drawChoices(f32 y, const char* const* names, int count, int chosen, BOOL isFirstEmpty) {
-    static const f32 pillWidths[MOD_MOST_CHOICES + 1] = { 0.0f, 200.0f, 124.0f, 106.0f, 78.0f, 62.0f, 44.0f, 44.0f };
+    static const f32 pillWidths[MENU_MOST_CHOICES + 1] = { 0.0f, 200.0f, 124.0f, 106.0f, 78.0f, 62.0f, 44.0f, 44.0f };
     f32 slotWidth = OPTIONS_WIDTH / count;
     f32 pillWidth = pillWidths[count];
     int i;

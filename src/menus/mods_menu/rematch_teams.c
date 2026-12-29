@@ -1,5 +1,6 @@
 #include "menus/mods_menu/rematch_teams.h"
 #include "main/frontend/mb_subfunc.h"
+#include "main/mods/card_box.h"
 #include "main/mods/duplicates.h"
 #include "main/mods/new_parks.h"
 #include "main/mods/rematch.h"
@@ -8,10 +9,13 @@
 #include "main/mods/smart_batting_order.h"
 #include "main/mods/smart_random_teams.h"
 #include "main/mods/stadium_names.h"
+#include "main/mods/tournament.h"
 #include "main/team_management/character_tables.h"
 #include "main/team_management/orderchange.h"
 #include "main/team_management/roster_data.h"
+#include "main/team_management/team_management.h"
 #include "menus/character_select/character_select.h"
+#include "menus/mods_menu/card_packs_menu.h"
 #include "menus/mods_menu/tournament_menu.h"
 #include "string.h"
 
@@ -68,6 +72,16 @@ static void makeTeamFair(int team, const u8* picked) {
     setTeamTaken(team, TRUE);
 }
 
+// Character select does this, but not every way to a match goes through it.
+static void startLineup(int team) {
+    int i;
+
+    for (i = 0; i < PLAYERS_PER_TEAM; i++) {
+        lineUpInfoStruct[team][i].rosterSlot = lineUpInfoStruct[team][i].battingOrder = i;
+        lineUpInfoStruct[team][i].inLineup = TRUE;
+    }
+}
+
 void matchTeams_draft(void) {
     u8 picked[PLAYERS_PER_TEAM];
     int team;
@@ -86,6 +100,7 @@ void matchTeams_draft(void) {
         }
     }
     for (team = 0; team < TEAMS_PER_GAME; team++) {
+        startLineup(team);
         makeTeamFair(team, picked);
         teamLogoDetermination(team);
         mods_arrangeRandomTeam(team, picked);
@@ -119,6 +134,7 @@ void matchTeams_use(const SavedTeam* first, const SavedTeam* second) {
         savedTeams_fillRoster(team);
         teamLogoDetermination(team);
         calcStartingChemStars(team);
+        startLineup(team);
     }
     copyInfoToInMemRoster();
     for (team = 0; team < TEAMS_PER_GAME; team++) {
@@ -134,6 +150,10 @@ BOOL rematch_prepareTeams(void) {
         rematch_restoreTeams();
         return TRUE;
     case REMATCH_NEXT_GAME:
+        if (cardBox_isPlaying() && !tournament_isPlaying()) {
+            cardPacksScreen_return();
+            return FALSE;
+        }
         rematch_restoreTeams();
         series_goOn();
         if (rematch_getStadium() == STADIUM_RANDOM) {
@@ -143,6 +163,7 @@ BOOL rematch_prepareTeams(void) {
         }
         return TRUE;
     case REMATCH_RANDOM_TEAMS:
+        cardBox_stopGame();
         pickRandomCaptains();
         matchTeams_draft();
         return TRUE;

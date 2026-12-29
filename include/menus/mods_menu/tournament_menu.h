@@ -3,7 +3,7 @@
 
 #include "mssbTypes.h"
 
-// The screens of a tournament (main/mods/tournament.h): picking its teams, and its bracket. Exhibition opens them from the
+// The screens of a tournament (main/mods/tournament.h): picking its teams, and its bracket. Its button opens them from the
 // main menu, and the match goes back to them.
 void tournamentScreen(void);
 

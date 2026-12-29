@@ -3,7 +3,9 @@
 #include "main/frontend/game_settings_screen.h"
 #include "main/frontend/mb_subfunc.h"
 #include "main/frontend/start_game.h"
+#include "main/mods/card_box.h"
 #include "main/mods/character_names.h"
+#include "main/mods/duplicates.h"
 #include "main/mods/new_parks.h"
 #include "main/mods/saved_teams.h"
 #include "main/mods/stadium_names.h"
@@ -17,8 +19,9 @@
 #include "main/ui/scene_transition.h"
 #include "main/ui/spani_default.h"
 #include "menus/character_select/character_select.h"
-#include "menus/mods_menu/menu_frame.h"
+#include "main/mods/menu_frame.h"
 #include "menus/mods_menu/mods_menu.h"
+#include "menus/mods_menu/card_packs_menu.h"
 #include "menus/mods_menu/rematch_teams.h"
 #include "menus/mods_menu/saved_teams_menu.h"
 #include "menus/system/menu_screen.h"
@@ -49,6 +52,8 @@ static TOURNAMENT_STEP step;
 static BOOL isBracketShown; // or else the teams are being picked
 static BOOL isClosing;      // tells the drawing tasks to end
 static BOOL isStartingGame;
+static BOOL isOpeningPacks;
+static BOOL wasOpeningPacks;
 static BOOL isReturning;
 static int row;
 static int nextGame;
@@ -94,16 +99,42 @@ static BOOL isFree(int choice, int teamCount) {
     return TRUE;
 }
 
+// With card packs, each of the first two controllers has a team at most.
+#define MOST_CARD_PLAYERS 2
+
+static int countHumans(void) {
+    int count = 0;
+    int i;
+
+    for (i = 0; i < tournament_getWantedTeams(); i++) {
+        count += setups[i].player == TOURNAMENT_PLAYER_HUMAN;
+    }
+    return count;
+}
+
 static void initSetups(void) {
     int i;
 
-    if (hasSetups) {
-        return;
+    if (!hasSetups) {
+        hasSetups = TRUE;
+        for (i = 0; i < TOURNAMENT_MOST_TEAMS; i++) {
+            setups[i].player = i == 0 ? TOURNAMENT_PLAYER_HUMAN : TOURNAMENT_PLAYER_CPU_NORMAL;
+            setups[i].choice = i;
+        }
     }
-    hasSetups = TRUE;
-    for (i = 0; i < TOURNAMENT_MOST_TEAMS; i++) {
-        setups[i].player = i == 0 ? TOURNAMENT_PLAYER_HUMAN : TOURNAMENT_PLAYER_CPU_NORMAL;
-        setups[i].choice = i;
+    for (i = tournament_getWantedTeams() - 1; tournament_areCardPacksWanted() && countHumans() > MOST_CARD_PLAYERS; i--) {
+        if (setups[i].player == TOURNAMENT_PLAYER_HUMAN) {
+            setups[i].player = TOURNAMENT_PLAYER_CPU_NORMAL;
+        }
+    }
+}
+
+static void changePlayer(void) {
+    TeamSetup* setup = &setups[row];
+
+    setup->player = (setup->player + 1) % TOURNAMENT_PLAYER_COUNT;
+    if (tournament_areCardPacksWanted() && countHumans() > MOST_CARD_PLAYERS) {
+        setup->player++;
     }
 }
 
@@ -143,6 +174,26 @@ static void createTournament(void) {
     tournament_start(teamCount);
 }
 
+// The players have picked their nine cards.
+static void createCardTournament(void) {
+    int teamCount = tournament_getWantedTeams();
+    int player = 0;
+    int i;
+
+    for (i = 0; i < teamCount; i++) {
+        TournamentTeam* team = &tournament.teams[i];
+
+        memset(team, 0, sizeof(*team));
+        team->player = setups[i].player;
+        if (team->player == TOURNAMENT_PLAYER_HUMAN) {
+            cardPacks_getTeam(player++, &team->team, &team->foils);
+        } else {
+            cardPacks_makeCpuTeam(i + 1, &team->team, &team->foils);
+        }
+    }
+    tournament_start(teamCount);
+}
+
 // ---- Starting a game ----
 
 static BOOL isHumanGame(int team) {
@@ -153,9 +204,20 @@ static BOOL isHumanGame(int team) {
 static void prepareMatch(void) {
     static const u8 cpuLevels[TOURNAMENT_PLAYER_COUNT] = { 0, 3, 2, 1 }; // InningSettings.aiDifficulty
     BOOL isTwoPlayers = isHumanGame(1);
+    const TournamentTeam* first = &tournament.teams[tournament_getMatchTeam(0)];
     const TournamentTeam* second = &tournament.teams[tournament_getMatchTeam(1)];
 
-    matchTeams_use(&tournament.teams[tournament_getMatchTeam(0)].team, &second->team);
+    if (tournament.hasCardPacks) {
+        cardBox_startGame();
+    } else {
+        cardBox_stopGame();
+    }
+    matchTeams_use(&first->team, &second->team);
+    if (tournament.hasCardPacks) {
+        cardPacks_addFoils(0, first->foils);
+        cardPacks_addFoils(1, second->foils);
+        setCaptainLocInRoster();
+    }
     g_d_GameSettings.p2_CPU_match_code = isTwoPlayers ? P2_CPU_CODE_2_PLAYER_GAME : P2_CPU_CODE_1_PLAYER_GAME;
     Static_Stats_Tables.playerNumberByPort[0] = 0;
     if (isTwoPlayers) {
@@ -212,16 +274,27 @@ static void updateSetup(u16 pressed, u16 repeated) {
             leave(FALSE);
         }
     } else if (pressed & INPUT_BUTTON_START) {
-        createTournament();
+        if (tournament_areCardPacksWanted() && countHumans() != 0) {
+            isOpeningPacks = TRUE;
+            step = TOURNAMENT_STEP_LEAVE;
+            playModsMenuSound(MENU_SFX_CONFIRM);
+            changeScene(SCENE_TRANSITION_FADE_OUT, MENU_SCENE_DURATION);
+            return;
+        }
+        if (tournament_areCardPacksWanted()) {
+            createCardTournament();
+        } else {
+            createTournament();
+        }
         showBracket();
         playModsMenuSound(MENU_SFX_CONFIRM);
     } else if (pressed & INPUT_BUTTON_A) {
-        setups[row].player = (setups[row].player + 1) % TOURNAMENT_PLAYER_COUNT;
+        changePlayer();
         playModsMenuSound(MENU_SFX_CURSOR);
     } else if (repeated & (INPUT_BUTTON_UP | INPUT_BUTTON_DOWN)) {
         row = (row + teamCount + ((repeated & INPUT_BUTTON_UP) ? -1 : 1)) % teamCount;
         playModsMenuSound(MENU_SFX_CURSOR);
-    } else if (repeated & (INPUT_BUTTON_LEFT | INPUT_BUTTON_RIGHT)) {
+    } else if ((repeated & (INPUT_BUTTON_LEFT | INPUT_BUTTON_RIGHT)) && !tournament_areCardPacksWanted()) {
         changeTeam((repeated & INPUT_BUTTON_LEFT) ? -1 : 1);
         playModsMenuSound(MENU_SFX_CURSOR);
     }
@@ -294,15 +367,28 @@ static void drawChosenTeam(void) {
     }
     savedTeamsMenu_drawWindow(getChoiceName(setups[row].choice));
     drawFace(getCaptain(setups[row].choice), 453.0f, 160.0f, 96.0f, COLOR_WHITE);
-    menuDraw_text("Captain with 8 random teammates", 453.0f, 236.0f, 11.0f, &menuValueText, MENU_TEXT_CENTER, 300.0f);
+    menuDraw_text(mods_isCaptainOptional() ? "9 random players" : "Captain with 8 random teammates", 453.0f, 236.0f, 11.0f,
+                  &menuValueText, MENU_TEXT_CENTER, 300.0f);
     menuDraw_text("They are drafted when you start.", 453.0f, 256.0f, 11.0f, &quietText, MENU_TEXT_CENTER, 300.0f);
 }
 
+static void drawCards(void) {
+    savedTeamsMenu_drawWindow("Card Packs");
+    menuDraw_text("Open 3 packs of 5 cards", 453.0f, 150.0f, 12.0f, &menuValueText, MENU_TEXT_CENTER, 300.0f);
+    menuDraw_text("and pick your best nine.", 453.0f, 170.0f, 12.0f, &menuValueText, MENU_TEXT_CENTER, 300.0f);
+    menuDraw_text("You keep that team until", 453.0f, 210.0f, 11.0f, &quietText, MENU_TEXT_CENTER, 300.0f);
+    menuDraw_text("the tournament is over.", 453.0f, 228.0f, 11.0f, &quietText, MENU_TEXT_CENTER, 300.0f);
+}
+
 static void drawSetup(void) {
+    static const FooterItem cardsFooter[] = {
+        { FOOTER_UP_DOWN, "Team" }, { FOOTER_A, "Who Plays" }, { FOOTER_START, "Begin" }, { FOOTER_B, "Back" },
+    };
     static const FooterItem footer[] = {
         { FOOTER_ARROWS, "Team" }, { FOOTER_A, "Who Plays" }, { FOOTER_START, "Begin" }, { FOOTER_B, "Back" },
     };
     int teamCount = tournament_getWantedTeams();
+    BOOL isCards = tournament_areCardPacksWanted();
     f32 pitch = SETUP_ROW * TOURNAMENT_MOST_TEAMS / teamCount;
     int i;
 
@@ -322,8 +408,19 @@ static void drawSetup(void) {
         }
         menuDraw_text(playerNames[setup->player], SETUP_X + PLAYER_X, y, 8.0f,
                       i == row || setup->player == TOURNAMENT_PLAYER_HUMAN ? &menuValueText : &quietText, MENU_TEXT_CENTER, 78.0f);
+        if (isCards) {
+            menuDraw_text(setup->player == TOURNAMENT_PLAYER_HUMAN ? "Opens 3 packs" : "Random cards", SETUP_X + FACE_X, y, TEXT_SIZE,
+                          &menuValueText, MENU_TEXT_LEFT, NAME_WIDTH);
+            continue;
+        }
         drawFace(getCaptain(setup->choice), SETUP_X + FACE_X, y, FACE_SIZE, COLOR_WHITE);
         menuDraw_text(getChoiceName(setup->choice), SETUP_X + NAME_X, y, TEXT_SIZE, &menuValueText, MENU_TEXT_LEFT, NAME_WIDTH);
+    }
+    if (isCards) {
+        drawCards();
+        menuFrame_drawFooter(cardsFooter, ARRAY_COUNT(cardsFooter));
+        menuFrame_drawHelpLines("One or two people can play, each with their own team.\nTeams with the same shade play each other first.", note);
+        return;
     }
     drawChosenTeam();
     menuFrame_drawFooter(footer, ARRAY_COUNT(footer));
@@ -555,6 +652,8 @@ static void openBackgroundTask(void) {
 // ---- The screen ----
 
 void tournamentScreen(void) {
+    BOOL hasTeams;
+
     switch (step) {
     case TOURNAMENT_STEP_ENTER:
         if (sceneTransition.covered) {
@@ -562,8 +661,12 @@ void tournamentScreen(void) {
         }
         break;
     case TOURNAMENT_STEP_OPEN:
-        isClosing = isStartingGame = FALSE;
-        if (tournament_isOpen()) {
+        isClosing = isStartingGame = isOpeningPacks = FALSE;
+        hasTeams = wasOpeningPacks && cardPacksScreen_hasTournamentTeams();
+        if (hasTeams) {
+            createCardTournament();
+        }
+        if (tournament_isOpen() && (hasTeams || !wasOpeningPacks)) {
             showBracket();
         } else {
             showSetup();
@@ -587,7 +690,13 @@ void tournamentScreen(void) {
             }
             isClosing = TRUE;
             step = TOURNAMENT_STEP_ENTER;
-            changeScreenVariables(MENU_SCREEN_MAIN_MENU);
+            wasOpeningPacks = isOpeningPacks;
+            if (isOpeningPacks) {
+                cardPacksScreen_openForTournament(countHumans());
+                changeScreenVariables(MENU_SCREEN_CARD_PACKS);
+            } else {
+                changeScreenVariables(MENU_SCREEN_MAIN_MENU);
+            }
         }
         break;
     }

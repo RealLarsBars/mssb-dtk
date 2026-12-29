@@ -11,6 +11,9 @@ typedef enum _OWN_FILE {
     OWN_FILE_MENU_PICTURES, // the game's own, with those of the new parks in place of some of them
     OWN_FILE_PIANTA_PINTHOUSE,
     OWN_FILE_HAMMER_TOOLSHED,
+    OWN_FILE_MAGIC_HOUSE,
+    OWN_FILE_CARDS,
+    OWN_FILE_CARDS_PART, // the part of it to load, which newParks_getCards fills in
     OWN_FILE_COUNT
 } OWN_FILE;
 
@@ -20,6 +23,8 @@ static MatchFileDescriptor ownFiles[OWN_FILE_COUNT] = {
     { 0x0000040B, 0, OWN_FILE_MARK + OWN_FILE_MENU_PICTURES, 0 },
     { 0x0000040B, 0, OWN_FILE_MARK + OWN_FILE_PIANTA_PINTHOUSE, 0 },
     { 0x0000040B, 0, OWN_FILE_MARK + OWN_FILE_HAMMER_TOOLSHED, 0 },
+    { 0x0000040B, 0, OWN_FILE_MARK + OWN_FILE_MAGIC_HOUSE, 0 },
+    { 0x0000040B, 0, OWN_FILE_MARK + OWN_FILE_CARDS, 0 },
 };
 
 static const MatchFileDescriptor menuPictures = { ASSET_TEX_SKY_AND_STADIUM_BACKGROUND_PANORAMAS };
@@ -59,6 +64,16 @@ void* newParks_getFile(void* record) {
         return &ownFiles[OWN_FILE_PIANTA_PINTHOUSE + newParks_getStadium() - STADIUM_PIANTA_PINTHOUSE];
     }
     return record;
+}
+
+void* newParks_getCards(u32 offset, u32 size) {
+    MatchFileDescriptor* part = &ownFiles[OWN_FILE_CARDS_PART];
+
+    part->_0 = ownFiles[OWN_FILE_CARDS]._0;
+    part->flagsAndSize = size;
+    part->diskLocation = ownFiles[OWN_FILE_CARDS].diskLocation + offset;
+    part->_C = size;
+    return part;
 }
 
 BOOL newParks_isOwnFile(const void* record) {

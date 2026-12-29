@@ -1,0 +1,48 @@
+#ifndef __MENUS_MODS_MENU_CARD_DRAW_H_
+#define __MENUS_MODS_MENU_CARD_DRAW_H_
+
+#include "main/mods/card_box.h"
+#include "main/mods/menu_draw.h"
+
+// Draws the cards and wrappers of the card packs, along with menu_draw.h.
+
+#define PI 3.1415927f
+
+// Where a card or a wrapper is
+typedef struct CardPose {
+    f32 x; // its middle
+    f32 y;
+    f32 height;
+    f32 turn; // around its upright axis, in radians. 0 is the front
+    f32 tilt; // to the right
+} CardPose;
+
+void cardDraw_setPose(CardPose* pose, f32 x, f32 y, f32 height);
+
+// The card at a place of card_pictures.h, or its back if it is turned away. `details` is how much of the name and the stats
+// shows, 0 to 255; only a card that faces the players should have them. `frame` moves the shine of a foil.
+void cardDraw_card(const Card* card, int place, const CardPose* pose, int frame, int details);
+
+// `torn` is how far the top is torn off, from 0 to 1. Up to 2 it flies away.
+void cardDraw_wrapper(int index, const CardPose* pose, f32 torn, u32 light);
+
+// A light that runs over a card once while progress goes from 0 to 1.
+void cardDraw_sheen(const CardPose* pose, f32 progress, int alpha);
+
+void cardDraw_glow(f32 x, f32 y, f32 radius, u32 rgba);
+void cardDraw_rays(f32 x, f32 y, f32 length, f32 angle, u32 rgba);
+
+// The four bases, of which some are lit
+void cardDraw_mark(f32 x, f32 y, f32 size, int bases);
+
+const char* cardDraw_getRarityName(CARD_RARITY rarity);
+u32 cardDraw_getRarityColor(CARD_RARITY rarity);
+
+// The positions that a character plays best, up to three
+#define CARD_POSITIONS_LENGTH 10
+void cardDraw_writePositions(int character, char* text);
+
+// The stats that a card gives its player in the match, with those of the foil.
+void cardDraw_getStats(const Card* card, StatTable* stats);
+
+#endif // !__MENUS_MODS_MENU_CARD_DRAW_H_

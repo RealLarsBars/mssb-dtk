@@ -3,7 +3,7 @@
 
 #include "main/mods/saved_teams.h"
 
-// A knockout tournament of 4 or 8 teams in Exhibition (MOD_TOURNAMENT). The players play their own games, and the ones
+// A knockout tournament of 4 or 8 teams, which has its own button on the main menu. The players play their own games, and the ones
 // between two CPU teams get a result right away. The screens are in menus/mods_menu/tournament_menu.h.
 
 #define TOURNAMENT_MOST_TEAMS 8
@@ -21,7 +21,8 @@ typedef enum _TOURNAMENT_PLAYER {
 
 typedef struct TournamentTeam {
     u8 player; // TOURNAMENT_PLAYER
-    u8 spare[3];
+    u8 spare;
+    u16 foils; // with card packs. Bit i: the player at FIELDING_POSITION i is from a foil card
     SavedTeam team;
 } TournamentTeam;
 
@@ -33,18 +34,26 @@ typedef struct TournamentGame {
 } TournamentGame;
 
 typedef struct Tournament {
-    u8 teamCount; // 0: there is none
-    u8 spare[3];
+    u8 teamCount;   // 0: there is none
+    u8 hasCardPacks; // the teams are from card packs
+    u8 spare[2];
     TournamentTeam teams[TOURNAMENT_MOST_TEAMS];
     TournamentGame games[TOURNAMENT_MOST_GAMES];
 } Tournament;
 
 extern Tournament tournament;
 
-// How many teams the Mods menu asks for. 0: none, Exhibition is as usual.
-int tournament_getWantedTeams(void);
+// Whether the players came in by the tournament's button or by Play Ball's.
+void tournament_setChosen(BOOL isChosen);
 
-// Whether a tournament of that many teams is going on or over.
+// How many teams the players want. 0: none, they came in by Play Ball.
+int tournament_getWantedTeams(void);
+void tournament_changeWantedTeams(void); // 4 to 8 and back
+
+BOOL tournament_areCardPacksWanted(void);
+void tournament_changeCardPacks(void);
+
+// Whether a tournament like that is going on or over.
 BOOL tournament_isOpen(void);
 
 // Starts one with the teams that are in tournament.teams.

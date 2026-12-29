@@ -1,6 +1,7 @@
 #ifndef __MODS_MOD_SETTINGS_H_
 #define __MODS_MOD_SETTINGS_H_
 
+#include "game/mods/auto_test.h"
 #include "mssbTypes.h"
 
 // The settings of the Mods menu. They live in the DOL, so the menus write them and the match reads them.
@@ -10,7 +11,6 @@ typedef enum _MOD {
     MOD_INNINGS,        // the number of innings less 1: 0 to 8
     MOD_MERCY,          // the lead that ends the game, 0 to 20 runs. 0: never
     MOD_EXTRA_INNINGS,  // MOD_EXTRA_INNINGS_*
-    MOD_TOURNAMENT,     // 0: none, 1: 4 teams, 2: 8 teams
     MOD_STAR_SKILLS,    // MOD_STAR_SKILLS_*
     MOD_CAPTAIN_COST,   // the captain star skills of a character who isn't the team's captain. 0: 2 stars, 1: 1 star
     MOD_STAR_CHANCES,   // 0: normal, 1: more
@@ -83,28 +83,42 @@ extern u8 modSettings[MOD_COUNT];
 
 // The mods in the order they were made. The save file and the share codes go by it, so both stay good when MOD changes.
 // MOD_BUILT_IN has the place of one that is always on now.
-#define MODS_EVER_MADE (MOD_COUNT + 3)
+#define MODS_EVER_MADE (MOD_COUNT + 4)
 #define MOD_BUILT_IN 0xFF
 extern const u8 modsByAge[MODS_EVER_MADE];
 
 #define MOD_IS(mod, choice) (modSettings[mod] == (choice))
 #define MOD_ON(mod) (modSettings[mod] != 0)
+#if AUTO_TEST
+#define MODS_INNINGS 1
+#else
 #define MODS_INNINGS (modSettings[MOD_INNINGS] + 1)
+#endif
 #define MODS_MOST_INNINGS 9
 #define MODS_MOST_MERCY_RUNS 20
 #define MODS_PRESET_NAME_LENGTH 12
 
-// Changes a mod and puts every mod that can't work with the new choice back to normal.
+// Starts with the normal rules. Call it before anything else here.
+void mods_init(void);
+
+// Changes a mod and puts every mod that can't work with the new choice back to the original game's rule.
 void mods_set(MOD mod, u8 choice);
 
 // How many choices the mod has.
 u8 mods_getChoiceCount(MOD mod);
 
-// The first mod that mods_set would put back to normal, or MOD_NONE.
+// The first mod that mods_set would put back, or MOD_NONE.
 MOD mods_getConflict(MOD mod, u8 choice);
 
-// The original game's rule.
+// The normal rules are what the game comes with (MOD_PRESET_NORMAL): 9 innings, copies and so on.
 u8 mods_getNormalChoice(MOD mod);
+u8 mods_getOriginalChoice(MOD mod); // the original game's rule
+
+#define NORMAL_RULES 2 // goes up when the normal rules change
+
+// Brings settings from the time of older NORMAL_RULES up to date: puts in what the normal rules changed since then, unless
+// it conflicts with another setting, and leaves the rest. 0 is from before the normal rules had changes.
+void mods_useNormalChanges(u8* settings, int rules);
 
 // Replaces every setting.
 void mods_loadSettings(const u8* settings);

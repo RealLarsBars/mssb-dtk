@@ -4,6 +4,7 @@
 #include "game/mods/match_mods.h"
 #include "game/replay/replay_inputs.h"
 #include "game/stats/result_stats.h"
+#include "main/mods/card_binder.h"
 #include "main/mods/profiles.h"
 #include "main/team_management/roster_data.h"
 
@@ -136,6 +137,9 @@ void mods_addGameToCareers(void) {
             }
             if (counts[!team] == 0) {
                 addResult(index, index, team); // the computer or guests
+            }
+            if (cardBox_isPlaying()) {
+                cardBinder_endGame(index, StatsScreenScores.winnerSlot == team);
             }
             achievementGame_add(index, team);
             profiles_noteChange();

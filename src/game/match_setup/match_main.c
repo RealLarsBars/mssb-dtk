@@ -62,6 +62,7 @@
 #include "main/system/system_state.h"
 #include "main/mods/mod_settings.h"
 #include "main/mods/tournament.h"
+#include "game/mods/auto_test.h"
 #include "game/mods/doubles_turns.h"
 #include "game/mods/match_mods.h"
 
@@ -293,6 +294,11 @@ void initGameState(void) {
     g_GameLogic.AIDifficulty0Special3Weak[1] = inningSetting.aiDifficulty;
     configureTeamsForGame(0, home, g_d_GameSettings.challengeCaptains[g_d_GameSettings.home_AwaySetting],
                                  g_d_GameSettings.challengeCaptains[g_d_GameSettings.home_AwaySetting ^ 1]);
+#if AUTO_TEST
+    if (mode == GAME_TYPE_EXHIBITION_GAME) {
+        g_d_GameSettings.p2_CPU_match_code = P2_CPU_CODE_CPU_VS_CPU;
+    }
+#endif
     if (mode == GAME_TYPE_PRACTICE) {
         g_GameLogic.AIDifficulty0Special3Weak[home] = 1;
         g_GameLogic.AIDifficulty0Special3Weak[g_GameLogic.team0IsHome ^ 1] = 1;

@@ -3,8 +3,8 @@
 #include "string.h"
 
 // A code is one big number, 5 bits to a character. The first two characters are a check, so that a typing mistake gives
-// an error instead of other settings. The rest holds each mod's distance from its normal choice, with the newest
-// mods of modsByAge in the high digits. That keeps old codes good when mods are added: the new ones are normal in them.
+// an error instead of other settings. The rest holds each mod's distance from the original game's choice, with the newest
+// mods of modsByAge in the high digits. That keeps old codes good when mods are added: the new ones are as in the original game.
 // For the same reason a number in codeRooms must never change once codes are out.
 
 #define BASE 32
@@ -19,14 +19,14 @@ static const u8 codeRooms[MODS_EVER_MADE] = {
 
 static const char codeCharacters[] = MOD_CODE_CHARACTERS;
 
-// How far the mod that was made as number `age` is from its normal choice.
+// How far the mod that was made as number `age` is from the original choice.
 static int getDistance(int age, const u8* settings) {
     int mod = modsByAge[age];
 
     if (mod == MOD_BUILT_IN) {
         return 0;
     }
-    return (settings[mod] - mods_getNormalChoice((MOD)mod) + codeRooms[age]) % codeRooms[age];
+    return (settings[mod] - mods_getOriginalChoice((MOD)mod) + codeRooms[age]) % codeRooms[age];
 }
 
 static int getCheck(const u8* distances) {
@@ -34,7 +34,7 @@ static int getCheck(const u8* distances) {
     int i;
 
     for (i = 0; i < MODS_EVER_MADE; i++) {
-        // Mods at their normal choice don't count, for the codes from before a mod was added.
+        // Mods at their original choice don't count, for the codes from before a mod was added.
         if (distances[i] != 0) {
             check = (check * 37 + i * 53 + distances[i] * 7 + 11) % 1021;
         }
@@ -123,7 +123,7 @@ BOOL modCodes_read(const char* code, u8* settings) {
         if (mod == MOD_BUILT_IN) {
             continue; // an old code can have it at any choice
         }
-        result[mod] = (rest + mods_getNormalChoice((MOD)mod)) % codeRooms[i];
+        result[mod] = (rest + mods_getOriginalChoice((MOD)mod)) % codeRooms[i];
         if (result[mod] >= mods_getChoiceCount((MOD)mod)) {
             return FALSE;
         }

@@ -554,7 +554,7 @@ void atBatBuntResult(void) {
 
     // BUG: inningRunsAtStartOfPlay is the runs already in this inning when the play started, so this is never true. The
     // comparison looks reversed: a run scoring on the bunt would make the right side larger.
-    if (g_Scores.inningRunsAtStartOfPlay > g_Scores.scores[g_Scores.halfInning].byInning[g_Scores.Inning - 1]) {
+    if (g_Scores.inningRunsAtStartOfPlay > g_Scores.scores[g_Scores.halfInning].byInning[INNING_INDEX(g_Scores.Inning)]) {
         storedInningInfo.abResultTemporary = DETAILED_RESULT_SQUEEZE_BUNT_CAUGHT;
         return;
     }

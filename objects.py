@@ -802,7 +802,9 @@ def game_libs(config: ProjectConfig, version_num: int, cflags_base: List[str],
                 Object(Matching, "menus/challenge/challenge_tables.c"),
                 Object(Matching, "menus/options/options_ui.c"),
                 Object(Matching, "menus/records/records_flags.c", extra_cflags=["-common on"]),
-                Object(Matching, "menus/system/menu_work_buffer.c", extra_cflags=["-common on"]),
+                # Mod: the game has these as commons, which makes the linker give the first one the size of all of them
+                # (docs/common_bss.md). Without that, the mods have 1.6 MB more.
+                Object(Matching, "menus/system/menu_work_buffer.c"),
             ]
         ),
         Rel(

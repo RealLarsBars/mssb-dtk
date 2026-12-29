@@ -10,7 +10,8 @@
 // Go on from the STADIUM_IDs in the menus, and never go in g_d_GameSettings.StadiumID.
 #define STADIUM_PIANTA_PINTHOUSE (STADIUM_ID_TOY_FIELD + 1)
 #define STADIUM_HAMMER_TOOLSHED (STADIUM_ID_TOY_FIELD + 2)
-#define NEW_PARK_COUNT 2
+#define STADIUM_MAGIC_HOUSE (STADIUM_ID_TOY_FIELD + 3)
+#define NEW_PARK_COUNT 3
 
 // Plays the next match in a STADIUM_ID or a new park. Mario Stadium is at night with MOD_MARIO_STADIUM.
 void newParks_choose(int stadium);
@@ -23,5 +24,8 @@ BOOL newParks_isIn(int park);
 // second is TRUE for a record of a file that is in aaaa.dat, not ZZZZ.dat.
 void* newParks_getFile(void* record);
 BOOL newParks_isOwnFile(const void* record);
+
+// A record for a part of the pictures of the card packs, which aren't compressed. The next call changes it.
+void* newParks_getCards(u32 offset, u32 size);
 
 #endif // !__MODS_NEW_PARKS_H_

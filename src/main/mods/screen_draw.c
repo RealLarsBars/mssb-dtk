@@ -87,6 +87,35 @@ void screenDraw_quad(const Vec2f* points, u32 rgba) {
     drawSpriteQuad(corners);
 }
 
+void screenDraw_shapePart(const Vec* points, const u32* colors, const SpriteTexObj* texture, const PicturePart* part) {
+    SpriteVertex corners[4];
+    int i;
+
+    for (i = 0; i < 4; i++) {
+        corners[i].pos.x = (points[i].x - SCREEN_CENTER_X) * UNIT;
+        corners[i].pos.y = (points[i].y - SCREEN_CENTER_Y) * UNIT;
+        corners[i].pos.z = points[i].z * UNIT - PLANE_DISTANCE;
+        corners[i].color = fade(colors[i]);
+    }
+    screenDraw_setPart(corners, part->left, part->top, part->right, part->bottom);
+    setTextRenderingMode(SPRITE_BLEND_ALPHA);
+    if (texture != NULL) {
+        renderSprite(corners, (void*)texture, PICTURE_PIXELS, PICTURE_PIXELS);
+    } else {
+        drawSpriteQuad(corners);
+    }
+}
+
+void screenDraw_shape(const Vec* points, const u32* colors, const SpriteTexObj* texture) {
+    PicturePart part = { 0, 0, 0, 0 };
+
+    if (texture != NULL) {
+        part.right = texture->width;
+        part.bottom = texture->height;
+    }
+    screenDraw_shapePart(points, colors, texture, &part);
+}
+
 void screenDraw_picturePart(int tag, int texture, const PicturePart* part, f32 x, f32 y, f32 width, f32 height,
                             u32 rgba) {
     SpriteVertex corners[4];

@@ -68,3 +68,8 @@ void mods_updateVariantChemistry(void) {
     }
     current = wanted;
 }
+
+void mods_onChemistryLoaded(void) {
+    current = VARIANT_CHEMISTRY_USUAL;
+    mods_updateVariantChemistry();
+}

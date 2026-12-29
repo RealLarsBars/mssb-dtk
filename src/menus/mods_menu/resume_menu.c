@@ -14,7 +14,7 @@
 #include "main/team_management/character_tables.h"
 #include "main/team_management/team_management.h"
 #include "main/ui/spani_default.h"
-#include "menus/mods_menu/menu_frame.h"
+#include "main/mods/menu_frame.h"
 #include "menus/mods_menu/mods_menu.h"
 
 #define GLYPHS UI_TAG_GLYPH_SHEETS
@@ -258,7 +258,7 @@ static void prepareTeam(int team) {
 static BOOL isTournamentGame(void) {
     int team;
 
-    if (!unfinishedGame.isTournament || !tournament_isOpen() || tournament_getNextGame() == TOURNAMENT_NOBODY) {
+    if (!unfinishedGame.isTournament || tournament.teamCount == 0 || tournament_getNextGame() == TOURNAMENT_NOBODY) {
         return FALSE;
     }
     for (team = 0; team < TEAMS_PER_GAME; team++) {

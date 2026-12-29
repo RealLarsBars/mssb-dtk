@@ -145,6 +145,8 @@ void statEdits_apply(void) {
 void statEdits_onTableLoaded(void) {
     int i;
 
+    // The green Hammer Bro bats from the left side here, unless a player changes it.
+    getGameStats(CHAR_ID_BRO_HAMMER)->BattingStance = BATTING_HAND_LEFT;
     for (i = 0; i < NUM_CHOOSABLE_CHARACTERS; i++) {
         normalStats[i] = *getGameStats(i);
     }

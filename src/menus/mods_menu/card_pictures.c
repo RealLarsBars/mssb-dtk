@@ -1,0 +1,203 @@
+#include "menus/mods_menu/card_pictures.h"
+#include "Dolphin/gx.h"
+#include "main/file/dvdsys.h"
+#include "main/file/dvd_cancel.h"
+#include "main/mods/new_parks.h"
+#include "menus/system/menu_work_buffer.h"
+#include "string.h"
+
+#define PALETTE_COLORS 256
+#define PALETTE_SIZE (PALETTE_COLORS * 2)
+
+#define CARD_WIDTH 184
+#define CARD_HEIGHT 256
+#define WRAPPER_WIDTH 176
+#define WRAPPER_HEIGHT 256
+#define POSTER_WIDTH 640
+#define POSTER_HEIGHT 448
+#define SMALL_SIZE 64 // of the ball and the glow
+
+// How many bytes each picture has in the file, and then in memory
+#define CARD_BYTES (CARD_WIDTH * CARD_HEIGHT + PALETTE_SIZE)
+#define WRAPPER_BYTES (WRAPPER_WIDTH * WRAPPER_HEIGHT + PALETTE_SIZE)
+#define BALL_BYTES (SMALL_SIZE * SMALL_SIZE + PALETTE_SIZE)
+#define GLOW_BYTES (SMALL_SIZE * SMALL_SIZE * 2)
+#define POSTER_BYTES (POSTER_WIDTH * POSTER_HEIGHT / 2)
+
+// The file: the back of the cards with the ball and the glow, the wrappers, the cards and the posters
+#define COMMON_BYTES (CARD_BYTES + BALL_BYTES + GLOW_BYTES)
+#define WRAPPERS_START COMMON_BYTES
+#define CARDS_START (WRAPPERS_START + WRAPPER_KINDS * WRAPPER_BYTES)
+#define POSTERS_START (CARDS_START + CARD_COUNT * CARD_BYTES)
+
+// The memory. The wrappers and the poster have the same place.
+#define SWAP_ROOM COMMON_BYTES
+#define CARDS_ROOM (SWAP_ROOM + POSTER_BYTES)
+
+// The pictures come in in this order.
+typedef enum _PICTURE {
+    PICTURE_COMMON,
+    PICTURE_WRAPPERS,
+    PICTURE_POSTER = PICTURE_WRAPPERS + WRAPPERS_SHOWN,
+    PICTURE_CARDS,
+    PICTURE_COUNT = PICTURE_CARDS + CARD_PLACES,
+} PICTURE;
+
+typedef enum _PICTURE_STATE { PICTURE_NONE, PICTURE_WANTED, PICTURE_LOADING, PICTURE_READY } PICTURE_STATE;
+
+static u8 states[PICTURE_COUNT];
+static u32 places[PICTURE_COUNT]; // in the file
+static SpriteTexObj textures[PICTURE_COUNT];
+static SpriteTexObj ball;
+static SpriteTexObj glow;
+
+static u8* getMemory(void) {
+    return (u8*)ALIGN_NEXT((u32)&menuWorkBuffer, 32);
+}
+
+static BOOL isDiscFree(void) {
+    return (s32)g_DiskLoader.loadStatus.flags[1] == DISK_LOAD_NONE_RUNNING;
+}
+
+static void initTexture(SpriteTexObj* texture, u8* image, int width, int height, int format) {
+    memset(texture, 0, sizeof(*texture));
+    texture->image = (u32)image;
+    texture->width = width;
+    texture->height = height;
+    texture->format = format;
+    texture->minFilter = texture->magFilter = GX_LINEAR;
+    if (format == GX_TF_C8) {
+        texture->tlut = (u32)image + width * height;
+        texture->tlutCount = PALETTE_COLORS;
+        texture->tlutFormat = GX_TL_RGB5A3;
+    }
+}
+
+static int getRoom(int picture) {
+    if (picture == PICTURE_COMMON) {
+        return 0;
+    }
+    if (picture < PICTURE_POSTER) {
+        return SWAP_ROOM + (picture - PICTURE_WRAPPERS) * WRAPPER_BYTES;
+    }
+    return picture == PICTURE_POSTER ? SWAP_ROOM : CARDS_ROOM + (picture - PICTURE_CARDS) * CARD_BYTES;
+}
+
+static u32 getSize(int picture) {
+    if (picture == PICTURE_COMMON) {
+        return COMMON_BYTES;
+    }
+    if (picture < PICTURE_POSTER) {
+        return WRAPPER_BYTES;
+    }
+    return picture == PICTURE_POSTER ? POSTER_BYTES : CARD_BYTES;
+}
+
+static void load(int picture, u32 place) {
+    places[picture] = place;
+    states[picture] = PICTURE_WANTED;
+}
+
+void cardPictures_open(void) {
+    u8* memory = getMemory();
+    int i;
+
+    memset(&menuWorkBuffer, 0, sizeof(menuWorkBuffer));
+    memset(states, PICTURE_NONE, sizeof(states));
+    initTexture(&textures[PICTURE_COMMON], memory, CARD_WIDTH, CARD_HEIGHT, GX_TF_C8);
+    initTexture(&ball, memory + CARD_BYTES, SMALL_SIZE, SMALL_SIZE, GX_TF_C8);
+    initTexture(&glow, memory + CARD_BYTES + BALL_BYTES, SMALL_SIZE, SMALL_SIZE, GX_TF_IA8);
+    for (i = PICTURE_WRAPPERS; i < PICTURE_POSTER; i++) {
+        initTexture(&textures[i], memory + getRoom(i), WRAPPER_WIDTH, WRAPPER_HEIGHT, GX_TF_C8);
+    }
+    initTexture(&textures[PICTURE_POSTER], memory + SWAP_ROOM, POSTER_WIDTH, POSTER_HEIGHT, GX_TF_CMPR);
+    for (i = PICTURE_CARDS; i < PICTURE_COUNT; i++) {
+        initTexture(&textures[i], memory + getRoom(i), CARD_WIDTH, CARD_HEIGHT, GX_TF_C8);
+    }
+    load(PICTURE_COMMON, 0);
+}
+
+void cardPictures_update(void) {
+    int i;
+
+    if (!isDiscFree()) {
+        return;
+    }
+    for (i = 0; i < PICTURE_COUNT; i++) {
+        if (states[i] == PICTURE_LOADING) {
+            states[i] = PICTURE_READY;
+            GXInvalidateTexAll();
+        }
+    }
+    for (i = 0; i < PICTURE_COUNT; i++) {
+        if (states[i] == PICTURE_WANTED) {
+            states[i] = PICTURE_LOADING;
+            ARAMTransfer(newParks_getCards(places[i], getSize(i)), (s32)(getMemory() + getRoom(i)), DISK_LOAD_RAW, 0);
+            return;
+        }
+    }
+}
+
+BOOL cardPictures_close(void) {
+    if (!isDiscFree()) {
+        return FALSE;
+    }
+    memset(states, PICTURE_NONE, sizeof(states));
+    memset(&menuWorkBuffer, 0, sizeof(menuWorkBuffer));
+    return TRUE;
+}
+
+void cardPictures_loadWrappers(const u8* kinds) {
+    int i;
+
+    states[PICTURE_POSTER] = PICTURE_NONE;
+    for (i = 0; i < WRAPPERS_SHOWN; i++) {
+        load(PICTURE_WRAPPERS + i, WRAPPERS_START + kinds[i] * WRAPPER_BYTES);
+    }
+}
+
+void cardPictures_loadCard(int place, int number) {
+    load(PICTURE_CARDS + place, CARDS_START + number * CARD_BYTES);
+}
+
+// The home runs are the first cards.
+void cardPictures_loadPoster(int number) {
+    int i;
+
+    for (i = PICTURE_WRAPPERS; i < PICTURE_POSTER; i++) {
+        states[i] = PICTURE_NONE;
+    }
+    load(PICTURE_POSTER, POSTERS_START + number * POSTER_BYTES);
+}
+
+static const SpriteTexObj* getPicture(int picture) {
+    return states[picture] == PICTURE_READY ? &textures[picture] : NULL;
+}
+
+const SpriteTexObj* cardPictures_getWrapper(int index) {
+    return getPicture(PICTURE_WRAPPERS + index);
+}
+
+const SpriteTexObj* cardPictures_getCard(int place) {
+    return getPicture(PICTURE_CARDS + place);
+}
+
+const SpriteTexObj* cardPictures_getPoster(void) {
+    return getPicture(PICTURE_POSTER);
+}
+
+BOOL cardPictures_isReady(void) {
+    return states[PICTURE_COMMON] == PICTURE_READY;
+}
+
+const SpriteTexObj* cardPictures_getBack(void) {
+    return &textures[PICTURE_COMMON];
+}
+
+const SpriteTexObj* cardPictures_getBall(void) {
+    return &ball;
+}
+
+const SpriteTexObj* cardPictures_getGlow(void) {
+    return &glow;
+}

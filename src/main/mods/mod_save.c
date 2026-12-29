@@ -4,6 +4,7 @@
 #include "main/mcard/mcard.h"
 #include "main/mcard/mcard_message_box.h"
 #include "main/mods/always_on.h"
+#include "main/mods/card_binder.h"
 #include "main/mods/mod_settings.h"
 #include "main/mods/profiles.h"
 #include "main/mods/resume_game.h"
@@ -31,7 +32,8 @@ typedef struct SavedSetup {
 typedef struct ModSave {
     u32 magic;
     u16 crc; // of what follows
-    u16 modCount;
+    u8 rules; // NORMAL_RULES. A save from before they changed gets the new ones once
+    u8 modCount;
     SavedSetup setups[1 + SAVED_PRESETS]; // the current one, then the presets
 } ModSave;
 
@@ -55,7 +57,7 @@ static ModSave current;
 // ---- The part of the save file ----
 
 static u16 getCrc(ModSave* save) {
-    return mcardCrc16((u8*)&save->modCount, sizeof(*save) - ((u8*)&save->modCount - (u8*)save));
+    return mcardCrc16(&save->rules, sizeof(*save) - (&save->rules - (u8*)save));
 }
 
 void modSave_packChoices(u8* choices, const u8* settings) {
@@ -86,6 +88,7 @@ static void packAll(ModSave* save) {
 
     memset(save, 0, sizeof(*save));
     save->magic = SAVE_MAGIC;
+    save->rules = NORMAL_RULES;
     save->modCount = MODS_EVER_MADE;
     modSave_packChoices(save->setups[0].choices, resumeGame_getOwnSettings());
     for (i = 1; i <= SAVED_PRESETS; i++) {
@@ -110,6 +113,7 @@ static void unpackAll(ModSave* save) {
         }
     }
     modSave_unpackChoices(save->setups[0].choices, save->modCount, settings);
+    mods_useNormalChanges(settings, save->rules);
     mods_loadSettings(settings);
 }
 
@@ -140,6 +144,7 @@ static void keepOldChallengeFile(SaveImage* image) {
 static void loadFrom(SaveImage* image) {
     if (loadSetups(&image->padding[SAVE_SETUP_OFFSET])) {
         profiles_load(image->padding);
+        cardBinder_load(image->padding);
         savedTeams_load(image->padding);
         tournament_load(image->padding);
         statEdits_load(image->padding);
@@ -156,6 +161,7 @@ void modSave_store(SaveImage* save) {
     packAll(&onCard);
     memcpy(&save->padding[SAVE_SETUP_OFFSET], &onCard, sizeof(onCard));
     profiles_store(save->padding);
+    cardBinder_store(save->padding);
     savedTeams_store(save->padding);
     tournament_store(save->padding);
     statEdits_store(save->padding);
@@ -261,6 +267,7 @@ static void loadTask(void) {
 }
 
 void modSave_startLoad(void (*whenDone)(void)) {
+    mods_init();
     g_System.rumbleOn = TRUE;
     setSoundOutputMode((u8)OSGetSoundMode());
     packAll(&onCard);

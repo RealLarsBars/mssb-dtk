@@ -4,7 +4,8 @@
 #include "mssbTypes.h"
 
 // The Play Ball page between the main menu and captain select or the tournament. Every controller picks or makes its
-// profile, and picks its team if there is more than one. The players also pick the length of the series.
+// profile, and picks its team if there is more than one. The players also pick the length of the series, and whether the
+// teams come from card packs (card_packs_menu.h).
 void sideSelectScreen(void);
 
 // TRUE once after the players are done there, for the main menu to go on.
@@ -12,5 +13,9 @@ BOOL sideSelect_takeResult(void);
 
 // The same if they go on with an unfinished game instead (resume_menu.h), which is all set up then.
 BOOL sideSelect_takeResume(void);
+
+// The teams come from card packs (card_packs_menu.h).
+BOOL sideSelect_hasCardPacks(void);
+BOOL sideSelect_isCardDraft(void); // the players take turns picking from all cards
 
 #endif // !__MENUS_MODS_MENU_SIDE_SELECT_H_

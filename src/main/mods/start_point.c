@@ -29,12 +29,16 @@ static BOOL isOnBase(int place, int except) {
     return FALSE;
 }
 
+// Nobody comes first, then who batted last, and so on back to who bats next.
 void startPoint_changeRunner(int base, int direction, int battingTeam) {
+    int batter = startPoint.batters[battingTeam];
     int place = startPoint.runners[base];
+    int turnsAgo = place == START_POINT_NOBODY ? 0 : (batter - place + PLAYERS_PER_TEAM) % PLAYERS_PER_TEAM;
 
     do {
-        place = (place + PLAYERS_PER_TEAM + 1 + direction) % (PLAYERS_PER_TEAM + 1);
-    } while (place != START_POINT_NOBODY && (place == startPoint.batters[battingTeam] || isOnBase(place, base)));
+        turnsAgo = (turnsAgo + PLAYERS_PER_TEAM + direction) % PLAYERS_PER_TEAM;
+        place = turnsAgo == 0 ? START_POINT_NOBODY : (batter - turnsAgo - 1 + PLAYERS_PER_TEAM) % PLAYERS_PER_TEAM + 1;
+    } while (place != START_POINT_NOBODY && isOnBase(place, base));
     startPoint.runners[base] = place;
 }
 

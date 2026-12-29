@@ -2,6 +2,7 @@
 #include "main/system/main.h"
 #define REP_HEADER_DATA_FN getRepHeaderData_stadiumDraw
 #include "header_rep_data.h"
+#include "game/mods/magic_house.h"
 #include "game/stadium/stadium_framework.h"
 #include "game/stadium/stadium_hazards.h"
 #include "game/ball/collision_primitives.h"
@@ -843,7 +844,7 @@ void drawInningScores(u8 stadium) {
     if (g_Scores.Inning >= firstInning[stadium] + 1) {
         firstVisibleInning = firstInning[stadium] + 1;
     }
-    lastInning = g_Scores.Inning;
+    lastInning = g_Scores.Inning < MAX_INNINGS ? g_Scores.Inning : MAX_INNINGS;
     offset = 0;
     for (inning = firstVisibleInning, runs[0] = (s16*)&g_Scores + firstVisibleInning; inning <= lastInning;
          runs[0]++, inning++) {
@@ -866,6 +867,7 @@ void drawInningScores(u8 stadium) {
     } else {
         lastInning = g_Scores.inningLimit + 1;
     }
+    lastInning = lastInning < MAX_INNINGS + 1 ? lastInning : MAX_INNINGS + 1;
     offset = 0;
     for (; firstVisibleInning < lastInning; runs[1]++, firstVisibleInning++) {
         if (firstVisibleInning >= g_Scores.inningLimit && g_Scores.scores[1].total > g_Scores.scores[0].total) {
@@ -1211,8 +1213,10 @@ void drawStadiumLayout(void* object) {
             GXSetBlendMode(GX_BM_BLEND, GX_BL_SRCALPHA, GX_BL_INVSRCALPHA, GX_LO_CLEAR);
             break;
         }
+        magicHouse_shadeModel(layout, i);
         DOVARender(dispObj, view, 0, 0);
     }
+    magicHouse_endShade();
 }
 
 void setStadiumCopyClear(void) {
