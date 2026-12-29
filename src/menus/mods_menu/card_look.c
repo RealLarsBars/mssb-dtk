@@ -104,6 +104,24 @@ static void drawCardStats(const Card* card, int profile) {
     drawNumber("Strikeouts pitched", stats->strikeouts);
 }
 
+// A better card can be at its best somewhere else, so it says where the character usually plays.
+static void drawPositions(const Card* card) {
+    char positions[CARD_POSITIONS_LENGTH];
+    char text[24];
+    Card normal;
+    BOOL isNew = cardDraw_hasNewPositions(card);
+
+    cardDraw_writePositions(card, positions);
+    if (isNew) {
+        normal.number = card->number;
+        normal.kind = CARD_NORMAL;
+        cardDraw_writePositions(&normal, menuFrame_append(text, "was "));
+        menuDraw_text(text, NOTES_X + NOTES_WIDTH - 34.0f - menuDraw_textWidth(positions, 11.5f, &cardBetterText), rowY, 9.5f, &quietText,
+                      MENU_TEXT_RIGHT, 0.0f);
+    }
+    drawRow("Best position", positions, isNew ? &cardBetterText : &menuValueText);
+}
+
 static void drawOverview(const Card* card, int profile) {
     char lines[CARD_BOOST_LINES][CARD_BOOST_LENGTH];
     int count = cardDraw_writeBoost(card, lines);
@@ -112,7 +130,7 @@ static void drawOverview(const Card* card, int profile) {
 
     menuFrame_append(menuFrame_append(text, cardDraw_getKindName((CARD_KIND)card->kind)), " card");
     openWindow(text, cardDraw_getStyleName(card),
-               count + 1 + (card->kind == CARD_NORMAL) + (profile != PROFILE_NONE ? CARD_FACTS + 1 : 0));
+               count + 2 + (card->kind == CARD_NORMAL) + (profile != PROFILE_NONE ? CARD_FACTS + 1 : 0));
     for (i = 0; i < count; i++) {
         menuDraw_text(lines[i], NOTES_X + 24.0f, rowY, 11.0f, &menuSelectedText, MENU_TEXT_LEFT, NOTES_WIDTH - 48.0f);
         rowY += pitch;
@@ -121,6 +139,7 @@ static void drawOverview(const Card* card, int profile) {
         cardDraw_writeStrengths(card, text);
         drawRow("Upgrades", text, &menuSelectedText);
     }
+    drawPositions(card);
     cardDraw_writeOdds(card, text);
     drawRow("Odds", text, &menuValueText);
     if (profile != PROFILE_NONE) {

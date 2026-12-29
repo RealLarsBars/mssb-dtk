@@ -2,8 +2,10 @@
 #include "main/mods/character_names.h"
 #include "main/mods/smart_random_teams.h"
 #include "main/mods/card_ratings.h"
+#include "main/mods/stat_bars.h"
 #include "main/team_management/roster_data.h"
 #include "math.h"
+#include "string.h"
 #include "menus/mods_menu/card_pictures.h"
 #include "main/mods/menu_frame.h"
 
@@ -44,6 +46,7 @@
 
 #define RAY_COUNT 16
 #define MOST_POSITIONS_SHOWN 3
+#define PITCHING_GAIN 0.5f // a better card lifts every pitching stat at once, which would make nearly everybody a pitcher
 
 static const MenuTextStyle positionText = { 0xFFE7A6FF, 0xD98A22FF, FALSE, FALSE };
 static const MenuTextStyle outlinedText = { 0xFFF0C8FF, 0xFFD27AFF, FALSE, TRUE };
@@ -411,13 +414,33 @@ static int getBases(const Card* card) {
     return rarity == CARD_GRAND_SLAM ? 4 : rarity;
 }
 
-void cardDraw_writePositions(int character, char* text) {
-    const u8* ratings = mods_getPositionRatings(character);
+// The guides rate the characters as they are. To that comes what the card made better for the position.
+void cardDraw_ratePositions(const Card* card, u8* ratings) {
+    int character = cardBox_getCharacter(card->number);
+    const StatTable* own = getOwnStats(character);
+    const u8* usual = mods_getPositionRatings(character);
+    StatTable stats;
+    int i;
+
+    cardDraw_getStats(card, &stats);
+    for (i = 0; i < PLAYERS_PER_TEAM; i++) {
+        f32 gain = statBars_ratePosition(&stats, i) - statBars_ratePosition(own, i);
+
+        if (i == FIELDING_POSITION_PITCHER) {
+            gain *= PITCHING_GAIN;
+        }
+        ratings[i] = usual[i] + (int)(gain + 0.5f);
+    }
+}
+
+void cardDraw_writePositions(const Card* card, char* text) {
+    u8 ratings[PLAYERS_PER_TEAM];
     int shown = 0;
     int best = 0;
     int wanted;
     int i;
 
+    cardDraw_ratePositions(card, ratings);
     for (i = 0; i < PLAYERS_PER_TEAM; i++) {
         if (ratings[i] > best) {
             best = ratings[i];
@@ -434,6 +457,18 @@ void cardDraw_writePositions(int character, char* text) {
             }
         }
     }
+}
+
+BOOL cardDraw_hasNewPositions(const Card* card) {
+    char usual[CARD_POSITIONS_LENGTH];
+    char positions[CARD_POSITIONS_LENGTH];
+    Card normal;
+
+    normal.number = card->number;
+    normal.kind = CARD_NORMAL;
+    cardDraw_writePositions(&normal, usual);
+    cardDraw_writePositions(card, positions);
+    return strcmp(usual, positions) != 0;
 }
 
 // The big number: on the left, clear of the character, or on a small card where the name and the ratings would be.
@@ -498,8 +533,9 @@ static void drawDetails(const Card* card, const CardPose* pose, const CardRating
         drawRating(cardRatingNames[i], ratings->values[i], isBetter, isBetter && isStrength, left + (i < 3 ? 36.0f : 158.0f) * scale,
                    top + (314.0f + 22.0f * (i % 3)) * scale, scale);
     }
-    cardDraw_writePositions(character, positions);
-    menuDraw_text(positions, left + OVERALL_X * scale, top + 97.0f * scale, 13.0f * scale, &outlinedText, MENU_TEXT_CENTER, 62.0f * scale);
+    cardDraw_writePositions(card, positions);
+    menuDraw_text(positions, left + OVERALL_X * scale, top + 97.0f * scale, 13.0f * scale,
+                  cardDraw_hasNewPositions(card) ? &cardBetterText : &outlinedText, MENU_TEXT_CENTER, 62.0f * scale);
     if (card->kind != CARD_NORMAL) {
         const char* style = cardDraw_getStyleName(card);
         f32 width = menuDraw_textWidth(style, 11.0f * scale, &positionText) + 18.0f * scale;
@@ -565,7 +601,7 @@ void cardDraw_card(const Card* card, int cardPlace, const CardPose* pose, int fr
         cardDraw_getStats(card, &stats);
         cardRatings_get(&stats, &ratings);
         screenDraw_setAlpha(isSmall ? 255 : details);
-        drawOverall(card, pose, ratings.overall);
+        drawOverall(card, pose, cardBox_rate(card, &stats));
         if (details > 0) {
             drawDetails(card, pose, &ratings, details);
         }

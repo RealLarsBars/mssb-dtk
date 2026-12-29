@@ -90,72 +90,72 @@ static const CardBuild builds[CARD_COUNT] = {
     { STRENGTH_GLOVE, STRENGTH_POWER, 200 }, // Hammer Bro
     { STRENGTH_CONTACT, STRENGTH_SPEED, 200 }, // Hammer Bro: jumps
     { STRENGTH_PITCHING, STRENGTH_POWER, 80 }, // Fire Bro: throws fire
-    { STRENGTH_GLOVE, STRENGTH_PITCHING, 120 }, // Fire Bro
-    { STRENGTH_POWER, STRENGTH_CONTACT, 225 }, // Fire Bro
-    { STRENGTH_CONTACT, STRENGTH_POWER, 220 }, // Boomerang Bro
-    { STRENGTH_PITCHING, STRENGTH_CONTACT, 85 }, // Boomerang Bro: throws
-    { STRENGTH_SPEED, STRENGTH_CONTACT, 185 }, // Boomerang Bro: runs
-    { STRENGTH_PITCHING, STRENGTH_GLOVE, 200 }, // Blue Magikoopa: casts
-    { STRENGTH_CONTACT, STRENGTH_PITCHING, 135 }, // Blue Magikoopa
-    { STRENGTH_GLOVE, STRENGTH_CONTACT, 150 }, // Blue Magikoopa
-    { STRENGTH_SPEED, STRENGTH_GLOVE, 190 }, // Red Magikoopa: flies
-    { STRENGTH_GLOVE, STRENGTH_PITCHING, 190 }, // Red Magikoopa
-    { STRENGTH_PITCHING, STRENGTH_CONTACT, 115 }, // Red Magikoopa: casts
-    { STRENGTH_SPEED, STRENGTH_GLOVE, 205 }, // Yellow Magikoopa: on a broom
-    { STRENGTH_GLOVE, STRENGTH_PITCHING, 215 }, // Yellow Magikoopa
-    { STRENGTH_CONTACT, STRENGTH_POWER, 140 }, // Yellow Magikoopa
-    { STRENGTH_POWER, STRENGTH_GLOVE, 115 }, // Green Magikoopa
-    { STRENGTH_PITCHING, STRENGTH_CONTACT, 115 }, // Green Magikoopa: casts
-    { STRENGTH_GLOVE, STRENGTH_PITCHING, 200 }, // Green Magikoopa
-    { STRENGTH_SPEED, STRENGTH_CONTACT, 100 }, // Mario: flies
-    { STRENGTH_PITCHING, STRENGTH_POWER, 60 }, // Mario: throws fire
-    { STRENGTH_CONTACT, STRENGTH_POWER, 100 }, // Mario
-    { STRENGTH_GLOVE, STRENGTH_CONTACT, 120 }, // Luigi: deals cards
-    { STRENGTH_SPEED, STRENGTH_CONTACT, 110 }, // Luigi
-    { STRENGTH_CONTACT, STRENGTH_POWER, 110 }, // Luigi
-    { STRENGTH_CONTACT, STRENGTH_PITCHING, 130 }, // Waluigi
-    { STRENGTH_GLOVE, STRENGTH_CONTACT, 180 }, // Waluigi
-    { STRENGTH_PITCHING, STRENGTH_GLOVE, 220 }, // Waluigi: with a baseball
-    { STRENGTH_CONTACT, STRENGTH_POWER, 195 }, // Wario
-    { STRENGTH_POWER, STRENGTH_SPEED, 200 }, // Wario
-    { STRENGTH_GLOVE, STRENGTH_POWER, 185 }, // Wario
-    { STRENGTH_CONTACT, STRENGTH_PITCHING, 95 }, // Toadsworth
+    { STRENGTH_GLOVE, STRENGTH_PITCHING, 110 }, // Fire Bro
+    { STRENGTH_POWER, STRENGTH_CONTACT, 220 }, // Fire Bro
+    { STRENGTH_CONTACT, STRENGTH_POWER, 200 }, // Boomerang Bro
+    { STRENGTH_PITCHING, STRENGTH_CONTACT, 80 }, // Boomerang Bro: throws
+    { STRENGTH_SPEED, STRENGTH_CONTACT, 160 }, // Boomerang Bro: runs
+    { STRENGTH_PITCHING, STRENGTH_GLOVE, 160 }, // Blue Magikoopa: casts
+    { STRENGTH_CONTACT, STRENGTH_PITCHING, 130 }, // Blue Magikoopa
+    { STRENGTH_GLOVE, STRENGTH_CONTACT, 130 }, // Blue Magikoopa
+    { STRENGTH_SPEED, STRENGTH_GLOVE, 170 }, // Red Magikoopa: flies
+    { STRENGTH_GLOVE, STRENGTH_PITCHING, 155 }, // Red Magikoopa
+    { STRENGTH_PITCHING, STRENGTH_CONTACT, 100 }, // Red Magikoopa: casts
+    { STRENGTH_SPEED, STRENGTH_GLOVE, 190 }, // Yellow Magikoopa: on a broom
+    { STRENGTH_GLOVE, STRENGTH_PITCHING, 200 }, // Yellow Magikoopa
+    { STRENGTH_CONTACT, STRENGTH_POWER, 125 }, // Yellow Magikoopa
+    { STRENGTH_POWER, STRENGTH_GLOVE, 100 }, // Green Magikoopa
+    { STRENGTH_PITCHING, STRENGTH_CONTACT, 100 }, // Green Magikoopa: casts
+    { STRENGTH_GLOVE, STRENGTH_PITCHING, 180 }, // Green Magikoopa
+    { STRENGTH_SPEED, STRENGTH_CONTACT, 90 }, // Mario: flies
+    { STRENGTH_PITCHING, STRENGTH_POWER, 50 }, // Mario: throws fire
+    { STRENGTH_CONTACT, STRENGTH_POWER, 80 }, // Mario
+    { STRENGTH_GLOVE, STRENGTH_CONTACT, 100 }, // Luigi: deals cards
+    { STRENGTH_SPEED, STRENGTH_CONTACT, 90 }, // Luigi
+    { STRENGTH_CONTACT, STRENGTH_POWER, 75 }, // Luigi
+    { STRENGTH_CONTACT, STRENGTH_PITCHING, 75 }, // Waluigi
+    { STRENGTH_GLOVE, STRENGTH_CONTACT, 140 }, // Waluigi
+    { STRENGTH_PITCHING, STRENGTH_GLOVE, 165 }, // Waluigi: with a baseball
+    { STRENGTH_CONTACT, STRENGTH_POWER, 185 }, // Wario
+    { STRENGTH_POWER, STRENGTH_SPEED, 180 }, // Wario
+    { STRENGTH_GLOVE, STRENGTH_POWER, 145 }, // Wario
+    { STRENGTH_CONTACT, STRENGTH_PITCHING, 90 }, // Toadsworth
     { STRENGTH_GLOVE, STRENGTH_CONTACT, 180 }, // Toadsworth
-    { STRENGTH_SPEED, STRENGTH_CONTACT, 160 }, // Toadsworth: when he was young
-    { STRENGTH_POWER, STRENGTH_GLOVE, 120 }, // Red Pianta
-    { STRENGTH_SPEED, STRENGTH_POWER, 180 }, // Red Pianta: dances
-    { STRENGTH_GLOVE, STRENGTH_POWER, 110 }, // Red Pianta
-    { STRENGTH_CONTACT, STRENGTH_PITCHING, 100 }, // Green Dry Bones
+    { STRENGTH_SPEED, STRENGTH_CONTACT, 150 }, // Toadsworth: when he was young
+    { STRENGTH_POWER, STRENGTH_GLOVE, 90 }, // Red Pianta
+    { STRENGTH_SPEED, STRENGTH_POWER, 165 }, // Red Pianta: dances
+    { STRENGTH_GLOVE, STRENGTH_POWER, 105 }, // Red Pianta
+    { STRENGTH_CONTACT, STRENGTH_PITCHING, 95 }, // Green Dry Bones
     { STRENGTH_PITCHING, STRENGTH_CONTACT, 80 }, // Green Dry Bones
-    { STRENGTH_GLOVE, STRENGTH_CONTACT, 170 }, // Green Dry Bones
-    { STRENGTH_SPEED, STRENGTH_CONTACT, 150 }, // Green Dry Bones: with wings
+    { STRENGTH_GLOVE, STRENGTH_CONTACT, 150 }, // Green Dry Bones
+    { STRENGTH_SPEED, STRENGTH_CONTACT, 130 }, // Green Dry Bones: with wings
     { STRENGTH_SPEED, STRENGTH_PITCHING, 170 }, // Green Noki
     { STRENGTH_CONTACT, STRENGTH_SPEED, 170 }, // Green Noki
     { STRENGTH_GLOVE, STRENGTH_SPEED, 210 }, // Green Noki
     { STRENGTH_PITCHING, STRENGTH_SPEED, 170 }, // Green Noki
-    { STRENGTH_SPEED, STRENGTH_PITCHING, 150 }, // Green Paratroopa
-    { STRENGTH_GLOVE, STRENGTH_SPEED, 200 }, // Green Paratroopa: flies
-    { STRENGTH_PITCHING, STRENGTH_SPEED, 150 }, // Green Paratroopa
-    { STRENGTH_CONTACT, STRENGTH_SPEED, 160 }, // Green Paratroopa: runs
-    { STRENGTH_SPEED, STRENGTH_GLOVE, 225 }, // Toadette
-    { STRENGTH_CONTACT, STRENGTH_PITCHING, 85 }, // Daisy
-    { STRENGTH_POWER, STRENGTH_GLOVE, 190 }, // Bowser Jr.
-    { STRENGTH_PITCHING, STRENGTH_SPEED, 170 }, // Diddy
-    { STRENGTH_SPEED, STRENGTH_PITCHING, 180 }, // Dixie
+    { STRENGTH_SPEED, STRENGTH_PITCHING, 145 }, // Green Paratroopa
+    { STRENGTH_GLOVE, STRENGTH_SPEED, 195 }, // Green Paratroopa: flies
+    { STRENGTH_PITCHING, STRENGTH_SPEED, 145 }, // Green Paratroopa
+    { STRENGTH_CONTACT, STRENGTH_SPEED, 150 }, // Green Paratroopa: runs
+    { STRENGTH_SPEED, STRENGTH_GLOVE, 220 }, // Toadette
+    { STRENGTH_CONTACT, STRENGTH_PITCHING, 75 }, // Daisy
+    { STRENGTH_POWER, STRENGTH_GLOVE, 170 }, // Bowser Jr.
+    { STRENGTH_PITCHING, STRENGTH_SPEED, 160 }, // Diddy
+    { STRENGTH_SPEED, STRENGTH_PITCHING, 170 }, // Dixie
     { STRENGTH_GLOVE, STRENGTH_POWER, 110 }, // Blue Pianta
     { STRENGTH_SPEED, STRENGTH_GLOVE, 215 }, // Blue Noki
-    { STRENGTH_CONTACT, STRENGTH_PITCHING, 110 }, // Blue Dry Bones
+    { STRENGTH_CONTACT, STRENGTH_PITCHING, 105 }, // Blue Dry Bones
     { STRENGTH_PITCHING, STRENGTH_CONTACT, 80 }, // Red Dry Bones
-    { STRENGTH_GLOVE, STRENGTH_POWER, 115 }, // Yellow Pianta
+    { STRENGTH_GLOVE, STRENGTH_POWER, 110 }, // Yellow Pianta
     { STRENGTH_SPEED, STRENGTH_CONTACT, 200 }, // Monty Mole
     { STRENGTH_SPEED, STRENGTH_PITCHING, 185 }, // Baby Luigi
     { STRENGTH_SPEED, STRENGTH_CONTACT, 185 }, // Baby Mario
     { STRENGTH_SPEED, STRENGTH_CONTACT, 200 }, // Goomba
     { STRENGTH_SPEED, STRENGTH_GLOVE, 220 }, // Paragoomba
-    { STRENGTH_CONTACT, STRENGTH_SPEED, 170 }, // Red Toad
+    { STRENGTH_CONTACT, STRENGTH_SPEED, 160 }, // Red Toad
     { STRENGTH_CONTACT, STRENGTH_PITCHING, 110 }, // Green Koopa
-    { STRENGTH_SPEED, STRENGTH_GLOVE, 205 }, // Red Paratroopa
-    { STRENGTH_PITCHING, STRENGTH_CONTACT, 90 }, // Peach
+    { STRENGTH_SPEED, STRENGTH_GLOVE, 200 }, // Red Paratroopa
+    { STRENGTH_PITCHING, STRENGTH_CONTACT, 60 }, // Peach
     { STRENGTH_CONTACT, STRENGTH_PITCHING, 125 }, // Black Shy Guy
 };
 
@@ -428,6 +428,26 @@ void cardBox_addBoost(StatTable* stats, const Card* card) {
     stats->ThrowingArm += read.amounts[STRENGTH_GLOVE];
     stats->Speed += speed;
     stats->FieldingStats |= read.plays[0] | read.plays[1];
+}
+
+int cardBox_rate(const Card* card, const StatTable* stats) {
+    // The stars of the game, best first. Each is a point behind the one before, and nobody else reaches them.
+    static const u8 stars[] = {
+        CHAR_ID_BOWSER, CHAR_ID_DK, CHAR_ID_PETEY, CHAR_ID_KINGBOO, CHAR_ID_YOSHI, CHAR_ID_BIRDO, CHAR_ID_BOO, CHAR_ID_BRO_HAMMER,
+    };
+    static const u8 highest[CARD_KIND_COUNT] = { 88, 90, 92, 95, 99 };
+    int character = cardBox_getCharacter(card->number);
+    CardRatings ratings;
+    int i;
+
+    for (i = 0; i < ARRAY_COUNT(stars); i++) {
+        if (stars[i] == character) {
+            return highest[card->kind] - i;
+        }
+    }
+    cardRatings_get(stats, &ratings);
+    i = highest[card->kind] - ARRAY_COUNT(stars);
+    return ratings.overall < i ? ratings.overall : i;
 }
 
 void cardBox_startGame(void) {

@@ -93,6 +93,9 @@ int cardBox_getOdds(const Card* card);
 void cardBox_readBoost(const StatTable* stats, const Card* card, CardBoost* read);
 void cardBox_addBoost(StatTable* stats, const Card* card);
 
+// The overall rating of a card, from its stats with the boost in them. The eight stars of the game have fixed ones.
+int cardBox_rate(const Card* card, const StatTable* stats);
+
 // From the start of a match until the players are back in the menus. Copies of a character are allowed for that long.
 void cardBox_startGame(void);
 void cardBox_startUltimateGame(void); // with the cards that the profiles have for good

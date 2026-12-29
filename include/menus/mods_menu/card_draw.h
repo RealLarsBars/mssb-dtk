@@ -55,9 +55,13 @@ extern const MenuTextStyle cardBetterText; // green, for what the kind of a card
 
 const char* cardDraw_getStyleName(const Card* card); // of the strength that the card builds on most, like "Slugger"
 
-// The positions that a character plays best, up to three
+// How well a card plays each FIELDING_POSITION: 10 is the best of the usual characters, and better cards can pass it.
+void cardDraw_ratePositions(const Card* card, u8* ratings);
+
+// The positions that a card plays best, up to three
 #define CARD_POSITIONS_LENGTH 10
-void cardDraw_writePositions(int character, char* text);
+void cardDraw_writePositions(const Card* card, char* text);
+BOOL cardDraw_hasNewPositions(const Card* card); // its kind made it better somewhere else
 
 // The stats that a card gives its player in the match, with those of its kind.
 void cardDraw_getStats(const Card* card, StatTable* stats);
