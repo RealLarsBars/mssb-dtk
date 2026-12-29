@@ -212,8 +212,8 @@ void tournamentScreen_prepareMatch(const TournamentTeam* first, const Tournament
     }
     matchTeams_use(&first->team, &second->team);
     if (hasCards) {
-        cardPacks_addBonuses(0, first->kinds);
-        cardPacks_addBonuses(1, second->kinds);
+        cardPacks_addBonuses(0, &first->team, first->kinds);
+        cardPacks_addBonuses(1, &second->team, second->kinds);
         setCaptainLocInRoster();
     }
     g_d_GameSettings.p2_CPU_match_code = isTwoPlayers ? P2_CPU_CODE_2_PLAYER_GAME : P2_CPU_CODE_1_PLAYER_GAME;

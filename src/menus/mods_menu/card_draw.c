@@ -90,7 +90,7 @@ const char* cardDraw_getStyleName(const Card* card) {
     static const char* const names[CARD_STRENGTH_COUNT] = { "Slugger", "Hitter", "Ace", "Gold Glove", "Speedster" };
     CardBoost boost;
 
-    cardBox_readBoost(getOwnStats(cardBox_getCharacter(card->number)), cardBox_getBoost(card), &boost);
+    cardBox_readBoost(getOwnStats(cardBox_getCharacter(card->number)), card, &boost);
     return names[boost.strengths[0]];
 }
 
@@ -134,7 +134,7 @@ int cardDraw_writeBoost(const Card* card, char lines[][CARD_BOOST_LENGTH]) {
     if (card->kind == CARD_NORMAL) {
         return 0;
     }
-    cardBox_readBoost(getOwnStats(cardBox_getCharacter(card->number)), cardBox_getBoost(card), &boost);
+    cardBox_readBoost(getOwnStats(cardBox_getCharacter(card->number)), card, &boost);
     for (i = 0; i < 2; i++) {
         int strength = boost.strengths[i];
 
@@ -169,6 +169,14 @@ int cardDraw_writeBoost(const Card* card, char lines[][CARD_BOOST_LENGTH]) {
     return count;
 }
 
+void cardDraw_writeStrengths(const Card* card, char* text) {
+    CardBoost boost;
+
+    cardBox_readBoost(getOwnStats(cardBox_getCharacter(card->number)), card, &boost);
+    text = menuFrame_append(menuFrame_append(text, strengthNames[boost.strengths[0]]), " and ");
+    menuFrame_append(text, strengthNames[boost.strengths[1]]);
+}
+
 void cardDraw_writeOdds(const Card* card, char* text) {
     menuFrame_append(menuFrame_writeNumber(menuFrame_append(text, "1 in "), cardBox_getOdds(card)), " packs");
 }
@@ -190,7 +198,7 @@ void cardDraw_writeBonus(const Card* card, char* text) {
 
 void cardDraw_getStats(const Card* card, StatTable* stats) {
     *stats = *getOwnStats(cardBox_getCharacter(card->number));
-    cardBox_addBoost(stats, cardBox_getBoost(card));
+    cardBox_addBoost(stats, card);
 }
 
 // ---- Shapes on something that is turned ----
@@ -477,7 +485,7 @@ static void drawDetails(const Card* card, const CardPose* pose, const CardRating
 
     screenDraw_setAlpha(alpha);
     cardRatings_get(getOwnStats(character), &own);
-    cardBox_readBoost(getOwnStats(character), cardBox_getBoost(card), &boost);
+    cardBox_readBoost(getOwnStats(character), card, &boost);
     menuDraw_text(characterNames[character], pose->x, top + 282.0f * scale, 18.0f * scale, &menuValueText, MENU_TEXT_CENTER, 236.0f * scale);
     // Batting and pitching on the left, fielding on the right
     for (i = 0; i < CARD_RATING_COUNT; i++) {

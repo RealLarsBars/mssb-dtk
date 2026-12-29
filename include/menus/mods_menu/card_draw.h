@@ -48,6 +48,7 @@ int cardDraw_writeBoost(const Card* card, char lines[][CARD_BOOST_LENGTH]);
 #define CARD_BONUS_LENGTH (CARD_BOOST_LINES * CARD_BOOST_LENGTH)
 void cardDraw_writeBonus(const Card* card, char* text); // the same in one line
 
+void cardDraw_writeStrengths(const Card* card, char* text); // what its better kinds build on, like "Power and Arm"
 void cardDraw_writeOdds(const Card* card, char* text); // like "1 in 46 packs"
 
 extern const MenuTextStyle cardBetterText; // green, for what the kind of a card made better

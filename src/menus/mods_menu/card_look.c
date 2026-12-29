@@ -111,11 +111,15 @@ static void drawOverview(const Card* card, int profile) {
     int i;
 
     menuFrame_append(menuFrame_append(text, cardDraw_getKindName((CARD_KIND)card->kind)), " card");
-    openWindow(text, card->kind != CARD_NORMAL ? cardDraw_getStyleName(card) : "",
-               count + 1 + (profile != PROFILE_NONE ? CARD_FACTS + 1 : 0));
+    openWindow(text, cardDraw_getStyleName(card),
+               count + 1 + (card->kind == CARD_NORMAL) + (profile != PROFILE_NONE ? CARD_FACTS + 1 : 0));
     for (i = 0; i < count; i++) {
         menuDraw_text(lines[i], NOTES_X + 24.0f, rowY, 11.0f, &menuSelectedText, MENU_TEXT_LEFT, NOTES_WIDTH - 48.0f);
         rowY += pitch;
+    }
+    if (card->kind == CARD_NORMAL) {
+        cardDraw_writeStrengths(card, text);
+        drawRow("Upgrades", text, &menuSelectedText);
     }
     cardDraw_writeOdds(card, text);
     drawRow("Odds", text, &menuValueText);
