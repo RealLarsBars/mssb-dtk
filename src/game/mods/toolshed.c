@@ -4,57 +4,13 @@
 #include "game/math/game_math.h"
 #include "game/math/vec_math.h"
 #include "game/mods/park_show.h"
+#include "game/mods/toolshed_workshops.h"
 #include "game/replay/replay_inputs.h"
 #include "game/sound/m_sound.h"
 #include "main/effects/ball_water.h"
 #include "main/mods/new_parks.h"
 #include "main/system/sub.h"
 #include "string.h"
-
-// The arches, from the pole toward center field. toolshed.py has them as arches().
-#define ARCH_COUNT 12
-#define FIRST_SIDE_ARCHES 5 // the wall has a bend after these
-#define ARCH_HALF 1.27f     // of the opening
-#define ARCH_HEIGHT 2.7f
-#define ARCH_LAMP_HEIGHT 4.18f
-#define ARCH_LAMP_OUT 0.32f
-
-#define TRICK_FRAMES 72   // from one arch to the other
-#define TRICK_LAMP 8      // after these the lamp goes on
-#define TRICK_ROLL_OUT 8  // the last ones: from behind the wall to its front
-#define TRICK_BEHIND 1.3f // how far behind the wall the ball rolls
-#define TRICK_IN_FRONT 0.9f
-#define TRICK_BALL_HEIGHT 1.1f
-#define TRICK_TOUCH 0.3f // this far from the wall it goes in
-#define TRICK_SLOWEST 0.12f // a ball that only rolls up to the wall stays outside
-#define TRICK_SPEED 0.45f
-#define TRICK_RISE 0.12f
-#define TRICK_ANGLE 25 // degrees to each side
-#define LAMP_LINGER 40
-
-typedef enum _TRICK_STATE {
-    TRICK_STATE_NONE,
-    TRICK_STATE_INSIDE,
-    TRICK_STATE_OUT
-} TRICK_STATE;
-
-static const VecXZ arches[ARCH_COUNT] = {
-    { 55.28f, 62.21f }, { 54.40f, 65.95f }, { 53.51f, 69.68f }, { 52.63f, 73.42f },
-    { 51.74f, 77.15f }, { 50.23f, 80.37f }, { 48.09f, 83.08f }, { 45.95f, 85.79f },
-    { 41.52f, 91.41f }, { 39.06f, 94.53f }, { 36.60f, 97.65f }, { 34.13f, 100.78f },
-};
-
-// From the wall to the field, for the two sides.
-static const VecXZ archWays[2] = { { -0.97305f, -0.23061f }, { -0.78488f, -0.61964f } };
-
-// Where the ball gets around the bend, TRICK_BEHIND behind the wall.
-static const VecXZ archBend = { 52.50f, 79.60f };
-
-static u8 trickState;
-static s16 trickFrames;
-static s8 trickIn;
-static s8 trickOut;
-static Vec trickStart;
 
 // Hits into the bay. Between the brick wall and the water is a walkway, and a home run only counts as a splash hit if the
 // water is the first thing that it touches. The walkway and all else there is higher than this, so a low ball to the right of
@@ -86,14 +42,14 @@ static int splashHits;    // in this match
 #define JET_FRAMES 420 // after a splash hit
 #define JET_RISE 24
 #define JET_APART 9 // from one to the next
-#define FLAMES_MOST 4
+#define FLAMES_MOST 8
 #define STEAM_MOST 3
 #define STEAM_FRAMES 330
 #define STEAM_RISE 15.0f
 #define STEAM_DRIFT 5.0f
 #define STEAM_SIZE 2.4f
 
-static const f32 flameSizes[FLAMES_MOST] = { 5.2f, 5.2f, 2.7f, 2.7f };
+static const f32 flameSizes[FLAMES_MOST] = { 5.2f, 5.2f, 2.7f, 2.7f, 1.7f, 1.7f, 1.7f, 1.7f };
 
 static Control* jets[JETS_MOST];
 static Vec jetHomes[JETS_MOST]; // y down
@@ -105,39 +61,36 @@ static Control* steam[STEAM_MOST];
 static Vec steamHome;
 static u8 steamCount;
 
-// The Bros on the Brick Blocks, as in build_bros().
+// The Bros at work in the workshops, as in build_bros() of workshops.py: Fire Bros with glass on a blowpipe, and the others with
+// hammers.
 #define BRO_COLORS 3
-#define BRO_PAIRS 2
-#define BRO_MOST 4
-#define HAMMER_MOST 4
-#define BRO_SHOULDER_SIDE 0.319f
-#define BRO_SHOULDER_HEIGHT 1.697f
-#define BRO_ARM 0.75f
-#define ROW_RISE 5.2f
-#define BRO_SPACING 3.0f
-#define HOP_FRAMES 44 // from one row to the other
-#define HOP_REST 260
-#define HOP_REST_EXCITED 40
-#define TOSS_FRAMES 100 // of which the hammer is in the air for these
-#define TOSS_FLIGHT 62
-#define TOSS_WIND_UP 16
-#define TOSS_HEIGHT 4.2f
-#define ARM_DOWN 100.0f
-#define ARM_UP -15.0f
-#define HAMMER_REACH 0.55f // from the hand to the middle of the hammer
+#define BRO_MOST 8
+#define BRO_SHOULDER_SIDE (0.22f * BRO_SIZE)
+#define BRO_SHOULDER_HEIGHT (1.17f * BRO_SIZE)
+#define BRO_SIZE 1.5f
+#define BRO_ARM (0.52f * BRO_SIZE)
+#define HAMMER_REACH 0.45f // from the hand to the middle of what it holds
+#define GLASS_REACH 0.2f
+#define STRIKE_FRAMES 48 // from one stroke to the next
+#define STRIKE_LIFT 26
+#define STRIKE_FALL 6
+#define STRIKE_ROW 5 // strokes, and then a look at the work
+#define ARM_DOWN 82.0f
+#define ARM_UP -25.0f
+#define GLASS_ANGLE 58.0f
 
-typedef struct _MovingBro {
+typedef enum _BRO_JOB {
+    BRO_JOB_HAMMER,
+    BRO_JOB_GLASS
+} BRO_JOB;
+
+typedef struct _WorkingBro {
     Control* body;
     Control* arm;
-    u8 pair;
-    u8 side; // of the row: 0 or 1, and at first also which row
-} MovingBro;
-
-typedef struct _BlockRows {
-    VecXZ middle;
-    f32 low;    // the top of the lower row
-    VecXZ side; // along the rows
-} BlockRows;
+    Control* tool;
+    Vec home; // y up
+    u8 job;
+} WorkingBro;
 
 static const char* const broNames[BRO_COLORS][2] = {
     { "bro_green", "bro_green_arm" },
@@ -145,16 +98,8 @@ static const char* const broNames[BRO_COLORS][2] = {
     { "bro_blue", "bro_blue_arm" },
 };
 
-static const BlockRows blockRows[BRO_PAIRS] = {
-    { { 66.0f, 92.0f }, 11.0f, { 0.81254f, -0.58291f } },
-    { { -64.0f, 98.0f }, 13.0f, { 0.83727f, 0.54679f } },
-};
-
-static MovingBro bros[BRO_MOST];
+static WorkingBro bros[BRO_MOST];
 static u8 broCount;
-static Control* hammers[HAMMER_MOST];
-static s16 hopTime[BRO_PAIRS]; // below 0: until they hop
-static u8 hasSwapped[BRO_PAIRS];
 
 // The Magikoopas in their kayaks, as in build_kayaks(). They wait in the bay, and all paddle to a ball that falls into it.
 #define KAYAK_COLORS 4
@@ -235,7 +180,6 @@ static u8 flagCount;
 static Control* blade;
 static Control* oilCan;
 static Control* hook;
-static Control* lamp;
 static int parkTime; // frames since the park was loaded
 
 static BOOL isCelebrating(void) {
@@ -243,95 +187,50 @@ static BOOL isCelebrating(void) {
            g_GameLogic.gameStatus == GAME_STATUS_CHAMPIONSHIP;
 }
 
-// Both of a pair hop at once, and end up in each other's row.
-static void updateHops(void) {
-    int i;
+static f32 getArmAngle(const WorkingBro* bro, int time) {
+    int stroke = time % STRIKE_FRAMES;
 
-    for (i = 0; i < BRO_PAIRS; i++) {
-        if (hopTime[i] < -HOP_REST_EXCITED && isCelebrating()) {
-            hopTime[i] = -HOP_REST_EXCITED;
-        }
-        if (++hopTime[i] >= HOP_FRAMES) {
-            hopTime[i] = -HOP_REST - 70 * i;
-            hasSwapped[i] ^= 1;
-        }
+    if (isCelebrating()) {
+        return 20.0f * parkShow_sway(time, 24);
     }
+    if (bro->job == BRO_JOB_GLASS) {
+        return GLASS_ANGLE + 9.0f * parkShow_sway(time, 260);
+    }
+    if (time / STRIKE_FRAMES % (STRIKE_ROW + 2) >= STRIKE_ROW) {
+        return 45.0f + 6.0f * parkShow_sway(time, 90);
+    }
+    if (stroke < STRIKE_LIFT) {
+        return ARM_DOWN + (ARM_UP - ARM_DOWN) * (f32)stroke / (f32)STRIKE_LIFT;
+    }
+    if (stroke < STRIKE_LIFT + STRIKE_FALL) {
+        return ARM_UP + (ARM_DOWN - ARM_UP) * (f32)(stroke - STRIKE_LIFT) / (f32)STRIKE_FALL;
+    }
+    return ARM_DOWN;
 }
 
 static void moveBro(int number) {
-    const MovingBro* bro = &bros[number];
-    const BlockRows* rows = &blockRows[bro->pair];
-    int hop = hopTime[bro->pair];
-    int row = (bro->side ^ bro->pair ^ hasSwapped[bro->pair]) & 1;
-    int toss = (parkTime + number * 37) % TOSS_FRAMES;
-    f32 along = (bro->side != 0 ? BRO_SPACING : -BRO_SPACING) + 1.1f * parkShow_sway(parkTime + number * 90, 380);
-    f32 armAngle, height, distance;
-    Vec place;
+    const WorkingBro* bro = &bros[number];
+    int time = parkTime + number * 67;
+    f32 angle = getArmAngle(bro, time);
+    f32 distance, turn, up, forward, reach;
+    Vec place = bro->home;
 
-    place.x = rows->middle.x + along * rows->side.x;
-    place.z = rows->middle.z + along * rows->side.z;
-    place.y = rows->low + ROW_RISE * (f32)row;
-    if (hop > 0) {
-        f32 way = (f32)hop / (f32)HOP_FRAMES;
+    if (isCelebrating()) {
+        f32 hop = parkShow_sway(time, 40);
 
-        // The one from the lower row has to get over the edge of the upper one.
-        height = row != 0 ? 2.5f : 5.5f;
-        place.y += (row != 0 ? -ROW_RISE : ROW_RISE) * way + 4.0f * height * way * (1.0f - way);
+        place.y += 0.45f * (hop < 0.0f ? -hop : hop);
     }
+    parkShow_poseFigure(bro->body, bro->arm, &place, 0.0f, 0.0f, BRO_SHOULDER_SIDE, BRO_SHOULDER_HEIGHT, angle);
 
-    if (toss < TOSS_WIND_UP) {
-        armAngle = ARM_DOWN + (ARM_UP - ARM_DOWN) * (f32)toss / (f32)TOSS_WIND_UP;
-    } else if (toss < TOSS_WIND_UP + TOSS_FLIGHT) {
-        armAngle = ARM_UP;
-    } else {
-        armAngle = ARM_UP + (ARM_DOWN - ARM_UP) * (f32)(toss - TOSS_WIND_UP - TOSS_FLIGHT) / (f32)(TOSS_FRAMES - TOSS_WIND_UP - TOSS_FLIGHT);
-    }
-    parkShow_poseFigure(bro->body, bro->arm, &place, 0.0f, 0.0f, BRO_SHOULDER_SIDE, BRO_SHOULDER_HEIGHT, armAngle);
-
-    if (number < HAMMER_MOST && hammers[number] != NULL) {
-        f32 up, forward, reach, turn;
-        f32 spin = armAngle;
-
-        distance = dolsqrtf2(place.x * place.x + place.z * place.z);
-        turn = game_atan2(place.z, place.x) * TO_DEGREES;
-        getComponentsFromRad(armAngle / TO_DEGREES, &up, &forward);
-        reach = BRO_ARM + HAMMER_REACH;
-        height = BRO_SHOULDER_HEIGHT + reach * up;
-        toss -= TOSS_WIND_UP;
-        if (toss > 0 && toss < TOSS_FLIGHT) {
-            f32 way = (f32)toss / (f32)TOSS_FLIGHT;
-
-            height += 4.0f * TOSS_HEIGHT * way * (1.0f - way);
-            spin -= 720.0f * way;
-        }
-        forward *= reach;
-        CTRLSetTranslation(hammers[number], place.x + (BRO_SHOULDER_SIDE * place.z - forward * place.x) / distance, -place.y - height,
-                           place.z - (BRO_SHOULDER_SIDE * place.x + forward * place.z) / distance);
-        CTRLSetRotation(hammers[number], spin, turn, 0.0f);
-    }
-}
-
-static void showLamp(int arch) {
-    const VecXZ* way = &archWays[arch < FIRST_SIDE_ARCHES ? 0 : 1];
-
-    CTRLSetTranslation(lamp, arches[arch].x + ARCH_LAMP_OUT * way->x, -ARCH_LAMP_HEIGHT, arches[arch].z + ARCH_LAMP_OUT * way->z);
-    CTRLSetRotation(lamp, 0.0f, game_atan2(-way->z, -way->x) * TO_DEGREES, 0.0f);
-}
-
-static void moveLamp(void) {
-    if (lamp == NULL) {
-        return;
-    }
-    if (trickState == TRICK_STATE_OUT && ++trickFrames >= LAMP_LINGER) {
-        trickState = TRICK_STATE_NONE;
-    }
-    if ((trickState == TRICK_STATE_INSIDE && trickFrames >= TRICK_LAMP) || trickState == TRICK_STATE_OUT) {
-        showLamp(trickOut);
-    } else if (isCelebrating()) {
-        showLamp((parkTime >> 3) % ARCH_COUNT); // runs along the wall
-    } else {
-        CTRLSetTranslation(lamp, 0.0f, HIDDEN_Y, 0.0f);
-    }
+    // What is in the hand goes along with the arm.
+    distance = dolsqrtf2(place.x * place.x + place.z * place.z);
+    turn = game_atan2(place.z, place.x) * TO_DEGREES;
+    getComponentsFromRad(angle / TO_DEGREES, &up, &forward);
+    reach = BRO_ARM + (bro->job == BRO_JOB_GLASS ? GLASS_REACH : HAMMER_REACH);
+    forward *= reach;
+    CTRLSetTranslation(bro->tool, place.x + (BRO_SHOULDER_SIDE * place.z - forward * place.x) / distance,
+                       -place.y - BRO_SHOULDER_HEIGHT - reach * up, place.z - (BRO_SHOULDER_SIDE * place.x + forward * place.z) / distance);
+    CTRLSetRotation(bro->tool, angle, turn, 0.0f);
 }
 
 static void moveJets(void) {
@@ -611,7 +510,6 @@ static void moveModels(StadiumObject* object) {
     int i;
 
     parkTime++;
-    updateHops();
     for (i = 0; i < broCount; i++) {
         moveBro(i);
     }
@@ -631,7 +529,7 @@ static void moveModels(StadiumObject* object) {
         CTRLSetRotation(oilCan, 0.0f, 0.0f, time < CAN_TIPS ? 32.0f * parkShow_sway(time, 2 * CAN_TIPS) : 0.0f);
     }
     moveKayaks();
-    moveLamp();
+    workshops_moveModels(parkTime);
     moveJets();
     moveFireAndSteam();
 }
@@ -646,30 +544,31 @@ static u8 findAll(Control** found, int most, const char* name, int count) {
 }
 
 static void findBros(void) {
-    static const u8 places[BRO_MOST][2] = { { 0, 0 }, { 1, 1 }, { 1, 0 }, { 0, 1 } }; // pair and side, as the file has them
+    int hammers = 0;
+    int pipes = 0;
     int color, copy;
 
     broCount = 0;
     for (color = 0; color < BRO_COLORS; color++) {
         for (copy = 0; broCount < BRO_MOST; copy++) {
-            MovingBro* bro = &bros[broCount];
+            WorkingBro* bro = &bros[broCount];
 
+            bro->job = color == 1 ? BRO_JOB_GLASS : BRO_JOB_HAMMER;
             bro->body = parkShow_findModel(broNames[color][0], copy);
             bro->arm = parkShow_findModel(broNames[color][1], copy);
-            if (bro->body == NULL || bro->arm == NULL) {
+            bro->tool = bro->job == BRO_JOB_GLASS ? parkShow_findModel("glass", pipes) : parkShow_findModel("hammer", hammers);
+            if (bro->body == NULL || bro->arm == NULL || bro->tool == NULL) {
                 break;
             }
-            bro->pair = places[broCount][0];
-            bro->side = places[broCount][1];
+            if (bro->job == BRO_JOB_GLASS) {
+                pipes++;
+            } else {
+                hammers++;
+            }
+            CTRLGetTranslation(bro->body, &bro->home.x, &bro->home.y, &bro->home.z);
+            bro->home.y = -bro->home.y;
             broCount++;
         }
-    }
-    for (copy = 0; copy < HAMMER_MOST; copy++) {
-        hammers[copy] = parkShow_findModel("hammer", copy);
-    }
-    for (copy = 0; copy < BRO_PAIRS; copy++) {
-        hopTime[copy] = -HOP_REST / 2 - 90 * copy;
-        hasSwapped[copy] = 0;
     }
 }
 
@@ -706,7 +605,6 @@ void toolshed_load(void) {
     int i;
 
     parkTime = 0;
-    trickState = TRICK_STATE_NONE;
     findBros();
     flagCount = 0;
     for (i = 0; i < FLAG_COLORS; i++) {
@@ -716,7 +614,7 @@ void toolshed_load(void) {
     blade = parkShow_findModel("blade", 0);
     oilCan = parkShow_findModel("oil_can", 0);
     hook = parkShow_findModel("hook", 0);
-    lamp = parkShow_findModel("arch_lamp", 0);
+    workshops_load();
     splashState = SPLASH_STATE_TOUCHED;
     splashHitTime = 0x7FFF; // so that the first hit is a new one
     splashHits = 0; // as the file has it
@@ -731,122 +629,6 @@ void toolshed_load(void) {
         CTRLGetTranslation(steam[0], &steamHome.x, &steamHome.y, &steamHome.z);
     }
     parkShow_start(moveModels);
-}
-
-// Which arch the ball is about to go into, or -1.
-static int findArch(void) {
-    const Vec* ball = (const Vec*)&g_Ball.ballPosition;
-    const Vec* speed = (const Vec*)&g_Ball.physicsSubstruct.velocity;
-    int i;
-
-    for (i = 0; i < ARCH_COUNT; i++) {
-        const VecXZ* way = &archWays[i < FIRST_SIDE_ARCHES ? 0 : 1];
-        f32 x = ball->x - arches[i].x;
-        f32 z = ball->z - arches[i].z;
-        f32 away = x * way->x + z * way->z;
-        f32 closer = -(speed->x * way->x + speed->z * way->z);
-        f32 share, along;
-
-        // It gets to the wall in this frame.
-        if (closer < TRICK_SLOWEST || away < -TRICK_TOUCH || away - closer > TRICK_TOUCH) {
-            continue;
-        }
-        share = away > TRICK_TOUCH ? (away - TRICK_TOUCH) / closer : 0.0f;
-        along = (x + share * speed->x) * way->z - (z + share * speed->z) * way->x;
-        if (along > -ARCH_HALF && along < ARCH_HALF && ball->y + share * speed->y < ARCH_HEIGHT) {
-            return i;
-        }
-    }
-    return -1;
-}
-
-static void enterArch(int arch) {
-    BOOL wasInAir = g_Ball.AtBat_ContactResult == BALL_RESULT_TYPE_IN_AIR;
-
-    trickState = TRICK_STATE_INSIDE;
-    trickFrames = 0;
-    trickIn = arch;
-    trickOut = RandomInt_Game(ARCH_COUNT - 1);
-    if (trickOut >= trickIn) {
-        trickOut++;
-    }
-    trickStart = *(Vec*)&g_Ball.ballPosition;
-
-    // It counts as a hit off the wall.
-    fairOrFoulBall(BALL_COLLISION_TYPE_WALL);
-    if (wasInAir) {
-        g_Ball.framesOnGroundUntilPickedUp = 1;
-        g_Ball.ballHitGrroundDistanceFromHome = g_Ball.ballDistanceFromHome;
-    }
-    setValsForPlantCatches();
-    g_Ball.physicsSubstruct.velocity.x = 0.0f;
-    g_Ball.physicsSubstruct.velocity.y = 0.0f;
-    g_Ball.physicsSubstruct.velocity.z = 0.0f;
-}
-
-static void leaveArch(void) {
-    const VecXZ* way = &archWays[trickOut < FIRST_SIDE_ARCHES ? 0 : 1];
-    f32 angle = (f32)(RandomInt_Game(2 * TRICK_ANGLE + 1) - TRICK_ANGLE) / TO_DEGREES;
-    f32 c, s;
-
-    getComponentsFromRad(angle, &c, &s);
-    trickState = TRICK_STATE_OUT;
-    trickFrames = 0;
-    g_Ball.physicsSubstruct.velocity.x = TRICK_SPEED * (c * way->x - s * way->z);
-    g_Ball.physicsSubstruct.velocity.y = TRICK_RISE;
-    g_Ball.physicsSubstruct.velocity.z = TRICK_SPEED * (s * way->x + c * way->z);
-    g_Ball.ballIsRollingIndicator = 0;
-    setBallInactiveVariables();
-    playSoundEffectAtPosition(SFX_WALL_HIT, g_Ball.ballPosition.x, g_Ball.ballPosition.y, g_Ball.ballPosition.z);
-}
-
-// The ball's place on the way behind the wall. share: 0.0 to 1.0. Between arches of both sides it goes around the bend,
-// because the straight way there leads through the field.
-static void moveBehindWall(Vec* ball, f32 fromX, f32 fromZ, f32 toX, f32 toZ, f32 share) {
-    if ((trickIn < FIRST_SIDE_ARCHES) != (trickOut < FIRST_SIDE_ARCHES)) {
-        f32 before = dolsqrtf2((archBend.x - fromX) * (archBend.x - fromX) + (archBend.z - fromZ) * (archBend.z - fromZ));
-        f32 after = dolsqrtf2((toX - archBend.x) * (toX - archBend.x) + (toZ - archBend.z) * (toZ - archBend.z));
-        f32 way = share * (before + after);
-
-        if (way < before) {
-            toX = archBend.x;
-            toZ = archBend.z;
-            share = way / before;
-        } else {
-            fromX = archBend.x;
-            fromZ = archBend.z;
-            share = (way - before) / after;
-        }
-    }
-    ball->x = fromX + (toX - fromX) * share;
-    ball->z = fromZ + (toZ - fromZ) * share;
-}
-
-// Rolls the ball along behind the wall.
-static void moveInside(void) {
-    const VecXZ* wayIn = &archWays[trickIn < FIRST_SIDE_ARCHES ? 0 : 1];
-    const VecXZ* wayOut = &archWays[trickOut < FIRST_SIDE_ARCHES ? 0 : 1];
-    Vec* ball = (Vec*)&g_Ball.ballPosition;
-    f32 share;
-
-    if (trickFrames <= TRICK_LAMP) {
-        // Into the first arch.
-        share = (f32)trickFrames / (f32)TRICK_LAMP;
-        ball->x = trickStart.x + (arches[trickIn].x - TRICK_BEHIND * wayIn->x - trickStart.x) * share;
-        ball->y = trickStart.y + (TRICK_BALL_HEIGHT - trickStart.y) * share;
-        ball->z = trickStart.z + (arches[trickIn].z - TRICK_BEHIND * wayIn->z - trickStart.z) * share;
-    } else if (trickFrames <= TRICK_FRAMES - TRICK_ROLL_OUT) {
-        share = (f32)(trickFrames - TRICK_LAMP) / (f32)(TRICK_FRAMES - TRICK_ROLL_OUT - TRICK_LAMP);
-        ball->y = TRICK_BALL_HEIGHT;
-        moveBehindWall(ball, arches[trickIn].x - TRICK_BEHIND * wayIn->x, arches[trickIn].z - TRICK_BEHIND * wayIn->z,
-                       arches[trickOut].x - TRICK_BEHIND * wayOut->x, arches[trickOut].z - TRICK_BEHIND * wayOut->z, share);
-    } else {
-        f32 out = -TRICK_BEHIND + (TRICK_BEHIND + TRICK_IN_FRONT) * (f32)(trickFrames - TRICK_FRAMES + TRICK_ROLL_OUT) / (f32)TRICK_ROLL_OUT;
-
-        ball->x = arches[trickOut].x + out * wayOut->x;
-        ball->y = TRICK_BALL_HEIGHT;
-        ball->z = arches[trickOut].z + out * wayOut->z;
-    }
 }
 
 static BOOL isInBay(void) {
@@ -904,58 +686,35 @@ static void updateSplash(void) {
 }
 
 void toolshed_updateBall(void) {
-    int arch;
-
     if (!newParks_isIn(STADIUM_HAMMER_TOOLSHED)) {
         return;
     }
-    if (g_Ball.ballState == BALL_STATE_HIT) {
+    if (g_Ball.ballState == BALL_STATE_HIT && !workshops_hasBall()) {
         updateSplash();
     }
-    if (trickState == TRICK_STATE_INSIDE) {
-        if (!g_Ball.pauseBallMovementWhenInPlant || g_Ball.deadBallReason != DEAD_BALL_REASON_NONE) {
-            trickState = TRICK_STATE_NONE; // the play is over
-            return;
-        }
-        trickFrames++;
-        moveInside();
-        if (trickFrames >= TRICK_FRAMES) {
-            leaveArch();
-        }
-        return;
-    }
-    if (g_Ball.ballState != BALL_STATE_HIT || g_Ball.deadBallReason != DEAD_BALL_REASON_NONE || g_Ball.pauseBallMovementWhenInPlant ||
-        g_Ball.AtBat_ContactResult == BALL_RESULT_TYPE_FOUL) {
-        return;
-    }
-    arch = findArch();
-    if (arch >= 0) {
-        enterArch(arch);
-    }
+    workshops_updateBall();
 }
 
 #if PARK_TEST
-#define TRICK_TEST_FRAMES 80
 #define SPLASH_TEST_FRAMES 190
+#define SPLASH_TEST_EVERY 4
 
-// Into an arch in right field, into the bay, into an arch in right center, into the bay, and so on.
+// The workshops one after the other, and now and then the bay.
 void toolshed_aimTestHit(void) {
     static int next;
     static int target;
-    const VecXZ* arch;
 
     if (!newParks_isIn(STADIUM_HAMMER_TOOLSHED) || !parkShow_isTestHit()) {
         return;
     }
     // A replay plays the hit again, and it has to go to the same place.
     if (g_Stats.replayInd == 0) {
-        target = next++ & 3;
+        target = next++;
     }
-    if (target & 1) {
+    if (target % SPLASH_TEST_EVERY == SPLASH_TEST_EVERY - 1) {
         parkShow_aimTestHit(74.0f, 0.0f, 92.0f, SPLASH_TEST_FRAMES);
     } else {
-        arch = &arches[target != 0 ? 9 : 3];
-        parkShow_aimTestHit(arch->x, 1.4f, arch->z, TRICK_TEST_FRAMES);
+        workshops_aimTestHit(target - target / SPLASH_TEST_EVERY);
     }
 }
 #else

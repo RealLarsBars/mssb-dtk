@@ -9,8 +9,8 @@
 // What the load function of a stadium does.
 void toolshed_load(void);
 
-// The trick arches in the brick wall: a hit that goes into one of them comes out of another one, where a lamp has been on
-// for about a second. A home run that goes straight into the bay is a splash hit, which the sign on that wall counts.
+// The workshops in the outfield wall (toolshed_workshops.h). A home run that goes straight into the bay is a splash hit, which
+// the sign on the wall counts.
 // Every frame of the ball.
 void toolshed_updateBall(void);
 
