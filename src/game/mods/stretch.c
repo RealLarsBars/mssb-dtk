@@ -12,6 +12,7 @@
 #include "game/match_setup/scene_skip.h"
 #include "game/math/game_math.h"
 #include "game/mods/match_mods.h"
+#include "game/math/vec_math.h"
 #include "game/replay/replay_inputs.h"
 #include "game/sound/m_sound.h"
 #include "main/mods/menu_draw.h"
@@ -111,7 +112,7 @@ static const Line lines[LINES] = {
       { { 59, 0 }, { 60, 3 }, { 62, 8 }, { 63, 14 }, { 64, 19 }, { 65, 24 }, { 66, 26 } } },
     { "For it's one, two, three strikes, you're out,", 70, 8,
       { { 70, 0 }, { 71, 4 }, { 72, 9 }, { 75, 14 }, { 78, 19 }, { 79, 25 }, { 80, 34 }, { 81, 41 } } },
-    { "At the old ball game!", 82, 5, { { 82, 0 }, { 83, 3 }, { 84, 7 }, { 87, 11 }, { 90, 16 } } },
+    { "At the old ball game", 82, 5, { { 82, 0 }, { 83, 3 }, { 84, 7 }, { 87, 11 }, { 90, 16 } } },
 };
 
 static const MenuTextStyle wordsText = { 0xFFFFFFFF, 0xDCE6F0FF, FALSE, TRUE };
@@ -132,7 +133,7 @@ static const MenuTextStyle quietText = { 0xFFFFFFFF, 0xE4EAF2FF, FALSE, TRUE };
 #define BALL_REST_Y 368.0f // on a word
 #define BALL_HOP 24.0f
 #define BALL_LONG_HOP 36.0f // over a gap of more than a beat
-#define BALL_SIZE 15.0f
+#define BALL_RADIUS 8.0f
 #define BALL_EDGE 0x5A3214FF
 #define BALL_SEAM 0xE63C32FF
 #define TEXT_LENGTH 48
@@ -154,11 +155,28 @@ static f32 getSyllableX(const Line* line, int syllable) {
     return 0.5f * (getWidth(line->text, line->syllables[syllable].start) + getWidth(line->text, getSyllableEnd(line, syllable)));
 }
 
+static void drawDisc(f32 x, f32 y, f32 radius, u32 rgba) {
+    f32 row;
+
+    for (row = 0.5f - radius; row < radius; row += 1.0f) {
+        f32 half = dolsqrtf2(radius * radius - row * row);
+
+        screenDraw_rect(x - half, y + row - 0.5f, 2.0f * half, 1.0f, rgba);
+    }
+}
+
 static void drawBall(f32 x, f32 y) {
-    menuDraw_pill(x - 0.5f * BALL_SIZE - 1.5f, y, BALL_SIZE + 3.0f, BALL_SIZE + 3.0f, BALL_EDGE);
-    menuDraw_pill(x - 0.5f * BALL_SIZE, y, BALL_SIZE, BALL_SIZE, COLOR_WHITE);
-    screenDraw_rect(x - 4.0f, y - 4.0f, 1.5f, 8.0f, BALL_SEAM);
-    screenDraw_rect(x + 2.5f, y - 4.0f, 1.5f, 8.0f, BALL_SEAM);
+    int row;
+
+    drawDisc(x, y, BALL_RADIUS + 1.5f, BALL_EDGE);
+    drawDisc(x, y, BALL_RADIUS, COLOR_WHITE);
+    // The two seams bend away from each other.
+    for (row = -5; row < 5; row++) {
+        f32 bend = 0.09f * (row + 0.5f) * (row + 0.5f);
+
+        screenDraw_rect(x - 3.4f - bend, y + row, 1.4f, 1.0f, BALL_SEAM);
+        screenDraw_rect(x + 2.0f + bend, y + row, 1.4f, 1.0f, BALL_SEAM);
+    }
 }
 
 static void drawWords(int frame) {
@@ -233,7 +251,7 @@ static void drawStretch(void) {
         drawWords(frame);
     }
     if (isLoaded) {
-        menuDraw_text("A: Skip", SKIP_X, SKIP_Y, SKIP_SIZE, &quietText, MENU_TEXT_RIGHT, 0.0f);
+        menuDraw_text("Press A to skip", SKIP_X, SKIP_Y, SKIP_SIZE, &quietText, MENU_TEXT_RIGHT, 0.0f);
     }
 }
 
@@ -261,12 +279,12 @@ static void forgetLoadedAnimations(void) {
     }
 }
 
-// The players again, this time with the animations of the end of a game, which have the dancing.
+// The players again, this time with their animations from the menus.
 static void startLoading(void) {
     releaseFielderObjects();
     hugeAnimStruct.loadState = CHAR_LOAD_IDLE;
     hugeAnimStruct.lineupLoadStep = 0;
-    hugeAnimStruct.endOfGameLineup = 1;
+    hugeAnimStruct.endOfGameLineup = LINEUP_BANKS_EVENT;
 }
 
 static void sway(f32 beats, f32* side) {
@@ -330,7 +348,7 @@ BOOL stretch_animate(void) {
         return TRUE;
     }
     if (bar >= OUT_BAR) {
-        animation = CHARACTER_ANIM_TEAM_CHEER;
+        animation = CHARACTER_ANIM_WIN;
     } else if (bar >= ROOT_BAR) {
         animation = CHARACTER_ANIM_MENU_HAPPY;
     }
@@ -362,7 +380,7 @@ static const ShotView shotViews[] = {
     { { -8.0f, 0.8f, 22.0f }, { 0.0f, 0.0f, 0.6f }, { -9.0f, 1.6f, LINE_Z }, { 0.0f, 0.0f, 0.0f }, 48.0f, STRIKES_BAR, STRIKES_BAR + 1 },
     { { 8.0f, 0.8f, 22.0f }, { 0.0f, 0.0f, 0.6f }, { 9.0f, 1.6f, LINE_Z }, { 0.0f, 0.0f, 0.0f }, 48.0f, STRIKES_BAR + 1, STRIKES_BAR + 2 },
     { { 0.0f, 0.8f, 22.0f }, { 0.0f, 0.0f, 0.6f }, { 0.0f, 1.6f, LINE_Z }, { 0.0f, 0.0f, 0.0f }, 48.0f, STRIKES_BAR + 2, OUT_BAR },
-    { { 0.0f, 2.0f, 14.0f }, { 0.0f, 3.0f, -7.0f }, { 0.0f, 1.8f, LINE_Z }, { 0.0f, 1.0f, 0.0f }, 62.0f, OUT_BAR, CHORUS_BARS + 2 },
+    { { 0.0f, 2.5f, 8.0f }, { 0.0f, 2.0f, -4.0f }, { 0.0f, 1.8f, LINE_Z }, { 0.0f, 1.0f, 0.0f }, 62.0f, OUT_BAR, CHORUS_BARS + 2 },
 };
 
 static int getShot(void) {
@@ -495,7 +513,7 @@ void stretch_update(void) {
             camScript_stop();
             camScript_releaseFov();
             forgetLoadedAnimations();
-            hugeAnimStruct.endOfGameLineup = 0;
+            hugeAnimStruct.endOfGameLineup = LINEUP_BANKS_FIELDING;
             state = STRETCH_STATE_OFF;
             SetGameStatus(GAME_STATUS_INNING_TRANSITION); // now the game's own change of sides
         }

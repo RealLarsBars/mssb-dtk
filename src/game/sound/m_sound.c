@@ -2268,7 +2268,8 @@ void processStreamCommandQueue(void) {
     switch ((s8)bytes[cmdIdx = tail * 3 + 0x17]) {
     case STREAM_COMMAND_SET_VOLUME_AND_START:
         // The disc drive ignores a new song while it still has a paused one, and closing the ignored one later never ends.
-        if ((s8)streamId >= OWN_STREAM_FIRST && jukeboxGetState() == JUKEBOX_STATE_PAUSED) {
+        if (jukeboxGetState() == JUKEBOX_STATE_PAUSED &&
+            ((s8)streamId >= OWN_STREAM_FIRST || &jukeboxWork[(s8)streamId] != jukeboxGetCurrent())) {
             jukeboxTryCmd(JUKEBOX_CMD_STOP);
             return;
         }
