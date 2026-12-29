@@ -211,7 +211,7 @@ static void drawTableCard(int index, int frame) {
         screenDraw_rect(x - 28.5f, y - 40.0f, 57.0f, 80.0f, 0x02040CC8);
         menuDraw_text(cardTeams[card->owner].name, x, y, 9.0f, &menuValueText, MENU_TEXT_CENTER, 52.0f);
     } else if (cardTeamMenu_countFriends(cardDraftMenu_getTeam(), cardBox_getCharacter(card->card.number)) > 0) {
-        cardTeamMenu_drawFriendMark(x, y + 29.0f);
+        cardTeamMenu_drawFriendMark(x, y - 37.0f);
     }
 }
 
