@@ -40,8 +40,15 @@ u32 cardDraw_getRarityColor(CARD_RARITY rarity);
 
 const char* cardDraw_getKindName(CARD_KIND kind);
 u32 cardDraw_getKindColor(CARD_KIND kind);
-#define CARD_BONUS_LENGTH 40
-void cardDraw_writeBonus(CARD_KIND kind, char* text); // "In-Form card, stats up by 15"
+
+// What the kind of a card adds, in up to CARD_BOOST_LINES lines like "Power up 18". Returns how many.
+#define CARD_BOOST_LINES 5
+#define CARD_BOOST_LENGTH 40
+int cardDraw_writeBoost(const Card* card, char lines[][CARD_BOOST_LENGTH]);
+#define CARD_BONUS_LENGTH (CARD_BOOST_LINES * CARD_BOOST_LENGTH)
+void cardDraw_writeBonus(const Card* card, char* text); // the same in one line
+
+const char* cardDraw_getStyleName(const Card* card); // of the strength that the card builds on most, like "Slugger"
 
 // The positions that a character plays best, up to three
 #define CARD_POSITIONS_LENGTH 10

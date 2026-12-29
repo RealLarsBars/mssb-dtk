@@ -9,52 +9,53 @@ typedef struct CardGroup {
     u8 character; // CHAR_ID
     u8 copies;
     u8 rarity; // CARD_RARITY
+    u8 strengths[2]; // CARD_STRENGTH: what the character is best at, and what comes next
 } CardGroup;
 
 static const CardGroup groups[] = {
-    { CHAR_ID_BOWSER, 1, CARD_GRAND_SLAM },
-    { CHAR_ID_DK, 2, CARD_HOME_RUN },
-    { CHAR_ID_PETEY, 2, CARD_HOME_RUN },
-    { CHAR_ID_BIRDO, 3, CARD_HOME_RUN },
-    { CHAR_ID_YOSHI, 3, CARD_HOME_RUN },
-    { CHAR_ID_KINGBOO, 4, CARD_HOME_RUN },
-    { CHAR_ID_BOO, 4, CARD_HOME_RUN },
-    { CHAR_ID_BRO_HAMMER, 3, CARD_HOME_RUN },
-    { CHAR_ID_BRO_FIRE, 3, CARD_HOME_RUN },
-    { CHAR_ID_BRO_BOOMERANG, 3, CARD_HOME_RUN },
-    { CHAR_ID_MAGIKOOPA_BLUE, 3, CARD_HOME_RUN },
-    { CHAR_ID_MAGIKOOPA_RED, 3, CARD_HOME_RUN },
-    { CHAR_ID_MAGIKOOPA_YELLOW, 3, CARD_HOME_RUN },
-    { CHAR_ID_MAGIKOOPA_GREEN, 3, CARD_HOME_RUN },
-    { CHAR_ID_MARIO, 3, CARD_TRIPLE },
-    { CHAR_ID_LUIGI, 3, CARD_TRIPLE },
-    { CHAR_ID_WALUIGI, 3, CARD_TRIPLE },
-    { CHAR_ID_WARIO, 3, CARD_TRIPLE },
-    { CHAR_ID_TOADSWORTH, 3, CARD_TRIPLE },
-    { CHAR_ID_PIANTA_RED, 3, CARD_TRIPLE },
-    { CHAR_ID_DRYBONES_GREEN, 4, CARD_TRIPLE },
-    { CHAR_ID_NOKI_GREEN, 4, CARD_TRIPLE },
-    { CHAR_ID_PARATROOPA_GREEN, 4, CARD_TRIPLE },
-    { CHAR_ID_TOADETTE, 1, CARD_DOUBLE },
-    { CHAR_ID_DAISY, 1, CARD_DOUBLE },
-    { CHAR_ID_BOWSERJR, 1, CARD_DOUBLE },
-    { CHAR_ID_DIDDY, 1, CARD_DOUBLE },
-    { CHAR_ID_DIXIE, 1, CARD_DOUBLE },
-    { CHAR_ID_PIANTA_BLUE, 1, CARD_DOUBLE },
-    { CHAR_ID_NOKI_BLUE, 1, CARD_DOUBLE },
-    { CHAR_ID_DRYBONES_BLUE, 1, CARD_DOUBLE },
-    { CHAR_ID_DRYBONES_RED, 1, CARD_DOUBLE },
-    { CHAR_ID_PIANTA_YELLOW, 1, CARD_DOUBLE },
-    { CHAR_ID_MONTY, 1, CARD_SINGLE },
-    { CHAR_ID_BABYLUIGI, 1, CARD_SINGLE },
-    { CHAR_ID_BABYMARIO, 1, CARD_SINGLE },
-    { CHAR_ID_GOOMBA, 1, CARD_SINGLE },
-    { CHAR_ID_PARAGOOMBA, 1, CARD_SINGLE },
-    { CHAR_ID_TOAD_RED, 1, CARD_SINGLE },
-    { CHAR_ID_KOOPA_GREEN, 1, CARD_SINGLE },
-    { CHAR_ID_PARATROOPA_RED, 1, CARD_SINGLE },
-    { CHAR_ID_PEACH, 1, CARD_SINGLE },
-    { CHAR_ID_SHYGUY_BLACK, 1, CARD_SINGLE },
+    { CHAR_ID_BOWSER, 1, CARD_GRAND_SLAM, { STRENGTH_POWER, STRENGTH_GLOVE } },
+    { CHAR_ID_DK, 2, CARD_HOME_RUN, { STRENGTH_GLOVE, STRENGTH_POWER } },
+    { CHAR_ID_PETEY, 2, CARD_HOME_RUN, { STRENGTH_POWER, STRENGTH_GLOVE } },
+    { CHAR_ID_BIRDO, 3, CARD_HOME_RUN, { STRENGTH_GLOVE, STRENGTH_POWER } },
+    { CHAR_ID_YOSHI, 3, CARD_HOME_RUN, { STRENGTH_SPEED, STRENGTH_GLOVE } },
+    { CHAR_ID_KINGBOO, 4, CARD_HOME_RUN, { STRENGTH_POWER, STRENGTH_PITCHING } },
+    { CHAR_ID_BOO, 4, CARD_HOME_RUN, { STRENGTH_PITCHING, STRENGTH_CONTACT } },
+    { CHAR_ID_BRO_HAMMER, 3, CARD_HOME_RUN, { STRENGTH_POWER, STRENGTH_CONTACT } },
+    { CHAR_ID_BRO_FIRE, 3, CARD_HOME_RUN, { STRENGTH_POWER, STRENGTH_CONTACT } },
+    { CHAR_ID_BRO_BOOMERANG, 3, CARD_HOME_RUN, { STRENGTH_CONTACT, STRENGTH_POWER } },
+    { CHAR_ID_MAGIKOOPA_BLUE, 3, CARD_HOME_RUN, { STRENGTH_GLOVE, STRENGTH_CONTACT } },
+    { CHAR_ID_MAGIKOOPA_RED, 3, CARD_HOME_RUN, { STRENGTH_GLOVE, STRENGTH_CONTACT } },
+    { CHAR_ID_MAGIKOOPA_YELLOW, 3, CARD_HOME_RUN, { STRENGTH_GLOVE, STRENGTH_PITCHING } },
+    { CHAR_ID_MAGIKOOPA_GREEN, 3, CARD_HOME_RUN, { STRENGTH_GLOVE, STRENGTH_PITCHING } },
+    { CHAR_ID_MARIO, 3, CARD_TRIPLE, { STRENGTH_CONTACT, STRENGTH_SPEED } },
+    { CHAR_ID_LUIGI, 3, CARD_TRIPLE, { STRENGTH_SPEED, STRENGTH_CONTACT } },
+    { CHAR_ID_WALUIGI, 3, CARD_TRIPLE, { STRENGTH_GLOVE, STRENGTH_PITCHING } },
+    { CHAR_ID_WARIO, 3, CARD_TRIPLE, { STRENGTH_POWER, STRENGTH_GLOVE } },
+    { CHAR_ID_TOADSWORTH, 3, CARD_TRIPLE, { STRENGTH_CONTACT, STRENGTH_GLOVE } },
+    { CHAR_ID_PIANTA_RED, 3, CARD_TRIPLE, { STRENGTH_GLOVE, STRENGTH_POWER } },
+    { CHAR_ID_DRYBONES_GREEN, 4, CARD_TRIPLE, { STRENGTH_CONTACT, STRENGTH_PITCHING } },
+    { CHAR_ID_NOKI_GREEN, 4, CARD_TRIPLE, { STRENGTH_SPEED, STRENGTH_PITCHING } },
+    { CHAR_ID_PARATROOPA_GREEN, 4, CARD_TRIPLE, { STRENGTH_SPEED, STRENGTH_PITCHING } },
+    { CHAR_ID_TOADETTE, 1, CARD_DOUBLE, { STRENGTH_SPEED, STRENGTH_GLOVE } },
+    { CHAR_ID_DAISY, 1, CARD_DOUBLE, { STRENGTH_CONTACT, STRENGTH_PITCHING } },
+    { CHAR_ID_BOWSERJR, 1, CARD_DOUBLE, { STRENGTH_POWER, STRENGTH_GLOVE } },
+    { CHAR_ID_DIDDY, 1, CARD_DOUBLE, { STRENGTH_PITCHING, STRENGTH_SPEED } },
+    { CHAR_ID_DIXIE, 1, CARD_DOUBLE, { STRENGTH_SPEED, STRENGTH_PITCHING } },
+    { CHAR_ID_PIANTA_BLUE, 1, CARD_DOUBLE, { STRENGTH_GLOVE, STRENGTH_POWER } },
+    { CHAR_ID_NOKI_BLUE, 1, CARD_DOUBLE, { STRENGTH_SPEED, STRENGTH_GLOVE } },
+    { CHAR_ID_DRYBONES_BLUE, 1, CARD_DOUBLE, { STRENGTH_CONTACT, STRENGTH_PITCHING } },
+    { CHAR_ID_DRYBONES_RED, 1, CARD_DOUBLE, { STRENGTH_PITCHING, STRENGTH_CONTACT } },
+    { CHAR_ID_PIANTA_YELLOW, 1, CARD_DOUBLE, { STRENGTH_GLOVE, STRENGTH_POWER } },
+    { CHAR_ID_MONTY, 1, CARD_SINGLE, { STRENGTH_SPEED, STRENGTH_CONTACT } },
+    { CHAR_ID_BABYLUIGI, 1, CARD_SINGLE, { STRENGTH_SPEED, STRENGTH_PITCHING } },
+    { CHAR_ID_BABYMARIO, 1, CARD_SINGLE, { STRENGTH_SPEED, STRENGTH_CONTACT } },
+    { CHAR_ID_GOOMBA, 1, CARD_SINGLE, { STRENGTH_SPEED, STRENGTH_CONTACT } },
+    { CHAR_ID_PARAGOOMBA, 1, CARD_SINGLE, { STRENGTH_SPEED, STRENGTH_GLOVE } },
+    { CHAR_ID_TOAD_RED, 1, CARD_SINGLE, { STRENGTH_CONTACT, STRENGTH_SPEED } },
+    { CHAR_ID_KOOPA_GREEN, 1, CARD_SINGLE, { STRENGTH_CONTACT, STRENGTH_PITCHING } },
+    { CHAR_ID_PARATROOPA_RED, 1, CARD_SINGLE, { STRENGTH_SPEED, STRENGTH_GLOVE } },
+    { CHAR_ID_PEACH, 1, CARD_SINGLE, { STRENGTH_PITCHING, STRENGTH_CONTACT } },
+    { CHAR_ID_SHYGUY_BLACK, 1, CARD_SINGLE, { STRENGTH_CONTACT, STRENGTH_PITCHING } },
 };
 
 // The cards of a pack come from three piles.
@@ -183,28 +184,98 @@ void cardBox_openPack(Card* cards) {
     }
 }
 
-int cardBox_getBonus(CARD_KIND kind) {
-    static const u8 bonuses[CARD_KIND_COUNT] = { 0, 10, 15, 20, 30 };
+// ---- What the better kinds add ----
 
-    return bonuses[kind];
+// Foil makes both strengths better by the same, so only the kinds after it have a second way.
+#define SWAPPED_KINDS (CARD_KIND_COUNT - CARD_IN_FORM)
+
+int cardBox_getBoost(const Card* card) {
+    const CardGroup* group = groups;
+    int copy = card->number;
+
+    while (copy >= group->copies) {
+        copy -= group->copies;
+        group++;
+    }
+    // Every other card of a character turns its two strengths around, so that they aren't all the same.
+    return copy % 2 != 0 && card->kind >= CARD_IN_FORM ? card->kind + SWAPPED_KINDS : card->kind;
 }
 
-void cardBox_addBonus(StatTable* stats, CARD_KIND kind) {
-    static const u8 pitchBonuses[CARD_KIND_COUNT] = { 0, 10, 12, 15, 20 }; // the speeds go up to 200
-    int bonus = cardBox_getBonus(kind);
+static const CardGroup* findCharacter(int character) {
+    int i;
 
-    stats->SlapContactSize += bonus;
-    stats->ChargeContactSize += bonus;
-    stats->SlapHitPower += bonus;
-    stats->ChargeHitPower += bonus;
-    stats->BuntingContactSize += bonus;
-    stats->Speed += bonus;
-    stats->ThrowingArm += bonus;
-    stats->Curve += bonus;
-    stats->curveControl += bonus;
-    stats->cursedBall += bonus;
-    stats->CurveBallSpeed += pitchBonuses[kind];
-    stats->FastBallSpeed += pitchBonuses[kind];
+    for (i = 0; i < ARRAY_COUNT(groups) - 1 && groups[i].character != character; i++) {
+    }
+    return &groups[i];
+}
+
+// Of a play that the character has already, the card gives the other one that goes with the strength.
+static u32 findPlay(CARD_STRENGTH strength, u32 owned) {
+    static const u32 plays[CARD_STRENGTH_COUNT][2] = {
+        { FIELDING_ABILITIES_SUPER_CURVE, FIELDING_ABILITIES_LASER },
+        { FIELDING_ABILITIES_SUPER_CURVE, FIELDING_ABILITIES_SUPER_CATCH },
+        { FIELDING_ABILITIES_QUICK_THROW, FIELDING_ABILITIES_SUPER_CATCH },
+        { FIELDING_ABILITIES_LASER, FIELDING_ABILITIES_QUICK_THROW },
+        { FIELDING_ABILITIES_BALL_DASH, FIELDING_ABILITIES_QUICK_THROW },
+    };
+    int i;
+
+    for (i = 0; i < ARRAY_COUNT(plays[0]); i++) {
+        if (!(owned & plays[strength][i])) {
+            return plays[strength][i];
+        }
+    }
+    return 0;
+}
+
+void cardBox_readBoost(const StatTable* stats, int boost, CardBoost* read) {
+    static const u8 amounts[CARD_KIND_COUNT][3] = {
+        { 0, 0, 0 }, { 8, 8, 0 }, { 16, 10, 3 }, { 23, 15, 6 }, { 30, 20, 10 },
+    };
+    const CardGroup* group = findCharacter(stats->CharID);
+    BOOL isSwapped = boost >= CARD_KIND_COUNT;
+    int kind = isSwapped ? boost - SWAPPED_KINDS : boost;
+
+    read->strengths[0] = group->strengths[isSwapped];
+    read->strengths[1] = group->strengths[!isSwapped];
+    read->amounts[0] = amounts[kind][0];
+    read->amounts[1] = amounts[kind][1];
+    read->others = amounts[kind][2];
+    read->plays[0] = kind >= CARD_ALL_STAR ? findPlay((CARD_STRENGTH)read->strengths[0], stats->FieldingStats) : 0;
+    read->plays[1] =
+        kind == CARD_LEGEND ? findPlay((CARD_STRENGTH)read->strengths[1], stats->FieldingStats | read->plays[0]) : 0;
+}
+
+static int getAmount(const CardBoost* boost, CARD_STRENGTH strength) {
+    if (boost->strengths[0] == strength) {
+        return boost->amounts[0];
+    }
+    return boost->strengths[1] == strength ? boost->amounts[1] : boost->others;
+}
+
+void cardBox_addBoost(StatTable* stats, int boost) {
+    CardBoost read;
+    int power, contact, pitching, glove, speed;
+
+    cardBox_readBoost(stats, boost, &read);
+    power = getAmount(&read, STRENGTH_POWER);
+    contact = getAmount(&read, STRENGTH_CONTACT);
+    pitching = getAmount(&read, STRENGTH_PITCHING);
+    glove = getAmount(&read, STRENGTH_GLOVE);
+    speed = getAmount(&read, STRENGTH_SPEED);
+    stats->ChargeHitPower += power;
+    stats->SlapHitPower += power;
+    stats->SlapContactSize += contact;
+    stats->ChargeContactSize += contact;
+    stats->BuntingContactSize += contact > speed ? contact : speed;
+    stats->Curve += pitching;
+    stats->curveControl += pitching;
+    stats->cursedBall += pitching;
+    stats->CurveBallSpeed += pitching / 2; // the pitch speeds go up to 200
+    stats->FastBallSpeed += pitching / 2;
+    stats->ThrowingArm += glove;
+    stats->Speed += speed > glove / 2 ? speed : glove / 2;
+    stats->FieldingStats |= read.plays[0] | read.plays[1];
 }
 
 void cardBox_startGame(void) {
@@ -226,4 +297,28 @@ BOOL cardBox_isPlaying(void) {
 
 BOOL cardBox_isUltimate(void) {
     return isPlaying && isUltimate;
+}
+
+// ---- Sets of cards ----
+
+BOOL cardSet_has(const u8* set, int number, CARD_KIND kind) {
+    int bit = kind * CARD_COUNT + number;
+
+    return set[bit / 8] >> bit % 8 & 1;
+}
+
+void cardSet_add(u8* set, int number, CARD_KIND kind) {
+    int bit = kind * CARD_COUNT + number;
+
+    set[bit / 8] |= 1 << bit % 8;
+}
+
+int cardSet_count(const u8* set, CARD_KIND kind) {
+    int count = 0;
+    int i;
+
+    for (i = 0; i < CARD_COUNT; i++) {
+        count += cardSet_has(set, i, kind);
+    }
+    return count;
 }
