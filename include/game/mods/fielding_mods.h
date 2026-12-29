@@ -15,9 +15,9 @@ void mods_handOverDash(void);
 
 #define MODS_FIELDER_KEPT (-1)
 
-// Manual fielder select, always on: R picks who gets to the ball first and then the next one, and Z lets the game pick
-// again. Until R is pressed, the game picks as it always did. Whether the player has picked a fielder, so that the game
-// shouldn't.
+// Manual fielder select, always on: R picks who gets to the ball first and then the next one, Y the pitcher, X the
+// catcher, and Z lets the game pick again. Until one of them is pressed, the game picks as it always did. Whether the
+// player has picked a fielder, so that the game shouldn't.
 // `fielder` becomes the one to switch to now, or MODS_FIELDER_KEPT.
 BOOL mods_pickFielder(int* fielder);
 

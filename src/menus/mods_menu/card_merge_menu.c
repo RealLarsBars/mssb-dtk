@@ -66,7 +66,7 @@ static const MenuTextStyle titleText = { 0xECF0F8FF, 0x96A5BEFF, FALSE, TRUE };
 static const MenuTextStyle quietText = { 0x9DB6CCFF, 0x86A0B8FF, FALSE, TRUE };
 
 static const Message doneMessage = { "Merged", "Both cards now have the games of both.\nMerge again any time to add the newest ones." };
-static const Message noCardMessage = { "No Card in Slot B", "Put the other memory card in Slot B.\nIn Nintendont, that's a second card file ending in _B.raw." };
+static const Message noCardMessage = { "No Card in Slot B", "Put the other memory card in Slot B. In Nintendont,\nthat's a second card file with a B at the end of its name." };
 static const Message noFileMessage = { "No Save File", "The card in Slot B has no save file of this game." };
 static const Message noSpaceMessage = { "Card Full", "The card in Slot B needs 4 free blocks\nto remember which games it has shared." };
 static const Message badCardMessage = { "Card Error", "The card in Slot B couldn't be read or written.\nNothing has changed." };

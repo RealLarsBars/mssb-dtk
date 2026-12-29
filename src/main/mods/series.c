@@ -1,5 +1,7 @@
 #include "main/mods/series.h"
 #include "main/mods/mod_settings.h"
+#include "main/mods/practice_lab.h"
+#include "main/mods/tournament.h"
 #include "main/team_management/character_tables.h"
 #include "main/team_management/roster_data.h"
 
@@ -18,7 +20,7 @@ void series_startGame(void) {
     if (isNext) {
         return;
     }
-    length = MOD_ON(MOD_SERIES) ? 1 + 2 * modSettings[MOD_SERIES] : 0;
+    length = MOD_ON(MOD_SERIES) && !tournament_isSeason() && !practiceLab_isOn() ? 1 + 2 * modSettings[MOD_SERIES] : 0;
     wins[0] = wins[1] = 0;
 }
 

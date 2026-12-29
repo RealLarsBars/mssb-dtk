@@ -19,6 +19,9 @@ void statBars_get(const StatTable* stats, StatBars* bars);
 // How good a batter is, from about 0.3 to 1.5.
 f32 statBars_rateBatting(const StatTable* stats);
 
+f32 statBars_ratePitching(const StatTable* stats); // from about 6.4 to 13.3
+f32 statBars_rateFielding(const StatTable* stats); // from about 4.9 to 13.3
+
 // How much a star swing adds to how good a batter is, 0 to 0.17.
 f32 statBars_rateStarSwing(const StatTable* stats);
 

@@ -7,6 +7,7 @@
 #include "header_rep_data.h"
 #include "musyx/musyx.h"
 #include "musyx/seq.h"
+#include "game/mods/match_start.h"
 #include "main/graphics/camera_projection.h"
 #include "main/system/scene_task_list.h"
 #include "game/math/vec_math.h"
@@ -1517,7 +1518,7 @@ common: // goto from the practice branch: skips the minigame branches
 #endif
         if (g_BallsStrikesOuts.storedOuts == 0) {
             track = MUSIC_TRACK_STADIUM;
-        } else if (storedInningInfo.consecutiveHits == 0) {
+        } else if (storedInningInfo.consecutiveHits == 0 && !matchStart_isFirstBatterUp()) {
             goto stopMusic;
         } else {
             track = MUSIC_TRACK_STADIUM;

@@ -51,7 +51,7 @@ static const u8 choiceCounts[MOD_COUNT] = {
     2, 3, 2, 2, 2,                                              // Pitching
     4, 3, 3,                                                    // Fielding
     2, 2, 7, 3, 4, 2, 2, 2,                                     // Teams
-    2, 2, 5, 2, 2,                                              // Stadiums
+    2, 4, 5, 2, 2,                                              // Stadiums
     2, 2, 2, 3, 2,                                              // Extras
     4,                                                          // Series
 };
@@ -80,7 +80,7 @@ static const struct {
     { MOD_STARTING_STARS, 2 + 1, 2 },
     { MOD_STAR_FATIGUE, TRUE, 2 },
     { MOD_HOMER_DISTANCE, TRUE, 2 },
-    { MOD_LIVE_STATS, MOD_LIVE_STATS_START, 2 },
+    { MOD_LIVE_STATS, MOD_LIVE_STATS_ALWAYS, 3 },
 };
 
 // Only ever add to the end.
@@ -88,11 +88,11 @@ const u8 modsByAge[MODS_EVER_MADE] = {
     MOD_INNINGS, MOD_MERCY, MOD_EXTRA_INNINGS, MOD_STAR_SKILLS, MOD_STARTING_STARS, MOD_CAPTAIN_COST,
     MOD_STAR_CHANCES, MOD_BATTER_PAUSING, MOD_BATS, MOD_BUILT_IN /* slice hits */, MOD_BUNTING, MOD_STAR_SWING, MOD_STAR_PITCH,
     MOD_STAMINA, MOD_PITCH_CLOCK, MOD_EEPHUS, MOD_BOBBLES, MOD_BAD_THROWS, MOD_BUILT_IN /* bunt defense */, MOD_DROP_SPOT,
-    MOD_BUILT_IN /* random stats, in MOD_STATS now */, MOD_CHEMISTRY, MOD_CAPTAIN_STARS, MOD_MONTY_SPEED, MOD_TOADS, MOD_MARIO_STADIUM,
+    MOD_BUILT_IN /* random stats, in MOD_STATS now */, MOD_CHEMISTRY, MOD_CAPTAIN_STARS, MOD_MONTY_SPEED, MOD_TOADS, MOD_BUILT_IN /* night in Mario Stadium, a STADIUM_LOOK now */,
     MOD_GARDEN_BLOCKS, MOD_CASTLE_SHAKE, MOD_REPLAYS, MOD_BALL_TRAIL,
     MOD_DUPLICATES, MOD_HOT_STREAKS, MOD_WIND, MOD_HOMER_DISTANCE, MOD_INTROS,
     MOD_SERIES, MOD_BUILT_IN /* tournament, on the main menu now */, MOD_STATS, MOD_LIVE_STATS, MOD_CAPTAINS, MOD_STAR_FATIGUE,
-    MOD_HAZARDS,
+    MOD_HAZARDS, MOD_STADIUM_LOOK,
 };
 
 static u8 normalSettings[MOD_COUNT];

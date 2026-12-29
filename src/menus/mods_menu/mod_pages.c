@@ -16,7 +16,7 @@ const ModPage playBallMainMenuPage = {
 };
 
 const ModPage tournamentMainMenuPage = {
-    "Tournament", { "Win a bracket of 4 or 8 teams,", "with captains or card packs." }, YELLOW_TITLE, 30, 38, MOD_PAGE_NO_CHARACTER, 0, 0, 0,
+    "Tournament", { "Win a bracket of 4 or 8 teams,", "or a whole season." }, YELLOW_TITLE, 30, 38, MOD_PAGE_NO_CHARACTER, 0, 0, 0,
 };
 
 const ModPage modPages[MOD_PAGE_COUNT] = {
@@ -218,10 +218,14 @@ const ModText modTexts[MOD_COUNT] = {
           "Chain Chomps, barrel cannons and spinning floors.",
         "Nothing on any field can stop the ball or a player.\n"
           "Peach Garden's blocks and all star targets are gone." } },
-    { "Mario Stadium",
-      { "DAY", "NIGHT" },
-      { "Games in Mario Stadium are played by day.",
-        "Games in Mario Stadium are played at night." } },
+    { "Stadium Look",
+      { "ORIGINAL", "NIGHT", "SECOND", "RANDOM" },
+      { "Every stadium looks as it does in the original game.",
+        "Games are played at night, under the moon,\n"
+          "with lamps, torches and lit windows.",
+        "Sunset, lava glow, blue skies, autumn or cherry\n"
+          "blossom. Each stadium has its own second look.",
+        "Each game picks one of the three looks by chance." } },
     { "Garden Blocks",
       { "MIXED", "BRICK", "METAL", "NOTE", "MYSTERY" },
       { "Peach Garden has 6 mystery, 4 note,\n"
@@ -272,8 +276,8 @@ const ModText modTexts[MOD_COUNT] = {
           "pitch count before every pitch." } },
     { "Intros",
       { "ON", "OFF" },
-      { "A stadium tour plays before the game. In key moments,\n"
-          "the batter and pitcher face off in a short scene.",
+      { "A stadium tour and the lineups open the game. The batter\n"
+          "and pitcher face off in a short scene in key moments.",
         "The game starts as soon as the teams have loaded.\n"
           "The batter and pitcher have no face-off scenes." } },
     // On the Play Ball page

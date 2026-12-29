@@ -87,14 +87,14 @@ f32 statBars_rateBatting(const StatTable* stats) {
 }
 
 // Curve counts most by far. Pitch speeds are within 20% of each other.
-static f32 ratePitching(const StatTable* stats) {
+f32 statBars_ratePitching(const StatTable* stats) {
     return 7.0f * stats->Curve / 60.0f + stats->cursedBall / 50.0f + 0.75f * stats->curveControl / 50.0f +
            (stats->CurveBallSpeed - 110) / 20.0f + (stats->FastBallSpeed - 150) / 25.0f;
 }
 
 // Mostly how good a character is in the job that suits them best, as nobody plays the others. Each job needs something
 // else: the middle infield long dives, the corner bases height, the outfield speed. Catchers only need the arm.
-static f32 rateFielding(const StatTable* stats) {
+f32 statBars_rateFielding(const StatTable* stats) {
     f32 dive = fielderReaches[stats->CharID].dive / 100.0f;
     f32 height = fielderReaches[stats->CharID].height / 100.0f;
     f32 arm = stats->ThrowingArm / 100.0f;
@@ -126,7 +126,7 @@ void statBars_get(const StatTable* stats, StatBars* bars) {
         speed += MONTY_EXTRA_SPEED;
     }
     bars->batting = toBar(statBars_rateBatting(stats), BATTING_WORST, BATTING_BEST);
-    bars->pitching = toBar(ratePitching(stats), PITCHING_WORST, PITCHING_BEST);
-    bars->fielding = toBar(rateFielding(stats), FIELDING_WORST, FIELDING_BEST);
+    bars->pitching = toBar(statBars_ratePitching(stats), PITCHING_WORST, PITCHING_BEST);
+    bars->fielding = toBar(statBars_rateFielding(stats), FIELDING_WORST, FIELDING_BEST);
     bars->running = toBar(speed, SPEED_WORST, SPEED_BEST);
 }

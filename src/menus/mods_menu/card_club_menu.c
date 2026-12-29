@@ -52,7 +52,7 @@ void cardClubMenu_open(int number) {
     warning = NULL;
     ultimateTeam_start(team->profile);
     hasTeam = ultimateTeam_loadTeam(team->profile, team);
-    if (!hasTeam && ultimateTeam_countCards(team->profile) >= TEAM_CARDS) {
+    if (!hasTeam && ultimateTeam_countForTeam(team->profile) >= TEAM_CARDS) {
         pickBestTeam();
         hasTeam = TRUE;
     }
@@ -136,7 +136,7 @@ static void writeValue(CLUB_ROW row, char* text) {
         menuFrame_append(menuFrame_writeNumber(text, ULTIMATE_PACK_PRICE), " dust");
         break;
     case CLUB_ROW_CARDS:
-        menuFrame_append(menuFrame_writeNumber(text, ultimateTeam_countCards(team->profile)), " of 90");
+        menuFrame_append(menuFrame_writeNumber(text, ultimateTeam_countAll(team->profile)), " of 450");
         break;
     }
 }

@@ -41,7 +41,7 @@ typedef struct UnfinishedGame {
     u8 battingFirst;
     u8 playerCode; // P2_CPU_CODE
     u8 isDoubles;
-    u8 isTournament;
+    u8 isTournament; // 2: of a season
     u8 seriesLength;
     u8 seriesWins[TEAMS_PER_GAME];
     s8 doublesTeams[PAD_MAX_CONTROLLERS];

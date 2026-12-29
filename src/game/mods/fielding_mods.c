@@ -220,6 +220,11 @@ BOOL mods_pickFielder(int* fielder) {
     } else if (buttons & INPUT_TRIGGER_R) {
         picked = findNextFielder();
         framesSincePick = 0;
+    } else if (buttons & INPUT_BUTTON_Y) {
+        picked = g_FieldingLogic.selectedFielder == FIELDING_POSITION_PITCHER ? FIELDING_POSITION_CATCHER
+                                                                              : FIELDING_POSITION_PITCHER;
+    } else if (buttons & INPUT_BUTTON_X) {
+        picked = FIELDING_POSITION_CATCHER;
     }
     if (picked >= 0) {
         isPicked = TRUE;

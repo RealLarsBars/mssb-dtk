@@ -5,6 +5,7 @@
 #include "main/file/disk_read.h"
 #include "main/mods/mod_settings.h"
 #include "main/team_management/character_tables.h"
+#include "main/team_management/orderchange.h"
 
 // The parks are in the order of their numbers.
 typedef enum _OWN_FILE {
@@ -28,6 +29,7 @@ static MatchFileDescriptor ownFiles[OWN_FILE_COUNT] = {
 static const MatchFileDescriptor menuPictures = { ASSET_TEX_SKY_AND_STADIUM_BACKGROUND_PANORAMAS };
 
 static int chosenPark; // 0: none
+static int chosenLook;
 
 void newParks_choose(int stadium) {
     if (stadium > STADIUM_ID_TOY_FIELD + NEW_PARK_COUNT) {
@@ -40,8 +42,20 @@ void newParks_choose(int stadium) {
         chosenPark = 0;
         g_d_GameSettings.StadiumID = stadium;
     }
+    chosenLook = modSettings[MOD_STADIUM_LOOK];
+    if (chosenLook == MOD_STADIUM_LOOK_RANDOM) {
+        chosenLook = randRangeInclusive(STADIUM_LOOK_ORIGINAL, STADIUM_LOOK_COUNT - 1);
+    }
     // The night version is the one that Bob-omb Derby uses.
-    g_d_GameSettings.miniGameStadiumIndicator = stadium == STADIUM_ID_MARIO_STADIUM && MOD_ON(MOD_MARIO_STADIUM);
+    g_d_GameSettings.miniGameStadiumIndicator = stadium == STADIUM_ID_MARIO_STADIUM && chosenLook == STADIUM_LOOK_NIGHT;
+}
+
+int newParks_getLook(void) {
+    if (g_d_GameSettings.GameModeSelected != GAME_TYPE_EXHIBITION_GAME || g_d_GameSettings.miniGameStadiumIndicator != 0 ||
+        g_d_GameSettings.StadiumID == STADIUM_ID_TOY_FIELD) {
+        return STADIUM_LOOK_ORIGINAL;
+    }
+    return chosenLook;
 }
 
 // The other modes set Mario Stadium themselves.

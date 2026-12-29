@@ -14,6 +14,7 @@ static Profile* theirs;
 static BOOL isKnown[PROFILE_COUNT]; // `given` is about this profile
 static BOOL isAllGiven;             // the last time stopped halfway: the games are here already, but the other card doesn't know
 static const Profile nothing;
+static Profile ours; // the profile here that one of a copied card goes into, with its records in the order of that card
 
 static u16 getCrc(SharedProfiles* shared) {
     return mcardCrc16((u8*)&shared->round, sizeof(*shared) - OFFSET_OF(SharedProfiles, round));
@@ -79,6 +80,42 @@ static BOOL hasAtLeast(const Profile* now, const Profile* before) {
     return TRUE;
 }
 
+// TRUE if both come from the same card: they have a character with the same stats, down to the speed of all hits together.
+static BOOL isSameOrigin(const Profile* a, const Profile* b) {
+    int i;
+
+    for (i = 0; i < NUM_CHOOSABLE_CHARACTERS; i++) {
+        if (a->stats[i].games != 0 && a->details[i].totalHitSpeed != 0 &&
+            memcmp(&a->stats[i], &b->stats[i], sizeof(a->stats[i])) == 0 &&
+            memcmp(&a->details[i], &b->details[i], sizeof(a->details[i])) == 0) {
+            return TRUE;
+        }
+    }
+    return FALSE;
+}
+
+// What this profile of the other card already had when the cards last had the same games.
+static const Profile* findBefore(int from, const SharedProfiles* shared) {
+    const MergeLine* line = &mergeLines[from];
+    const Profile* to = &profiles[line->target];
+    int i;
+
+    if (isKnown[from]) {
+        return &shared->given[from];
+    }
+    if (line->isNew || !isSameOrigin(&theirs[from], to)) {
+        return &nothing;
+    }
+    // A copy of this card, so everything that is here counts already.
+    ours = *to;
+    for (i = 0; i < PROFILE_COUNT; i++) {
+        int opponent = i == from || mergeLines[i].target == PROFILE_NONE ? line->target : mergeLines[i].target;
+
+        ours.records[i] = to->records[opponent];
+    }
+    return &ours;
+}
+
 // ---- The plan ----
 
 static int findTarget(const char* name, const BOOL* isTaken) {
@@ -114,7 +151,8 @@ static void planProfiles(const SharedProfiles* shared) {
     // Those who aren't here yet get the free places.
     for (i = 0; i < PROFILE_COUNT; i++) {
         MergeLine* line = &mergeLines[i];
-        const Profile* before = &nothing;
+        const Profile* before;
+        int games;
 
         for (k = 0; line->name != NULL && line->target == PROFILE_NONE && k < PROFILE_COUNT; k++) {
             if (!isTaken[k] && !profiles_isMade(k)) {
@@ -131,10 +169,9 @@ static void planProfiles(const SharedProfiles* shared) {
         if (isAllGiven && !line->isNew) {
             continue;
         }
-        if (isKnown[i]) {
-            before = &shared->given[i];
-        }
-        line->games = theirs[i].wins + theirs[i].losses - before->wins - before->losses;
+        before = findBefore(i, shared);
+        games = theirs[i].wins + theirs[i].losses - before->wins - before->losses;
+        line->games = games > 0 ? games : 0;
     }
 }
 
@@ -244,7 +281,7 @@ void profileMerge_apply(u8* padding, const SharedProfiles* shared) {
 
     for (i = 0; i < PROFILE_COUNT; i++) {
         if (mergeLines[i].target != PROFILE_NONE && (!isAllGiven || mergeLines[i].isNew)) {
-            addProfile(i, isKnown[i] ? &shared->given[i] : &nothing);
+            addProfile(i, findBefore(i, shared));
         }
     }
     for (i = 0; teams != NULL && i < SAVED_TEAM_COUNT; i++) {

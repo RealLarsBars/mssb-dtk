@@ -5,7 +5,9 @@
 #include "game/replay/replay_inputs.h"
 #include "game/stats/result_stats.h"
 #include "main/mods/card_binder.h"
+#include "main/mods/card_stats.h"
 #include "main/mods/profiles.h"
+#include "main/mods/season.h"
 #include "main/mods/ultimate_team.h"
 #include "main/team_management/roster_data.h"
 
@@ -109,6 +111,47 @@ static int getProfiles(int team, s8* found) {
     return g_GameLogic.teamIsCPU[team] ? 0 : profiles_getForTeam(g_GameLogic.teamPort[team], found);
 }
 
+// The player's team is the first one.
+static void addSeasonStats(void) {
+    int i;
+
+    for (i = 0; i < PLAYERS_PER_TEAM; i++) {
+        const StatisticsBatter* batting = &BatterStats_P1_P2[0][i];
+        const StatisticsPitcher* pitching = &PitcherStats_P1_P2[0][i];
+        SeasonStats stats;
+
+        stats.atBats = batting->AtBats;
+        stats.hits = batting->Hits;
+        stats.homeRuns = batting->HomeRuns;
+        stats.runsBattedIn = batting->RBI;
+        stats.outsPitched = pitching->outsAsPitcher;
+        stats.earnedRuns = pitching->earnedRunsAllowed;
+        stats.strikeouts = pitching->strikeouts;
+        season_addStats(inMemRoster[0][i].stats.CharID, &stats);
+    }
+}
+
+// Each card keeps its own stats for the profile that has it.
+static void addCardStats(int team) {
+    int i;
+
+    for (i = 0; i < PLAYERS_PER_TEAM; i++) {
+        const StatisticsBatter* batting = &BatterStats_P1_P2[team][i];
+        const StatisticsPitcher* pitching = &PitcherStats_P1_P2[team][i];
+        CardStats game;
+
+        game.games = 1;
+        game.atBats = batting->AtBats;
+        game.hits = batting->Hits;
+        game.homeRuns = batting->HomeRuns;
+        game.runsBattedIn = batting->RBI;
+        game.outsPitched = pitching->outsAsPitcher;
+        game.strikeouts = pitching->strikeouts;
+        game.earnedRuns = pitching->earnedRunsAllowed;
+        cardStats_add(cardTeams[team].profile, ultimateTeam_getPlayer(team, i), &game);
+    }
+}
+
 // Teammates in Doubles each get the whole team's game.
 void mods_addGameToCareers(void) {
     s8 found[TEAMS_PER_GAME][PAD_MAX_CONTROLLERS];
@@ -122,6 +165,11 @@ void mods_addGameToCareers(void) {
     }
     achievementGame_reset();
     ultimateTeam_endGame();
+    for (team = 0; team < TEAMS_PER_GAME; team++) {
+        if (cardBox_isUltimate() && cardTeams[team].isHuman && cardTeams[team].profile != PROFILE_NONE) {
+            addCardStats(team);
+        }
+    }
     counts[0] = getProfiles(0, found[0]);
     counts[1] = getProfiles(1, found[1]);
     for (team = 0; team < TEAMS_PER_GAME; team++) {
@@ -146,5 +194,8 @@ void mods_addGameToCareers(void) {
             achievementGame_add(index, team);
             profiles_noteChange();
         }
+    }
+    if (tournament_isPlaying() && tournament_isSeason()) {
+        addSeasonStats();
     }
 }

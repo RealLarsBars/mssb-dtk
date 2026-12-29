@@ -3,6 +3,7 @@
 #include "game/match_setup/game_logic_types.h"
 #include "game/mods/hot_streaks.h"
 #include "game/mods/match_mods.h"
+#include "game/mods/match_start.h"
 #include "game/mods/wind.h"
 #include "game/replay/replay_inputs.h"
 #include "main/mods/doubles.h"
@@ -38,6 +39,7 @@ static const Part parts[] = {
     PART(playerAppearances, appearances),
     PART(plateAppearanceLog, atBats),
     PART(hitLog, hits),
+    PART(atBatNotes, notes),
     PART(hotStreakHits, hotStreakHits),
     PART(doublesBattingTurns, battingTurns),
 };
@@ -99,7 +101,7 @@ static void keepSetup(void) {
     unfinishedGame.stadium = newParks_getStadium();
     unfinishedGame.battingFirst = g_d_GameSettings.home_AwaySetting;
     unfinishedGame.playerCode = g_d_GameSettings.p2_CPU_match_code;
-    unfinishedGame.isTournament = tournament_isPlaying();
+    unfinishedGame.isTournament = !tournament_isPlaying() ? 0 : tournament_isSeason() ? 2 : 1;
     unfinishedGame.seriesLength = series_getLength();
     unfinishedGame.seriesWins[0] = series_getWins(0);
     unfinishedGame.seriesWins[1] = series_getWins(1);
@@ -233,4 +235,5 @@ void matchResume_setPlay(void) {
     g_BallsStrikesOuts.outs = g_BallsStrikesOuts.storedOuts = match.outs;
     g_BallsStrikesOuts.balls = match.balls;
     g_BallsStrikesOuts.strikes = match.strikes;
+    matchStart_noteBatter();
 }

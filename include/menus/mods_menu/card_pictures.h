@@ -9,6 +9,20 @@
 
 #define WRAPPER_KINDS 6
 #define WRAPPERS_SHOWN 3
+
+// The cards under the characters. Bowser has his own, and so has every kind from CARD_IN_FORM on.
+typedef enum _CARD_BASE {
+    CARD_BASE_SINGLE,
+    CARD_BASE_DOUBLE,
+    CARD_BASE_TRIPLE,
+    CARD_BASE_HOME_RUN,
+    CARD_BASE_GRAND_SLAM,
+    CARD_BASE_IN_FORM,
+    CARD_BASE_ALL_STAR,
+    CARD_BASE_LEGEND,
+    CARD_BASE_COUNT
+} CARD_BASE;
+
 #define CARD_PLACES (2 * TEAM_CARDS) // the cards of both teams
 
 void cardPictures_open(void);
@@ -23,12 +37,13 @@ void cardPictures_loadPoster(int number);
 
 // NULL while it isn't there yet.
 const SpriteTexObj* cardPictures_getWrapper(int index);
-const SpriteTexObj* cardPictures_getCard(int place);
+const SpriteTexObj* cardPictures_getCard(int place); // the character, for FIGURE_BOX of card_draw.c
 const SpriteTexObj* cardPictures_getPoster(void);
 
 // These are there once cardPictures_isReady.
 BOOL cardPictures_isReady(void);
 const SpriteTexObj* cardPictures_getBack(void);
+const SpriteTexObj* cardPictures_getBase(CARD_BASE base);
 const SpriteTexObj* cardPictures_getBall(void);
 const SpriteTexObj* cardPictures_getGlow(void); // white, and clear at the edges
 
