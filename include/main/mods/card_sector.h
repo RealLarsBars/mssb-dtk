@@ -16,6 +16,9 @@
 void cardSector_write(u32 offset);
 
 // Whether a write is on its way. Its block mustn't change then, and the game's own card tasks wait.
+BOOL cardSector_isWriting(void);
+
+// The same, or while extra_save.h uses the card
 BOOL cardSector_isBusy(void);
 
 void cardSector_update(void); // every frame

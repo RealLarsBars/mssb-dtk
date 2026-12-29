@@ -19,13 +19,19 @@ typedef struct CardStats {
 
 const CardStats* cardStats_find(int profile, const Card* card); // NULL: it hasn't played yet
 
-// The numbers of one game. If a profile has more cards than there is room for, the one that hasn't played for the longest time makes room.
+// The numbers of one game
 void cardStats_add(int profile, const Card* card, const CardStats* game);
 
 void cardStats_erase(int profile);
 
-// `padding` is the one of the SaveImage. A change is saved along with the profiles.
+// The stats of every card are in the ExtraSave. The save file has those of the cards that played last, in case the card
+// has no room for the other file. `padding` is the one of the SaveImage. A change is saved along with the profiles.
 void cardStats_store(u8* padding);
 void cardStats_load(u8* padding);
+
+// After cardStats_load, once the ExtraSave was read or couldn't be
+void cardStats_finishLoad(BOOL isRead);
+struct ExtraSave;
+void cardStats_stampExtra(struct ExtraSave* save); // whose save file it is
 
 #endif // !__MODS_CARD_STATS_H_
