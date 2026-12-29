@@ -30,9 +30,9 @@ const ModPage modPages[MOD_PAGE_COUNT] = {
     { "Fielding", { "Bobbles, bad throws", "and the drop spot." }, GREEN_TITLE, 227, 28, 91, 70, MOD_BOBBLES,
       MOD_DUPLICATES - MOD_BOBBLES },
     { "Teams", { "Copies, stars, stats,", "chemistry and captains." }, YELLOW_TITLE, 30, 41, 86, 60, MOD_DUPLICATES,
-      MOD_MARIO_STADIUM - MOD_DUPLICATES },
-    { "Stadiums", { "Night games, blocks,", "shaking ground and wind." }, BLUE_TITLE, 287, 34, MOD_PAGE_NO_CHARACTER, 0,
-      MOD_MARIO_STADIUM, MOD_REPLAYS - MOD_MARIO_STADIUM },
+      MOD_HAZARDS - MOD_DUPLICATES },
+    { "Stadiums", { "Hazards, night games,", "blocks and wind." }, BLUE_TITLE, 287, 34, MOD_PAGE_NO_CHARACTER, 0,
+      MOD_HAZARDS, MOD_REPLAYS - MOD_HAZARDS },
     { "Extras", { "Replays, intros, live", "stats and homer distance." }, ORANGE_TITLE, 135, 26, 90, 0, MOD_REPLAYS, MOD_SERIES - MOD_REPLAYS },
 };
 
@@ -212,6 +212,12 @@ const ModText modTexts[MOD_COUNT] = {
         "All 5 Toads get Red Toad's longer bat reach\n"
           "and the other Toads' longer catching reach." } },
     // Stadiums
+    { "Hazards",
+      { "ON", "OFF" },
+      { "Every stadium has its hazards, such as Thwomps,\n"
+          "Chain Chomps, barrel cannons and spinning floors.",
+        "Nothing on any field can stop the ball or a player.\n"
+          "Peach Garden's blocks and all star targets are gone." } },
     { "Mario Stadium",
       { "DAY", "NIGHT" },
       { "Games in Mario Stadium are played by day.",

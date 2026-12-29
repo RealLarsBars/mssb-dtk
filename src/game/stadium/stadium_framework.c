@@ -43,6 +43,7 @@
 #include "game/stadium/sta_c5.h"
 #include "game/stadium/sta_c6.h"
 #include "game/stadium/sta_c2.h"
+#include "game/mods/hazards_off.h"
 #include "game/mods/pinthouse.h"
 #include "game/mods/toolshed.h"
 #include "main/mods/new_parks.h"
@@ -308,6 +309,7 @@ void setupStadium(int stadiumType, void* stadiumData) {
         } else {
             pinthouse_load();
         }
+        mods_removeHazards();
         stadiumObjectCollision.drawOrder = _OSAllocFromHeap(4, stadiumObjectCollision.objectCount * sizeof(StadiumDrawOrder));
         setExtraShadowCallback(drawStadiumObjectShadows);
 #if VERSION >= VERSION_EU

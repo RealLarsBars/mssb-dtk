@@ -40,6 +40,7 @@ typedef enum _MOD {
     MOD_MONTY_SPEED,   // Monty Mole's speed. 0: 60, 1: 70
     MOD_TOADS,         // 0: each its own reach, 1: all the same
     // Stadiums
+    MOD_HAZARDS,       // 0: on, 1: off
     MOD_MARIO_STADIUM, // 0: day, 1: night
     MOD_GARDEN_BLOCKS, // MOD_GARDEN_BLOCKS_*
     MOD_CASTLE_SHAKE,  // 0: on, 1: off

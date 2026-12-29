@@ -17,6 +17,7 @@
 #include "game/math/vec_math.h"
 #include "game/replay/replay_inputs.h"
 #include "game/mods/match_mods.h"
+#include "game/mods/hazards_off.h"
 #include "game/mods/park_show.h"
 #include "game/sound/m_sound.h"
 #include "game/stadium/sta_c0.h"
@@ -262,6 +263,9 @@ static const Vec vendorEnds[VENDORS_MOST] = {
 static void turnCoasters(void) {
     int i;
 
+    if (mods_areHazardsOff()) {
+        return;
+    }
     coasterAngle += COASTER_TURN;
     if (coasterAngle >= 360.0f) {
         coasterAngle -= 360.0f;
@@ -796,7 +800,7 @@ void pinthouse_load(void) {
 void pinthouse_moveFielders(void) {
     int i, k;
 
-    if (g_GameLogic.gameStatus != GAME_STATUS_LIVE_BALL || !newParks_isIn(STADIUM_PIANTA_PINTHOUSE)) {
+    if (g_GameLogic.gameStatus != GAME_STATUS_LIVE_BALL || !newParks_isIn(STADIUM_PIANTA_PINTHOUSE) || mods_areHazardsOff()) {
         return;
     }
     for (i = 0; i < PLAYERS_PER_TEAM; i++) {
@@ -821,7 +825,7 @@ static void turnBall(void) {
     int k;
 
     if (g_Ball.ballPosition.y > COASTER_BALL_HEIGHT || g_Ball.deadBallReason != DEAD_BALL_REASON_NONE ||
-        !newParks_isIn(STADIUM_PIANTA_PINTHOUSE)) {
+        !newParks_isIn(STADIUM_PIANTA_PINTHOUSE) || mods_areHazardsOff()) {
         return;
     }
     for (k = 0; k < COASTER_COUNT; k++) {
@@ -965,7 +969,7 @@ static void catchHomeRun(void) {
 }
 
 BOOL pinthouse_keepsHomeRun(BOOL hasLanded) {
-    if (!newParks_isIn(STADIUM_PIANTA_PINTHOUSE)) {
+    if (!newParks_isIn(STADIUM_PIANTA_PINTHOUSE) || mods_areHazardsOff()) {
         return FALSE;
     }
     if (rowdyState == ROWDY_STATE_WATCH) {
