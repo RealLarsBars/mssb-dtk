@@ -63,7 +63,7 @@ typedef struct CardTeam {
     u8 count;   // of its cards
     s8 profile; // or PROFILE_NONE
     Card cards[TEAM_CARDS];
-    u8 places[TEAM_CARDS];     // where menus/mods_menu/card_pictures.h has them
+    u8 places[TEAM_CARDS];     // where main/mods/card_pictures.h has them
     s8 spots[TEAM_CARDS];      // the card at each FIELDING_POSITION, then those on the bench. NO_CARD until they are picked
     s8 order[PLAYERS_PER_TEAM]; // the cards of the nine as they bat
     u8 isOrdered;               // the player changed the batting order, so it stays
@@ -101,6 +101,10 @@ void cardBox_startGame(void);
 void cardBox_startUltimateGame(void); // with the cards that the profiles have for good
 void cardBox_stopGame(void);
 BOOL cardBox_isPlaying(void);
+
+// The card of a player of the match, by the place in inMemRoster. NULL if the match has no cards.
+void cardBox_setPlayer(int team, int player, const Card* card);
+const Card* cardBox_getPlayer(int team, int player);
 BOOL cardBox_isUltimate(void);
 
 #endif // !__MODS_CARD_BOX_H_

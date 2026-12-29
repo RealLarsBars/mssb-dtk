@@ -8,10 +8,10 @@
 #include "main/system/input_types.h"
 #include "main/team_management/character_tables.h"
 #include "main/ui/spani_default.h"
-#include "menus/mods_menu/card_draw.h"
-#include "menus/mods_menu/card_look.h"
+#include "main/mods/card_draw.h"
+#include "main/mods/card_look.h"
 #include "menus/mods_menu/card_packs_menu.h"
-#include "menus/mods_menu/card_pictures.h"
+#include "main/mods/card_pictures.h"
 #include "menus/mods_menu/mods_menu.h"
 #include "string.h"
 

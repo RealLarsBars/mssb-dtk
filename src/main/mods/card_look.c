@@ -1,11 +1,13 @@
-#include "menus/mods_menu/card_look.h"
+#include "main/mods/card_look.h"
 #include "main/mods/card_stats.h"
 #include "main/mods/menu_frame.h"
 #include "main/mods/ultimate_team.h"
 #include "main/system/input_types.h"
 #include "main/ui/spani_default.h"
-#include "menus/mods_menu/card_draw.h"
-#include "menus/mods_menu/mods_menu.h"
+#include "main/mods/card_draw.h"
+#include "main/sound/sound_ids.h"
+#include "main/sound/sound_setup.h"
+#include "musyx/musyx.h"
 #include "string.h"
 
 #define CARD_X 172.0f
@@ -18,6 +20,8 @@
 #define CARD_FACTS 6
 #define LOOK_PAGES 3
 
+#define playSound(id) sndFXStartEx(id, menuFxVolumes[(id) - MENU_SFX_CURSOR], SOUND_PAN_CENTER, 0)
+
 static const MenuTextStyle titleText = { 0xFFFFFFFF, 0xFFD27AFF, FALSE, FALSE };
 static const MenuTextStyle nameText = { 0xEBEBEBFF, 0xCDCDCDFF, FALSE, TRUE };
 static const MenuTextStyle quietText = { 0x9DB6CCFF, 0x86A0B8FF, FALSE, TRUE };
@@ -28,17 +32,17 @@ static f32 rowY; // of the next row
 
 void cardLook_open(void) {
     page = 0;
-    playModsMenuSound(MENU_SFX_OPEN);
+    playSound(MENU_SFX_OPEN);
 }
 
 BOOL cardLook_update(u16 pressed, u16 repeated) {
     if (pressed & (INPUT_BUTTON_A | INPUT_BUTTON_B | INPUT_BUTTON_Y)) {
-        playModsMenuSound(MENU_SFX_CANCEL);
+        playSound(MENU_SFX_CANCEL);
         return TRUE;
     }
     if (repeated & (INPUT_BUTTON_LEFT | INPUT_BUTTON_RIGHT)) {
         page = (page + LOOK_PAGES + ((repeated & INPUT_BUTTON_LEFT) ? -1 : 1)) % LOOK_PAGES;
-        playModsMenuSound(MENU_SFX_CURSOR);
+        playSound(MENU_SFX_CURSOR);
     }
     return FALSE;
 }
@@ -240,10 +244,13 @@ void cardLook_draw(const Card* card, int place, int profile, int frame) {
     CardPose pose;
 
     screenDraw_rect(0.0f, 0.0f, 640.0f, 448.0f, 0x02040CDC);
-    cardDraw_glow(CARD_X, CARD_Y, 300.0f, COLOR_ALPHA(cardDraw_getRarityColor(cardBox_getRarity(card->number)), 110));
-    cardDraw_setPose(&pose, CARD_X, CARD_Y, CARD_SIZE);
-    cardDraw_card(card, place, &pose, frame, 255);
-    cardDraw_sheen(&pose, (frame % 170) / 45.0f, 150);
+    // In the menus there is always the back to show. In a match the card comes in on its own.
+    if (cardPictures_isReady() || cardPictures_getCard(place) != NULL) {
+        cardDraw_glow(CARD_X, CARD_Y, 300.0f, COLOR_ALPHA(cardDraw_getRarityColor(cardBox_getRarity(card->number)), 110));
+        cardDraw_setPose(&pose, CARD_X, CARD_Y, CARD_SIZE);
+        cardDraw_card(card, place, &pose, frame, 255);
+        cardDraw_sheen(&pose, (frame % 170) / 45.0f, 150);
+    }
     if (page == 0) {
         drawOverview(card, profile);
     } else {

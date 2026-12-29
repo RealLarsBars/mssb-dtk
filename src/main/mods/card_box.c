@@ -6,7 +6,7 @@
 #define UPGRADE_PERCENT 20  // have one in the place before
 #define PERFECT_PERCENT 1   // only have home runs
 
-#define MOST_BUNTING 100
+#define MOST_BATTING 100 // the match goes no higher for power and contact
 
 typedef struct CardGroup {
     u8 character; // CHAR_ID
@@ -90,7 +90,7 @@ static const CardBuild builds[CARD_COUNT] = {
     { STRENGTH_GLOVE, STRENGTH_POWER, 200 }, // Hammer Bro
     { STRENGTH_CONTACT, STRENGTH_SPEED, 200 }, // Hammer Bro: jumps
     { STRENGTH_PITCHING, STRENGTH_POWER, 80 }, // Fire Bro: throws fire
-    { STRENGTH_GLOVE, STRENGTH_PITCHING, 110 }, // Fire Bro
+    { STRENGTH_GLOVE, STRENGTH_PITCHING, 120 }, // Fire Bro
     { STRENGTH_POWER, STRENGTH_CONTACT, 220 }, // Fire Bro
     { STRENGTH_CONTACT, STRENGTH_POWER, 200 }, // Boomerang Bro
     { STRENGTH_PITCHING, STRENGTH_CONTACT, 80 }, // Boomerang Bro: throws
@@ -103,7 +103,7 @@ static const CardBuild builds[CARD_COUNT] = {
     { STRENGTH_PITCHING, STRENGTH_CONTACT, 100 }, // Red Magikoopa: casts
     { STRENGTH_SPEED, STRENGTH_GLOVE, 190 }, // Yellow Magikoopa: on a broom
     { STRENGTH_GLOVE, STRENGTH_PITCHING, 200 }, // Yellow Magikoopa
-    { STRENGTH_CONTACT, STRENGTH_POWER, 125 }, // Yellow Magikoopa
+    { STRENGTH_CONTACT, STRENGTH_POWER, 130 }, // Yellow Magikoopa
     { STRENGTH_POWER, STRENGTH_GLOVE, 100 }, // Green Magikoopa
     { STRENGTH_PITCHING, STRENGTH_CONTACT, 100 }, // Green Magikoopa: casts
     { STRENGTH_GLOVE, STRENGTH_PITCHING, 180 }, // Green Magikoopa
@@ -113,15 +113,15 @@ static const CardBuild builds[CARD_COUNT] = {
     { STRENGTH_GLOVE, STRENGTH_CONTACT, 100 }, // Luigi: deals cards
     { STRENGTH_SPEED, STRENGTH_CONTACT, 90 }, // Luigi
     { STRENGTH_CONTACT, STRENGTH_POWER, 75 }, // Luigi
-    { STRENGTH_CONTACT, STRENGTH_PITCHING, 75 }, // Waluigi
-    { STRENGTH_GLOVE, STRENGTH_CONTACT, 140 }, // Waluigi
-    { STRENGTH_PITCHING, STRENGTH_GLOVE, 165 }, // Waluigi: with a baseball
-    { STRENGTH_CONTACT, STRENGTH_POWER, 185 }, // Wario
-    { STRENGTH_POWER, STRENGTH_SPEED, 180 }, // Wario
+    { STRENGTH_CONTACT, STRENGTH_PITCHING, 85 }, // Waluigi
+    { STRENGTH_GLOVE, STRENGTH_CONTACT, 155 }, // Waluigi
+    { STRENGTH_PITCHING, STRENGTH_POWER, 85 }, // Waluigi: with a baseball
+    { STRENGTH_CONTACT, STRENGTH_POWER, 180 }, // Wario
+    { STRENGTH_POWER, STRENGTH_SPEED, 175 }, // Wario
     { STRENGTH_GLOVE, STRENGTH_POWER, 145 }, // Wario
-    { STRENGTH_CONTACT, STRENGTH_PITCHING, 90 }, // Toadsworth
+    { STRENGTH_CONTACT, STRENGTH_PITCHING, 95 }, // Toadsworth
     { STRENGTH_GLOVE, STRENGTH_CONTACT, 180 }, // Toadsworth
-    { STRENGTH_SPEED, STRENGTH_CONTACT, 150 }, // Toadsworth: when he was young
+    { STRENGTH_SPEED, STRENGTH_CONTACT, 160 }, // Toadsworth: when he was young
     { STRENGTH_POWER, STRENGTH_GLOVE, 90 }, // Red Pianta
     { STRENGTH_SPEED, STRENGTH_POWER, 165 }, // Red Pianta: dances
     { STRENGTH_GLOVE, STRENGTH_POWER, 105 }, // Red Pianta
@@ -153,7 +153,7 @@ static const CardBuild builds[CARD_COUNT] = {
     { STRENGTH_SPEED, STRENGTH_CONTACT, 200 }, // Goomba
     { STRENGTH_SPEED, STRENGTH_GLOVE, 220 }, // Paragoomba
     { STRENGTH_CONTACT, STRENGTH_SPEED, 160 }, // Red Toad
-    { STRENGTH_CONTACT, STRENGTH_PITCHING, 110 }, // Green Koopa
+    { STRENGTH_CONTACT, STRENGTH_PITCHING, 115 }, // Green Koopa
     { STRENGTH_SPEED, STRENGTH_GLOVE, 200 }, // Red Paratroopa
     { STRENGTH_PITCHING, STRENGTH_CONTACT, 60 }, // Peach
     { STRENGTH_CONTACT, STRENGTH_PITCHING, 125 }, // Black Shy Guy
@@ -170,6 +170,7 @@ static BOOL isPlaying;
 static BOOL isUltimate;
 
 CardTeam cardTeams[TEAMS_PER_GAME];
+static Card matchCards[TEAMS_PER_GAME][PLAYERS_PER_TEAM];
 
 static const CardGroup* getGroup(int number) {
     const CardGroup* group = groups;
@@ -406,6 +407,23 @@ void cardBox_readBoost(const StatTable* stats, const Card* card, CardBoost* read
         kind == CARD_LEGEND ? findPlay((CARD_STRENGTH)read->strengths[1], stats->FieldingStats | read->plays[0]) : 0;
 }
 
+// Normal and charge swings each have their own number. What one of them has no room for goes to the other.
+static void addToBoth(u8* first, u8* second, int amount) {
+    int firstSum = *first + amount;
+    int secondSum = *second + amount;
+
+    if (firstSum > MOST_BATTING) {
+        secondSum += firstSum - MOST_BATTING;
+        firstSum = MOST_BATTING;
+    }
+    if (secondSum > MOST_BATTING) {
+        firstSum += secondSum - MOST_BATTING;
+        secondSum = MOST_BATTING;
+    }
+    *first = firstSum < MOST_BATTING ? firstSum : MOST_BATTING;
+    *second = secondSum;
+}
+
 void cardBox_addBoost(StatTable* stats, const Card* card) {
     CardBoost read;
     int contact, pitching, speed, bunting;
@@ -414,12 +432,10 @@ void cardBox_addBoost(StatTable* stats, const Card* card) {
     contact = read.amounts[STRENGTH_CONTACT];
     pitching = read.amounts[STRENGTH_PITCHING];
     speed = read.amounts[STRENGTH_SPEED];
-    stats->ChargeHitPower += read.amounts[STRENGTH_POWER];
-    stats->SlapHitPower += read.amounts[STRENGTH_POWER];
-    stats->SlapContactSize += contact;
-    stats->ChargeContactSize += contact;
+    addToBoth(&stats->ChargeHitPower, &stats->SlapHitPower, read.amounts[STRENGTH_POWER]);
+    addToBoth(&stats->SlapContactSize, &stats->ChargeContactSize, contact);
     bunting = stats->BuntingContactSize + (contact > speed ? contact : speed);
-    stats->BuntingContactSize = bunting < MOST_BUNTING ? bunting : MOST_BUNTING;
+    stats->BuntingContactSize = bunting < MOST_BATTING ? bunting : MOST_BATTING;
     stats->Curve += pitching;
     stats->curveControl += pitching;
     stats->cursedBall += pitching;
@@ -461,6 +477,14 @@ void cardBox_startUltimateGame(void) {
 
 void cardBox_stopGame(void) {
     isPlaying = FALSE;
+}
+
+void cardBox_setPlayer(int team, int player, const Card* card) {
+    matchCards[team][player] = *card;
+}
+
+const Card* cardBox_getPlayer(int team, int player) {
+    return isPlaying ? &matchCards[team][player] : NULL;
 }
 
 BOOL cardBox_isPlaying(void) {

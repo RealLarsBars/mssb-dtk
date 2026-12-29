@@ -15,7 +15,7 @@ typedef struct RatingScale {
 
 // A point of pitching goes to the curve, its control and the cursed ball, and half of it to the pitch speeds.
 static const RatingScale scales[CARD_RATING_COUNT] = {
-    { 15.0f, 92.0f, 1.0f }, { 25.0f, 85.0f, 1.0f }, { 6.4f, 13.3f, 0.1967f }, { 4.9f, 13.3f, 0.0f }, { 30.0f, 100.0f, 1.0f }, { 10.0f, 90.0f, 1.0f },
+    { 15.0f, 90.0f, 1.0f }, { 25.0f, 85.0f, 1.0f }, { 6.4f, 13.3f, 0.1967f }, { 4.9f, 13.3f, 0.0f }, { 30.0f, 100.0f, 1.0f }, { 10.0f, 90.0f, 1.0f },
 };
 
 static int toRating(f32 score, f32 worst, f32 best) {

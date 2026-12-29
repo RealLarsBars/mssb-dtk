@@ -1,7 +1,8 @@
-#ifndef __MENUS_MODS_MENU_CARD_DRAW_H_
-#define __MENUS_MODS_MENU_CARD_DRAW_H_
+#ifndef __MODS_CARD_DRAW_H_
+#define __MODS_CARD_DRAW_H_
 
 #include "main/mods/card_box.h"
+#include "main/mods/card_pictures.h"
 #include "main/mods/menu_draw.h"
 
 // Draws the cards and wrappers of the card packs, along with menu_draw.h.
@@ -25,6 +26,8 @@ void cardDraw_card(const Card* card, int place, const CardPose* pose, int frame,
 
 // `torn` is how far the top is torn off, from 0 to 1. Up to 2 it flies away.
 void cardDraw_wrapper(int index, const CardPose* pose, f32 torn, u32 light);
+
+CARD_BASE cardDraw_getBase(const Card* card); // the picture under the character
 
 // A light that runs over a card once while progress goes from 0 to 1.
 void cardDraw_sheen(const CardPose* pose, f32 progress, int alpha);
@@ -66,4 +69,4 @@ BOOL cardDraw_hasNewPositions(const Card* card); // its kind made it better some
 // The stats that a card gives its player in the match, with those of its kind.
 void cardDraw_getStats(const Card* card, StatTable* stats);
 
-#endif // !__MENUS_MODS_MENU_CARD_DRAW_H_
+#endif // !__MODS_CARD_DRAW_H_

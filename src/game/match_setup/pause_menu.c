@@ -35,6 +35,7 @@
 #include "game/match_setup/roster_init.h"
 #include "main/sound/sound_setup.h"
 #include "main/team_management/team_management.h"
+#include "game/mods/match_cards.h"
 #include "game/mods/match_mods.h"
 
 // Common .bss owned by this TU (0x34C90-0x34EF4): the pause menu is the main
@@ -248,6 +249,10 @@ void pauseMenu_update(void) {
         pauseControl.input[PAUSE_INPUT_HELD] = g_Controls[g_GameLogic.teamPort[pauseControl.teamOrPort]].buttonInput;
         pauseControl.input[PAUSE_INPUT_NEW] = g_Controls[g_GameLogic.teamPort[pauseControl.teamOrPort]].newButtonInput;
         pauseControl.input[PAUSE_INPUT_REPEAT] = g_Controls[g_GameLogic.teamPort[pauseControl.teamOrPort]].repeatButtonInput;
+    }
+
+    if (matchCards_updatePause()) {
+        return;
     }
 
     switch (pauseControl.screen) {
