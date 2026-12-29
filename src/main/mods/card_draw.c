@@ -27,6 +27,7 @@
 #define BASE_COLOR 0xFFD257FF
 #define OUTLINE_COLOR 0x14161EFF
 #define SHADE_COLOR 0x04060CD0
+#define SILHOUETTE_COLOR 0x020308FF
 
 #define BAND_ROWS 3
 #define BAND_SLANT 0.3f
@@ -236,7 +237,8 @@ static void drawBox(const CardPose* pose, f32 left, f32 top, f32 right, f32 bott
     screenDraw_shape(points, colors, NULL);
 }
 
-static void drawPart(const CardPose* pose, f32 fullHeight, f32 left, f32 top, f32 right, f32 bottom, const SpriteTexObj* texture) {
+static void drawColored(const CardPose* pose, f32 fullHeight, f32 left, f32 top, f32 right, f32 bottom, const SpriteTexObj* texture,
+                        u32 rgba) {
     Vec points[4];
     u32 colors[4];
 
@@ -244,8 +246,12 @@ static void drawPart(const CardPose* pose, f32 fullHeight, f32 left, f32 top, f3
     place(pose, fullHeight, left, bottom, &points[1]);
     place(pose, fullHeight, right, bottom, &points[2]);
     place(pose, fullHeight, right, top, &points[3]);
-    setColors(colors, COLOR_WHITE);
+    setColors(colors, rgba);
     screenDraw_shape(points, colors, texture);
+}
+
+static void drawPart(const CardPose* pose, f32 fullHeight, f32 left, f32 top, f32 right, f32 bottom, const SpriteTexObj* texture) {
+    drawColored(pose, fullHeight, left, top, right, bottom, texture, COLOR_WHITE);
 }
 
 static void drawWhole(const CardPose* pose, f32 fullHeight, const SpriteTexObj* texture) {
@@ -606,6 +612,29 @@ void cardDraw_card(const Card* card, int cardPlace, const CardPose* pose, int fr
             drawDetails(card, pose, &ratings, details);
         }
         screenDraw_setAlpha(255);
+    }
+}
+
+// PAINTINGS of tools/mods/cards/card_pictures.py
+static BOOL isScene(int number) {
+    static const u8 scenes[] = { 0, 1, 2, 11, 12, 14, 17, 40, 43 };
+    int i;
+
+    for (i = 0; i < ARRAY_COUNT(scenes); i++) {
+        if (scenes[i] == number) {
+            return TRUE;
+        }
+    }
+    return FALSE;
+}
+
+void cardDraw_silhouette(const Card* card, int cardPlace, const CardPose* pose) {
+    const SpriteTexObj* front = cardPictures_getCard(cardPlace);
+
+    if (front == NULL || isScene(card->number)) {
+        drawColored(pose, CARD_HEIGHT, 0.0f, 0.0f, CARD_WIDTH, CARD_HEIGHT, cardPictures_getBase(cardDraw_getBase(card)), SILHOUETTE_COLOR);
+    } else {
+        drawColored(pose, FIGURE_BOTTOM - FIGURE_TOP, FIGURE_LEFT, 0.0f, FIGURE_RIGHT, FIGURE_BOTTOM - FIGURE_TOP, front, SILHOUETTE_COLOR);
     }
 }
 
