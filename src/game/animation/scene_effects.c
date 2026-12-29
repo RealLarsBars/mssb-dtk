@@ -2687,6 +2687,7 @@ void launchMatchFirework(Vec* from, Vec* to, int pattern) {
     sparks = fireworkSparkParams;
     sparks.texture = effectTexture;
     sparks.texIndex = STAR_SPARK_TEXTURE;
+    sparks.additive = TRUE; // the star has a black background
     params.texture = 0;
     params.radius = (s32)((f32)params.radius * ((f32)fireworkSpeedScales[pattern] / 100000.0f));
     spawnFirework(from, to, &params, fireworkShapes[pattern], &fireworkColors[rand() & 0xF], &sparks, 0);
