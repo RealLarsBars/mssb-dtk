@@ -75,7 +75,7 @@ static int namingProfile;
 static int lastPort; // the controller that did something last. The help is about its profile
 static f32 tagX[PAD_MAX_CONTROLLERS];
 
-typedef enum _TEAMS_FROM { TEAMS_FROM_ANYONE, TEAMS_FROM_PACKS, TEAMS_FROM_DRAFT, TEAMS_FROM_COUNT } TEAMS_FROM;
+typedef enum _TEAMS_FROM { TEAMS_FROM_ANYONE, TEAMS_FROM_PACKS, TEAMS_FROM_DRAFT, TEAMS_FROM_CLUB, TEAMS_FROM_COUNT } TEAMS_FROM;
 static u8 teamsFrom; // kept for the next game
 
 // Kept for the next game.
@@ -427,7 +427,7 @@ static void drawBracketRow(f32 y) {
 }
 
 static void drawTeamsRow(f32 y) {
-    static const char* const choices[] = { "PICK ANYONE", "CARD PACKS", "CARD DRAFT" };
+    static const char* const choices[] = { "PICK ANYONE", "CARD PACKS", "CARD DRAFT", "ULTIMATE TEAM" };
     static const char* const tournamentChoices[] = { "PICK CAPTAINS", "CARD PACKS" };
 
     screenDraw_rect(PANEL_X + 10.0f, y - 0.5f * getRowPitch(), 500.0f, 1.0f, 0x14285A59);
@@ -640,6 +640,10 @@ BOOL sideSelect_takeResult(void) {
 // A tournament opens its own packs.
 BOOL sideSelect_hasCardPacks(void) {
     return teamsFrom != TEAMS_FROM_ANYONE && tournament_getWantedTeams() == 0;
+}
+
+BOOL sideSelect_isUltimateTeam(void) {
+    return teamsFrom == TEAMS_FROM_CLUB;
 }
 
 BOOL sideSelect_isCardDraft(void) {
