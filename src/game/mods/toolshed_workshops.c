@@ -1,0 +1,998 @@
+#include "game/mods/toolshed_workshops.h"
+#include "game/animation/scene_fx.h"
+#include "game/ball/ball_physics.h"
+#include "game/ball/ball_types.h"
+#include "game/fielding/fielder.h"
+#include "game/fielding/fielder_types.h"
+#include "game/match_setup/game_logic_types.h"
+#include "game/match_setup/gameplay_tables.h"
+#include "game/math/game_math.h"
+#include "game/math/vec_math.h"
+#include "game/mods/hazards_off.h"
+#include "game/mods/park_show.h"
+#include "game/mods/toolshed_config.h"
+#include "game/replay/replay_inputs.h"
+#include "game/sound/m_sound.h"
+#include "main/effects/particle_effects.h"
+#include "main/mods/new_parks.h"
+#include "main/sound/sound_ids.h"
+#include "main/system/sub.h"
+#include "musyx/musyx.h"
+
+// The outfield wall from the right pole to the left one, as FENCE in tools/mods/stadiums/workshops.py. Places on it are given by
+// the side, how far along it they are, and how deep behind its front.
+#define SIDE_COUNT 7
+
+typedef enum _WALL_SIDE {
+    WALL_SIDE_WOODSHOP_LINE, // from the right pole
+    WALL_SIDE_WOODSHOP_ALLEY,
+    WALL_SIDE_TOOLSHED_ALLEY, // Triples Alley
+    WALL_SIDE_TOOLSHED_CENTER,
+    WALL_SIDE_TOOLSHED_LEFT,
+    WALL_SIDE_FOUNDRY_ALLEY,
+    WALL_SIDE_FOUNDRY_LINE // to the left pole
+} WALL_SIDE;
+
+typedef struct _WallSide {
+    VecXZ start;
+    VecXZ along; // these two have the length 1
+    VecXZ out;   // to the field
+    f32 length;
+    f32 roof; // where the home runs begin
+} WallSide;
+
+typedef struct _WallPlace {
+    u8 side;
+    f32 along;
+} WallPlace;
+
+static const VecXZ corners[SIDE_COUNT + 1] = {
+    { 56.6090f, 56.6090f }, { 51.2978f, 79.0194f }, { 42.7482f, 89.8489f }, { 32.9032f, 102.3366f },
+    { 0.0f, 101.3003f }, { -30.5714f, 98.7095f }, { -50.2615f, 76.6877f }, { -62.1015f, 62.1015f },
+};
+
+static const f32 roofs[SIDE_COUNT] = { 7.3152f, 7.3152f, 6.096f, 6.096f, 2.4384f, 2.4384f, 2.4384f };
+
+static WallSide sides[SIDE_COUNT];
+
+// The furnaces, as FURNACES in workshops.py.
+#define FURNACE_COUNT 4
+#define FURNACE_HALF 1.4f
+#define FURNACE_LOW 0.3f
+#define FURNACE_HIGH 2.05f
+#define FURNACE_MIDDLE 1.1f
+#define FURNACE_SWIRL 0.6f   // how far around the middle it swirls
+#define FURNACE_DEPTH 0.7f
+#define CHIMNEY_DEPTH 2.2f
+#define CHIMNEY_TOP 8.4f
+
+static const WallPlace furnaces[FURNACE_COUNT] = {
+    { WALL_SIDE_FOUNDRY_ALLEY, 2.9541f },
+    { WALL_SIDE_FOUNDRY_ALLEY, 14.7703f },
+    { WALL_SIDE_FOUNDRY_ALLEY, 26.5865f },
+    { WALL_SIDE_FOUNDRY_LINE, 9.3933f },
+};
+
+typedef enum _HOT_BALL_STATE {
+    HOT_BALL_STATE_NONE,
+    HOT_BALL_STATE_FURNACE, // swirls in the mouth
+    HOT_BALL_STATE_CHIMNEY, // out of sight
+    HOT_BALL_STATE_FLIGHT,  // to an outfielder
+    HOT_BALL_STATE_HOLD,    // in the hands
+    HOT_BALL_STATE_BOBBLE   // on the way to the next hands
+} HOT_BALL_STATE;
+
+static u8 hotState;
+static s16 hotFrames;     // in this state
+static s16 hotTotal;      // in all states
+static s16 hotWay;        // how many frames the flight or the bobble takes
+static s8 hotFurnace;
+static s8 hotHolder;      // whose hands it is in, or it goes to
+static u8 hotBobbles;     // that are left
+static Vec hotStart;
+static Vec hotGoal;
+
+// The tapes, as TAPES in workshops.py.
+#define TAPE_COUNT 10
+#define TAPE_MODELS 2 // as many can be out at once
+#define TAPE_HEIGHT 0.62f // of the slot
+#define TAPE_HOOK_HEIGHT 0.95f
+#define TAPE_PEEK 0.8f
+#define TAPE_BACK_FRAMES 14
+#define TAPE_FEET_AWAY 0.35f // the hook sits in front of the fielder's middle
+
+static const WallPlace tapePlaces[TAPE_COUNT] = {
+    { WALL_SIDE_TOOLSHED_ALLEY, 3.9755f },   { WALL_SIDE_TOOLSHED_ALLEY, 11.9266f },
+    { WALL_SIDE_TOOLSHED_CENTER, 4.1149f },  { WALL_SIDE_TOOLSHED_CENTER, 12.3447f },
+    { WALL_SIDE_TOOLSHED_CENTER, 20.5746f }, { WALL_SIDE_TOOLSHED_CENTER, 28.8044f },
+    { WALL_SIDE_TOOLSHED_LEFT, 3.8351f },    { WALL_SIDE_TOOLSHED_LEFT, 11.5054f },
+    { WALL_SIDE_TOOLSHED_LEFT, 19.1756f },   { WALL_SIDE_TOOLSHED_LEFT, 26.8459f },
+};
+
+typedef enum _TAPE_STATE {
+    TAPE_STATE_IN,
+    TAPE_STATE_RATTLE, // about to snap
+    TAPE_STATE_SNAP,
+    TAPE_STATE_PULL,
+    TAPE_STATE_BACK
+} TAPE_STATE;
+
+typedef struct _Tape {
+    Control* model;
+    u8 state;
+    s8 place;
+    s8 fielder;
+    s16 frames;  // in this state
+    s16 tension; // frames that the fielder has run away from the wall
+    Vec tip;
+    f32 reach; // how far out it was when it went back
+} Tape;
+
+static Tape tapes[TAPE_MODELS];
+static s16 tapeRest[TAPE_COUNT];
+static s16 fielderRest[PLAYERS_PER_TEAM];
+
+// The panels of the woodshop, as PANELS in workshops.py. A stud stands at both ends of each.
+#define PANEL_TOP 3.6f
+#define PANELS_LINE 8
+#define PANELS_ALLEY 3
+#define PANEL_WIDTH_LINE 2.8789f
+#define PANEL_WIDTH_ALLEY 3.3114f
+#define PANEL_LEAST 0.004f
+
+typedef enum _PANEL {
+    PANEL_THIN,
+    PANEL_NORMAL,
+    PANEL_THICK,
+    PANEL_TARP
+} PANEL;
+
+static const u8 linePanels[PANELS_LINE] = { PANEL_NORMAL, PANEL_THICK, PANEL_NORMAL, PANEL_TARP, PANEL_THICK, PANEL_THIN, PANEL_NORMAL, PANEL_THICK };
+static const u8 alleyPanels[PANELS_ALLEY] = { PANEL_NORMAL, PANEL_THIN, PANEL_THICK };
+static const f32 panelRestitutions[3] = { PANEL_PLYWOOD_THIN, PANEL_PLYWOOD, PANEL_PLYWOOD_THICK };
+
+#define GAME_WALL_KEPT 0.3f // what fairOrFoulBall leaves of a ball's speed at a wall, in stadiumWallHitSpeedKept
+
+// The planks: from home plate's clay to the poles. Their outer edge is the one that the foul lines have always had.
+#define PLANK_OUTSIDE -0.21f
+#define PLANK_INSIDE 0.45f
+#define PLANK_START 2.2f
+#define PLANK_HEIGHT 0.3f // the middle of a ball that touches them
+#define ROOT_HALF 0.70711f
+
+static f32 plankSpeed; // of the ball in the frame before, or 0
+static s16 insideFrames;
+
+static Control* hotBall;
+static Control* swirl;
+
+BOOL toolshed_hasHazards(void) {
+    return newParks_isIn(STADIUM_HAMMER_TOOLSHED) && !mods_areHazardsOff();
+}
+
+BOOL workshops_hasBall(void) {
+    return hotState != HOT_BALL_STATE_NONE;
+}
+
+static void getPlace(int side, f32 along, f32 depth, f32 y, Vec* out) {
+    const WallSide* wall = &sides[side];
+
+    out->x = wall->start.x + along * wall->along.x - depth * wall->out.x;
+    out->y = y;
+    out->z = wall->start.z + along * wall->along.z - depth * wall->out.z;
+}
+
+// Where a point is as seen from a side of the wall. Returns how deep it is behind the front, below 0 on the field.
+static f32 findOnSide(int side, f32 x, f32 z, f32* along) {
+    const WallSide* wall = &sides[side];
+
+    x -= wall->start.x;
+    z -= wall->start.z;
+    *along = x * wall->along.x + z * wall->along.z;
+    return -(x * wall->out.x + z * wall->out.z);
+}
+
+static void burst(const Vec* place, int count, int least, int most) {
+    // Fire that flies apart.
+    static RotatingParticleParams fire = {
+        NULL, 0, 6, { 14, 26 }, { 9000, 16000 }, { -2000000, 2000000 }, { 40000, 80000 }, -200, 0xFFFFFFFF, 0, 12, 1, { 0, 0 }, { 0, 0 }, 1,
+    };
+    Vec at = *place;
+
+    if (g_SceneEffects.texture == 0) {
+        return;
+    }
+    fire.texture = (void*)g_SceneEffects.texture;
+    fire.count = count;
+    fire.size[0] = least;
+    fire.size[1] = most;
+    spawnRotatingParticles(&at, NULL, &fire);
+}
+
+static void sound(int id, const Vec* place) {
+    playSoundEffectAtPosition(id, place->x, place->y, place->z);
+}
+
+static BOOL isPlaying(void) {
+    return g_GameLogic.gameStatus == GAME_STATUS_LIVE_BALL && g_Ball.deadBallReason == DEAD_BALL_REASON_NONE;
+}
+
+static BOOL canCatch(int fielder) {
+    return g_Fielders[fielder].knockoutStatus == KNOCKOUT_STATUS_NONE;
+}
+
+// Where a fielder can take the ball, always a little away from the walls.
+static void getHands(int fielder, Vec* out) {
+    int i;
+
+    out->x = g_Fielders[fielder].pos.x;
+    out->y = FURNACE_CATCH_HEIGHT;
+    out->z = g_Fielders[fielder].pos.z;
+    for (i = 0; i < SIDE_COUNT; i++) {
+        f32 along;
+        f32 depth = findOnSide(i, out->x, out->z, &along);
+
+        if (along > -1.0f && along < sides[i].length + 1.0f && depth > -FURNACE_FIELD_MARGIN && depth < 6.0f) {
+            out->x += (depth + FURNACE_FIELD_MARGIN) * sides[i].out.x;
+            out->z += (depth + FURNACE_FIELD_MARGIN) * sides[i].out.z;
+        }
+    }
+}
+
+static f32 getDistance(int fielder, const Vec* place) {
+    f32 x = g_Fielders[fielder].pos.x - place->x;
+    f32 z = g_Fielders[fielder].pos.z - place->z;
+
+    return dolsqrtf2(x * x + z * z);
+}
+
+// The one of them who is closest to a place, or -1.
+static int findNearest(const Vec* place, int first, int except, f32 most) {
+    int best = -1;
+    int i;
+
+    for (i = first; i < PLAYERS_PER_TEAM; i++) {
+        f32 distance;
+
+        if (i == except || !canCatch(i)) {
+            continue;
+        }
+        distance = getDistance(i, place);
+        if (distance < most) {
+            most = distance;
+            best = i;
+        }
+    }
+    return best;
+}
+
+// The game's own panic of someone on fire, for as long as they have the ball.
+static void setPanic(int fielder, BOOL isOn) {
+    if (fielder < 0) {
+        return;
+    }
+    if (isOn) {
+        if (canCatch(fielder)) {
+            fielder_setOnFire(fielder, 0);
+            g_Fielders[fielder].onFireCountdown = HOT_POTATO_LIMIT;
+        }
+    } else if (g_Fielders[fielder].onFire != 0) {
+        g_Fielders[fielder].onFire = 0;
+        g_Fielders[fielder].currentVelocity = 0.0f;
+        g_Fielders[fielder].velocityX = 0.0f;
+        g_Fielders[fielder].velocityZ = 0.0f;
+    }
+}
+
+static void setHotState(int state) {
+    hotState = state;
+    hotFrames = 0;
+}
+
+static void stopHotBall(void) {
+    if (hotState >= HOT_BALL_STATE_HOLD) {
+        setPanic(hotHolder, FALSE);
+    }
+    setHotState(HOT_BALL_STATE_NONE);
+    g_Ball.pauseBallMovementWhenInPlant = 0;
+}
+
+// Which furnace the ball is about to go into, or -1.
+static int findFurnace(void) {
+    const Vec* ball = (const Vec*)&g_Ball.ballPosition;
+    const Vec* speed = (const Vec*)&g_Ball.physicsSubstruct.velocity;
+    int i;
+
+    for (i = 0; i < FURNACE_COUNT; i++) {
+        const WallSide* wall = &sides[furnaces[i].side];
+        f32 along, away, closer, share, y;
+
+        away = -findOnSide(furnaces[i].side, ball->x, ball->z, &along);
+        closer = -(speed->x * wall->out.x + speed->z * wall->out.z);
+        // It gets to the wall in this frame.
+        if (closer < FURNACE_SLOWEST || away < -FURNACE_TOUCH || away - closer > FURNACE_TOUCH) {
+            continue;
+        }
+        share = away > FURNACE_TOUCH ? (away - FURNACE_TOUCH) / closer : 0.0f;
+        along += share * (speed->x * wall->along.x + speed->z * wall->along.z) - furnaces[i].along;
+        y = ball->y + share * speed->y;
+        if (along > -FURNACE_HALF && along < FURNACE_HALF && y > FURNACE_LOW && y < FURNACE_HIGH) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+static void enterFurnace(int furnace) {
+    BOOL wasInAir = g_Ball.AtBat_ContactResult == BALL_RESULT_TYPE_IN_AIR;
+
+    hotFurnace = furnace;
+    hotHolder = -1;
+    hotTotal = 0;
+    hotStart = *(Vec*)&g_Ball.ballPosition;
+    setHotState(HOT_BALL_STATE_FURNACE);
+
+    // It counts as a hit off the wall, that nobody can catch for an out any more.
+    fairOrFoulBall(BALL_COLLISION_TYPE_WALL);
+    if (wasInAir) {
+        g_Ball.ballHitGrroundDistanceFromHome = g_Ball.ballDistanceFromHome;
+    }
+    if (g_Ball.framesOnGroundUntilPickedUp == 0) {
+        g_Ball.framesOnGroundUntilPickedUp = 1;
+    }
+    setValsForPlantCatches();
+    g_Ball.physicsSubstruct.velocity.x = 0.0f;
+    g_Ball.physicsSubstruct.velocity.y = 0.0f;
+    g_Ball.physicsSubstruct.velocity.z = 0.0f;
+    burst(&hotStart, 9, 50000, 90000);
+    sound(SFX_MARIO_HAND_FIRE, &hotStart);
+}
+
+// Around and around, closer to the middle and deeper in.
+static void swirlBall(void) {
+    const WallPlace* furnace = &furnaces[hotFurnace];
+    f32 way = (f32)hotFrames / (f32)FURNACE_CAPTURE_DELAY;
+    f32 size = FURNACE_SWIRL * (1.0f - way);
+    f32 grab = way < 0.2f ? 5.0f * way : 1.0f;
+    f32 side, up;
+    Vec place;
+
+    getComponentsFromRad(way * way * 22.0f, &side, &up);
+    getPlace(furnace->side, furnace->along + size * side, FURNACE_DEPTH * way - 0.2f, FURNACE_MIDDLE + size * up, &place);
+    g_Ball.ballPosition.x = hotStart.x + grab * (place.x - hotStart.x);
+    g_Ball.ballPosition.y = hotStart.y + grab * (place.y - hotStart.y);
+    g_Ball.ballPosition.z = hotStart.z + grab * (place.z - hotStart.z);
+    if (hotFrames % 5 == 0) {
+        burst((Vec*)&g_Ball.ballPosition, 3, 30000, 60000);
+    }
+}
+
+static void leaveChimney(void) {
+    f32 distance;
+
+    hotHolder = findNearest(&hotStart, FIELDING_POSITION_LEFT_FIELD, -1, 1000.0f);
+    if (hotHolder < 0) {
+        hotHolder = findNearest(&hotStart, FIELDING_POSITION_PITCHER, -1, 1000.0f);
+    }
+    if (hotHolder < 0) {
+        hotHolder = FIELDING_POSITION_LEFT_FIELD; // they are all down
+    }
+    getHands(hotHolder, &hotGoal);
+    distance = getDistance(hotHolder, &hotStart);
+    hotWay = (s16)(distance / FURNACE_ARC_SPEED);
+    if (hotWay < FURNACE_ARC_FRAMES_MIN) {
+        hotWay = FURNACE_ARC_FRAMES_MIN;
+    } else if (hotWay > FURNACE_ARC_FRAMES_MAX) {
+        hotWay = FURNACE_ARC_FRAMES_MAX;
+    }
+    hotBobbles = HOT_POTATO_BOBBLES_MIN + RandomInt_Game(HOT_POTATO_BOBBLES_MAX - HOT_POTATO_BOBBLES_MIN + 1);
+    setHotState(HOT_BALL_STATE_FLIGHT);
+    burst(&hotStart, 16, 80000, 160000);
+    sound(SFX_STAR_SWING_MARIO_LUIGI, &hotStart);
+}
+
+// Along a high curve to the hands, wherever these go. Returns TRUE when it is there.
+static BOOL flyToHands(f32 height) {
+    f32 way = (f32)hotFrames / (f32)hotWay;
+    f32 follow = 1.0f / (f32)(hotWay - hotFrames + 1);
+    Vec* ball = (Vec*)&g_Ball.ballPosition;
+    Vec hands;
+
+    getHands(hotHolder, &hands);
+    if (follow < FURNACE_HOMING) {
+        follow = FURNACE_HOMING;
+    }
+    hotGoal.x += follow * (hands.x - hotGoal.x);
+    hotGoal.y += follow * (hands.y - hotGoal.y);
+    hotGoal.z += follow * (hands.z - hotGoal.z);
+    ball->x = hotStart.x + way * (hotGoal.x - hotStart.x);
+    ball->y = hotStart.y + way * (hotGoal.y - hotStart.y) + 4.0f * height * way * (1.0f - way);
+    ball->z = hotStart.z + way * (hotGoal.z - hotStart.z);
+    if (hotFrames % 3 == 0) {
+        burst(ball, 3, 40000, 80000);
+    }
+    return hotFrames >= hotWay;
+}
+
+static void bobble(void) {
+    int next;
+
+    hotStart = *(Vec*)&g_Ball.ballPosition;
+    next = findNearest(&hotStart, FIELDING_POSITION_PITCHER, hotHolder, HOT_POTATO_HANDOFF_RADIUS);
+    hotBobbles--;
+    setHotState(HOT_BALL_STATE_BOBBLE);
+    hotWay = HOT_POTATO_JUGGLE_FRAMES;
+    if (next >= 0) {
+        setPanic(hotHolder, FALSE);
+        hotHolder = next;
+        hotWay = HOT_POTATO_LOB_FRAMES;
+    }
+    getHands(hotHolder, &hotGoal);
+    burst(&hotStart, 8, 50000, 90000);
+    sound(SFX_BOBBLE, &hotStart);
+}
+
+// The ball is an ordinary one again.
+static void coolDown(void) {
+    stopHotBall();
+    setBallInactiveVariables();
+    g_Ball.AtBat_ContactResult = BALL_RESULT_TYPE_LANDED;
+}
+
+static void catchHotBall(void) {
+    int fielder = hotHolder;
+
+    coolDown();
+    if (g_Ball.framesOnGroundUntilPickedUp == 0) {
+        g_Ball.framesOnGroundUntilPickedUp = 1; // no out for the batter
+    }
+    g_Fielders[fielder].bobble = 0;
+    updateVariablesPostCatch(fielder);
+    sound(SFX_BALL_CAUGHT, (Vec*)&g_Fielders[fielder].pos);
+}
+
+static BOOL isLobbed(void) {
+    return hotWay == HOT_POTATO_LOB_FRAMES;
+}
+
+static void updateHotBall(void) {
+    if (!g_Ball.pauseBallMovementWhenInPlant || !isPlaying()) {
+        stopHotBall(); // the play is over
+        return;
+    }
+    hotFrames++;
+    if (++hotTotal >= HOT_POTATO_LIMIT || (hotHolder >= 0 && !canCatch(hotHolder) && hotState >= HOT_BALL_STATE_HOLD)) {
+        // Whoever had it lies on the ground, and so does the ball.
+        coolDown();
+        return;
+    }
+    switch (hotState) {
+    case HOT_BALL_STATE_FURNACE:
+        swirlBall();
+        if (hotFrames >= FURNACE_CAPTURE_DELAY) {
+            setHotState(HOT_BALL_STATE_CHIMNEY);
+        }
+        break;
+    case HOT_BALL_STATE_CHIMNEY:
+        getPlace(furnaces[hotFurnace].side, furnaces[hotFurnace].along, CHIMNEY_DEPTH,
+                 FURNACE_MIDDLE + (CHIMNEY_TOP - FURNACE_MIDDLE) * (f32)hotFrames / (f32)FURNACE_CHIMNEY_DELAY, &hotStart);
+        *(Vec*)&g_Ball.ballPosition = hotStart;
+        if (hotFrames >= FURNACE_CHIMNEY_DELAY) {
+            leaveChimney();
+        }
+        break;
+    case HOT_BALL_STATE_FLIGHT:
+        if (flyToHands(FURNACE_ARC_HEIGHT)) {
+            setHotState(HOT_BALL_STATE_HOLD);
+            setPanic(hotHolder, TRUE);
+        }
+        break;
+    case HOT_BALL_STATE_HOLD:
+        getHands(hotHolder, (Vec*)&g_Ball.ballPosition);
+        if (hotFrames >= HOT_POTATO_HOLD_FRAMES) {
+            bobble();
+        }
+        break;
+    case HOT_BALL_STATE_BOBBLE:
+        if (flyToHands(isLobbed() ? HOT_POTATO_LOB_HEIGHT : HOT_POTATO_JUGGLE_HEIGHT)) {
+            if (hotBobbles == 0) {
+                catchHotBall();
+            } else {
+                setHotState(HOT_BALL_STATE_HOLD);
+                setPanic(hotHolder, TRUE);
+            }
+        }
+        break;
+    }
+}
+
+// What the wall of the woodshop does to a ball that has just hit it. The game has already turned the ball around, and has left
+// it as much of its speed as every wall does.
+static void hitPanel(void) {
+    const u8* kinds = linePanels;
+    f32 width = PANEL_WIDTH_LINE;
+    int side = WALL_SIDE_WOODSHOP_LINE;
+    int count = PANELS_LINE;
+    Vec* ball = (Vec*)&g_Ball.ballPosition;
+    Vec* speed = (Vec*)&g_Ball.physicsSubstruct.velocity;
+    f32 along, depth, rest, share;
+    int panel;
+
+    depth = findOnSide(side, ball->x, ball->z, &along);
+    if (along > sides[side].length) {
+        kinds = alleyPanels;
+        width = PANEL_WIDTH_ALLEY;
+        side = WALL_SIDE_WOODSHOP_ALLEY;
+        count = PANELS_ALLEY;
+        depth = findOnSide(side, ball->x, ball->z, &along);
+    }
+    panel = (int)(along / width);
+    if (along < 0.0f || panel >= count || depth < -0.6f || depth > 1.5f || ball->y > sides[side].roof) {
+        return;
+    }
+    rest = along - width * (f32)panel;
+    if (rest < PANEL_STUD_REACH || rest > width - PANEL_STUD_REACH) {
+        share = PANEL_STUD_RESTITUTION / GAME_WALL_KEPT;
+        sound(SFX_BALL_HIT_STONE, ball);
+    } else if (ball->y > PANEL_TOP) {
+        return;
+    } else if (kinds[panel] == PANEL_TARP) {
+        speed->x *= PANEL_TARP_RESTITUTION / GAME_WALL_KEPT;
+        speed->y = -PANEL_TARP_FALL;
+        speed->z *= PANEL_TARP_RESTITUTION / GAME_WALL_KEPT;
+        g_Ball.physicsSubstruct.acceleration.x = 0.0f;
+        g_Ball.physicsSubstruct.acceleration.z = 0.0f;
+        sound(SFX_BOUNCE_ROUGH_TERRAIN, ball);
+        return;
+    } else {
+        share = panelRestitutions[kinds[panel]] / GAME_WALL_KEPT;
+        sound(SFX_WALL_HIT_YOSHI_PARK, ball);
+    }
+    speed->x *= share;
+    speed->y *= share;
+    speed->z *= share;
+}
+
+static BOOL isOnPlanks(void) {
+    f32 x = g_Ball.ballPosition.x < 0.0f ? -g_Ball.ballPosition.x : g_Ball.ballPosition.x;
+    f32 z = g_Ball.ballPosition.z;
+    f32 inside = (z - x) * ROOT_HALF;
+
+    return inside > PLANK_OUTSIDE && inside < PLANK_INSIDE && (x + z) * ROOT_HALF > PLANK_START && g_Ball.ballPosition.y < PLANK_HEIGHT;
+}
+
+static void updatePlanks(void) {
+    Vec* speed = (Vec*)&g_Ball.physicsSubstruct.velocity;
+    f32 now, want;
+
+    if (!isOnPlanks()) {
+        plankSpeed = 0.0f;
+        return;
+    }
+    now = dolsqrtf2(speed->x * speed->x + speed->z * speed->z);
+    want = now;
+    if (g_Ball.ballIsRollingIndicator) {
+        // It never gets faster than it was.
+        if (now > 0.02f && now < plankSpeed) {
+            want = PLANK_ROLLING_KEPT * plankSpeed;
+        }
+    } else if (g_Ball.framesSinceLastBounce == 0) {
+        want = PLANK_BOUNCE_KEPT * now;
+        // After the first bounce the ball already keeps nearly all of its speed upward.
+        if (g_Ball.framesOnGroundUntilPickedUp == 1 && speed->y > 0.01f) {
+            f32 more = PLANK_RESTITUTION * speed->y;
+
+            if (more > PLANK_MOST_BOUNCE) {
+                more = speed->y > PLANK_MOST_BOUNCE ? speed->y : PLANK_MOST_BOUNCE;
+            }
+            speed->y = more;
+            sndFXStartEx(SFX_BAT_CONTACT, 40, SOUND_PAN_CENTER, 0);
+        }
+    }
+    if (now > 0.0f && want > now) {
+        speed->x *= want / now;
+        speed->z *= want / now;
+        now = want;
+    }
+    plankSpeed = now;
+}
+
+// A ball that has come into a workshop rolls out again, and never gets stuck there.
+static void pushOut(void) {
+    Vec* ball = (Vec*)&g_Ball.ballPosition;
+    Vec* speed = (Vec*)&g_Ball.physicsSubstruct.velocity;
+    int i;
+
+    if (g_Ball.AtBat_ContactResult != BALL_RESULT_TYPE_IN_AIR) {
+        for (i = 0; i < SIDE_COUNT; i++) {
+            const WallSide* wall = &sides[i];
+            f32 along;
+            f32 depth = findOnSide(i, ball->x, ball->z, &along);
+
+            if (along < 0.0f || along > wall->length || depth < 0.1f || depth > 4.0f || ball->y > wall->roof - 0.1f) {
+                continue;
+            }
+            speed->x += WORKSHOP_PUSH * wall->out.x;
+            speed->z += WORKSHOP_PUSH * wall->out.z;
+            if (++insideFrames >= WORKSHOP_STUCK_FRAMES || depth > 1.6f) {
+                insideFrames = 0;
+                getPlace(i, along, -0.35f, ball->y, ball);
+                speed->x = 5.0f * WORKSHOP_PUSH * wall->out.x;
+                speed->z = 5.0f * WORKSHOP_PUSH * wall->out.z;
+            }
+            return;
+        }
+    }
+    insideFrames = 0;
+}
+
+void workshops_updateBall(void) {
+    int furnace;
+
+    if (hotState != HOT_BALL_STATE_NONE) {
+        updateHotBall();
+        return;
+    }
+    if (g_Ball.pauseBallMovementWhenInPlant || !isPlaying()) {
+        plankSpeed = 0.0f;
+        return;
+    }
+    if (g_Ball.ballState == BALL_STATE_THROWN) {
+        return;
+    }
+    pushOut();
+    if (!toolshed_hasHazards()) {
+        return;
+    }
+    if (g_Ball.framesSinceBallHitWall == 2) { // it was in the last frame
+        hitPanel();
+    }
+    updatePlanks();
+    if (g_Ball.ballState == BALL_STATE_HIT && g_Ball.AtBat_ContactResult != BALL_RESULT_TYPE_FOUL &&
+        g_Ball.numFieldersWhoHandledBallDuringPlay == 0) {
+        furnace = findFurnace();
+        if (furnace >= 0) {
+            enterFurnace(furnace);
+        }
+    }
+}
+
+static void getSlot(const Tape* tape, Vec* out) {
+    getPlace(tapePlaces[tape->place].side, tapePlaces[tape->place].along, 0.0f, TAPE_HEIGHT, out);
+}
+
+static void setTapeState(Tape* tape, int state) {
+    tape->state = state;
+    tape->frames = 0;
+}
+
+static void pullBack(Tape* tape) {
+    Vec slot;
+    f32 x, z;
+
+    getSlot(tape, &slot);
+    x = tape->tip.x - slot.x;
+    z = tape->tip.z - slot.z;
+    tape->reach = dolsqrtf2(x * x + z * z);
+    if (tape->fielder >= 0) {
+        fielderRest[tape->fielder] = TAPE_FIELDER_COOLDOWN;
+    }
+    tapeRest[tape->place] = TAPE_COOLDOWN;
+    setTapeState(tape, TAPE_STATE_BACK);
+}
+
+// From the slot toward the fielder. share: how far on the way.
+static void aimTape(Tape* tape, f32 share) {
+    const InMemFielder* fielder = &g_Fielders[tape->fielder];
+    Vec slot;
+    f32 x, z, distance;
+
+    getSlot(tape, &slot);
+    x = fielder->pos.x - slot.x;
+    z = fielder->pos.z - slot.z;
+    distance = dolsqrtf2(x * x + z * z) + 0.001f;
+    share *= (distance - TAPE_FEET_AWAY) / distance;
+    if (share < 0.0f) {
+        share = 0.0f;
+    }
+    tape->tip.x = slot.x + share * x;
+    tape->tip.y = TAPE_HEIGHT + share * (TAPE_HOOK_HEIGHT - TAPE_HEIGHT);
+    tape->tip.z = slot.z + share * z;
+}
+
+static BOOL canBeHooked(int i) {
+    const InMemFielder* fielder = &g_Fielders[i];
+
+    return fielder->onFire == 0 && fielder->knockoutStatus == KNOCKOUT_STATUS_NONE && fielder->clamberStatus == CLAMBER_STATUS_NONE &&
+           fielder->wallJumpStatus == WALL_JUMP_STATUS_NONE;
+}
+
+static BOOL isTaken(int place, int fielder) {
+    int i;
+
+    for (i = 0; i < TAPE_MODELS; i++) {
+        if (tapes[i].state != TAPE_STATE_IN && (tapes[i].place == place || tapes[i].fielder == fielder)) {
+            return TRUE;
+        }
+    }
+    return FALSE;
+}
+
+static f32 getTapeDistance(int place, int fielder) {
+    Vec slot;
+
+    getPlace(tapePlaces[place].side, tapePlaces[place].along, 0.0f, TAPE_HEIGHT, &slot);
+    return getDistance(fielder, &slot);
+}
+
+static void lookForFielder(Tape* tape) {
+    int place, i;
+
+    for (i = FIELDING_POSITION_PITCHER; i < PLAYERS_PER_TEAM; i++) {
+        if (fielderRest[i] != 0 || !canBeHooked(i)) {
+            continue;
+        }
+        for (place = 0; place < TAPE_COUNT; place++) {
+            f32 distance;
+
+            if (tapeRest[place] != 0 || isTaken(place, i)) {
+                continue;
+            }
+            distance = getTapeDistance(place, i);
+            if (distance < TAPE_TRIGGER_RADIUS && distance > TAPE_WALL_CLEARANCE) {
+                tape->place = place;
+                tape->fielder = i;
+                setTapeState(tape, TAPE_STATE_RATTLE);
+                aimTape(tape, 0.0f);
+                sound(SFX_CHARGE_RELEASE_NORMAL, &tape->tip);
+                return;
+            }
+        }
+    }
+}
+
+// Pulls the fielder, whatever they do, but not into the wall. Returns FALSE when they are free.
+static BOOL pullFielder(Tape* tape) {
+    InMemFielder* fielder = &g_Fielders[tape->fielder];
+    const WallSide* wall = &sides[tapePlaces[tape->place].side];
+    Vec slot;
+    f32 x, z, distance, along;
+
+    getSlot(tape, &slot);
+    x = fielder->pos.x - slot.x;
+    z = fielder->pos.z - slot.z;
+    distance = dolsqrtf2(x * x + z * z) + 0.001f;
+    if (fielder->velocityX * x + fielder->velocityZ * z > 0.03f * distance) {
+        tape->tension++;
+    } else if (tape->tension > 0) {
+        tape->tension--;
+    }
+    if (!canBeHooked(tape->fielder) || tape->frames >= TAPE_MAX_PULL_DURATION || tape->tension >= TAPE_BREAK_THRESHOLD ||
+        distance > TAPE_BREAK_LENGTH) {
+        return FALSE;
+    }
+    if (-findOnSide(tapePlaces[tape->place].side, fielder->pos.x, fielder->pos.z, &along) - TAPE_PULL_FORCE > TAPE_WALL_CLEARANCE &&
+        distance > TAPE_WALL_CLEARANCE) {
+        fielder->pos.x -= TAPE_PULL_FORCE * x / distance;
+        fielder->pos.z -= TAPE_PULL_FORCE * z / distance;
+    }
+    return wall->length > 0.0f;
+}
+
+static void updateTape(Tape* tape) {
+    tape->frames++;
+    switch (tape->state) {
+    case TAPE_STATE_IN:
+        lookForFielder(tape);
+        break;
+    case TAPE_STATE_RATTLE:
+        // The hook looks out and shakes.
+        aimTape(tape, (TAPE_PEEK + 0.12f * parkShow_sway(tape->frames, 5)) * (f32)tape->frames / (f32)TAPE_TELEGRAPH_FRAMES /
+                          (getTapeDistance(tape->place, tape->fielder) + 0.001f));
+        if (!canBeHooked(tape->fielder)) {
+            pullBack(tape);
+        } else if (tape->frames >= TAPE_TELEGRAPH_FRAMES) {
+            setTapeState(tape, TAPE_STATE_SNAP);
+            sound(SFX_THROW_FAST, &tape->tip);
+        }
+        break;
+    case TAPE_STATE_SNAP:
+        aimTape(tape, (f32)tape->frames / (f32)TAPE_SNAP_FRAMES);
+        if (tape->frames >= TAPE_SNAP_FRAMES) {
+            // A jump at the right time gets over it, and so does having run on.
+            if (!canBeHooked(tape->fielder) || g_Fielders[tape->fielder].jumpY > TAPE_DODGE_HEIGHT ||
+                getTapeDistance(tape->place, tape->fielder) > TAPE_BREAK_LENGTH - 0.5f) {
+                pullBack(tape);
+            } else {
+                setTapeState(tape, TAPE_STATE_PULL);
+                tape->tension = 0;
+                sound(SFX_BALL_HIT_STONE, &tape->tip);
+            }
+        }
+        break;
+    case TAPE_STATE_PULL:
+        if (!pullFielder(tape)) {
+            pullBack(tape);
+            sound(SFX_SWING_SLAP, &tape->tip);
+        } else {
+            aimTape(tape, 1.0f);
+        }
+        break;
+    case TAPE_STATE_BACK:
+        if (tape->frames >= TAPE_BACK_FRAMES) {
+            setTapeState(tape, TAPE_STATE_IN);
+        } else {
+            Vec slot;
+            f32 x, z, distance, left;
+
+            getSlot(tape, &slot);
+            x = tape->tip.x - slot.x;
+            z = tape->tip.z - slot.z;
+            distance = dolsqrtf2(x * x + z * z) + 0.001f;
+            left = tape->reach * (1.0f - (f32)tape->frames / (f32)TAPE_BACK_FRAMES) / distance;
+            tape->tip.x = slot.x + left * x;
+            tape->tip.y = TAPE_HEIGHT + left * (tape->tip.y - TAPE_HEIGHT);
+            tape->tip.z = slot.z + left * z;
+        }
+        break;
+    }
+}
+
+static void resetTapes(void) {
+    int i;
+
+    for (i = 0; i < TAPE_MODELS; i++) {
+        tapes[i].state = TAPE_STATE_IN;
+        tapes[i].fielder = -1;
+    }
+    for (i = 0; i < TAPE_COUNT; i++) {
+        tapeRest[i] = 0;
+    }
+    for (i = 0; i < PLAYERS_PER_TEAM; i++) {
+        fielderRest[i] = 0;
+    }
+}
+
+// Climbing along the wall must not lead into a workshop.
+static void keepOutside(InMemFielder* fielder) {
+    int i;
+
+    for (i = 0; i < SIDE_COUNT; i++) {
+        f32 along;
+        f32 depth = findOnSide(i, fielder->pos.x, fielder->pos.z, &along);
+
+        if (along > 0.0f && along < sides[i].length && depth > 0.02f && depth < 3.0f) {
+            fielder->pos.x += depth * sides[i].out.x;
+            fielder->pos.z += depth * sides[i].out.z;
+        }
+    }
+}
+
+void toolshed_moveFielders(void) {
+    int i;
+
+    if (!newParks_isIn(STADIUM_HAMMER_TOOLSHED)) {
+        return;
+    }
+    if (!isPlaying()) {
+        if (hotState != HOT_BALL_STATE_NONE) {
+            stopHotBall();
+        }
+        resetTapes();
+        return;
+    }
+    for (i = 0; i < PLAYERS_PER_TEAM; i++) {
+        if (fielderRest[i] > 0) {
+            fielderRest[i]--;
+        }
+        keepOutside(&g_Fielders[i]);
+    }
+    if (!toolshed_hasHazards()) {
+        return;
+    }
+    for (i = 0; i < TAPE_COUNT; i++) {
+        if (tapeRest[i] > 0) {
+            tapeRest[i]--;
+        }
+    }
+    for (i = 0; i < TAPE_MODELS; i++) {
+        updateTape(&tapes[i]);
+    }
+}
+
+void workshops_moveModels(int time) {
+    int i;
+
+    for (i = 0; i < TAPE_MODELS; i++) {
+        Tape* tape = &tapes[i];
+        Vec slot;
+
+        if (tape->model == NULL) {
+            continue;
+        }
+        if (tape->state == TAPE_STATE_IN) {
+            CTRLSetTranslation(tape->model, 0.0f, HIDDEN_Y, 0.0f);
+            continue;
+        }
+        // The hook is at the model's place and looks toward x. The rest of the tape reaches back through the slot.
+        getSlot(tape, &slot);
+        CTRLSetTranslation(tape->model, tape->tip.x, -tape->tip.y, tape->tip.z);
+        CTRLSetRotation(tape->model, 0.0f, game_atan2(tape->tip.x - slot.x, slot.z - tape->tip.z) * TO_DEGREES, 0.0f);
+    }
+    if (hotBall != NULL) {
+        if (hotState == HOT_BALL_STATE_NONE || hotState == HOT_BALL_STATE_CHIMNEY) {
+            CTRLSetTranslation(hotBall, 0.0f, HIDDEN_Y, 0.0f);
+        } else {
+            f32 size = 1.0f + 0.2f * parkShow_sway(time, 9);
+
+            CTRLSetTranslation(hotBall, g_Ball.ballPosition.x, -(g_Ball.ballPosition.y - 0.25f), g_Ball.ballPosition.z);
+            CTRLSetRotation(hotBall, 0.0f, (f32)(time * 23 % 360), 0.0f);
+            CTRLSetScale(hotBall, 1.0f, size, 1.0f);
+        }
+    }
+    if (swirl != NULL) {
+        if (hotState != HOT_BALL_STATE_FURNACE && hotState != HOT_BALL_STATE_CHIMNEY) {
+            CTRLSetTranslation(swirl, 0.0f, HIDDEN_Y, 0.0f);
+        } else {
+            const WallPlace* furnace = &furnaces[hotFurnace];
+            f32 size = 1.0f;
+            Vec place;
+
+            if (hotState == HOT_BALL_STATE_CHIMNEY) {
+                size = 1.0f - (f32)hotFrames / (f32)FURNACE_CHIMNEY_DELAY + 0.01f;
+            } else if (hotFrames < 8) {
+                size = (f32)hotFrames / 8.0f + 0.01f;
+            }
+            getPlace(furnace->side, furnace->along, -0.08f, FURNACE_MIDDLE, &place);
+            CTRLSetTranslation(swirl, place.x, -place.y, place.z);
+            // It looks toward -z.
+            CTRLSetRotation(swirl, 0.0f, game_atan2(-sides[furnace->side].out.z, -sides[furnace->side].out.x) * TO_DEGREES,
+                            (f32)(time * 14 % 360));
+            CTRLSetScale(swirl, size, size, size);
+        }
+    }
+}
+
+void workshops_load(void) {
+    int i;
+
+    for (i = 0; i < SIDE_COUNT; i++) {
+        WallSide* wall = &sides[i];
+        f32 x = corners[i + 1].x - corners[i].x;
+        f32 z = corners[i + 1].z - corners[i].z;
+
+        wall->start = corners[i];
+        wall->length = dolsqrtf2(x * x + z * z);
+        wall->along.x = x / wall->length;
+        wall->along.z = z / wall->length;
+        wall->out.x = -wall->along.z;
+        wall->out.z = wall->along.x;
+        wall->roof = roofs[i];
+    }
+    hotState = HOT_BALL_STATE_NONE;
+    plankSpeed = 0.0f;
+    insideFrames = 0;
+    resetTapes();
+    for (i = 0; i < TAPE_MODELS; i++) {
+        tapes[i].model = parkShow_findModel("tape", i);
+    }
+    hotBall = parkShow_findModel("hot_ball", 0);
+    swirl = parkShow_findModel("swirl", 0);
+}
+
+#if PARK_TEST
+#define TEST_FRAMES 80
+
+// A furnace, a tarp, a panel, a stud and a tape, one after the other.
+void workshops_aimTestHit(int number) {
+    static const WallPlace targets[] = {
+        { WALL_SIDE_FOUNDRY_ALLEY, 14.7703f }, { WALL_SIDE_WOODSHOP_LINE, 10.08f }, { WALL_SIDE_WOODSHOP_LINE, 12.96f },
+        { WALL_SIDE_TOOLSHED_CENTER, 12.3f },  { WALL_SIDE_FOUNDRY_LINE, 9.3933f }, { WALL_SIDE_WOODSHOP_LINE, 14.3945f },
+    };
+    const WallPlace* target = &targets[number % (sizeof(targets) / sizeof(targets[0]))];
+    Vec place;
+
+    getPlace(target->side, target->along, 0.0f, 1.2f, &place);
+    parkShow_aimTestHit(place.x, place.y, place.z, TEST_FRAMES);
+}
+#endif

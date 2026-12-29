@@ -213,52 +213,6 @@ def bricks():
     return brick_sheet().done(1.1)
 
 
-ARCH = (0.17, 0.83, 0.74)  # the opening in the picture of an arch: its left and right side, and its height, in parts of it
-
-
-def arch():
-    """An opening in the bricks with cut stones around it, and an iron band. What is behind it shows through."""
-    w = 128
-    s = brick_sheet()
-    left, right, high = (v * w for v in ARCH)
-    r = (right - left) / 2
-    x, y = (left + right) / 2, w - high + r
-    ring, count, stones = 13, 9, 4
-    rough = s.noise(36, 36, 33)
-    rng = np.random.default_rng(34)
-    parts = []
-    for k in range(count):
-        a, c = math.radians(180 + 180 * k / count + 1.0), math.radians(180 + 180 * (k + 1) / count - 1.0)
-        far = r + ring + (4 if k == count // 2 else 0)
-        parts.append([(x + q * math.cos(t), y + q * math.sin(t)) for q, ts in ((far, (a, (a + c) / 2, c)), (r - 1, (c, (a + c) / 2, a))) for t in ts])
-    for side in (-1, 1):
-        for k in range(stones):
-            y0, y1 = y + (w - y) * k / stones + 0.6, y + (w - y) * (k + 1) / stones - 0.6
-            x0, x1 = sorted((x + side * (r - 1), x + side * (r + ring - 1 + 2 * (k % 2))))
-            parts.append([(x0, y0), (x1, y0), (x1, y1), (x0, y1)])
-    whole = np.zeros(s.size)
-    for p in parts:
-        whole = np.maximum(whole, s.mask(shape(p)))
-    s.put(blur(whole, 1.2 * OVER), (52, 40, 34), 0.0)
-    for p in parts:
-        m = s.mask(shape(p))
-        s.put(m, np.array((170, 146, 116)) * rng.uniform(0.86, 1.08) * (0.8 + 0.34 * rough)[..., None], None)
-        s.high = s.high * (1 - m) + m * (6.5 * np.minimum(1, blur(m, 1.6 * OVER) * 1.7 - 0.7).clip(0, 1) + rough * 1.5)
-    hole = np.maximum(s.mask(lambda d, k: d.ellipse([(x - r) * k, (y - r) * k, (x + r) * k, (y + r) * k], fill=255)), s.mask(rect(x - r, y, x + r, w)))
-    light(s, x, w - high * 0.3, 40, 0.3)
-    s.alpha = 1 - hole
-    return clear(s.done(1.0, wrap=False), (70, 48, 36))
-
-
-def tunnel():
-    """What is seen through an arch: the forge deep inside, and a chute of boards."""
-    w = 64
-    y, x = np.mgrid[0:w, 0:w] / (w - 1)
-    fire = np.exp(-(((x - 0.5) / 0.26) ** 2 + ((y - 0.62) / 0.3) ** 2))[..., None]
-    a = np.array((30, 20, 18)) * (1 - fire) + np.array((224, 112, 36)) * fire
-    floor = (y > 0.6)[..., None] * (0.55 + 0.45 * np.abs(np.sin((x - 0.5) / (y - 0.45 + 1e-6) * 5)))[..., None]
-    a = np.where(floor > 0, a * floor * 0.9, a)
-    return Image.fromarray(np.dstack([a, np.full((w, w), 255)]).clip(0, 255).astype(np.uint8))
 
 
 def end_grain(s, m, cx, cy, tone, rng, stretch=1.0):
@@ -288,30 +242,6 @@ def lumber():
         y += h
     s.high = blur(s.high, 0.6 * OVER)
     return s.done(1.2)
-
-
-def tool_wall():
-    """The low wall in left field: heavy boards between iron rails, with a tool hung on them here and there."""
-    w, h = 512, 128
-    s = wood(w, h, 4, [SEAT_GREEN, (64, 92, 72)], 51)
-    for x in (0, 256, 512):
-        forged(s, s.mask(rect(x - 9, 0, x + 9, h)), 52)
-        rivets(s, [(x + dx, y) for dx in (-5, 5) if 0 < x + dx < w for y in (28, 64, 100)])
-    for y0, y1 in ((0, 13), (115, 128)):
-        forged(s, s.mask(rect(0, y0, w, y1)), 53)
-    rivets(s, [(x, y) for x in range(32, w, 64) for y in (6.5, 121.5)])
-    mallet(s, 128, 66, 78, 0.3, 54)
-    # A saw.
-    x, y, size = 384, 66, 104
-    teeth = [(x + size * (0.5 - 0.72 * k / 14), y + size * (0.16 if k % 2 else 0.1)) for k in range(15)]
-    m = s.mask(shape([(x - size * 0.22, y - size * 0.18), (x + size * 0.5, y - size * 0.02)] + teeth))
-    s.tint(1 - 0.45 * np.roll(blur(m, 2 * OVER), (5, 5), (0, 1)) * (1 - m))
-    s.put(m, np.array(BRIGHT_IRON) * (0.9 + 0.2 * s.noise(60, 20, 55))[..., None], 5)
-    m = s.mask(rect(x - size * 0.5, y - size * 0.2, x - size * 0.2, y + size * 0.16, size * 0.08)) - s.mask(rect(x - size * 0.41, y - size * 0.1, x - size * 0.29, y + size * 0.06, size * 0.05))
-    m = m.clip(0, 1)
-    s.put(m, np.array(DARK_TIMBER) * (0.8 + 0.4 * s.noise(50, 30, 56))[..., None])
-    s.high += m * 6
-    return s.done(1.0)
 
 
 def rail():
@@ -471,19 +401,6 @@ def mound():
     r = np.hypot(x, y)
     img[..., :3] *= (1 - 0.07 * np.exp(-((r - 42) / 4.5) ** 2) + 0.04 * np.exp(-(r / 25) ** 2))[..., None]
     return Image.fromarray(img.clip(0, 255).astype(np.uint8))
-
-
-def ruler():
-    """The foul lines: a folding ruler of pale wood, one meter for each part of the picture."""
-    w, h = 256, 32
-    s = Sheet(w, h, (238, 226, 196))
-    s.tint(0.9 + 0.12 * s.noise(6, 12, 75))
-    for k in range(32):
-        long = 19 if k % 8 == 0 else 12 if k % 4 == 0 else 7
-        s.put(s.mask(rect(k * 8 + 0.6, 0, k * 8 + (3.0 if k % 8 == 0 else 2.2), long)), (70, 48, 38))
-    for k in range(4):
-        s.put(s.mask(write(k * 64 + 19, 21, str(k + 1), 10, 13)), (70, 48, 38))
-    return s.done(0.5)
 
 
 def siding():
@@ -663,23 +580,6 @@ def cuff():
     return s.done(1.0)
 
 
-def brick_block():
-    """A Brick Block."""
-    return brick_sheet(64, 4, 2, (184, 100, 56), 135).done(1.2)
-
-
-def question_block():
-    w = 64
-    s = Sheet(w, w)
-    forged(s, np.ones(s.size), 136, (210, 150, 62), 4, 0.5)
-    s.put(np.ones(s.size) - s.mask(rect(4, 4, 60, 60, 3)), (150, 100, 46), 6)
-    rivets(s, [(x, y) for x in (10, 54) for y in (10, 54)], 2.6, (170, 118, 54))
-    m = s.mask(write(32, 32, "?", 28, 40))
-    s.put(m, (250, 226, 176))
-    s.high += m * 5
-    return s.done(1.0)
-
-
 def bark():
     s = wood(64, 64, 6, [(104, 72, 50), (92, 62, 44)], 141, wear=2.2)
     return s.done(1.4)
@@ -798,17 +698,6 @@ def scoreboard():
     return out
 
 
-def glow():
-    """The light around a lamp that is on."""
-    w = 64
-    y, x = np.mgrid[0:w, 0:w] - (w - 1) / 2
-    r = np.hypot(x, y) / (w / 2)
-    alpha = np.clip(1 - r, 0, 1) ** 1.6 * 255
-    core = np.clip(1.3 - r * 2.6, 0, 1)[..., None]
-    rgb = np.array([255, 164, 56]) * (1 - core) + np.array([255, 244, 206]) * core
-    return Image.fromarray(np.dstack([rgb, np.where(r < 0.26, 255, alpha)]).astype(np.uint8))
-
-
 def houses():
     """Hills far away in the evening, with a workshop's chimney here and there."""
     w, h = 512, 64
@@ -846,25 +735,6 @@ def iron(color, seed, dents=0.8):
 
 
 SEAT_GREEN = (70, 100, 78)
-
-
-def plates():
-    """The wall in right center: riveted iron plates, like the side of a boiler, with rust that ran down from the seams."""
-    w, h = 256, 128
-    s = Sheet(w, h)
-    forged(s, np.ones(s.size), 301, (104, 104, 110), 0, 0.6)
-    rust = np.clip(s.noise(34, 2, 304) * 1.7 - 0.8, 0, 1) * np.linspace(0.9, 0.25, s.size[0])[:, None]
-    s.put(rust * 0.7, (142, 82, 52))
-    for k, (x0, y0) in enumerate(((0, 0), (128, 0), (-64, 64), (64, 64), (192, 64))):
-        s.tint(1 + (0.1 * (k % 2) - 0.05) * s.mask(rect(x0, y0, x0 + 128, y0 + 64)))
-    seams = np.zeros(s.size)
-    for box in ((0, 0, w, 9), (0, 60, w, 69), (0, 119, w, 128), (-5, 0, 5, 64), (123, 0, 133, 64), (251, 0, 261, 64), (59, 64, 69, 128), (187, 64, 197, 128)):
-        seams = np.maximum(seams, s.mask(rect(*box)))
-    s.tint(1 - 0.45 * np.roll(blur(seams, 1.6 * OVER), 5, 0) * (1 - seams))
-    forged(s, seams, 306, (92, 90, 96), 4, 0.5, 0.8)
-    rivets(s, [(x, y) for x in range(8, w, 16) for y in (4.5, 64.5, 123.5)] + [(x, y) for x in (0, 128, 256) for y in (20, 34, 48)]
-           + [(x, y) for x in (64, 192) for y in (82, 96, 110)], 2.4)
-    return s.done(1.0)
 
 
 def foundry():
@@ -985,13 +855,13 @@ def record_shield():
 
 def own_textures():
     return {
-        "bricks": bricks(), "arch": arch(), "tunnel": tunnel(), "lumber": lumber(), "plates": plates(), "foundry": foundry(), "flame": flame(), "jet": jet(), "splash_sign": splash_sign(), "record_shield": record_shield(),
+        "bricks": bricks(), "lumber": lumber(), "foundry": foundry(), "flame": flame(), "jet": jet(), "splash_sign": splash_sign(), "record_shield": record_shield(),
         **{f"count{k}": count_digit(0) for k in range(2)}, **{f"digit{k}": count_digit(k) for k in range(10)},
-        "toolbox": toolbox(), "pennant": pennant(), "tool_wall": tool_wall(), "rail": rail(),
-        "tread_plate": tread_plate(), "sawdust": sawdust(), "blade": saw_blade().resize((128, 128), Image.LANCZOS), "blade_shadow": blade_shadow(), "steel_plate": steel_plate(), "mound": mound().resize((64, 64), Image.LANCZOS), "ruler": ruler(),
+        "toolbox": toolbox(), "pennant": pennant(), "rail": rail(),
+        "tread_plate": tread_plate(), "sawdust": sawdust(), "blade": saw_blade().resize((128, 128), Image.LANCZOS), "blade_shadow": blade_shadow(), "steel_plate": steel_plate(), "mound": mound().resize((64, 64), Image.LANCZOS),
         "siding": siding(), "roof_iron": roof_iron(), "saw_edge": saw_edge(), "shop_front": shop_front(), "shed_wall": shed_wall(),
-        "shingles": shingles(), "leather": leather().resize((64, 64), Image.LANCZOS), "cuff": cuff(), "brick_block": brick_block(), "question_block": question_block(),
-        "big_sign": big_sign(), "back_boards": back_boards().resize((256, 64), Image.LANCZOS), "scoreboard": scoreboard(), "glow": glow(),
+        "shingles": shingles(), "leather": leather().resize((64, 64), Image.LANCZOS), "cuff": cuff(),
+        "big_sign": big_sign(), "back_boards": back_boards().resize((256, 64), Image.LANCZOS), "scoreboard": scoreboard(),
         "houses": houses(), "grass_edge": grass_edge(),
         "bright_iron": iron(BRIGHT_IRON, 211), "iron": iron(IRON, 214), "brass": iron(BRASS, 217, 0.5), "lamp": plain((255, 226, 160), 220, 0.05), "chalk_white": plain((238, 226, 200), 222, 0.12),
         "seat": wood(128, 128, 4, [SEAT_GREEN, (64, 92, 72)], 165).done(1.0), "bench": wood(128, 128, 4, [(168, 122, 80), (156, 112, 74)], 161).done(1.0), "post": wood(64, 64, 2, [TIMBER], 162, True).done(1.0),

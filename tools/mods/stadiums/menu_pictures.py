@@ -45,7 +45,7 @@ LOCKED = (116, 117, 118, 119, 121)
 CASTLE_VIEWS = (32, 33)  # the second and the third
 COUNT = 122  # of the game's own textures; the ones after them are new
 PINTHOUSE = Park("Pianta Pinthouse", ["A beachside beer hall with", "two spinning coasters."], *LOCKED)
-TOOLSHED = Park("Hammer Bros. Toolshed", ["A hit into a brick arch", "pops out of another one."], 33, 122, 123, 32, 124, 12, 0.92)
+TOOLSHED = Park("Hammer Bros. Toolshed", ["Furnaces, tape measures", "and crooked plywood walls."], 33, 122, 123, 32, 124, 12, 0.92)
 
 # The name on the view is in another font. Each picture with one, its letters, and the brightness that separates them.
 VIEW_NAMES = {4: ("PeachGarden", 120), 2: ("WarioPalace", 120), 1: ("BowserCastle", 210), 5: ("DonkeyKongJungle", 180)}

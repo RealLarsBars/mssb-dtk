@@ -13,46 +13,21 @@ from bro import Bro
 from character import turn_to
 from mesh import Builder, offset, resample
 from pinthouse import soften
-from stadium_file import CI8, CMPR, DIRT, FOUL as FOUL_SIDE, FOUL_LINE, GRASS, STRUCTURE, UNCLIMBABLE, WALL, Collision
+from stadium_file import CI8, CMPR, DIRT, FOUL as FOUL_SIDE, FOUL_LINE, GRASS, STRUCTURE, UNCLIMBABLE, Collision
 from toolshed_crest import draw_crest
-from toolshed_textures import ARCH, DIGIT_HEIGHT, SCOREBOARD, BLADE_DRIFT, base_blade, blade_outline, own_textures
+from toolshed_textures import DIGIT_HEIGHT, SCOREBOARD, BLADE_DRIFT, base_blade, blade_outline, own_textures
+from workshop_textures import workshop_textures
+from workshops import (ALLEY, HOLDING_ARM, THROWING_ARM, BRICK_END, BRICK_TOP, BROS, BRO_SIZE, CENTER, DEEP, FOUNDRY, FOUNDRY_ROOF, FT, LEFT, LEFT_CENTER, LEFT_POLE, LEFT_TOP, LINE,
+                       LOW_TOOLSHED, LUMBER_TOP, RIGHT, RIGHT_POLE, SHOULDER, SIGN_COLUMN, TOOLSHED, WOODSHOP, build_bros, build_front, build_moving, chimney_tops,
+                       feet, panel_ground)
+import workshops
 
-FT = 0.3048 * 0.85  # one foot of the real park
-
-
-def feet(x, z):
-    return (x * FT, z * FT)
-
-
-# The outfield wall from the left field pole to the right field pole.
-LEFT_POLE = feet(-239.7, 239.7)
-LEFT = feet(-194, 296)
-LEFT_CENTER = feet(-118, 381)
-CENTER = feet(0, 391)
-DEEP = feet(127, 395)  # the corner in right center, 415 feet away
-BRICK_END = feet(165, 346.8)  # where the lumber stops and the bricks begin
-RIGHT = feet(198, 305)
-RIGHT_POLE = feet(218.5, 218.5)
-LEFT_TOP = 8 * 0.3048  # the walls have their real heights
-LUMBER_TOP = 20 * 0.3048
-BRICK_TOP = 24 * 0.3048
 FOUL_TOP = 1.5
-BRICK = [RIGHT_POLE, RIGHT, BRICK_END]
-LUMBER = [BRICK_END, DEEP, CENTER]  # lower, and with a deeper walk on it. Its first side is of bricks too, as at the real park
-PEGBOARD = [CENTER, LEFT_CENTER, LEFT, LEFT_POLE]
-
 # The foul side of the field from the left field pole around home plate to the right field pole.
 FOUL_LEFT = [LEFT_POLE, (-54.0, 42.0), (-37.0, 15.0), (-29.0, -5.0), (-19.0, -17.0), (-7.0, -22.0)]
 FOUL = FOUL_LEFT + [(-x, z) for x, z in reversed(FOUL_LEFT[2:])] + [(51.0, 42.0), RIGHT_POLE]
 FENCE = [LEFT_POLE, LEFT, LEFT_CENTER, CENTER, DEEP, BRICK_END, RIGHT, RIGHT_POLE]
 FIELD = Polygon(FOUL + FENCE[-2:0:-1])
-
-# The trick arches, as in src/game/mods/toolshed.c: in the bottom row of the bricks, in some of their columns.
-COLUMNS = (6, 4, 4)  # of the three sides with bricks, from the pole to the corner in right center
-BRICK_SIDES = [(RIGHT_POLE, RIGHT, BRICK_TOP), (RIGHT, BRICK_END, BRICK_TOP), (BRICK_END, DEEP, LUMBER_TOP)]
-ARCH_COLUMNS = ((1, 2, 3, 4, 5), (0, 1, 2), (0, 1, 2, 3))
-ARCH_ROW = BRICK_TOP / 2
-ARCH_DEPTH = 2.2
 
 BASE = 19.4  # x and z of first base
 MOUND_RADIUS = 2.75
@@ -66,43 +41,12 @@ BASES = [(0.0, 0.0), (BASE - 0.35, BASE), (0.0, 2 * BASE), (-BASE + 0.35, BASE)]
 
 EVENING = (0.96, 0.86, 0.76)  # the light on the crowd
 WOOD, WARM = (255, 236, 212), (255, 244, 226)
-LOWER_ROWS, UPPER_ROWS, BLEACHER_ROWS = 6, 5, 8
+LOWER_ROWS, UPPER_ROWS, BLEACHER_ROWS = 6, 5, 6
 WATER = -0.12  # just under the ground that the ball falls on
 
 # The walkway between the brick wall and the bay. A ball has to fly over all of it to go straight into the water.
 QUAY_DEPTH, QUAY_TOP = 16.0, 1.2
 SHORE = 56.0  # x; the water in fair ground is all to the right of this, as in src/game/mods/toolshed.c
-
-# The Bros who move, as in src/game/mods/toolshed.c.
-BRO_SIZE = 1.45  # times their size on the field: about as tall as the ones in the pictures of the crowd
-BROS = ("green", "red", "blue")
-THROWING_ARM = (17, 18, 19, 20, 37)
-HOLDING_ARM = (23, 24, 25)
-SHOULDER = np.array((0.22, -1.17, 0.0))  # in the model, y down
-BLOCKS = 5  # Brick Blocks in a row
-BLOCK = 2.2
-# Two rows of Brick Blocks over the bay and two over the seats in left field: (middle, height of the lower row, direction).
-ROW_RISE = 5.2
-
-
-def block_rows():
-    out = []
-    for (x, z), y in (((66.0, 92.0), 11.0), ((-64.0, 98.0), 13.0)):
-        f = np.array((-x, -z)) / math.hypot(x, z)
-        out.append((np.array((x, z)), y, f))
-    return out
-
-
-def arches():
-    """(middle, the way out, the direction along the wall) of every trick arch, from the pole."""
-    out = []
-    for (a, c, _), columns, picked in zip(BRICK_SIDES, COLUMNS, ARCH_COLUMNS):
-        a, c = np.array(a), np.array(c)
-        along = (c - a) / np.linalg.norm(c - a)
-        for k in picked:
-            out.append((a + (c - a) * (k + 0.5) / columns, np.array((-along[1], along[0])), along))
-    return out
-
 
 # The crowd.
 FAN_SHEET = (256, 320)
@@ -270,7 +214,7 @@ def textures(game):
 
 # What lies under the ball and the players is less bright and busy, like in the original parks: color, contrast, brightness.
 SOFT = {"grass": (0.62, 0.6, 0.98), "grass_edge": (0.6, 0.7, 0.96), "sawdust": (0.76, 0.6, 0.95), "tread_plate": (0.9, 0.7, 0.96),
-        "mound": (0.76, 0.6, 0.95), "ruler": (0.82, 0.9, 0.96), }
+        "mound": (0.76, 0.6, 0.95)}
 
 
 def rect(x0, z0, x1, z1):
@@ -330,7 +274,7 @@ def build_base_blade(b, x, z, spin, level):
         out = out / np.linalg.norm(out)
         # Under the clay that has blown over one side, the edge can't be seen.
         p, q = shape[k]
-        buried = min(1, 1.7 * (0.5 + 0.5 * math.cos(math.atan2(q, p) - BLADE_DRIFT)) ** 3)
+        buried = min(1, 4 * (0.5 + 0.5 * math.cos(math.atan2(q, p) - BLADE_DRIFT)) ** 3)
         color = tuple(np.minimum(255, 255 * up * level * (b.light(out * 0.85 + (0, 0.53, 0)).mean() / up.mean()) ** (3.0 * (1 - buried))))
         for tri in ((low[k], low[n], top[n]), (low[k], top[n], top[k])):
             b.triangle("base_blade", [spot(p, 0.0 if p in low else BLADE_THICK) for p in tri], [uv(p) for p in tri], (color,) * 3, normal=out + (0, 1, 0))
@@ -339,8 +283,36 @@ def build_base_blade(b, x, z, spin, level):
 CREST_Z, CREST_WIDTH, CREST_LENGTH = 73.0, 22.0, 28.0
 
 
+PLANKS = (-0.21, 0.45)  # how far to the foul side and to the fair side of the line, as in src/game/mods/toolshed_workshops.c
+
+
+def build_planks(b, s, pole):
+    """A foul line of planks, let into the ground from the clay at home plate to the pole. Their outer edge is where the line's
+    has always been. s: 1 for the line to first base."""
+    start, end, middle = np.array((s * 1.55, 1.55)), np.array(pole), np.array(BASES[1 if s > 0 else 3])
+    way = (end - start) / np.linalg.norm(end - start)
+    fair = np.array((-way[1], way[0])) * s
+    length, at = float((end - start) @ way), float((middle - start) @ way)
+    # They lie over the blades at first and third base.
+    high, low, edge = BLADE_THICK + 0.01, 0.03, CORNER_RADIUS * 0.94
+    stops = [(0.0, low), (at - edge - 0.9, low), (at - edge, high), (at + edge, high), (at + edge + 0.9, low), (length, low)]
+    tile = 6.4  # four planks
+    color = (255, 246, 230)
+
+    def spot(d, side, y):
+        p = start + way * d + fair * side
+        return (p[0], y, p[1])
+    for (d0, y0), (d1, y1) in zip(stops, stops[1:]):
+        b.quad("planks", spot(d0, PLANKS[0], y0), spot(d1, PLANKS[0], y1), spot(d1, PLANKS[1], y1), spot(d0, PLANKS[1], y0), (d0 / tile, 0, d1 / tile, 1), color,
+               wrap=(1, 0), normal=(0, 1, 0))
+        # The worn earth beside them, a shadow on one side and light on the other.
+        for side, reach, tone in ((PLANKS[0], -0.07, (92, 66, 48)), (PLANKS[1], 0.07, (92, 66, 48))):
+            b.quad("chalk_white", spot(d0, side, y0 - 0.004), spot(d1, side, y1 - 0.004), spot(d1, side + reach, y1 - 0.006), spot(d0, side + reach, y0 - 0.006), (0, 0, 1, 1), tone,
+                   wrap=(1, 0), normal=(0, 1, 0))
+
+
 def build_field(b, shadows):
-    """Sawdust for the infield with saw blades around the bases but home plate, where the batters stand, foul lines that are rulers, and a warning track of cinders."""
+    """Sawdust for the infield with saw blades around the bases but home plate, where the batters stand, foul lines of planks, and a warning track of cinders."""
     b.part("field", shadow=True)
     infield, turf, track = field_areas()
     lawn = FIELD.difference(track).difference(infield).difference(turf)
@@ -389,23 +361,14 @@ def build_field(b, shadows):
     b.part("field_lines", shadow=True)
     y, chalk = 0.03, (255, 255, 255)
 
-    def line(x0, z0, x1, z1, width, tex="chalk", tile=2.0, uv=(0.1, 0.9), y=y, y_end=None, start=0.0):
+    def line(x0, z0, x1, z1, width):
         length = math.hypot(x1 - x0, z1 - z0)
         nx, nz = -(z1 - z0) / length * width / 2, (x1 - x0) / length * width / 2
-        y_end = y if y_end is None else y_end
-        b.quad(tex, (x0 - nx, y, z0 - nz), (x1 - nx, y_end, z1 - nz), (x1 + nx, y_end, z1 + nz), (x0 + nx, y, z0 + nz),
-               (start / tile, uv[0], (start + length) / tile, uv[1]), chalk, wrap=(1, 0), normal=(0, 1, 0))
+        b.quad("chalk", (x0 - nx, y, z0 - nz), (x1 - nx, y, z1 - nz), (x1 + nx, y, z1 + nz), (x0 + nx, y, z0 + nz),
+               (0, 0.1, length / 2, 0.9), chalk, wrap=(1, 0), normal=(0, 1, 0))
     for s in (1, -1):
         pole = RIGHT_POLE if s > 0 else LEFT_POLE
-        # The outside edge of the tape is on the foul line's outside edge.
-        # It goes over the blades at first and third base.
-        start, end, middle = np.array((s * 1.55, 1.55)), np.array(pole), np.array(BASES[1 if s > 0 else 3])
-        way = (end - start) / np.linalg.norm(end - start)
-        at = float((middle - start) @ way)
-        high, edge = BLADE_THICK + 0.01, CORNER_RADIUS * 0.94
-        stops = [(0.0, y), (at - edge - 0.9, y), (at - edge, high), (at + edge, high), (at + edge + 0.9, y), (float((end - start) @ way), y)]
-        for (p, low), (q, top) in zip(stops, stops[1:]):
-            line(*(start + way * p), *(start + way * q), 0.42, "ruler", 4.0, (0.02, 0.98) if s > 0 else (0.98, 0.02), low, top, p)
+        build_planks(b, s, pole)
         # The boxes of the batter and the catcher, as large as in the game's own stadiums.
         for x in (0.84, 2.69):
             line(s * x, -1.51, s * x, 1.51, 0.17)
@@ -429,12 +392,12 @@ def build_field(b, shadows):
 def build_quay(b):
     """The walkway along the bay, with lanterns and a rail, and the sign that counts the hits that go over it into the water."""
     b.part("quay")
-    inner, outer = offset(BRICK, 3.4), offset(BRICK, QUAY_DEPTH)
+    inner, outer = offset(WOODSHOP, 3.4), offset(WOODSHOP, QUAY_DEPTH)
     b.band("paving", inner, outer, QUAY_TOP, QUAY_TOP, 6.0, (226, 206, 184))
     b.strip("bricks", outer[::-1], WATER - 0.4, QUAY_TOP, 5.0, dark=(0.55, 0.95), color=WARM)
     b.strip("bricks", (outer[0], inner[0])[::-1], WATER - 0.4, QUAY_TOP, 5.0, color=WARM, both_sides=True)
     b.strip("bricks", (inner[-1], outer[-1])[::-1], WATER - 0.4, QUAY_TOP, 5.0, color=WARM, both_sides=True)
-    rail = resample(offset(BRICK, QUAY_DEPTH - 0.4), 6.0)
+    rail = resample(offset(WOODSHOP, QUAY_DEPTH - 0.4), 6.0)
     for p, q in zip(rail, rail[1:]):
         b.beam("iron", (p[0], QUAY_TOP + 1.05, p[1]), (q[0], QUAY_TOP + 1.05, q[1]), 0.14)
     for k, p in enumerate(rail):
@@ -443,14 +406,14 @@ def build_quay(b):
             b.lathe("iron", (p[0], QUAY_TOP, p[1]), [(0.24, 0), (0.12, 0.6), (0.1, 5.0)], 6)
             b.lathe("lamp", (p[0], QUAY_TOP + 5.0, p[1]), [(0.22, 0), (0.42, 0.5), (0.3, 0.9)], 6, color=(330, 310, 260), lit=False)
             b.lathe("iron", (p[0], QUAY_TOP + 5.9, p[1]), [(0.5, 0), (0, 0.45)], 6)
-    add_fans(b, offset(BRICK, QUAY_DEPTH - 1.6), QUAY_TOP - 0.05, 2.3, 245, random.Random(9), 1.7)
+    add_fans(b, offset(WOODSHOP, QUAY_DEPTH - 1.6), QUAY_TOP - 0.05, 2.3, 245, random.Random(9), 1.7)
 
-    # The sign takes the last column of the wall, which has no arch.
+    # The sign takes the last column of the wall.
     b.current = next(p for p in b.parts if p.name == "quay")
-    a, c = np.array(BRICK[1]), np.array(BRICK[2])
+    a, c = np.array(WOODSHOP[1]), np.array(WOODSHOP[2])
     along = (c - a) / np.linalg.norm(c - a)
     out = np.array((-along[1], along[0]))
-    m = a + (c - a) * 3.5 / COLUMNS[1]
+    m = np.array(ALLEY.at(ALLEY.length * (1 + SIGN_COLUMN) / 2))
 
     def spot(side, front, y):
         # The batter sees the wall's direction from right to left.
@@ -464,68 +427,19 @@ def build_quay(b):
 
     # Pipes on the wall for the water that shoots up after a splash.
     for p in jet_places():
-        b.lathe("brass", (p[0], BRICK_TOP - 0.1, p[2]), [(0.62, 0), (0.62, 0.3), (0.34, 0.4), (0.34, 1.1), (0.52, 1.5), (0.3, 1.5)], 8, color=(290, 270, 240))
+        b.lathe("brass", (p[0], workshops.PANEL_TOP, p[2]), [(0.26, 0), (0.26, 5.2), (0.5, 5.6), (0.3, 5.6)], 8, color=(290, 270, 240))
 
 
 SIGN_WIDTH, SIGN_LOW = 3.9, 0.25
 
 
 def jet_places():
-    """Over the walk on the brick wall, between the arches."""
-    (a, c), out = np.array(BRICK[:2]), arches()[0][1]
-    return [(x, BRICK_TOP + 1.35, z) for x, z in (a + (c - a) * k / COLUMNS[0] - out * 2.7 for k in range(1, COLUMNS[0]))]
+    """Through the roof of the woodshop, between its rafters."""
+    return [LINE.at(LINE.length * (k + 0.42) / 5, 2.4, BRICK_TOP + 1.8) for k in range(5)]
 
 
 def build_walls(b):
-    b.part("walls", shadow=True)
-    # Everything is laid from right to left, so the field is on the path's left.
-    for (a, c, top), columns, picked in zip(BRICK_SIDES, COLUMNS, ARCH_COLUMNS):
-        spots = [tuple(np.array(a) + (np.array(c) - a) * k / columns) for k in range(columns + 1)]
-        b.strip("bricks", (a, c), ARCH_ROW, top, math.dist(a, c) / columns, dark=(0.94, 1.08), color=WARM)
-        for k in range(columns):
-            b.strip("arch" if k in picked else "bricks", spots[k:k + 2], 0, ARCH_ROW, math.dist(a, c) / columns, dark=(0.76, 0.94), color=WARM)
-    column = math.dist(*BRICK[:2]) / COLUMNS[0]
-    for middle, out, along in arches():
-        # The chute behind it: its end, its sides and its floor.
-        half = column * 0.46
-        back = -out * ARCH_DEPTH
-        near, far = [middle + along * side * half for side in (-1, 1)], [middle + along * side * half + back for side in (-1, 1)]
-        b.strip("tunnel", (tuple(far[0]), tuple(far[1])), 0, ARCH_ROW * 0.9, 2 * half, lit=False, wrap=(0, 0))
-        b.strip("dark_wood", (tuple(near[0]), tuple(far[0])), 0, ARCH_ROW * 0.9, 3, color=(120, 92, 80), lit=False)
-        b.strip("dark_wood", (tuple(far[1]), tuple(near[1])), 0, ARCH_ROW * 0.9, 3, color=(120, 92, 80), lit=False)
-        b.band("dark_wood", [tuple(near[0]), tuple(near[1])], [tuple(v) for v in far], 0.03, 0.03, 3, color=(190, 150, 120), lit=False)
-        # Its lamp, which is off. The game puts a model with a bright one in its place.
-        p = middle + out * 0.32
-        b.lathe("iron", (*(p[:1]), ARCH_ROW + 0.1, p[1]), [(0.5, 0.42), (0.34, 0.62), (0.1, 0.72)], 8)
-        b.lathe("iron", (p[0], ARCH_ROW + 0.52, p[1]), [(0.32, 0), (0.3, 0.3), (0, 0.5)], 8, axis=(0, -1, 0), color=(120, 96, 96))
-
-    # A steel rail with a walk behind it, like the one over the arches at the real park.
-    b.strip("rail", offset(BRICK, -0.07), BRICK_TOP - 0.5, BRICK_TOP, 1.7, wrap=(1, 0), dark=(0.95, 1))
-    b.band("iron", offset(BRICK, -0.07), offset(BRICK, 0.4), BRICK_TOP, BRICK_TOP, 3)
-    walk = offset(BRICK, 3.4)
-    b.band("bench", offset(BRICK, 0.4), walk, BRICK_TOP - 0.05, BRICK_TOP - 0.05, 4, WOOD)
-    b.strip("bricks", walk[::-1], QUAY_TOP, BRICK_TOP, 4, dark=(0.6, 0.9), color=WARM)
-    for path in ((tuple(BRICK[0]), walk[0]),):
-        b.strip("bricks", path[::-1], 0, BRICK_TOP, 4, color=WARM, both_sides=True)
-    rail = resample(offset(BRICK, 3.2), 5.0)
-    for p, q in zip(rail, rail[1:]):
-        b.beam("bright_iron", (p[0], BRICK_TOP + 1.05, p[1]), (q[0], BRICK_TOP + 1.05, q[1]), 0.12)
-    for p in rail:
-        b.box("bright_iron", (p[0], BRICK_TOP, p[1]), (0.12, 1.05, 0.12), tile=2)
-
-    # The side of a boiler beside the lower bricks, with a walk of planks on both.
-    b.strip("plates", LUMBER[1:], 0, LUMBER_TOP, 2 * LUMBER_TOP, dark=(0.8, 1.06), color=WARM)
-    b.strip("rail", offset(LUMBER[:2], -0.07), LUMBER_TOP - 0.5, LUMBER_TOP, 1.7, wrap=(1, 0), dark=(0.95, 1))
-    b.band("iron", offset(LUMBER[:2], -0.07), offset(LUMBER[:2], 0.4), LUMBER_TOP + 0.01, LUMBER_TOP + 0.01, 3)
-    b.band("bench", LUMBER, offset(LUMBER, 6.0), LUMBER_TOP, LUMBER_TOP, 4.0, WOOD)
-    b.strip("bricks", offset(LUMBER, 6.0)[::-1], 0, LUMBER_TOP, 5.0, dark=(0.6, 0.9))
-    for end, back, turn in ((LUMBER[0], offset(LUMBER, 6.0)[0], -1), (LUMBER[-1], offset(LUMBER, 6.0)[-1], 1)):
-        b.strip("plates", (end, back)[::turn], 0, LUMBER_TOP, 2 * LUMBER_TOP, color=WARM, both_sides=True)
-
-    # The pegboard with its tools.
-    b.strip("tool_wall", PEGBOARD, 0, LEFT_TOP, LEFT_TOP * 4, dark=(0.82, 1.06), color=WARM)
-    b.band("iron", PEGBOARD, offset(PEGBOARD, 0.45), LEFT_TOP, LEFT_TOP, 3)
-
+    build_front(b)
     # The foul side: low boards under a striped rail.
     b.strip("dark_wood", FOUL, 0, FOUL_TOP, 3.0, dark=(0.75, 1.15), color=(255, 236, 214))
     b.strip("rail", offset(FOUL, -0.05), FOUL_TOP - 0.34, FOUL_TOP, 1.4, wrap=(1, 0))
@@ -649,18 +563,15 @@ def build_stands(b):
         end = (path[-1], offset(top, 0.6)[-1]) if seed == 11 else (offset(top, 0.6)[0], path[0])
         b.strip("bricks", end[::-1], 0, (y + 2.4, 2.2) if seed == 11 else (2.2, y + 2.4), 5.0, color=WARM, both_sides=True)
 
-    # The bleachers in left field, with painted boards along their back.
+    # The bleachers behind the foundry's roof, with painted boards along their back.
     b.part("bleachers")
-    path = [LEFT_CENTER, LEFT, LEFT_POLE]
-    b.strip("dark_wood", offset(path, 0.9), 0, LEFT_TOP + 0.9, 4)
-    top, y = stand(b, path, BLEACHER_ROWS, LEFT_TOP + 1.0, 0.95, 1.6, 0.9, 2.3, 3, aisles=(0.22, 0.5, 0.78))
+    deep, low = FOUNDRY_ROOF
+    top, y = stand(b, FOUNDRY, BLEACHER_ROWS, low + 0.35, 0.95, 1.6, deep, 2.3, 3, aisles=(0.22, 0.5, 0.78))
     b.strip("back_boards", top, y, y + 4.2, -16.8, color=WARM, dark=(0.94, 1.04))
     b.band("iron", top, offset(top, 0.6), y + 4.2, y + 4.2, 3)
     b.strip("bricks", offset(top, 0.6)[::-1], 0, y + 4.2, 7)
-    for end, back, turn in ((path[0], offset(top, 0.6)[0], -1), (path[-1], offset(top, 0.6)[-1], 1)):
-        b.strip("bricks", (end, back) if turn > 0 else (back, end), 0, (LEFT_TOP, y + 4.2)[::turn], 6.0, color=WARM, both_sides=True)
-    add_fans(b, offset(BRICK, 1.7), BRICK_TOP - 0.05, 2.3, 255, random.Random(4), 1.0)
-    add_fans(b, offset(LUMBER, 3.4), LUMBER_TOP - 0.05, 2.3, 255, random.Random(6), 0.95)
+    for end, back, turn in ((offset(FOUNDRY, deep)[0], offset(top, 0.6)[0], -1), (offset(FOUNDRY, deep)[-1], offset(top, 0.6)[-1], 1)):
+        b.strip("bricks", (end, back) if turn > 0 else (back, end), 0, (low, y + 4.2)[::turn], 6.0, color=WARM, both_sides=True)
 
 
 DUGOUTS = [((-36.4, 13.5), (-30.6, -1.0)), ((30.6, -1.0), (36.4, 13.5))]
@@ -762,7 +673,7 @@ def ball(b, tex, center, radius, stretch=1.0, sides=8, rings=4, axis=(0, 1, 0), 
     b.lathe(tex, center, profile, sides, uv, color, axis)
 
 
-def finger(b, base, tip, radius, tex="leather", sides=9, color=WARM):
+def finger(b, base, tip, radius, tex="leather", sides=7, color=WARM):
     base, tip = np.array(base, float), np.array(tip, float)
     n = np.linalg.norm(tip - base)
     b.lathe(tex, base, [(radius * 0.92, 0), (radius, n * 0.6), (radius * 0.8, n * 0.9), (0, n * 1.05)], sides, (2, 1.5), color, tip - base)
@@ -829,73 +740,14 @@ def build_landmarks(b):
     
 
 
+BRO_TRIANGLES = 800  # of the ones at work
 CAN = (-31.0, 9.5, 121.0)
 
-
-def build_blocks(b):
-    """Two rows of Brick Blocks in the air on both sides of the outfield, where a pair of Bros hops up and down."""
-    b.part("blocks")
-    for middle, low, f in block_rows():
-        right = np.array((-f[1], f[0]))
-        for row in range(2):
-            for k in range(BLOCKS):
-                p = middle + right * (k - (BLOCKS - 1) / 2) * BLOCK
-                b.box("question_block" if row and k == BLOCKS // 2 else "brick_block", (p[0], low + ROW_RISE * row - BLOCK, p[1]), (BLOCK * 0.98,) * 3,
-                      math.atan2(f[0], f[1]), tile=BLOCK, dark=(0.86, 1.04), color=WARM)
-
-
-def hammer_shapes(b, center, size):
-    """A hammer that stands upright, with its handle's middle at center."""
-    c = np.array(center, float)
-    b.lathe("post", c - (0, 0.5 * size, 0), [(0.075 * size, 0), (0.075 * size, size)], 6)
-    b.lathe("bright_iron", c + (0.0, 0.52 * size, 0.36 * size), [(0.2 * size, 0), (0.2 * size, 0.72 * size)], 8, axis=(0, 0, -1), cap="bright_iron")
-    b.disc("bright_iron", c + (0.0, 0.52 * size, 0.36 * size), 0.2 * size, (0, 0, 1), 8)
-
-
-def build_bros(b, bro):
-    """Two pairs of Bros on the blocks, looking toward -z. The game moves them and their throwing arms. All share the shapes of
-    the green one."""
-    points, normals, joints = bro.pose({THROWING_ARM[0]: turn_to((1, 0, 0), (0, -1, 0)), HOLDING_ARM[0]: turn_to((-1, 0, 0), (-0.75, 0.6, -0.4))})
-    share = bro.share(THROWING_ARM)
-
-    def shapes(arm, origin):
-        for (texture, wrap_s, wrap_t), corners, uvs in bro.triangles:
-            if (max(share[k] for k in corners) > 0.4) != arm:
-                continue
-            places = [(points[k] - origin) * BRO_SIZE * (1, -1, 1) for k in corners]
-            colors = [np.round(min(1.14, max(b.light(normals[k] * (1, -1, 1)))) * 32) / 32 * np.full(3, 240.0) for k in corners]
-            b.triangle(f"bro{texture}", places, uvs, colors, (wrap_s, wrap_t), np.cross(places[1] - places[0], places[2] - places[0]))
-    rows = block_rows()
-    spots = {}
-    for pair, names in enumerate((("green", "blue"), ("red", "green"))):
-        middle, low, f = rows[pair]
-        right = np.array((-f[1], f[0]))
-        for k, name in enumerate(names):
-            p = middle + right * (2 * k - 1) * 3.0
-            spots.setdefault(name, []).append((p[0], low + ROW_RISE * (k ^ pair), p[1]))
-    shoulder = SHOULDER * BRO_SIZE * (1, -1, 1)
-    for n, name in enumerate(BROS):
-        extra = {} if n == 0 else {"like": "bro_green", "swap": {f"bro{t}": f"bro{t}_{name}" for t in sorted({t[0][0] for t in bro.triangles})}}
-        b.part(f"bro_{name}", origin=(0, 0, 0), copies=spots[name], **extra)
-        if n == 0:
-            shapes(False, np.zeros(3))
-        if n:
-            extra["like"] += "_arm"
-        b.part(f"bro_{name}_arm", origin=(0, 0, 0), copies=[tuple(np.array(p) + shoulder * (1, 1, 1)) for p in spots[name]], **extra)
-        if n == 0:
-            shapes(True, SHOULDER)
-    # The hammers they throw: two for each pair, hidden under the park until then.
-    b.part("hammer", origin=(0, 0, 0), copies=[(0, HIDDEN, 0)] * HAMMERS)
-    hammer_shapes(b, (0, 0, 0), 1.7)
-
-
-HIDDEN = -30.0
-HAMMERS = 4
 
 # Barry Bonds' 756th home run, the one that broke the record, came down 435 feet from home plate in right center. Here
 # the record belongs to the Hammer Bros.' grandpa, who stands there in brass. He has the shapes of the green Bro.
 GRANDPA = (12.5, 112.0)
-GRANDPA_SIZE, GRANDPA_BASE = 2.3, 13.6
+GRANDPA_SIZE, GRANDPA_BASE = 2.3 * 1.45 / BRO_SIZE, 13.6
 
 
 def build_grandpa(b, bro):
@@ -905,7 +757,7 @@ def build_grandpa(b, bro):
     arm = np.array((x, y, z)) + shoulder
     b.part("grandpa", origin=(0, 0, 0), copies=[(x, y, z)], like="bro_green", swap=brass, scale=size)
     b.part("grandpa_arm", origin=(0, 0, 0), copies=[tuple(arm)], like="bro_green_arm", swap=brass, scale=size)
-    b.part("grandpa_hammer", origin=(0, 0, 0), copies=[tuple(arm + (0, 1.3 * size, 0))], like="hammer", swap={"post": "brass", "bright_iron": "brass"}, scale=size)
+    b.part("grandpa_hammer", origin=(0, 0, 0), copies=[tuple(arm + (0, 3.0, 0))], like="hammer", swap={"post": "brass", "bright_iron": "brass"}, scale=1.7 * 2.3)
     b.part("grandpa_base")
     b.box("bricks", (x, 0, z), (4.6, y - 0.5, 4.6), tile=5, color=WARM)
     b.box("iron", (x, y - 0.5, z), (5.4, 0.5, 5.4), tile=4, color=WARM)
@@ -921,14 +773,6 @@ def brassy(img, size):
     light = np.clip((a[..., :3] @ (0.35, 0.5, 0.15) / 255 - 0.12) / 0.6, 0, 1)[..., None]
     out = np.array((104, 52, 14)) * (1 - light) + np.array((255, 196, 74)) * light
     return Image.fromarray(np.dstack([out, a[..., 3]]).clip(0, 255).astype(np.uint8))
-
-
-def build_moving(b):
-    """The lamp over the arch where the ball comes out."""
-    b.part("arch_lamp", origin=(0, 0, 0), copies=[(0, HIDDEN, 0)] * 2)
-    b.lathe("lamp", (0, 0.3, 0), [(0.36, 0), (0.34, 0.35), (0, 0.6)], 8, axis=(0, -1, 0), color=(420, 400, 300), lit=False)
-    f = 2.3
-    b.quad("glow", (f, -f, -0.5), (-f, -f, -0.5), (-f, f, -0.5), (f, f, -0.5), lit=False, wrap=(0, 0), normal=(0, 0, -1), both_sides=True)
 
 
 # The Magikoopas in the bay, as in src/game/mods/toolshed.c: who sits where. They look toward x, so that the game can roll their
@@ -1005,7 +849,7 @@ ROBES, GLASSES = (3, 9, 12), 5  # textures: those with the color of the robe, an
 def build_surroundings(b, shadows):
     b.part("yard")
     # The yard ends where the walkway along the bay begins.
-    quay = offset(BRICK, QUAY_DEPTH)
+    quay = offset(WOODSHOP, QUAY_DEPTH)
     land = Polygon([(-190, -190), (190, -190), (190, 34), (76, 34), *quay, (SHORE, 112), (SHORE, 178), (-190, 178)]).buffer(0)
     bay = rect(40, 30, 420, 330).difference(land)
     lot = Polygon(offset(FOUL, 24) + [(60, 60), (-80, 60)]).buffer(0)
@@ -1106,6 +950,7 @@ def build_elements(b):
         p = m + right * side * 14.6 + f * 1.2
         b.lathe("iron", (p[0], 17.6, p[1]), [(0.3, -3.4), (0.3, 0), (1.5, 1.0), (1.7, 1.7), (1.3, 1.5)], 8, color=WARM)
         fires.append((p[0], 18.8, p[1], 2.7))
+    fires += [(*p, 1.7) for p in chimney_tops()]
     b.part("flame", origin=(0, 0, 0), copies=fires)
     for turn in (0, math.pi / 2):
         x, z = 0.5 * math.cos(turn), 0.5 * math.sin(turn)
@@ -1208,23 +1053,17 @@ def build_collision():
     for area, kind in ((dirt.intersection(flat), DIRT), (flat.difference(dirt), GRASS)):
         ground(area.intersection(fair), kind)
         ground(area.difference(fair), kind | FOUL_SIDE)
-    outside = rect(-150, -100, 150, 250).difference(FIELD)
+    deeper = panel_ground()
+    ground(deeper.intersection(fair), DIRT)
+    ground(deeper.difference(fair), DIRT | FOUL_SIDE)
+    outside = rect(-150, -100, 150, 250).difference(FIELD).difference(deeper)
     ground(outside.intersection(fair), STRUCTURE, -0.05)
     ground(outside.difference(fair), STRUCTURE | FOUL_SIDE, -0.05)
 
-    # The outfield walls. What is on top of them is out of the park.
-    for path, top, depth in ((BRICK, BRICK_TOP, 3.4), (LUMBER, LUMBER_TOP, 6.0), (PEGBOARD, LEFT_TOP, 0.45)):
-        wall(path, 0, top, WALL)
-        wall(path, top, top + 0.02, STRUCTURE)
-        slope(path, offset(path, depth), top + 0.02, top + 0.02, STRUCTURE)
-        wall(offset(path, depth)[::-1], 0, top, STRUCTURE)
+    workshops.build_collision(c)
     # The walkway along the bay. The water beyond it is the ground outside.
-    slope(offset(BRICK, 3.4), offset(BRICK, QUAY_DEPTH), QUAY_TOP, QUAY_TOP, STRUCTURE)
-    wall(offset(BRICK, QUAY_DEPTH)[::-1], -0.05, QUAY_TOP, STRUCTURE)
-    # Where a tall wall ends beside a lower one.
-    for p, q, low, high, way in ((BRICK_END, offset(BRICK, 3.4)[-1], LUMBER_TOP, BRICK_TOP, np.subtract(DEEP, BRICK_END)),
-                                 (CENTER, offset(LUMBER, 6.0)[-1], 0, LUMBER_TOP, np.subtract(LEFT_CENTER, CENTER))):
-        c.quad((p[0], low, p[1]), (q[0], low, q[1]), (q[0], high, q[1]), (p[0], high, p[1]), STRUCTURE, (way[0], 0, way[1]))
+    slope(offset(WOODSHOP, 3.4), offset(WOODSHOP, QUAY_DEPTH), QUAY_TOP, QUAY_TOP, STRUCTURE)
+    wall(offset(WOODSHOP, QUAY_DEPTH)[::-1], -0.05, QUAY_TOP, STRUCTURE)
 
     foul = STRUCTURE | FOUL_SIDE
     wall(FOUL, 0, FOUL_TOP, UNCLIMBABLE | FOUL_SIDE)
@@ -1242,9 +1081,10 @@ def build_collision():
         wall(offset(path, 8.1), 6.0, 8.4, foul)
 
     # The bleachers, the shed and what stands on the lumber's side.
-    path = [LEFT_CENTER, LEFT, LEFT_POLE]
-    slope(offset(path, 0.9), offset(path, 0.9 + 1.6 * BLEACHER_ROWS), LEFT_TOP + 1.0, LEFT_TOP + 1.0 + 0.95 * BLEACHER_ROWS, STRUCTURE)
-    wall(offset(path, 0.9 + 1.6 * BLEACHER_ROWS), LEFT_TOP + 0.95 * BLEACHER_ROWS, LEFT_TOP + 0.95 * BLEACHER_ROWS + 5.2, STRUCTURE)
+    deep, low = FOUNDRY_ROOF
+    high = low + 0.35 + 0.95 * BLEACHER_ROWS
+    slope(offset(FOUNDRY, deep), offset(FOUNDRY, deep + 1.6 * BLEACHER_ROWS), low + 0.35, high, STRUCTURE)
+    wall(offset(FOUNDRY, deep + 1.6 * BLEACHER_ROWS), high - 1.0, high + 4.2, STRUCTURE)
     m, f, right = shed_place()
     right = right if right[0] > 0 else -right
     p, q = m + right * 17.5, m - right * 17.5
@@ -1259,9 +1099,11 @@ def build_collision():
     return c
 
 
-FORMATS = {name: (CI8, False) for name in ("scoreboard", "crowd0", "crowd1", "crowd2", "fans", "saw_edge", "glow", "blade_shadow", "bulb", "grass_edge", "chalk",
-                                           "flame", "jet")}
-MIPMAPS = ("grass", "sawdust", "tread_plate", "dark_wood", "paving", "bricks", "lumber", "shed_wall", "siding", "shingles", "roof_iron", "waves", "bench", "seat", "foundry", "plates", "ruler", "crest")
+# These are far away.
+SMALLER = {"clouds": (512, 128), "foundry": (128, 128), "lumber": (128, 64), "shop_front": (256, 128), "houses": (256, 64)}
+FORMATS = {name: (CI8, False) for name in ("scoreboard", "crowd0", "crowd1", "crowd2", "fans", "saw_edge", "blade_shadow", "bulb", "grass_edge", "chalk",
+                                           "flame", "jet", "swirl")}
+MIPMAPS = ("grass", "sawdust", "tread_plate", "dark_wood", "paving", "bricks", "lumber", "shed_wall", "siding", "shingles", "roof_iron", "waves", "bench", "seat", "foundry", "crest", "planks", "lumber_post", "plywood")
 
 # The pictures that the game changes come first in the file, as in src/game/mods/toolshed.c.
 CROWD = ("crowd0", "crowd1", "crowd2", "fans")
@@ -1285,7 +1127,7 @@ def build(game):
     shapes = []
     for (p, q), (r, s) in zip(zip(foul, foul[1:]), zip(offset(foul, 16.8), offset(foul, 16.8)[1:])):
         shapes.append(b.shadow_of([(p[0], 2, p[1]), (q[0], 2, q[1]), (r[0], 23, r[1]), (s[0], 23, s[1]), (r[0], 0, r[1]), (s[0], 0, s[1])]))
-    for path, height in ((BRICK, BRICK_TOP), (LUMBER, LUMBER_TOP), (PEGBOARD, LEFT_TOP), (FOUL[-2:], 3.0), (FOUL[:2], 3.0)):
+    for path, height in ((WOODSHOP, BRICK_TOP), (TOOLSHED, LUMBER_TOP), (LOW_TOOLSHED + FOUNDRY[1:], LEFT_TOP), (FOUL[-2:], 3.0), (FOUL[:2], 3.0)):
         for p, q in zip(path, path[1:]):
             shapes.append(b.shadow_of([(p[0], y, p[1]) for y in (0, height)] + [(q[0], y, q[1]) for y in (0, height)]))
     shadows = unary_union(shapes)
@@ -1302,8 +1144,8 @@ def build(game):
     build_foundry(b)
     build_elements(b)
     build_crane(b)
-    build_blocks(b)
     bro = Bro(game.file("hammer_bro/model_lod"))
+    bro.simplify(BRO_TRIANGLES)
     build_bros(b, bro)
     build_grandpa(b, bro)
     build_moving(b)
@@ -1311,7 +1153,7 @@ def build(game):
     koopa_textures = {t[0][0] for t in koopa.triangles}
     build_kayaks(b, koopa)
     lay_ground(b.parts)
-    images = textures(game)
+    images = {**textures(game), **workshop_textures()}
     for number in {t[0][0] for t in bro.triangles}:
         images[f"bro{number}"] = game("hammer_bro/model_lod", number)
         images[f"grandpa{number}"] = brassy(images[f"bro{number}"], 64 if number == 14 else 32)
@@ -1333,5 +1175,7 @@ def build(game):
     up = 1 - np.linspace(0, 1, len(clouds))[:, None, None]
     behind = SKY_LOW + (np.array((214, 160, 136)) - SKY_LOW) * np.minimum(1, up * 2.5) + (np.array(SKY_TOP) - (214, 160, 136)) * np.clip((up - 0.4) / 0.6, 0, 1)
     images["clouds"] = Image.fromarray(np.dstack([share * (255, 234, 196) + (1 - share) * behind, clouds[..., 3]]).astype(np.uint8))
+    for name, size in SMALLER.items():
+        images[name] = images[name].resize(size, Image.LANCZOS)
     images["white"] = Image.new("RGBA", (8, 8), (255, 255, 255, 255))
     return b, {name: (img, *FORMATS.get(name, (CMPR, name in MIPMAPS))) for name, img in images.items()}

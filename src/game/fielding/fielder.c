@@ -51,6 +51,7 @@
 #include "game/mods/match_mods.h"
 #include "game/mods/fielding_mods.h"
 #include "game/mods/pinthouse.h"
+#include "game/mods/toolshed_workshops.h"
 #include "game/animation/character_anims.h"
 #include "game/match_setup/gameplay_tables.h"
 #include "game/match_setup/character_constants.h"
@@ -1729,6 +1730,7 @@ void fielding_updateAllFieldersPostMovement(void) {
     }
 
     pinthouse_moveFielders();
+    toolshed_moveFielders();
     fielding_handleCollisionsAndSpecialActions();
 
     if (g_d_GameSettings.minigamesEnabled) {
