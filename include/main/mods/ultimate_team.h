@@ -32,6 +32,9 @@ void ultimateTeam_openPack(int profile, Card* cards, u16* dust);
 int ultimateTeam_getCardDust(int number, CARD_KIND kind);
 void ultimateTeam_giveUp(int profile, int number, CARD_KIND kind);
 
+// The copies that are not on the team, apart from one if none is
+int ultimateTeam_countSpares(int profile, int number, CARD_KIND kind);
+
 // An upgrade adds the next kind of a card. The card itself stays.
 int ultimateTeam_getUpgradePrice(int profile, int number, CARD_KIND kind); // 0: there is no next one, or no room for it
 BOOL ultimateTeam_upgrade(int profile, int number, CARD_KIND kind);        // FALSE: not enough dust
@@ -41,11 +44,14 @@ BOOL ultimateTeam_loadTeam(int profile, CardTeam* team);
 void ultimateTeam_keepTeam(int profile, const CardTeam* team);
 
 // After any match between people, for all of their profiles. `innings` is how many the match was meant to have, or how many
-// it had with extra innings. From 9 on, each profile gets a pack, and otherwise dust.
+// it had with extra innings. From 9 on, each profile gets a pack, and otherwise dust. The winners, home runs and shutouts
+// get dust in any match. `earners` are the profiles of one team.
 // Matches with the computer earn nothing: no `earners` and 0 innings.
-void ultimateTeam_endGame(const s8* earners, int count, int innings);
+void ultimateTeam_startEndGame(void); // before the teams
+void ultimateTeam_endGame(const s8* earners, int count, int innings, int homeRuns, BOOL hasWon, BOOL isShutout);
 void ultimateTeam_give(int profile, int packs, int dust); // for a place in a tournament or a season
-int ultimateTeam_getEarnedDust(void); // by each of them, or 0 if it was a pack
+int ultimateTeam_getEarnedDust(int profile); // in the last match
+BOOL ultimateTeam_isPackEarned(void); // whether it gave everybody a pack as well
 BOOL ultimateTeam_takeNews(void); // TRUE once after a game of another mode that earned something
 BOOL ultimateTeam_takeReward(void); // TRUE once after such a game, for the menus to open the packs
 

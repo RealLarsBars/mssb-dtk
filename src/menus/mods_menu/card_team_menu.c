@@ -349,6 +349,22 @@ static int rateForSpot(const Card* card, int spot) {
     return (int)(RATING_SCALE * BATTING_WEIGHT * statBars_rateBatting(&stats)) + ratePosition(ratings, spot);
 }
 
+int cardTeamMenu_findPlace(const CardTeam* cards, const Card* card) {
+    int most = 0;
+    int found = NO_CARD;
+    int i;
+
+    for (i = 0; i < PLAYERS_PER_TEAM; i++) {
+        int gain = rateForSpot(card, i) - rateForSpot(&cards->cards[cards->spots[i]], i);
+
+        if (gain > most) {
+            most = gain;
+            found = i;
+        }
+    }
+    return found;
+}
+
 // ---- The bench of a team that keeps its cards ----
 
 // Everybody who isn't on the field. Six of them show, and those are the cards of CardTeam.spots.

@@ -188,6 +188,16 @@ static void addCardStats(int team, const s8* found, int count) {
     }
 }
 
+static int countHomeRuns(int team) {
+    int count = 0;
+    int i;
+
+    for (i = 0; i < PLAYERS_PER_TEAM; i++) {
+        count += BatterStats_P1_P2[team][i].HomeRuns;
+    }
+    return count;
+}
+
 // Only games between people count for the stats. Teammates in Doubles each get the whole team's game.
 void mods_addGameToCareers(void) {
     s8 found[TEAMS_PER_GAME][PAD_MAX_CONTROLLERS];
@@ -210,8 +220,10 @@ void mods_addGameToCareers(void) {
     if (isBetweenPeople) {
         innings = g_Scores.Inning > g_Scores.inningLimit ? g_Scores.Inning : g_Scores.inningLimit;
     }
+    ultimateTeam_startEndGame();
     for (team = 0; team < TEAMS_PER_GAME; team++) {
-        ultimateTeam_endGame(found[team], isBetweenPeople ? counts[team] : 0, innings);
+        ultimateTeam_endGame(found[team], isBetweenPeople ? counts[team] : 0, innings, countHomeRuns(team),
+                             StatsScreenScores.winnerSlot == team, StatsScreenScores.scores[!team].total == 0);
     }
     for (team = 0; team < TEAMS_PER_GAME; team++) {
         for (i = 0; i < counts[team]; i++) {

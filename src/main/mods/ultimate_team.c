@@ -8,6 +8,10 @@
 #define NEW_CARD_TRIES 100
 #define INNINGS_FOR_PACK 9
 #define DUST_PER_INNING 20 // for shorter games. A pack costs 200
+#define WIN_DUST_PER_INNING 5 // on top, up to the ninth
+#define SHUTOUT_DUST_PER_INNING 5
+#define DUST_PER_HOME_RUN 10
+#define MOST_PAID_HOME_RUNS 10
 
 // How many copies there are of each card is a binary number. Its digits are in these sets.
 typedef struct ClubCopies {
@@ -20,7 +24,8 @@ static ClubSave clubs[PROFILE_COUNT];
 static ClubCopies copies[PROFILE_COUNT];
 static BOOL hasReward;
 static BOOL hasNews;
-static u8 earnedDust; // from the last match
+static BOOL isPackEarned; // by everybody in the last match
+static s16 earnedDust[PROFILE_COUNT]; // from it
 
 // ---- Cards ----
 
@@ -110,6 +115,21 @@ static void addDust(int profile, int amount) {
 void ultimateTeam_giveUp(int profile, int number, CARD_KIND kind) {
     ultimateTeam_setCopies(profile, number, kind, ultimateTeam_getCopies(profile, number, kind) - 1);
     addDust(profile, ultimateTeam_getCardDust(number, kind));
+}
+
+int ultimateTeam_countSpares(int profile, int number, CARD_KIND kind) {
+    const ClubSave* club = &clubs[profile];
+    int count = ultimateTeam_getCopies(profile, number, kind);
+    int kept = 0;
+    int i;
+
+    for (i = 0; i < TEAM_CARDS && club->hasTeam; i++) {
+        kept += club->players[i].number == number && club->players[i].kind == kind;
+    }
+    if (kept == 0) {
+        kept = 1;
+    }
+    return count > kept ? count - kept : 0;
 }
 
 int ultimateTeam_getPacks(int profile) {
@@ -248,20 +268,36 @@ void ultimateTeam_keepTeam(int profile, const CardTeam* team) {
 
 // ---- A match ----
 
-void ultimateTeam_endGame(const s8* earners, int count, int innings) {
+void ultimateTeam_startEndGame(void) {
+    memset(earnedDust, 0, sizeof(earnedDust));
+}
+
+void ultimateTeam_endGame(const s8* earners, int count, int innings, int homeRuns, BOOL hasWon, BOOL isShutout) {
+    int counted = innings < INNINGS_FOR_PACK ? innings : INNINGS_FOR_PACK;
+    int dust = innings < INNINGS_FOR_PACK ? innings * DUST_PER_INNING : 0;
     int i;
 
-    earnedDust = innings >= INNINGS_FOR_PACK ? 0 : innings * DUST_PER_INNING;
+    if (homeRuns > MOST_PAID_HOME_RUNS) {
+        homeRuns = MOST_PAID_HOME_RUNS;
+    }
+    dust += homeRuns * DUST_PER_HOME_RUN;
+    if (hasWon) {
+        dust += counted * WIN_DUST_PER_INNING;
+        if (isShutout) {
+            dust += counted * SHUTOUT_DUST_PER_INNING;
+        }
+    }
     for (i = 0; i < count; i++) {
-        if (earnedDust != 0) {
-            addDust(earners[i], earnedDust);
-        } else {
+        earnedDust[earners[i]] = dust;
+        addDust(earners[i], dust);
+        if (innings >= INNINGS_FOR_PACK) {
             addPacks(earners[i], 1);
         }
     }
     // The menus only know whose packs to open after Ultimate Team. All others wait in the Pack Shop.
     if (count != 0) {
-        hasReward = cardBox_isUltimate() && earnedDust == 0;
+        isPackEarned = innings >= INNINGS_FOR_PACK;
+        hasReward = cardBox_isUltimate() && isPackEarned;
         hasNews = !cardBox_isUltimate();
     }
 }
@@ -271,8 +307,12 @@ void ultimateTeam_give(int profile, int packs, int dust) {
     addDust(profile, dust);
 }
 
-int ultimateTeam_getEarnedDust(void) {
-    return earnedDust;
+int ultimateTeam_getEarnedDust(int profile) {
+    return earnedDust[profile];
+}
+
+BOOL ultimateTeam_isPackEarned(void) {
+    return isPackEarned;
 }
 
 BOOL ultimateTeam_takeNews(void) {

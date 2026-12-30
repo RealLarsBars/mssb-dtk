@@ -147,6 +147,8 @@ static int current; // the team that opens a pack or picks its nine
 static int stadium = STADIUM_RANDOM;
 static u8 cpuLevel = 1;
 static BOOL isDraft; // all cards are for both teams, who take turns picking them
+static CardTeam keptTeam; // of the player who opens a pack, as cardTeams has the pack then
+static BOOL hasKeptTeam;
 static BOOL isUltimate; // everybody plays with the cards that they have for good
 static BOOL isSeason; // or with those of the season
 static BOOL hasClubs; // either of them
@@ -230,7 +232,7 @@ static void initTeam(int team) {
     cards->profile = PROFILE_NONE;
     if (cards->isHuman) {
         int port = doubles_isOn() ? doubles_getPort(team, 0) : team;
-        int profile = isHome ? homeProfile : profiles_getPicked(port);
+        int profile = isHome ? homeProfile : profiles_getShownForTeam(team);
 
         cards->profile = profile;
         if (profile != PROFILE_NONE) {
@@ -332,6 +334,8 @@ static void pickPack(void) {
     int i;
 
     if (hasClubs) {
+        hasKeptTeam = cardClub_loadTeam(current);
+        keptTeam = *team;
         team->count = 0; // the team comes back after this
     }
     pack = &team->cards[team->count];
@@ -347,6 +351,41 @@ static void pickPack(void) {
     sparks = (SPARKS)randRangeInclusive(0, SPARKS_COUNT - 1);
     setStep(CARD_PACKS_STEP_TEAR);
     playModsMenuSound(MENU_SFX_CONFIRM);
+}
+
+// Where a card of the pack would play for the team, or NO_CARD if it wouldn't
+static int findPlace(int index) {
+    const Card* card = &pack[index];
+    int onTeam = 0;
+    int i;
+
+    if (!hasClubs || !hasKeptTeam) {
+        return NO_CARD;
+    }
+    for (i = 0; i < TEAM_CARDS; i++) {
+        onTeam += keptTeam.cards[i].number == card->number && keptTeam.cards[i].kind == card->kind;
+    }
+    if (cardClub_getCopies(current, card->number, (CARD_KIND)card->kind) <= onTeam) {
+        return NO_CARD;
+    }
+    return cardTeamMenu_findPlace(&keptTeam, card);
+}
+
+// Lets a card of the pack play right away. Whoever was there stays in the collection.
+static void playCard(int index) {
+    int place = findPlace(index);
+    CardTeam* team = &cardTeams[current];
+    CardTeam opened = *team;
+
+    if (place == NO_CARD) {
+        playModsMenuSound(MENU_SFX_DENIED);
+        return;
+    }
+    keptTeam.cards[keptTeam.spots[place]] = pack[index];
+    *team = keptTeam;
+    cardClub_keepTeam(current);
+    *team = opened;
+    playModsMenuSound(MENU_SFX_SCORE_UPDATE);
 }
 
 static int getPackPlace(int index) {
@@ -449,6 +488,20 @@ static void changeHomeProfile(int direction) {
     }
     playModsMenuSound(MENU_SFX_CURSOR);
     openHome();
+}
+
+// In Doubles, a team plays with the cards of one of its players.
+static void changeMate(int direction) {
+    s8 mates[PAD_MAX_CONTROLLERS];
+    int count = profiles_getForTeam(current, mates);
+    int i;
+
+    for (i = 0; i < count - 1 && mates[i] != cardTeams[current].profile; i++) {
+    }
+    cardTeams[current].profile = mates[(i + count + direction) % count];
+    strcpy(cardTeams[current].name, profiles_getName(cardTeams[current].profile));
+    playModsMenuSound(MENU_SFX_CURSOR);
+    openClub();
 }
 
 BOOL cardPacks_isHome(void) {
@@ -820,6 +873,8 @@ static void updateResult(u16 pressed, u16 repeated) {
         } else {
             closePack();
         }
+    } else if (hasClubs && (pressed & INPUT_BUTTON_X)) {
+        playCard(cursor);
     } else if (pressed & INPUT_BUTTON_B) {
         pressBack();
     } else if ((pressed & (INPUT_BUTTON_A | INPUT_BUTTON_START)) || (!cardTeams[current].isHuman && timer >= RESULT_CPU_FRAMES)) {
@@ -871,6 +926,14 @@ static void updateDraft(u16 pressed, u16 repeated) {
     }
 }
 
+static void changeProfile(int direction) {
+    if (isHome) {
+        changeHomeProfile(direction);
+    } else {
+        changeMate(direction);
+    }
+}
+
 static void updateClub(u16 pressed, u16 repeated) {
     switch (cardClubMenu_update(pressed, repeated)) {
     case CLUB_ACTION_BACK:
@@ -905,10 +968,10 @@ static void updateClub(u16 pressed, u16 repeated) {
         setStep(CARD_PACKS_STEP_INVENTORY);
         break;
     case CLUB_ACTION_LAST_PROFILE:
-        changeHomeProfile(-1);
+        changeProfile(-1);
         break;
     case CLUB_ACTION_NEXT_PROFILE:
-        changeHomeProfile(1);
+        changeProfile(1);
         break;
     }
 }
@@ -1433,16 +1496,6 @@ static void drawSparks(int since, int count) {
     }
 }
 
-static const char* writeCopies(int number, char* text) {
-    int copies = cardBox_getCopies(number);
-
-    if (copies == 1) {
-        return "The only one in the box";
-    }
-    menuFrame_append(menuFrame_writeNumber(menuFrame_append(text, "1 of "), copies), " in the box");
-    return text;
-}
-
 static void drawPoster(void) {
     const Card* card = &pack[topIndex];
     const SpriteTexObj* poster = cardPictures_getPoster();
@@ -1492,9 +1545,6 @@ static void drawPoster(void) {
     if (word > 2.0f) {
         screenDraw_setAlpha((int)(255.0f * clamp(0.5f * (word - 2.0f))));
         menuDraw_text(characterNames[cardBox_getCharacter(card->number)], 320.0f, 385.0f, 16.0f, &menuValueText, MENU_TEXT_CENTER, 0.0f);
-        if (card->kind == CARD_NORMAL) {
-            menuDraw_text(writeCopies(card->number, text), 320.0f, 411.0f, 10.0f, &menuSelectedText, MENU_TEXT_CENTER, 600.0f);
-        }
         screenDraw_setAlpha(255);
     }
 }
@@ -1651,7 +1701,11 @@ static void drawCards(void) {
 
 static void drawResult(void) {
     static const FooterItem footer[] = { { FOOTER_ARROWS, "Look" }, { FOOTER_A, "Go on" }, { FOOTER_B, "Back" } };
+    static const FooterItem placeFooter[] = {
+        { FOOTER_ARROWS, "Look" }, { FOOTER_X, "Put on Team" }, { FOOTER_A, "Go on" }, { FOOTER_B, "Back" },
+    };
     const Card* card = &pack[cursor];
+    int place = findPlace(cursor);
     CARD_RARITY rarity = cardBox_getRarity(card->number);
     CardPose pose;
     char text[48];
@@ -1662,6 +1716,10 @@ static void drawResult(void) {
             screenDraw_rect(getRowX(i) - 41.0f, ROW_Y - 56.0f, 82.0f, 112.0f, 0xFF9A20FF);
         }
         drawRowCard(i);
+        if (findPlace(i) != NO_CARD) {
+            menuDraw_pill(getRowX(i) - 27.0f, ROW_Y - 47.0f, 54.0f, 14.0f, 0x2FA85AFF);
+            menuDraw_text("BETTER", getRowX(i), ROW_Y - 47.0f, 8.5f, &menuValueText, MENU_TEXT_CENTER, 0.0f);
+        }
     }
     cardDraw_glow(CARD_X, CARD_Y, 190.0f, COLOR_ALPHA(cardDraw_getRarityColor(rarity), 90));
     cardDraw_setPose(&pose, CARD_X, CARD_Y, CARD_HEIGHT);
@@ -1671,9 +1729,8 @@ static void drawResult(void) {
     }
 
     menuDraw_text(cardDraw_getRarityName(rarity), 126.0f, 130.0f, 17.0f, rarity >= CARD_HOME_RUN ? &goldText : &menuValueText, MENU_TEXT_CENTER, 200.0f);
-    menuDraw_text(writeCopies(card->number, text), 126.0f, 158.0f, 9.5f, &menuValueText, MENU_TEXT_CENTER, 200.0f);
     cardDraw_writeOdds(card, text);
-    menuDraw_text(text, 126.0f, 178.0f, 9.5f, &menuValueText, MENU_TEXT_CENTER, 200.0f);
+    menuDraw_text(text, 126.0f, 158.0f, 9.5f, &menuValueText, MENU_TEXT_CENTER, 200.0f);
     if (card->kind != CARD_NORMAL) {
         menuDraw_text(cardDraw_getStyleName(card), 514.0f, 172.0f, 14.0f, &goldText, MENU_TEXT_CENTER, 200.0f);
     }
@@ -1697,7 +1754,13 @@ static void drawResult(void) {
         strcat(text, " opens the next pack.");
     }
     menuDraw_text(text, 514.0f, 144.0f, 9.5f, &quietText, MENU_TEXT_CENTER, 200.0f);
-    menuFrame_drawFooter(footer, ARRAY_COUNT(footer));
+    if (place != NO_CARD) {
+        menuFrame_append(menuFrame_append(text, "Better than your "), positionNames[place]);
+        menuDraw_text(text, 514.0f, 200.0f, 11.0f, &menuSelectedText, MENU_TEXT_CENTER, 200.0f);
+        menuFrame_drawFooter(placeFooter, ARRAY_COUNT(placeFooter));
+    } else {
+        menuFrame_drawFooter(footer, ARRAY_COUNT(footer));
+    }
 }
 
 // ---- Drawing the matchup ----

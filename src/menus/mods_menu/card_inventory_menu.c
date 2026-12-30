@@ -8,6 +8,7 @@
 #include "menus/mods_menu/achievements_page.h"
 #include "menus/mods_menu/mods_menu.h"
 #include "menus/mods_menu/season.h"
+#include "string.h"
 
 #define ICON_TEAMS 30 // a picture of UI_TAG_GLYPH_SHEETS
 
@@ -17,6 +18,11 @@
 #define KINDS_X 326.0f
 #define WINDOW_WIDTH 300.0f
 #define ROWS 5
+#define ITEMS 4
+#define TRADE_X 90.0f
+#define TRADE_WIDTH 460.0f
+#define TRADE_PITCH 32.0f
+#define TRADE_HELP_Y 392.0f
 #define ROW_PITCH ((WINDOW_HEIGHT - MENU_WINDOW_TOP - MENU_WINDOW_BOTTOM) / ROWS)
 #define BAR_X (KINDS_X + 104.0f)
 #define BAR_WIDTH 116.0f
@@ -32,32 +38,138 @@ static const CardTeam* team;
 static BOOL isAchievements; // the other page
 static Card best[BEST_CARDS]; // the highest ratings first
 static int bestCount;
-static int spareCopies;
-static int spareDust; // that they would give
 static int seasonPacks;
 
-static int countOnTeam(const Card* card) {
+// ---- Trading duplicates for dust ----
+
+// The normal cards by their rarity, then the better kinds
+#define FIRST_KIND_TYPE 5
+#define CARD_TYPES (FIRST_KIND_TYPE + CARD_KIND_COUNT - 1)
+
+typedef struct Spares {
+    int copies;
+    int dust; // that they would give
+} Spares;
+
+static Spares spares[CARD_TYPES];
+static BOOL isTrading; // the page is open
+static BOOL isAsking; // whether to trade the ones at the cursor
+static int typeCursor;
+
+static int getType(int number, CARD_KIND kind) {
+    return kind == CARD_NORMAL ? cardBox_getRarity(number) - CARD_SINGLE : FIRST_KIND_TYPE + kind - CARD_FOIL;
+}
+
+static const char* getTypeName(int type) {
+    return type < FIRST_KIND_TYPE ? cardDraw_getRarityName((CARD_RARITY)(CARD_SINGLE + type))
+                                  : cardDraw_getKindName((CARD_KIND)(CARD_FOIL + type - FIRST_KIND_TYPE));
+}
+
+static void countSpares(void) {
+    int number;
+    int kind;
+
+    memset(spares, 0, sizeof(spares));
+    for (number = 0; number < CARD_COUNT; number++) {
+        for (kind = 0; kind < CARD_KIND_COUNT; kind++) {
+            int count = ultimateTeam_countSpares(team->profile, number, (CARD_KIND)kind);
+            Spares* type = &spares[getType(number, (CARD_KIND)kind)];
+
+            type->copies += count;
+            type->dust += count * ultimateTeam_getCardDust(number, (CARD_KIND)kind);
+        }
+    }
+}
+
+static int countAllSpares(void) {
     int count = 0;
     int i;
 
-    for (i = 0; i < team->count; i++) {
-        count += team->cards[i].number == card->number && team->cards[i].kind == card->kind;
+    for (i = 0; i < CARD_TYPES; i++) {
+        count += spares[i].copies;
     }
     return count;
 }
 
-// The last copy of a card and those on the team can't be turned into dust.
-static void addSpares(const Card* card) {
-    int copies = ultimateTeam_getCopies(team->profile, card->number, (CARD_KIND)card->kind);
-    int kept = countOnTeam(card);
+static void tradeSpares(int type) {
+    int number;
+    int kind;
+    int left;
 
-    if (kept == 0) {
-        kept = 1;
+    for (number = 0; number < CARD_COUNT; number++) {
+        for (kind = 0; kind < CARD_KIND_COUNT; kind++) {
+            if (getType(number, (CARD_KIND)kind) != type) {
+                continue;
+            }
+            for (left = ultimateTeam_countSpares(team->profile, number, (CARD_KIND)kind); left > 0; left--) {
+                ultimateTeam_giveUp(team->profile, number, (CARD_KIND)kind);
+            }
+        }
     }
-    if (copies > kept) {
-        spareCopies += copies - kept;
-        spareDust += (copies - kept) * ultimateTeam_getCardDust(card->number, (CARD_KIND)card->kind);
+    countSpares();
+}
+
+static void updateTrade(u16 pressed, u16 repeated) {
+    if (pressed & INPUT_BUTTON_B) {
+        if (isAsking) {
+            isAsking = FALSE;
+        } else {
+            isTrading = FALSE;
+        }
+        playModsMenuSound(MENU_SFX_CANCEL);
+    } else if ((pressed & INPUT_BUTTON_A) && spares[typeCursor].copies == 0) {
+        playModsMenuSound(MENU_SFX_DENIED);
+    } else if ((pressed & INPUT_BUTTON_A) && !isAsking) {
+        isAsking = TRUE;
+        playModsMenuSound(MENU_SFX_OPEN);
+    } else if (pressed & INPUT_BUTTON_A) {
+        tradeSpares(typeCursor);
+        isAsking = FALSE;
+        playModsMenuSound(MENU_SFX_SCORE_UPDATE);
+    } else if (repeated & (INPUT_BUTTON_UP | INPUT_BUTTON_DOWN)) {
+        typeCursor = (typeCursor + CARD_TYPES + ((repeated & INPUT_BUTTON_UP) ? -1 : 1)) % CARD_TYPES;
+        isAsking = FALSE;
+        playModsMenuSound(MENU_SFX_CURSOR);
     }
+}
+
+static void drawTrade(void) {
+    static const FooterItem footer[] = { { FOOTER_UP_DOWN, "Move" }, { FOOTER_A, "Trade" }, { FOOTER_B, "Back" } };
+    const Spares* chosen = &spares[typeCursor];
+    char text[96];
+    char* end;
+    int i;
+
+    menuFrame_drawHeader("Trade Duplicates", ICON_TEAMS);
+    menuDraw_window(TRADE_X, WINDOW_Y, TRADE_WIDTH, MENU_WINDOW_TOP + CARD_TYPES * TRADE_PITCH + MENU_WINDOW_BOTTOM);
+    menuDraw_text(team->name, TRADE_X + 22.0f, WINDOW_Y + 15.0f, 11.0f, &titleText, MENU_TEXT_LEFT, 200.0f);
+    menuFrame_append(menuFrame_writeNumber(text, ultimateTeam_getDust(team->profile)), " dust");
+    menuDraw_text(text, TRADE_X + TRADE_WIDTH - 22.0f, WINDOW_Y + 15.0f, 11.0f, &titleText, MENU_TEXT_RIGHT, 0.0f);
+    for (i = 0; i < CARD_TYPES; i++) {
+        f32 y = WINDOW_Y + MENU_WINDOW_TOP + (i + 0.5f) * TRADE_PITCH;
+
+        if (i == typeCursor) {
+            menuDraw_orangePill(TRADE_X + 16.0f, y, TRADE_WIDTH - 32.0f, TRADE_PITCH - 4.0f);
+        }
+        menuDraw_text(getTypeName(i), TRADE_X + 36.0f, y, 13.0f, &menuValueText, MENU_TEXT_LEFT, 0.0f);
+        if (spares[i].copies == 0) {
+            menuDraw_text("None", TRADE_X + TRADE_WIDTH - 36.0f, y, 11.0f, &titleText, MENU_TEXT_RIGHT, 0.0f);
+            continue;
+        }
+        menuFrame_append(menuFrame_writeNumber(text, spares[i].copies), spares[i].copies == 1 ? " duplicate" : " duplicates");
+        menuDraw_text(text, TRADE_X + 270.0f, y, 11.0f, &menuValueText, MENU_TEXT_RIGHT, 0.0f);
+        menuFrame_append(menuFrame_writeNumber(text, spares[i].dust), " dust");
+        menuDraw_text(text, TRADE_X + TRADE_WIDTH - 36.0f, y, 11.0f, &menuValueText, MENU_TEXT_RIGHT, 0.0f);
+    }
+    if (isAsking) {
+        end = menuFrame_append(menuFrame_writeNumber(menuFrame_append(text, "Press A again to trade "), chosen->copies), " for ");
+        menuFrame_append(menuFrame_writeNumber(end, chosen->dust), " dust.");
+        menuDraw_text(text, 320.0f, TRADE_HELP_Y, 11.0f, &menuSelectedText, MENU_TEXT_CENTER, 600.0f);
+    } else {
+        menuDraw_text("One of each card and everybody on your team stay. START in My Cards trades a single copy.", 320.0f, TRADE_HELP_Y, 10.0f,
+                      &menuValueText, MENU_TEXT_CENTER, 600.0f);
+    }
+    menuFrame_drawFooter(footer, ARRAY_COUNT(footer));
 }
 
 static void addToBest(const Card* card, int* ratings) {
@@ -101,8 +213,10 @@ void cardInventoryMenu_open(int number) {
     int k;
 
     team = &cardTeams[number];
-    isAchievements = FALSE;
-    bestCount = spareCopies = spareDust = 0;
+    isAchievements = isTrading = isAsking = FALSE;
+    typeCursor = 0;
+    bestCount = 0;
+    countSpares();
     for (i = 0; i < CARD_COUNT; i++) {
         for (k = 0; k < CARD_KIND_COUNT; k++) {
             if (ultimateTeam_has(team->profile, i, (CARD_KIND)k)) {
@@ -110,7 +224,6 @@ void cardInventoryMenu_open(int number) {
 
                 card.number = i;
                 card.kind = k;
-                addSpares(&card);
                 addToBest(&card, ratings);
             }
         }
@@ -124,6 +237,10 @@ void cardInventoryMenu_open(int number) {
 }
 
 BOOL cardInventoryMenu_update(u16 pressed, u16 repeated) {
+    if (isTrading) {
+        updateTrade(pressed, repeated);
+        return FALSE;
+    }
     if (pressed & INPUT_BUTTON_B) {
         playModsMenuSound(MENU_SFX_CANCEL);
         return TRUE;
@@ -133,6 +250,9 @@ BOOL cardInventoryMenu_update(u16 pressed, u16 repeated) {
         playModsMenuSound(MENU_SFX_CURSOR);
     } else if (isAchievements) {
         achievementsPage_update(repeated);
+    } else if (pressed & INPUT_BUTTON_X) {
+        isTrading = TRUE;
+        playModsMenuSound(MENU_SFX_OPEN);
     }
     return FALSE;
 }
@@ -151,19 +271,18 @@ static void drawStripe(f32 x, int row) {
 }
 
 static void drawItems(void) {
-    static const char* const names[ROWS] = { "Dust", "Ultimate Team packs", "Season packs", "Spare copies", "Dust in the spares" };
-    int numbers[ROWS];
+    static const char* const names[ITEMS] = { "Dust", "Ultimate Team packs", "Season packs", "Duplicates" };
+    int numbers[ITEMS];
     char text[16];
     int i;
 
     numbers[0] = ultimateTeam_getDust(team->profile);
     numbers[1] = ultimateTeam_getPacks(team->profile);
     numbers[2] = seasonPacks;
-    numbers[3] = spareCopies;
-    numbers[4] = spareDust;
+    numbers[3] = countAllSpares();
     menuDraw_window(ITEMS_X, WINDOW_Y, WINDOW_WIDTH, WINDOW_HEIGHT);
     menuDraw_text(team->name, ITEMS_X + 22.0f, WINDOW_Y + 15.0f, 11.0f, &titleText, MENU_TEXT_LEFT, 240.0f);
-    for (i = 0; i < ROWS; i++) {
+    for (i = 0; i < ITEMS; i++) {
         drawStripe(ITEMS_X, i);
         menuDraw_text(names[i], ITEMS_X + 24.0f, getRowY(i), 11.0f, &menuValueText, MENU_TEXT_LEFT, 0.0f);
         menuFrame_writeNumber(text, numbers[i]);
@@ -210,7 +329,12 @@ static void drawBest(int frame) {
 
 void cardInventoryMenu_draw(int frame) {
     static const FooterItem achievementsFooter[] = { { FOOTER_ARROWS, "Move" }, { FOOTER_B, "Back" } };
+    static const FooterItem footer[] = { { FOOTER_X, "Trade Duplicates" }, { FOOTER_B, "Back" } };
 
+    if (isTrading) {
+        drawTrade();
+        return;
+    }
     menuFrame_drawHeader(isAchievements ? "Achievements" : "Inventory", ICON_TEAMS);
     menuFrame_drawPageArrows();
     if (isAchievements) {
@@ -220,5 +344,9 @@ void cardInventoryMenu_draw(int frame) {
         drawKinds();
         drawBest(frame);
     }
-    menuFrame_drawFooter(&achievementsFooter[!isAchievements], isAchievements ? 2 : 1);
+    if (isAchievements) {
+        menuFrame_drawFooter(achievementsFooter, ARRAY_COUNT(achievementsFooter));
+    } else {
+        menuFrame_drawFooter(footer, ARRAY_COUNT(footer));
+    }
 }

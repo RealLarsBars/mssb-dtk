@@ -1,6 +1,7 @@
 #include "menus/mods_menu/card_club_menu.h"
 #include "main/mods/achievements.h"
 #include "main/mods/character_names.h"
+#include "main/mods/doubles.h"
 #include "main/mods/menu_frame.h"
 #include "main/mods/ultimate_team.h"
 #include "main/system/input_types.h"
@@ -46,10 +47,11 @@ static CardTeam* team;
 static int cursor;
 static BOOL hasTeam;
 static BOOL isHome;
+static BOOL hasMates; // the team can take the cards of another teammate instead
 static BOOL isShop; // its page is open
 static int shopCursor;
 static const char* warning; // about the last button, or NULL
-static char earned[48];
+static char earned[160];
 
 static BOOL isShown(CLUB_ROW row) {
     return isHome || (row != CLUB_ROW_TEAM && row != CLUB_ROW_INVENTORY);
@@ -96,8 +98,11 @@ static void pickBestTeam(void) {
 }
 
 void cardClubMenu_open(int number) {
+    s8 mates[PAD_MAX_CONTROLLERS];
+
     team = &cardTeams[number];
     warning = NULL;
+    hasMates = !isHome && !cardClub_isSeason() && doubles_isOn() && profiles_getForTeam(number, mates) > 1;
     cardClub_start(number);
     hasTeam = cardClub_loadTeam(number);
     if (!hasTeam && cardClub_countForTeam(number) >= TEAM_CARDS) {
@@ -112,18 +117,29 @@ void cardClubMenu_open(int number) {
     } else if (!isHome || !hasTeam) {
         cursor = cardClub_getPacks(number) > 0 ? CLUB_ROW_SHOP : CLUB_ROW_PLAY;
     }
-    if (!cardClub_isSeason() && ultimateTeam_getEarnedDust() != 0) {
-        menuFrame_append(menuFrame_writeNumber(menuFrame_append(earned, "Your last game earned "), ultimateTeam_getEarnedDust()), " dust.");
+    if (!cardClub_isSeason() && ultimateTeam_getEarnedDust(team->profile) != 0) {
+        menuFrame_append(menuFrame_writeNumber(menuFrame_append(earned, "Your last game earned "),
+                                               ultimateTeam_getEarnedDust(team->profile)), ultimateTeam_isPackEarned() ? " bonus dust." : " dust.");
         warning = earned;
     }
 }
 
 const char* cardClubMenu_getNews(void) {
-    if (ultimateTeam_getEarnedDust() == 0) {
-        return "Everyone earned a pack. Open it in Ultimate Team.";
+    char* end = earned;
+    int count = 0;
+    int i;
+
+    earned[0] = '\0';
+    if (ultimateTeam_isPackEarned()) {
+        end = menuFrame_append(end, "Everyone earned an Ultimate Team pack.");
     }
-    menuFrame_append(menuFrame_writeNumber(menuFrame_append(earned, "Everyone earned "), ultimateTeam_getEarnedDust()),
-                     " dust for Ultimate Team.");
+    for (i = 0; i < PROFILE_COUNT; i++) {
+        if (ultimateTeam_getEarnedDust(i) == 0) {
+            continue;
+        }
+        end = menuFrame_append(end, count++ != 0 ? ", " : ultimateTeam_isPackEarned() ? " Bonus dust for " : "Ultimate Team dust for ");
+        end = menuFrame_writeNumber(menuFrame_append(menuFrame_append(end, profiles_getName(i)), " "), ultimateTeam_getEarnedDust(i));
+    }
     return earned;
 }
 
@@ -172,7 +188,7 @@ static CLUB_ACTION updateShop(u16 pressed, u16 repeated) {
             shopCursor = SHOP_ROW_OPEN;
             playModsMenuSound(MENU_SFX_CONFIRM);
         } else {
-            deny("Not enough dust. Turn spare copies into dust in My Cards.");
+            deny("Not enough dust. Trade your duplicates for dust in the Inventory.");
         }
     } else if (repeated & (INPUT_BUTTON_UP | INPUT_BUTTON_DOWN)) {
         shopCursor ^= 1;
@@ -191,7 +207,7 @@ CLUB_ACTION cardClubMenu_update(u16 pressed, u16 repeated) {
     if (pressed & INPUT_BUTTON_B) {
         return CLUB_ACTION_BACK;
     }
-    if (isHome && (pressed & (INPUT_TRIGGER_L | INPUT_TRIGGER_R))) {
+    if ((isHome || hasMates) && (pressed & (INPUT_TRIGGER_L | INPUT_TRIGGER_R))) {
         return (pressed & INPUT_TRIGGER_L) ? CLUB_ACTION_LAST_PROFILE : CLUB_ACTION_NEXT_PROFILE;
     }
     if (pressed & INPUT_BUTTON_START) {
@@ -316,8 +332,8 @@ static void drawShop(void) {
             cardDraw_wrapper(i, &pose, 0.0f, 0xFFFFFFFF, "");
         }
     }
-    drawHelp(shopCursor == SHOP_ROW_OPEN ? "Packs from every mode wait here. A 9 inning game against a person earns one."
-                                         : "Dust buys packs. Turn spare copies into dust in My Cards.");
+    drawHelp(shopCursor == SHOP_ROW_OPEN ? "Packs from every mode wait here. 9 innings against a person earn one."
+                                         : "Beating people, home runs and shutouts earn dust. Trading duplicates in the Inventory does too.");
     menuFrame_drawFooter(footer, ARRAY_COUNT(footer));
 }
 
@@ -344,7 +360,10 @@ void cardClubMenu_draw(int frame) {
         text = "Pick the players and the series, then play with your Ultimate Teams.";
     }
     menuFrame_drawHeader(cardClub_isSeason() ? "Season Cards" : "Ultimate Team", ICON_TEAMS);
-    if (isHome) {
+    if (hasMates && cursor == CLUB_ROW_PLAY) {
+        text = "Your side plays with this team. L and R change to your teammate's cards.";
+    }
+    if (isHome || hasMates) {
         menuFrame_drawPageArrows();
     }
     drawRows();

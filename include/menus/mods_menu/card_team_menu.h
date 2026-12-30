@@ -19,6 +19,9 @@ void cardTeamMenu_pickBest(CardTeam* team);
 // The same with the best 15 of all cards that the team keeps (card_club.h)
 void cardTeamMenu_pickBestOfClub(CardTeam* team);
 
+// The position where a card that isn't on the team would help it most, or NO_CARD if nobody there is worse
+int cardTeamMenu_findPlace(const CardTeam* team, const Card* card);
+
 // The FIELDING_POSITION of a card, or NO_CARD on the bench
 int cardTeamMenu_getPosition(const CardTeam* team, int card);
 
