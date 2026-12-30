@@ -844,7 +844,10 @@ static void checkHouse(void) {
         }
         return;
     }
-    if (ball->y + speed->y < HOUSE_FLOOR || g_Ball.ballState != BALL_STATE_HIT || g_Ball.AtBat_ContactResult != BALL_RESULT_TYPE_IN_AIR) {
+    // The game calls the home run when the ball is a few frames past the wall, often before it is at the house. From then on
+    // it counts as landed.
+    if (ball->y + speed->y < HOUSE_FLOOR || g_Ball.ballState != BALL_STATE_HIT ||
+        (g_Ball.AtBat_ContactResult != BALL_RESULT_TYPE_IN_AIR && g_Ball.deadBallReason != DEAD_BALL_REASON_HOME_RUN)) {
         return;
     }
     // In small steps, so that it breaks in right where the wall or the roof is.
@@ -1369,7 +1372,7 @@ void mansion_moveFielders(void) {
 // A denied home run, a lucky one, a slam, and two hits into the mansion.
 void mansion_aimTestHit(void) {
     static const f32 goals[TEST_HITS][4] = {
-        { 30.0f, 3.0f, 112.0f, 190.0f }, { -20.0f, 0.2f, 96.0f, 200.0f }, { -28.0f, 0.2f, 74.0f, 190.0f }, { 56.0f, 8.0f, 80.0f, 170.0f }, { 60.0f, 14.0f, 86.0f, 190.0f },
+        { 30.0f, 3.0f, 112.0f, 190.0f }, { -20.0f, 0.2f, 96.0f, 200.0f }, { -28.0f, 0.2f, 74.0f, 190.0f }, { 50.0f, 8.5f, 86.0f, 115.0f }, { 60.0f, 14.0f, 86.0f, 190.0f },
     };
     static int next;
 
