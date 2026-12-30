@@ -58,7 +58,6 @@ static WallSide sides[SIDE_COUNT];
 // The furnaces, as FURNACES in workshops.py.
 #define FURNACE_COUNT 4
 #define FURNACE_HALF 1.4f
-#define FURNACE_LOW 0.3f
 #define FURNACE_HIGH 2.05f
 #define FURNACE_MIDDLE 1.1f
 #define FURNACE_SWIRL 0.6f   // how far around the middle it swirls
@@ -336,11 +335,36 @@ static int findFurnace(void) {
         share = away > FURNACE_TOUCH ? (away - FURNACE_TOUCH) / closer : 0.0f;
         along += share * (speed->x * wall->along.x + speed->z * wall->along.z) - furnaces[i].along;
         y = ball->y + share * speed->y;
-        if (along > -FURNACE_HALF && along < FURNACE_HALF && y > FURNACE_LOW && y < FURNACE_HIGH) {
+        if (along > -FURNACE_HALF && along < FURNACE_HALF && y < FURNACE_HIGH) {
             return i;
         }
     }
     return -1;
+}
+
+// A ball that rolls to a furnace too slowly to get there is drawn in.
+static void drawSlowBall(void) {
+    const Vec* ball = (const Vec*)&g_Ball.ballPosition;
+    Vec* speed = (Vec*)&g_Ball.physicsSubstruct.velocity;
+    int i;
+
+    if (g_Ball.AtBat_ContactResult == BALL_RESULT_TYPE_IN_AIR || ball->y > FURNACE_DRAW_HEIGHT) {
+        return;
+    }
+    for (i = 0; i < FURNACE_COUNT; i++) {
+        const WallSide* wall = &sides[furnaces[i].side];
+        f32 along;
+        f32 away = -findOnSide(furnaces[i].side, ball->x, ball->z, &along);
+        f32 closer = -(speed->x * wall->out.x + speed->z * wall->out.z);
+
+        along -= furnaces[i].along;
+        if (along > -FURNACE_HALF && along < FURNACE_HALF && away > -FURNACE_TOUCH && away < FURNACE_DRAW_REACH &&
+            closer > -FURNACE_DRAW_LEAVES && closer < FURNACE_DRAW_SPEED) {
+            speed->x -= FURNACE_DRAW * wall->out.x;
+            speed->z -= FURNACE_DRAW * wall->out.z;
+            return;
+        }
+    }
 }
 
 // The sides with an upper floor, with the furnace that is the closest one on the way along it.
@@ -865,6 +889,7 @@ void workshops_updateBall(void) {
         return;
     }
     if (toolshed_hasHazards() && isFreshHit()) {
+        drawSlowBall();
         furnace = findFurnace();
         if (furnace >= 0) {
             takeBall(furnace);
