@@ -2305,6 +2305,7 @@ void memoryCardTask(void) {
         task->step++;
         return;
     case CARD_TASK_FINISH:
+        modSave_takeQuiet();
 #if VERSION >= VERSION_US
         g_System.resetAllowed = 1;
 #endif
@@ -2325,7 +2326,7 @@ void memoryCardTask(void) {
             cardCheck.closeWaitingMessage = 1;
             mcardShowMessage(&cardCheck, task->slot, MCARD_MESSAGE_CLOSE_WAITING, 0, 0);
         }
-        if (modSave_isCardDeclined()) {
+        if (modSave_takeQuiet() && modSave_isCardDeclined()) {
             giveUpSave(task);
             return;
         }

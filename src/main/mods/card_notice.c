@@ -34,9 +34,16 @@ static DrawingSceneStruct* task;
 
 static const CardNotice otherNotice = {
     "A Different Memory Card",
-    "The card in Slot A has another save on it, or a newer\ncopy of yours. The game won't save over it.\n"
+    "The card in Slot A has another save on it, or a newer\ncopy of yours. Nothing on it has changed.\n"
     "Put your own card back in to save, or press\nReset to play with this card.",
-    { { CARD_NOTICE_TRY_AGAIN, "Try Again" }, { CARD_NOTICE_LEAVE, "Go On Without Saving" } },
+    { { CARD_NOTICE_TRY_AGAIN, "Try Again" },
+      { CARD_NOTICE_SAVE_HERE, "Save Over It" },
+      { CARD_NOTICE_LEAVE, "Go On Without Saving" } },
+};
+static const CardNotice replaceNotice = {
+    "Save Over This Card",
+    "This replaces the whole save on the card in Slot A.\nIts profiles, stats and cards will be gone for good.",
+    { { CARD_NOTICE_LEAVE, "Go Back" }, { CARD_NOTICE_SAVE_HERE, "Save Over It" } },
 };
 static const CardNotice damagedNotice = {
     "A Different Memory Card",
@@ -75,6 +82,16 @@ static int countLines(void) {
 }
 
 static void close(CARD_NOTICE_ANSWER newAnswer) {
+    if (notice == &otherNotice && newAnswer == CARD_NOTICE_SAVE_HERE) {
+        notice = &replaceNotice;
+        cursor = 0;
+        return;
+    }
+    if (notice == &replaceNotice && newAnswer == CARD_NOTICE_LEAVE) {
+        notice = &otherNotice;
+        cursor = 0;
+        return;
+    }
     answer = newAnswer;
     isOpen = FALSE;
 }

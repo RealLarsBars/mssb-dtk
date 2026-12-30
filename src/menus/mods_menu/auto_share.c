@@ -40,6 +40,7 @@ static const char* result;
 static E(u8, BOOL) isOpened; // the main menu, and nothing has been saved since
 
 static void save(void) {
+    modSave_beQuiet();
     startMemoryCardTask(0, 0, 0, 0, 1, MCARD_OPERATION_SAVE_OPTIONS, 1, 0, MCARD_DIALOG_OPTIONS);
     currentDrawingItem->state = 0;
 }
@@ -62,6 +63,10 @@ BOOL autoShare_update(void) {
     case AUTO_SHARE_STEP_START:
         if (modSave_isNews()) {
             cardProblem_start();
+            step = AUTO_SHARE_STEP_PROBLEM;
+            break;
+        }
+        if (cardProblem_startAgain()) {
             step = AUTO_SHARE_STEP_PROBLEM;
             break;
         }
@@ -128,6 +133,10 @@ BOOL autoShare_update(void) {
             result = cardClubMenu_getNews();
             resultFrames = NEWS_FRAMES;
         }
+        if (cardProblem_watch()) {
+            step = AUTO_SHARE_STEP_PROBLEM;
+            break;
+        }
         // Once each time, so that a card that can't be written doesn't hold up the menu.
         if (isOpened) {
             isOpened = FALSE;
@@ -139,7 +148,7 @@ BOOL autoShare_update(void) {
         break;
     case AUTO_SHARE_STEP_WAIT_KEEP:
         if (currentDrawingItem->state != 0) {
-            end(modSave_isCardDeclined() ? "Nothing gets saved while another card is in Slot A." : NULL);
+            end(modSave_isCardDeclined() ? "Not saved. Another card is in Slot A." : NULL);
         }
         break;
     }

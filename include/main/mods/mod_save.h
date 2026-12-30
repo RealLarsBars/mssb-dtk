@@ -44,6 +44,8 @@ SAVE_OWNER modSave_findOwner(BOOL hasFile);
 void modSave_allowCard(void); // the one that is in slot A
 void modSave_declineCard(void);
 BOOL modSave_isCardDeclined(void);
+void modSave_beQuiet(void); // the next save doesn't ask again about a card that was declined
+BOOL modSave_takeQuiet(void);
 BOOL modSave_isOwnCard(u64 serial);
 
 // Puts the setup and the presets in the save file, just before it is written.

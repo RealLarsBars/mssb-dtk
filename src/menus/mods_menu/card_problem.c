@@ -9,6 +9,7 @@
 
 #define SLOT_A 0
 #define SLOT_B 1
+#define WATCH_FRAMES 30
 
 typedef enum PROBLEM_STEP {
     PROBLEM_STEP_DONE,
@@ -37,7 +38,7 @@ static const CardNotice unformattedNotice = {
 static const CardNotice unreadableNotice = {
     "Couldn't Read Your Save",
     "The card in Slot A had an error. Your save is still on it.\nTake the card out, put it back in and try again.",
-    { { CARD_NOTICE_TRY_AGAIN, "Try Again" }, LEAVE },
+    { { CARD_NOTICE_TRY_AGAIN, "Try Again" }, { CARD_NOTICE_SAVE_HERE, "Start a New Save" }, LEAVE },
 };
 static const CardNotice damagedNotice = {
     "Your Save Is Damaged",
@@ -51,11 +52,23 @@ static const CardNotice formatNotice = {
 };
 static const CardNotice newSaveNotice = {
     "Start a New Save",
-    "This replaces the damaged save for good.\nAll profiles, stats and cards start from zero.",
+    "This replaces the save on the card in Slot A for good.\nIts profiles, stats and cards can't come back.",
     { { CARD_NOTICE_LEAVE, "Go Back" }, { CARD_NOTICE_YES, "Start a New Save" } },
 };
 
+static const CardNotice foundNotice = {
+    "Memory Card Found",
+    "There is a card in Slot A now. You can load its save,\nor save what you have done since the start on it.",
+    { { CARD_NOTICE_TRY_AGAIN, "Load This Card" },
+      { CARD_NOTICE_SAVE_HERE, "Save on This Card" },
+      { CARD_NOTICE_LEAVE, "Not Now" } },
+};
+
 static PROBLEM_STEP step;
+static const CardNotice* asked;
+static E(u8, BOOL) wasAsked; // since the menus were loaded, so since the last match
+static E(u8, BOOL) isLeftIn; // the card that was found, after "Not Now"
+static int watchFrames;
 static const char* result;
 static CARD_NOTICE_ANSWER chosen;
 static E(u8, BOOL) isLoaded;
@@ -80,6 +93,12 @@ static void end(const char* newResult) {
     }
 }
 
+static void ask(const CardNotice* notice) {
+    asked = notice;
+    cardNotice_open(notice);
+    step = PROBLEM_STEP_ASK;
+}
+
 static void look(void) {
     s32 sectorSize;
 
@@ -88,11 +107,10 @@ static void look(void) {
         end(modSave_countDamaged() != 0 ? "Part of your save is damaged and didn't load. The rest is fine." : NULL);
     } else if (modSave_getProblem() == SAVE_PROBLEM_NO_CARD) {
         end(CARDProbeEx(SLOT_B, NULL, &sectorSize) != CARD_RESULT_NOCARD
-                ? "Nothing gets saved. Put your card in Slot A and press Reset."
+                ? "Nothing gets saved. Put your card in Slot A."
                 : "No memory card in Slot A, so nothing gets saved.");
     } else {
-        cardNotice_open(getNotice());
-        step = PROBLEM_STEP_ASK;
+        ask(getNotice());
     }
 }
 
@@ -120,6 +138,10 @@ static void answer(void) {
             load();
             break;
         case CARD_NOTICE_SAVE_HERE:
+            if (asked == &foundNotice) {
+                save(); // it asks by itself if there is another save on it
+                break;
+            }
             cardNotice_open(&newSaveNotice);
             step = PROBLEM_STEP_CONFIRM;
             break;
@@ -128,7 +150,8 @@ static void answer(void) {
             step = PROBLEM_STEP_CONFIRM;
             break;
         case CARD_NOTICE_LEAVE:
-            end("Nothing gets saved this time.");
+            isLeftIn = asked == &foundNotice;
+            end("Nothing gets saved for now. You get asked again later.");
             break;
         default:
             break;
@@ -146,15 +169,42 @@ static void confirm(void) {
             }
             break;
         case CARD_NOTICE_LEAVE:
-            cardNotice_open(getNotice());
-            step = PROBLEM_STEP_ASK;
+            ask(asked);
             break;
         default:
             break;
     }
 }
 
+BOOL cardProblem_startAgain(void) {
+    if (wasAsked || modSave_getProblem() == SAVE_PROBLEM_NONE || modSave_getProblem() == SAVE_PROBLEM_NO_CARD) {
+        return FALSE;
+    }
+    cardProblem_start();
+    return TRUE;
+}
+
+BOOL cardProblem_watch(void) {
+    s32 sectorSize;
+    s32 probe;
+
+    if (modSave_getProblem() != SAVE_PROBLEM_NO_CARD || --watchFrames > 0) {
+        return FALSE;
+    }
+    watchFrames = WATCH_FRAMES;
+    probe = CARDProbeEx(SLOT_A, NULL, &sectorSize);
+    if (probe == CARD_RESULT_NOCARD) {
+        isLeftIn = FALSE;
+    }
+    if (probe != CARD_RESULT_READY || isLeftIn) {
+        return FALSE;
+    }
+    ask(&foundNotice);
+    return TRUE;
+}
+
 void cardProblem_start(void) {
+    wasAsked = TRUE;
     step = PROBLEM_STEP_LOOK;
 }
 

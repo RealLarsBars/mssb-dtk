@@ -63,7 +63,9 @@ static u8* givenRoom; // for the next load, or NULL
 static int loadTries;
 static SAVE_PROBLEM problem;
 static E(u8, BOOL) isNews;
+static E(u8, BOOL) isQuiet;
 static u32 damagedObjects; // a bit for each. The next saves leave them on the card, until there is a new one
+static u64 damagedSerial;  // of the card that they are on
 static u64 ownSerial;      // of the card of this session
 static u64 allowedSerial;  // of a card that the player wants to have this session's save
 static u64 declinedSerial; // of one that the player doesn't want to save to
@@ -168,6 +170,11 @@ static BOOL isDamaged(int object) {
     return (damagedObjects >> object & 1) != 0;
 }
 
+// FALSE on a card that gets this session's save in place of its own: nothing of the old one stays.
+static BOOL isKept(int object) {
+    return isDamaged(object) && cardSerials[SLOT_A] == damagedSerial;
+}
+
 int modSave_giveObject(int object, u8** bytes, int size) {
     if (object >= STORE_FIRST_SNAPSHOT) {
         *bytes = (u8*)snapshots[object - STORE_FIRST_SNAPSHOT];
@@ -175,10 +182,10 @@ int modSave_giveObject(int object, u8** bytes, int size) {
     }
     if (object == STORE_SEASON) {
         size = season_write(*bytes, STORE_BLOCK_BYTES);
-        return size == 0 && isDamaged(object) ? STORE_KEEP : size;
+        return size == 0 && isKept(object) ? STORE_KEEP : size;
     }
     if (!profiles_isMade(object)) {
-        return isDamaged(object) ? STORE_KEEP : 0;
+        return isKept(object) ? STORE_KEEP : 0;
     }
     size = profilePack_write(object, *bytes, size < PROFILE_PACK_BYTES ? size : PROFILE_PACK_BYTES);
     return size != 0 ? size : STORE_KEEP;
@@ -251,8 +258,15 @@ SAVE_OWNER modSave_findOwner(BOOL hasFile) {
 }
 
 void modSave_allowCard(void) {
+    int i;
+
     allowedSerial = cardSerials[SLOT_A];
     declinedSerial = 0;
+    for (i = 0; i < STORE_SNAPSHOTS; i++) {
+        if (snapshotSizes[i] == STORE_KEEP) {
+            snapshotSizes[i] = 0; // those of the other save
+        }
+    }
 }
 
 void modSave_declineCard(void) {
@@ -261,6 +275,17 @@ void modSave_declineCard(void) {
 
 BOOL modSave_isCardDeclined(void) {
     return declinedSerial != 0 && declinedSerial == cardSerials[SLOT_A];
+}
+
+void modSave_beQuiet(void) {
+    isQuiet = TRUE;
+}
+
+BOOL modSave_takeQuiet(void) {
+    BOOL wasQuiet = isQuiet;
+
+    isQuiet = FALSE;
+    return wasQuiet;
 }
 
 BOOL modSave_isOwnCard(u64 serial) {
@@ -318,6 +343,15 @@ static u8* getRoom(int size) {
     return givenRoom != NULL ? givenRoom : _OSAllocFromHeap(0x20, size);
 }
 
+// Those of the session, or whatever the last try has read. An empty card leaves them, so the next save puts them on it.
+static void forgetProfiles(void) {
+    int i;
+
+    for (i = 0; i < PROFILE_COUNT; i++) {
+        profilePack_read(i, NULL, 0);
+    }
+}
+
 static void freeRoom(void) {
     if (givenRoom == NULL) {
         freeMemoryBlock(loadRoom);
@@ -338,7 +372,7 @@ static void finishLoad(SAVE_PROBLEM newProblem) {
     problem = newProblem;
     isNews = TRUE;
     if (problem == SAVE_PROBLEM_NONE) {
-        ownSerial = cardSerials[SLOT_A];
+        ownSerial = damagedSerial = cardSerials[SLOT_A];
     } else {
         saveStore_forget();
         damagedObjects = 0;
@@ -405,6 +439,7 @@ static void loadTask(void) {
             }
             if (mcardState.status == MCARD_STATUS_FILE_EXISTS) {
                 loadRoom = getRoom(PROFILE_PACK_BYTES);
+                forgetProfiles();
                 mcardTakeObjects(loadRoom, PROFILE_PACK_BYTES, takeObject);
                 startRead(saveFileName, &g_SaveImage, sizeof(g_SaveImage), 0);
                 loadStep = LOAD_STEP_WAIT_READ;
@@ -484,11 +519,6 @@ void modSave_startLoad(void (*whenDone)(void)) {
 }
 
 void modSave_retryLoad(u8* room, void (*whenDone)(void)) {
-    int i;
-
-    for (i = 0; room != NULL && i < PROFILE_COUNT; i++) {
-        profilePack_read(i, NULL, 0); // whatever the last try has read
-    }
     givenRoom = room;
     loadTries = 0;
     damagedObjects = 0;
