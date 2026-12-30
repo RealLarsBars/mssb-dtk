@@ -9,11 +9,16 @@
 #include "game/fielding/fielder_types.h"
 #include "game/hud/runner_items.h"
 #include "game/match_setup/character_constants.h"
+#include "game/match_setup/match_flow.h"
 #include "game/math/vec_math.h"
 #include "game/mods/match_mods.h"
 #include "game/pitching/pitcher_types.h"
 #include "game/replay/replay_inputs.h"
 #include "game/stadium/stadium_draw.h"
+#include "main/model/model.h"
+#include "main/system/controller.h"
+#include "main/ui/scene_transition.h"
+#include "HugeAnimStruct.h"
 #include "math.h"
 
 // Positions are in meters from home plate: z to center field, x to right field, y up.
@@ -21,7 +26,7 @@
 
 typedef enum SHOT {
     // The windup and the pitch, in one shot
-    SHOT_HOME_LOW,     // low behind the plate, past the batter to the pitcher and the field
+    SHOT_HOME_LOW,     // low behind the batter, past them to the pitcher and the field
     SHOT_CENTER_FIELD, // over the pitcher to the plate, as games are shown on television
     SHOT_HOME_HIGH,    // over the batter to the pitcher and the whole field
     SHOT_SIDELINE,     // from beside the infield, with the pitcher and the batter
@@ -54,11 +59,11 @@ typedef struct ShotStyle {
 } ShotStyle;
 
 static const ShotStyle shotStyles[SHOT_COUNT] = {
-    { 48.0f, 0.20f, 0.10f }, // SHOT_HOME_LOW
+    { 43.0f, 0.20f, 0.10f }, // SHOT_HOME_LOW
     { 27.0f, 0.20f, 0.10f }, // SHOT_CENTER_FIELD
     { 46.0f, 0.20f, 0.10f }, // SHOT_HOME_HIGH
     { 66.0f, 0.20f, 0.10f }, // SHOT_SIDELINE
-    { 44.0f, 0.20f, 0.20f }, // SHOT_PITCHER
+    { 44.0f, 0.15f, 0.20f }, // SHOT_PITCHER
     { 50.0f, 0.50f, 0.50f }, // SHOT_SWING_ORBIT
     { 52.0f, 0.20f, 0.20f }, // SHOT_SWING_LOW
     { 58.0f, 0.15f, 0.30f }, // SHOT_SWING_BEHIND
@@ -96,12 +101,15 @@ typedef struct Cut {
 #define SHOW_AFTER_RUN 100
 #define SHOW_AFTER_CATCH 130
 #define LEAST_LEFT_TO_SKIP 20 // of the recording, when the replay ends early
+#define FIRST_SKIP_FRAME 30
 
 #define FIRST_OUTFIELDER 6
 #define OUTFIELD_DISTANCE 54.0f // from home plate; the walls of the outfield begin at 73
 #define OUTFIELDER_AIM_PART 0.2f
 #define FARTHEST_EYE 32.0f      // from home plate, or a wall could fill the picture
 #define HOLD_NONE 0
+
+#define BODY_PART 4 // of the model
 
 #define QUARTER_TURN 1.5707964f
 #define ANGLE4K_TO_RADIANS (QUARTER_TURN / 1024.0f)
@@ -371,6 +379,17 @@ static void getFielder(int i, VecXYZ* chest) {
     setVec(chest, fielder->pos.x, 0.6f * fielder->height + fielder->actionYOffset, fielder->pos.z);
 }
 
+// Some characters celebrate far from where they stand.
+static void getPitcher(VecXYZ* chest) {
+    VecXYZ body;
+
+    getFielder(FIELDING_POSITION_PITCHER, chest);
+    if (getCharacterPartPosition(ACTOR_SLOT_PITCHER, BODY_PART, &body)) {
+        // y points down there
+        setVec(chest, body.x, g_Fielders[FIELDING_POSITION_PITCHER].actionYOffset - body.y, body.z);
+    }
+}
+
 static void getRunner(int i, VecXYZ* chest) {
     const InMemRunnerType* runner = &g_Runners[i];
 
@@ -472,7 +491,8 @@ static void takePitchShot(SHOT shot, f32 side) {
     getFielder(FIELDING_POSITION_PITCHER, &pitcher);
     switch (shot) {
         case SHOT_HOME_LOW:
-            setVec(&wantedEye, open * (2.6f - 0.4f * closer), 1.9f, -6.6f + 0.9f * closer);
+            // On the batter's own side, because the catcher would hide them from the other one
+            setVec(&wantedEye, -open * (3.2f - 0.2f * closer), 1.9f, -6.4f + 0.6f * closer);
             setVec(&wantedAim, 0.0f, 1.1f, 9.0f);
             break;
         case SHOT_CENTER_FIELD:
@@ -488,8 +508,8 @@ static void takePitchShot(SHOT shot, f32 side) {
             setVec(&wantedAim, 0.0f, 0.8f, 8.6f);
             break;
         default:
-            orbit(&pitcher, 2.0f * QUARTER_TURN + side * (0.75f - 0.004f * shotFrame), 7.0f, 1.6f);
-            wantedAim = pitcher;
+            orbit(&pitcher, 2.0f * QUARTER_TURN + side * (0.75f - 0.004f * shotFrame), 8.0f, 1.6f);
+            getPitcher(&wantedAim);
             break;
     }
 }
@@ -838,6 +858,23 @@ static void watchLastStrike(int frame) {
     }
 }
 
+// The game itself only looks at the buttons in the middle of a replay, and not while the play is stopped.
+static void checkSkip(int frame) {
+    int pressed = 0;
+    int port;
+
+    for (port = 0; port < PAD_MAX_CONTROLLERS; port++) {
+        pressed |= g_PadInput[port].trg;
+    }
+    if ((pressed & (INPUT_BUTTON_A | INPUT_BUTTON_START)) && g_Stats.replayPending == REPLAY_PENDING_PLAYING &&
+        frame >= FIRST_SKIP_FRAME && frame + LEAST_LEFT_TO_SKIP < g_Stats.recordedFrames) {
+        g_Stats.replayPending = REPLAY_PENDING_SKIP_FADE_OUT;
+        freezeFrame = HOLD_NONE;
+        SCRIPT->holdSimulationFrames = 0;
+        changeScene(SCENE_TRANSITION_FADE_OUT, 6);
+    }
+}
+
 void replayCameras_update(void) {
     int frame = g_Stats.playFrameCounter;
 
@@ -845,6 +882,7 @@ void replayCameras_update(void) {
         return;
     }
     lastPlayFrame = frame;
+    checkSkip(frame);
     watchLastStrike(frame);
     while (currentCut + 1 < cutCount && (currentCut < 0 || cuts[currentCut + 1].frame <= frame)) {
         currentCut++;
