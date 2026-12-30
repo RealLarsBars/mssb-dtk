@@ -137,8 +137,9 @@ def crowd_textures(game):
     return out
 
 
-def add_fans(b, path, y, size, bright, rng, spacing=FAN_SPACING, empty=None, only=None):
-    """A row of fans, each a picture of its own that the game turns toward the camera. only: the places they can have."""
+def add_fans(b, path, y, size, bright, rng, spacing=FAN_SPACING, empty=None, only=None, empty_top=3.2):
+    """A row of fans, each a picture of its own that the game turns toward the camera. only: the places they can have.
+    empty: where nobody sits, in the rows below empty_top."""
     before_part = b.current
     name = f"crowd_{size}"
     b.current = next((p for p in b.parts if p.name == name), None) or b.part(name, turning=size)
@@ -151,7 +152,7 @@ def add_fans(b, path, y, size, bright, rng, spacing=FAN_SPACING, empty=None, onl
             back = 0.09 * size * (-1) ** i
             x = p[0] + (q[0] - p[0]) * t + (q[1] - p[1]) / length * back
             z = p[1] + (q[1] - p[1]) * t - (q[0] - p[0]) / length * back
-            if empty is not None and y < 3.2 and empty.covers(Point(x, z)):
+            if empty is not None and y < empty_top and empty.covers(Point(x, z)):
                 continue
             place = rng.choice(only or [k for k in (0, 0, 1, 2, 3, 3) if k == 3 or k != before])
             before = place
@@ -189,7 +190,7 @@ def split_at_aisles(path, spots, half):
     return out + [piece]
 
 
-def stand(b, path, rows, low, rise, run, setback, size, seed, dark=1.0, aisles=(), empty=None, purple_row=None):
+def stand(b, path, rows, low, rise, run, setback, size, seed, dark=1.0, aisles=(), empty=None, purple_row=None, empty_top=3.2):
     """Rows of benches with a crowd, and stairs between them. Returns the path and height of the top row's back."""
     rng = random.Random(seed)
     y, d = low, setback
@@ -200,7 +201,7 @@ def stand(b, path, rows, low, rise, run, setback, size, seed, dark=1.0, aisles=(
         b.strip(tex, front, y - rise, y, 4.0, color=tint, dark=(0.6, 0.95))
         b.band(tex, front, back, y, y, 4.0, tint)
         for piece in split_at_aisles(offset(path, d + run * 0.55), aisles, 0.9):
-            add_fans(b, piece, y - 0.05, size, int(252 * level), rng, empty=empty, only=(0,) if row == purple_row else None)
+            add_fans(b, piece, y - 0.05, size, int(252 * level), rng, empty=empty, only=(0,) if row == purple_row else None, empty_top=empty_top)
         y += rise
         d += run
     for s in aisles:
@@ -770,16 +771,36 @@ def build_stands(b):
     # are two more of them, so that the back row is as high all along.
     b.part("bleachers")
     ends = []
+    # Nobody sits so close to the wall between the two parts, or to the ends, that it cuts through them.
+    clear = unary_union([LineString([p, offset(LEFT[:2] if p != LEFT_POLE else LEFT[1:], 16.0)[k]]).buffer(1.25 + (p == CORNER_END) * 0.3, cap_style=2)
+                         for p, k in ((LEFT_CENTER, 0), (CORNER_END, 1), (LEFT_POLE, 1))])
     for (path, rows, first, rise), seed, aisles in zip(pavilion(), (3, 4), ((0.25, 0.5, 0.75), ())):
-        top, y = stand(b, path, rows, first, rise, 1.6, 0.7, 2.3, seed, aisles=aisles)
+        top, y = stand(b, path, rows, first, rise, 1.6, 0.7, 2.3, seed, aisles=aisles, empty=clear, empty_top=99)
         back_of_stand(b, top, y)
         ends.append((path, first, offset(top, 0.5), y))
     (low, _, low_back, y), (corner, first, corner_back, _) = ends
     b.strip("siding", (low_back[0], low[0]), 0, (y + 2.0, WALL_TOP), 6.0, both_sides=True)
     b.strip("siding", (corner[-1], corner_back[-1]), 0, (CORNER_TOP, y + 2.0), 6.0, both_sides=True)
-    # The step between the two parts.
-    front = offset(corner, 0.7)[0]
-    b.strip("siding", (corner_back[0], front), 0, (y + 0.7, first + 0.7), 6.0, both_sides=True)
+    # The step between the two parts: a wall of stone as thick as the one of the field, which climbs with the rows.
+    way = np.subtract(corner[1], corner[0]) / math.dist(*corner)
+    half = 0.3
+    near, far = np.array(offset(corner, -0.02)[0]), np.array(corner_back[0])
+    middle = (near + far) / 2
+    heights = (CORNER_TOP, (CORNER_TOP + y + 2.0) / 2, y + 2.0)
+    for (p, q), (h0, h1) in zip(((near, middle), (middle, far)), zip(heights, heights[1:])):
+        for side in (-1, 1):
+            e, f = tuple(p + way * side * half), tuple(q + way * side * half)
+            b.strip("stones", (e, f), 0, (h0, h1), 4.0, uv_v=(0, h1 / 2), color=(225, 238, 238), both_sides=True)
+        k = half + 0.12
+        corners = [(v[0], h, v[1]) for v, h in ((p - way * k, h0), (q - way * k, h1), (q + way * k, h1), (p + way * k, h0))]
+        b.quad("bone", *corners, (0, 0, math.dist(p, q) / 3, 0.28), (250, 255, 245), normal=(0, 1, 0), both_sides=True)
+        for side in (-1, 1):
+            e, f = p + way * side * k, q + way * side * k
+            b.quad("bone", (e[0], h0 - 0.34, e[1]), (f[0], h1 - 0.34, f[1]), (f[0], h1, f[1]), (e[0], h0, e[1]), (0, 0, 3, 0.25), (300, 305, 290),
+                   normal=(way[0] * side, 0, way[1] * side), both_sides=True)
+    b.strip("stones", (tuple(near - way * half), tuple(near)), WALL_TOP, CORNER_TOP, 4.0, uv_v=(WALL_TOP / 2, CORNER_TOP / 2), color=(225, 238, 238), both_sides=True)
+    e, f = near - way * k, near + way * k
+    b.strip("bone", (tuple(e), tuple(f)), CORNER_TOP - 0.34, CORNER_TOP, 2.5, uv_v=(0, 0.25), color=(300, 305, 290), both_sides=True)
     b.strip("siding", (low_back[1], corner_back[0]), 0, y + 2.0, 6.0, both_sides=True)
 
 
