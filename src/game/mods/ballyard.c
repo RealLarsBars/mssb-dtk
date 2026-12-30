@@ -252,13 +252,14 @@ static void shakeLeaves(const Vec* place, const VecXZ* inward) {
     for (i = 0; i < LEAF_COUNT; i++) {
         Leaf* leaf = &leaves[i];
         f32 side = (f32)i / (f32)(LEAF_COUNT - 1) - 0.5f;
+        f32 out = 0.025f + 0.017f * (f32)(i * 7 % 5); // so that they don't land in a row
 
         leaf->place.x = place->x + 1.4f * side * inward->z;
         leaf->place.y = place->y + 0.25f * (f32)(i * 7 % 5) - 0.3f;
         leaf->place.z = place->z - 1.4f * side * inward->x;
-        leaf->speed.x = 0.05f * inward->x + 0.07f * side * inward->z;
+        leaf->speed.x = out * inward->x + 0.07f * side * inward->z;
         leaf->speed.y = 0.03f + 0.012f * (f32)(i * 3 % 4);
-        leaf->speed.z = 0.05f * inward->z - 0.07f * side * inward->x;
+        leaf->speed.z = out * inward->z - 0.07f * side * inward->x;
         leaf->frames = LEAF_FRAMES;
     }
 }
