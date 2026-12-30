@@ -251,8 +251,8 @@ static const char* getHelp(void) {
         "Play this game now.",
         "For a game that you have played somewhere else.\nThe result counts, but its stats aren't known.",
         "Takes a game that you have played outside of the season,\nwith its stats, also from the memory card in Slot B.",
-        "The computer decides who wins, by chance.\nNo stats, and the season's Ultimate Team rewards get smaller.",
-        "The other team wins 9-0. No stats, and the season's\nUltimate Team rewards get smaller.",
+        "The computer decides who wins, by chance. No stats,\nand smaller season rewards. None if nobody plays a game.",
+        "The other team wins 9-0. No stats, and smaller\nseason rewards. None if nobody plays a game.",
         "Innings, mercy rule, extra innings and the length of\nthe playoff rounds. Games that are over stay as they are.",
     };
 

@@ -866,7 +866,7 @@ static f32 drawFact(const char* title, const char* text, f32 y) {
     return y + 46.0f;
 }
 
-// Like "Best of 1, 3, 7 with 9 innings"
+// Like "Best of 1, 3, 7 with 9 innings", or "1 game of 9 innings"
 static void writeSeries(char* text) {
     char* end = menuFrame_append(text, "Best of ");
     BOOL isSame = TRUE;
@@ -888,7 +888,7 @@ static void writeSeries(char* text) {
     if (isSame && last == 1) {
         end = menuFrame_append(text, "1 game");
     }
-    writeCount(menuFrame_append(end, ", "), matchRules.playoffInnings, "inning");
+    writeCount(menuFrame_append(end, isSame && last == 1 ? " of " : " with "), matchRules.playoffInnings, "inning");
 }
 
 // The rules once more, before it begins

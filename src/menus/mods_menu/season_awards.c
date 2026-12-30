@@ -114,7 +114,7 @@ void seasonAwards_writeStats(const SeasonAward* award, char* text) {
 
 static const char* getMissingText(AWARD award) {
     if (award != AWARD_FINALS) {
-        return "Nobody yet";
+        return season_getPhase() == SEASON_PHASE_OVER ? "Nobody" : "Nobody yet";
     }
     if (season.rules.playoffs == SEASON_PLAYOFFS_NONE) {
         return "This season has no final.";

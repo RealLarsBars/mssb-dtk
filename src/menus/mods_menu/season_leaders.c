@@ -196,7 +196,7 @@ static void drawCategory(CATEGORY category, f32 x, f32 y) {
 
     menuDraw_text(names[category], x, y, 8.5f, &titleText, MENU_TEXT_LEFT, 0.0f);
     if (leaders[category][0] < 0) {
-        menuDraw_text("Nobody yet", x + 22.0f, y + LINE_PITCH, 9.5f, &quietText, MENU_TEXT_LEFT, 0.0f);
+        menuDraw_text(season_getPhase() == SEASON_PHASE_OVER ? "Nobody" : "Nobody yet", x + 22.0f, y + LINE_PITCH, 9.5f, &quietText, MENU_TEXT_LEFT, 0.0f);
     }
     for (i = 0; i < PLACES_SHOWN && leaders[category][i] >= 0; i++) {
         const SeasonStats* stats = &season.stats[leaders[category][i]];
