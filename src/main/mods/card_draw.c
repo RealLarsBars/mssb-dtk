@@ -298,7 +298,7 @@ static void drawBands(const CardPose* pose, f32 start, f32 step, const u32* colo
 }
 
 static void drawFoil(const CardPose* pose, int frame) {
-    static const u32 rainbow[FOIL_COLORS] = { 0xFF6E9650, 0xFFE07848, 0x78FFA050, 0x6EE6FF48, 0x8C82FF50, 0xFFFFFF48 };
+    static const u32 rainbow[FOIL_COLORS] = { 0xFF6E9628, 0xFFE07824, 0x78FFA028, 0x6EE6FF24, 0x8C82FF28, 0xFFFFFF38 };
     u32 colors[FOIL_BANDS];
     int i;
 
