@@ -9,6 +9,7 @@
 #include "main/mods/old_save.h"
 #include "main/mods/profile_pack.h"
 #include "main/mods/profiles.h"
+#include "main/mods/recent_games.h"
 #include "main/mods/resume_game.h"
 #include "main/mods/save_store.h"
 #include "main/mods/saved_teams.h"
@@ -150,6 +151,7 @@ static void loadFrom(u8* padding) {
     savedTeams_load(padding);
     cardSharing_load(padding);
     tournament_load(padding);
+    recentGames_load(padding);
     statEdits_load(padding);
     resumeGame_load(padding);
     packAll(&onCard);
@@ -162,6 +164,7 @@ void modSave_store(SaveImage* save) {
     savedTeams_store(save->padding);
     cardSharing_store(save->padding);
     tournament_store(save->padding);
+    recentGames_store(save->padding);
     statEdits_store(save->padding);
     resumeGame_store(save->padding);
 }

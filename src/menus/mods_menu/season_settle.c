@@ -4,6 +4,7 @@
 #include "main/system/input_types.h"
 #include "menus/mods_menu/mods_menu.h"
 #include "menus/mods_menu/season.h"
+#include "menus/mods_menu/season_import.h"
 #include "menus/mods_menu/season_setup.h"
 #include "menus/mods_menu/tournament_menu.h"
 #include "string.h"
@@ -12,8 +13,8 @@
 #define WINDOW_X (320.0f - 0.5f * WINDOW_WIDTH)
 #define WINDOW_HEIGHT 250.0f
 #define WINDOW_Y 70.0f
-#define ROWS_Y (WINDOW_Y + 94.0f)
-#define PITCH 27.0f
+#define ROWS_Y (WINDOW_Y + 86.0f)
+#define PITCH 26.0f
 #define SHADE 0x000000A0
 
 #define MOST_RUNS 99
@@ -23,12 +24,13 @@ typedef enum _PAGE {
     PAGE_CLOSED,
     PAGE_CHOICES,
     PAGE_REPORT,
+    PAGE_IMPORT,
     PAGE_CHECK, // whether the score that was put in is right
     PAGE_SIMULATE,
     PAGE_FORFEIT
 } PAGE;
 
-typedef enum _CHOICE { CHOICE_PLAY, CHOICE_REPORT, CHOICE_SIMULATE, CHOICE_FORFEIT, CHOICE_RULES, CHOICE_COUNT } CHOICE;
+typedef enum _CHOICE { CHOICE_PLAY, CHOICE_REPORT, CHOICE_IMPORT, CHOICE_SIMULATE, CHOICE_FORFEIT, CHOICE_RULES, CHOICE_COUNT } CHOICE;
 
 static const MenuTextStyle quietText = { 0x9DB6CCFF, 0x86A0B8FF, FALSE, TRUE };
 static const MenuTextStyle titleText = { 0xFFFFFFFF, 0xFFD27AFF, FALSE, FALSE };
@@ -67,12 +69,16 @@ const char* seasonSettle_getResult(void) {
     return result;
 }
 
-static SETTLE end(BOOL isSkipped) {
+static void writeResult(void) {
     int winner = runs[1] > runs[0];
     char* text = menuFrame_append(menuFrame_append(result, getName(winner)), " ");
 
     text = menuFrame_append(menuFrame_writeNumber(text, runs[winner]), ", ");
     menuFrame_writeNumber(menuFrame_append(menuFrame_append(text, getName(winner ^ 1)), " "), runs[winner ^ 1]);
+}
+
+static SETTLE end(BOOL isSkipped) {
+    writeResult();
     season_endByHand(runs[0], runs[1], isSkipped);
     page = PAGE_CLOSED;
     playModsMenuSound(MENU_SFX_SCORE_UPDATE);
@@ -89,6 +95,10 @@ static SETTLE choose(void) {
         case CHOICE_REPORT:
             runs[0] = runs[1] = 0;
             open(PAGE_REPORT);
+            break;
+        case CHOICE_IMPORT:
+            open(PAGE_IMPORT);
+            seasonImport_open();
             break;
         case CHOICE_SIMULATE:
             open(PAGE_SIMULATE);
@@ -149,7 +159,25 @@ static void move(int direction) {
     playModsMenuSound(MENU_SFX_CURSOR);
 }
 
+static SETTLE updateImport(u16 pressed, u16 repeated) {
+    switch (seasonImport_update(pressed, repeated)) {
+        case SETTLE_ENDED:
+            seasonImport_readRuns(runs);
+            writeResult(); // before the season goes on to its next game
+            seasonImport_finish();
+            page = PAGE_CLOSED;
+            return SETTLE_ENDED;
+        case SETTLE_PLAY:
+            page = PAGE_CHOICES;
+            break;
+    }
+    return SETTLE_NOTHING;
+}
+
 SETTLE seasonSettle_update(u16 pressed, u16 repeated) {
+    if (page == PAGE_IMPORT) {
+        return updateImport(pressed, repeated);
+    }
     if (pressed != 0) {
         note = "";
     }
@@ -177,7 +205,7 @@ static void drawPill(int row, BOOL isChosen) {
 
 static void drawChoices(void) {
     static const char* const names[CHOICE_COUNT] = {
-        "Play", "Report the Score", "Simulate", "Forfeit", "Change the Season's Rules",
+        "Play", "Report the Score", "Import a Game", "Simulate", "Forfeit", "Change the Season's Rules",
     };
     int i;
 
@@ -222,6 +250,7 @@ static const char* getHelp(void) {
     static const char* const helps[CHOICE_COUNT] = {
         "Play this game now.",
         "For a game that you have played somewhere else.\nThe result counts, but its stats aren't known.",
+        "Takes a game that you have played outside of the season,\nwith its stats, also from the memory card in Slot B.",
         "The computer decides who wins, by chance.\nNo stats, and the season's Ultimate Team rewards get smaller.",
         "The other team wins 9-0. No stats, and the season's\nUltimate Team rewards get smaller.",
         "Innings, mercy rule, extra innings and the length of\nthe playoff rounds. Games that are over stay as they are.",
@@ -265,11 +294,17 @@ static void drawFooter(void) {
 void seasonSettle_draw(void) {
     char text[96];
 
-    menuFrame_drawHelpLines(getHelp(), note);
+    if (page != PAGE_IMPORT) {
+        menuFrame_drawHelpLines(getHelp(), note);
+    }
     screenDraw_rect(0.0f, 0.0f, 640.0f, 352.0f, SHADE);
     menuDraw_window(WINDOW_X, WINDOW_Y, WINDOW_WIDTH, WINDOW_HEIGHT);
     menuFrame_append(menuFrame_append(menuFrame_append(text, getName(0)), " - "), getName(1));
     menuDraw_text(text, WINDOW_X + 22.0f, WINDOW_Y + 15.0f, 11.0f, &titleText, MENU_TEXT_LEFT, 260.0f);
+    if (page == PAGE_IMPORT) {
+        seasonImport_draw(WINDOW_X, WINDOW_Y, WINDOW_WIDTH);
+        return;
+    }
     if (page == PAGE_CHOICES) {
         menuDraw_text(stadiumNames_get(season_getMatchStadium()), 320.0f, WINDOW_Y + 44.0f, 11.0f, &menuSelectedText, MENU_TEXT_CENTER, 300.0f);
         seasonSetup_writeGameRules(text);

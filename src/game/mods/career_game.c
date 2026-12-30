@@ -5,10 +5,13 @@
 #include "game/replay/replay_inputs.h"
 #include "game/stats/result_stats.h"
 #include "main/mods/card_stats.h"
+#include "main/mods/card_sharing.h"
 #include "main/mods/profiles.h"
+#include "main/mods/recent_games.h"
 #include "main/mods/season_store.h"
 #include "main/mods/ultimate_team.h"
 #include "main/team_management/roster_data.h"
+#include "string.h"
 
 // A pitch covers a 240th of its speed in a frame. See hit_log.c for the rest.
 #define TENTHS_OF_MPH_PER_PITCH_SPEED (10.0f * 60.0f * (90.0f / 26.9f) * (15.0f / 22.0f) / 240.0f)
@@ -110,8 +113,7 @@ static int getProfiles(int team, s8* found) {
     return g_GameLogic.teamIsCPU[team] ? 0 : profiles_getForTeam(g_GameLogic.teamPort[team], found);
 }
 
-// The player's team is the first one.
-static void addSeasonStats(int team) {
+static void readStats(int team, BOOL hasCards, SeasonStats* stats) {
     int i;
 
     for (i = 0; i < PLAYERS_PER_TEAM; i++) {
@@ -121,7 +123,7 @@ static void addSeasonStats(int team) {
         SeasonStats game;
         int k;
 
-        if (seasonMatch.hasCards) {
+        if (hasCards) {
             const Card* card = cardBox_getPlayer(team, i);
 
             // A game that was loaded from the memory card only knows the characters.
@@ -130,7 +132,7 @@ static void addSeasonStats(int team) {
         game.player = player + 1;
         game.games = 1;
         for (k = 0; k < i; k++) {
-            if (seasonMatch.stats[team][k].player == game.player) {
+            if (stats[k].player == game.player) {
                 game.games = 0; // copies share their stats, and it is one game for them
             }
         }
@@ -144,8 +146,28 @@ static void addSeasonStats(int team) {
         game.outsPitched = pitching->outsAsPitcher;
         game.earnedRuns = pitching->earnedRunsAllowed;
         game.strikeouts = pitching->strikeouts;
-        seasonMatch.stats[team][i] = game;
+        stats[i] = game;
     }
+}
+
+// A season can take it in later.
+static void addRecentGame(const s8* owners, int innings) {
+    static RecentGame game ATTRIBUTE_ALIGN(32);
+    int team;
+
+    memset(&game, 0, sizeof(game));
+    game.id = cardSharing_makeID();
+    game.innings = innings;
+    game.hasCards = cardBox_isPlaying();
+    for (team = 0; team < TEAMS_PER_GAME; team++) {
+        int runs = StatsScreenScores.scores[team].total;
+
+        strcpy(game.names[team], owners[team] != PROFILE_NONE ? profiles_getName(owners[team]) : "GUEST");
+        game.runs[team] = runs < SEASON_NOT_PLAYED ? runs : SEASON_NOT_PLAYED - 1;
+        readStats(team, game.hasCards, game.stats[team]);
+    }
+    recentGames_add(&game);
+    profiles_noteChange(); // so that it gets saved
 }
 
 // Whether a player before this one is a copy of the same card. All copies share their stats, but it is one game for
@@ -266,7 +288,14 @@ void mods_addGameToCareers(void) {
     }
     if (tournament_isPlaying() && tournament_isSeason()) {
         for (team = 0; team < TEAMS_PER_GAME; team++) {
-            addSeasonStats(team);
+            readStats(team, seasonMatch.hasCards, seasonMatch.stats[team]);
         }
+    } else if (isRewarded && StatsScreenScores.winnerSlot != WINNER_SLOT_TIE) {
+        s8 owners[TEAMS_PER_GAME];
+
+        for (team = 0; team < TEAMS_PER_GAME; team++) {
+            owners[team] = counts[team] != 0 ? found[team][0] : PROFILE_NONE;
+        }
+        addRecentGame(owners, innings);
     }
 }

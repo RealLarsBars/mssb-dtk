@@ -1,7 +1,7 @@
 #ifndef __MENUS_MODS_MENU_SEASON_H_
 #define __MENUS_MODS_MENU_SEASON_H_
 
-#include "main/mods/season_store.h"
+#include "main/mods/recent_games.h"
 
 // The rules and the course of a season.
 
@@ -92,6 +92,10 @@ void season_startMatch(void);
 // Ends the chosen game without a match. The runs are by the match's teams, and not the same.
 void season_simulateGame(u8* runs); // only makes them up
 void season_endByHand(int runs0, int runs1, BOOL isSkipped); // isSkipped: nobody has played it anywhere
+
+// Ends it with a game from outside of the season. isSwapped: its first team is the match's second one
+void season_importGame(const RecentGame* game, BOOL isSwapped);
+BOOL season_isImported(u32 id);
 
 // How many of the games of people weren't skipped, out of 100
 int season_getPlayedShare(void);

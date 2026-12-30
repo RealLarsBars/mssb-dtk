@@ -156,12 +156,14 @@ typedef struct Season {
 
 #define SEASON_MOST_FINAL_STATS 24
 #define SEASON_HISTORY_BYTES 1024
+#define SEASON_MOST_IMPORTED 6
 
 typedef struct SeasonExtras {
     SeasonStats finals[SEASON_MOST_FINAL_STATS]; // what the players have done in the final
     u16 pastSeasons; // how many there have been, also those that the history has no room for any more
     u16 historyBytes; // that are used
-    u8 spare[28];
+    u32 imported[SEASON_MOST_IMPORTED]; // the ids of the last games from outside (recent_games.h)
+    u8 spare[4];
     u8 history[SEASON_HISTORY_BYTES]; // menus/mods_menu/season_history.h
 } SeasonExtras;
 

@@ -1,7 +1,7 @@
 #include "main/file/aram_stack.h"
 
 #define ARAM_START 0x00804000
-#define ARAM_END   ARAM_SEASON
+#define ARAM_END   ARAM_RECENT_GAMES
 
 /* A two-ended allocator for audio RAM: blocks are pushed from the low end or
  * the high end and freed in the reverse order. Entry 0 of each side marks the

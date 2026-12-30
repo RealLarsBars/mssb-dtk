@@ -1,7 +1,6 @@
 #include "main/mods/season_store.h"
-#include "Dolphin/ar.h"
-#include "Dolphin/os.h"
 #include "main/file/aram_stack.h"
+#include "main/mods/aram_copy.h"
 #include "string.h"
 
 typedef char SeasonIsCopiedWhole[sizeof(Season) % 32 == 0 ? 1 : -1];
@@ -17,47 +16,31 @@ static BOOL hasSeason;
 static BOOL hasExtras;
 static BOOL hasChanged; // since it was saved
 static int version;
-static ARQRequest request;
-static volatile BOOL isBusy;
-
-static void noteDone(u32 task) {
-    isBusy = FALSE;
-}
-
-static void copy(u32 type, u32 from, u32 to, u32 size) {
-    isBusy = TRUE;
-    ARQPostRequest(&request, 0, type, ARQ_PRIORITY_HIGH, from, to, size, noteDone);
-    while (isBusy) {}
-}
 
 void seasonStore_take(Season* season) {
     if (hasSeason) {
-        DCInvalidateRange(season, sizeof(*season));
-        copy(ARQ_TYPE_ARAM_TO_MRAM, ARAM_SEASON, (u32)season, sizeof(*season));
+        aramCopy_take(season, ARAM_SEASON, sizeof(*season));
     } else {
         memset(season, 0, sizeof(*season));
     }
 }
 
 void seasonStore_put(Season* season) {
-    DCFlushRange(season, sizeof(*season));
-    copy(ARQ_TYPE_MRAM_TO_ARAM, (u32)season, ARAM_SEASON, sizeof(*season));
+    aramCopy_put(ARAM_SEASON, season, sizeof(*season));
     hasSeason = season->rules.teamCount != 0;
     version++;
 }
 
 void seasonStore_takeExtras(SeasonExtras* extras) {
     if (hasExtras) {
-        DCInvalidateRange(extras, sizeof(*extras));
-        copy(ARQ_TYPE_ARAM_TO_MRAM, ARAM_EXTRAS, (u32)extras, sizeof(*extras));
+        aramCopy_take(extras, ARAM_EXTRAS, sizeof(*extras));
     } else {
         memset(extras, 0, sizeof(*extras));
     }
 }
 
 void seasonStore_putExtras(SeasonExtras* extras) {
-    DCFlushRange(extras, sizeof(*extras));
-    copy(ARQ_TYPE_MRAM_TO_ARAM, (u32)extras, ARAM_EXTRAS, sizeof(*extras));
+    aramCopy_put(ARAM_EXTRAS, extras, sizeof(*extras));
     hasExtras = TRUE;
     version++;
 }

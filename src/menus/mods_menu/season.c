@@ -753,6 +753,48 @@ static void addStats(int matchTeam, const SeasonStats* game) {
     total->strikeouts = add(total->strikeouts, game->strikeouts, 10);
 }
 
+// ---- A game from outside ----
+
+BOOL season_isImported(u32 id) {
+    int i;
+
+    for (i = 0; i < SEASON_MOST_IMPORTED; i++) {
+        if (seasonExtras.imported[i] == id) {
+            return TRUE;
+        }
+    }
+    return FALSE;
+}
+
+// The cards of a season have other numbers than characters. A character without a card is the first one of its cards.
+static int convertPlayer(int player, BOOL isCard) {
+    if (isCard == season.rules.hasCards) {
+        return player;
+    }
+    return 1 + (isCard ? cardBox_getCharacter((player - 1) % CARD_COUNT) : SEASON_CARD(cardBox_getFirst(player - 1), CARD_NORMAL));
+}
+
+void season_importGame(const RecentGame* game, BOOL isSwapped) {
+    int team;
+    int i;
+
+    for (i = SEASON_MOST_IMPORTED - 1; i > 0; i--) {
+        seasonExtras.imported[i] = seasonExtras.imported[i - 1];
+    }
+    seasonExtras.imported[0] = game->id;
+    for (team = 0; team < TEAMS_PER_GAME; team++) {
+        for (i = 0; i < PLAYERS_PER_TEAM; i++) {
+            SeasonStats stats = game->stats[team][i];
+
+            if (stats.player != 0) {
+                stats.player = convertPlayer(stats.player, game->hasCards);
+                addStats(team ^ isSwapped, &stats);
+            }
+        }
+    }
+    season_endByHand(game->runs[isSwapped], game->runs[!isSwapped], FALSE);
+}
+
 // ---- Between the menus and a match ----
 
 void season_keep(void) {

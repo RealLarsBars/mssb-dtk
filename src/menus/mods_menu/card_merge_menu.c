@@ -468,6 +468,14 @@ BOOL cardMerge_finish(void) {
     return FALSE;
 }
 
+const u8* cardMerge_getTheirPadding(void) {
+    return isReady ? theirImage.padding : NULL;
+}
+
+const char* cardMerge_getProblemTitle(void) {
+    return problem != NULL ? problem->title : NULL;
+}
+
 static BOOL hasNews(void) {
     int i;
 

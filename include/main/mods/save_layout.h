@@ -19,6 +19,8 @@
 #define SAVE_GAME_ROOM 0x14FC
 #define SAVE_TOURNAMENT_OFFSET 0x2800 // tournament.c
 #define SAVE_TOURNAMENT_ROOM 0x0300
+#define SAVE_RECENT_OFFSET 0x2B1C // recent_games.c. On a multiple of 32 in memory
+#define SAVE_RECENT_ROOM 0x05E4
 #define SAVE_SHARING_OFFSET 0x3100 // card_sharing.c
 #define SAVE_SHARING_ROOM 0x0300
 
