@@ -44,6 +44,11 @@
 
 #define OVERALL_X 56.0f // the middle of the big number
 
+// The rating that a normal card needs for its metal
+#define FEWEST_FOR_GOLD 80
+#define FEWEST_FOR_SILVER 70
+#define FEWEST_FOR_BRONZE 65
+
 #define MOST_POSITIONS_SHOWN 3
 #define PITCHING_GAIN 0.5f // a better card lifts every pitching stat at once, which would make nearly everybody a pitcher
 
@@ -62,12 +67,6 @@ const char* cardDraw_getRarityName(CARD_RARITY rarity) {
     static const char* const names[] = { "Single", "Double", "Triple", "Home Run", "Grand Slam" };
 
     return names[rarity - CARD_SINGLE];
-}
-
-u32 cardDraw_getRarityColor(CARD_RARITY rarity) {
-    static const u32 colors[] = { 0xB07840FF, 0xE08A54FF, 0xC8D4E4FF, 0xFFC83CFF, 0xFFE07AFF };
-
-    return colors[rarity - CARD_SINGLE];
 }
 
 const char* cardDraw_getKindName(CARD_KIND kind) {
@@ -580,12 +579,24 @@ static void drawDetails(const Card* card, const CardPose* pose, const CardRating
 }
 
 CARD_BASE cardDraw_getBase(const Card* card) {
-    CARD_RARITY rarity = cardBox_getRarity(card->number);
+    StatTable stats;
+    int rating;
 
     if (card->kind != CARD_NORMAL) {
         return (CARD_BASE)(CARD_BASE_FOIL + card->kind - CARD_FOIL);
     }
-    return rarity >= CARD_HOME_RUN ? CARD_BASE_GOLD : (CARD_BASE)(CARD_BASE_WOOD + rarity - CARD_SINGLE);
+    cardDraw_getStats(card, &stats);
+    rating = cardBox_rate(card, &stats);
+    return rating >= FEWEST_FOR_GOLD     ? CARD_BASE_GOLD
+           : rating >= FEWEST_FOR_SILVER ? CARD_BASE_SILVER
+           : rating >= FEWEST_FOR_BRONZE ? CARD_BASE_BRONZE
+                                         : CARD_BASE_WOOD;
+}
+
+u32 cardDraw_getColor(const Card* card) {
+    static const u32 metals[] = { 0xB07840FF, 0xE08A54FF, 0xC8D4E4FF, 0xFFC83CFF };
+
+    return card->kind != CARD_NORMAL ? cardDraw_getKindColor((CARD_KIND)card->kind) : metals[cardDraw_getBase(card)];
 }
 
 static void drawShadow(const CardPose* pose) {

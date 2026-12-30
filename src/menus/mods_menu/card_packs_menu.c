@@ -2041,13 +2041,13 @@ static void drawTopCard(void) {
             cardFanfare_drawShine(pose.x, pose.y, frame, 0xFFB84000, clamp(light));
         }
         drawLight(pose.x, pose.y, 160.0f + 130.0f * light,
-                  COLOR_ALPHA(isHero ? 0xFFA02800 : cardDraw_getRarityColor(rarity), (int)(170.0f * clamp(light))));
+                  COLOR_ALPHA(isHero ? 0xFFA02800 : cardDraw_getColor(card), (int)(170.0f * clamp(light))));
     }
     if (top == TOP_CARD_CHARGE && charge == CHARGE_BASES) {
         drawBasesLap();
     }
     if (top == TOP_CARD_SHOW && !isHero && rarity >= CARD_DOUBLE) {
-        cardFanfare_drawPop(pose.x, pose.y, topTimer, rarity == CARD_TRIPLE ? 14 : 0, cardDraw_getRarityColor(rarity));
+        cardFanfare_drawPop(pose.x, pose.y, topTimer, rarity == CARD_TRIPLE ? 14 : 0, cardDraw_getColor(card));
     }
     cardDraw_card(card, getPackPlace(topIndex), &pose, frame, details);
     if (top == TOP_CARD_CLUES) {
@@ -2119,7 +2119,7 @@ static void drawResult(void) {
         }
         drawRowCard(i);
     }
-    cardDraw_glow(CARD_X, CARD_Y, 190.0f, COLOR_ALPHA(cardDraw_getRarityColor(rarity), 90));
+    cardDraw_glow(CARD_X, CARD_Y, 190.0f, COLOR_ALPHA(cardDraw_getColor(card), 90));
     cardDraw_setPose(&pose, CARD_X, CARD_Y, CARD_HEIGHT);
     cardDraw_card(card, getPackPlace(cursor), &pose, frame, 255);
     if (rarity >= CARD_TRIPLE || card->kind != CARD_NORMAL) {
