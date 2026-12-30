@@ -38,10 +38,10 @@ void cardDraw_glow(f32 x, f32 y, f32 radius, u32 rgba);
 void cardDraw_mark(f32 x, f32 y, f32 size, int bases);
 
 const char* cardDraw_getRarityName(CARD_RARITY rarity);
-u32 cardDraw_getRarityColor(CARD_RARITY rarity);
 
 const char* cardDraw_getKindName(CARD_KIND kind);
 u32 cardDraw_getKindColor(CARD_KIND kind);
+u32 cardDraw_getColor(const Card* card); // that of its kind, or of its metal
 
 // What the kind of a card adds, in up to CARD_BOOST_LINES lines like "Power up 18". Returns how many.
 #define CARD_BOOST_LINES 8

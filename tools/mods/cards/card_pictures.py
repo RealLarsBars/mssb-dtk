@@ -59,7 +59,7 @@ CARDS = [
      ("gkoopa", 1), ("rpara", 1), ("peach", 2), ("bshyguy", 1)],
 ]  # fmt: skip
 
-# The cards under the characters, in the order of card_pictures.h: wood, bronze, silver and gold for the rarities, then one for each
+# The cards under the characters, in the order of card_pictures.h: wood, bronze, silver and gold for the ratings, then one for each
 # of the better kinds. Each has the corners of its outline, the colors of its frame, of what is behind the character and of the panel.
 PLAIN = [(24, 4), (276, 4), (296, 24), (296, 366), (270, 388), (150, 416), (30, 388), (4, 366), (4, 24)]
 ANGULAR = [(4, 22), (92, 22), (108, 4), (192, 4), (208, 22), (296, 22), (296, 360), (262, 392), (150, 417), (38, 392), (4, 360)]

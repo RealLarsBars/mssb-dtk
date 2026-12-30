@@ -248,7 +248,7 @@ void cardLook_draw(const Card* card, int place, int profile, int frame) {
     screenDraw_rect(0.0f, 0.0f, 640.0f, 448.0f, 0x02040CDC);
     // In the menus there is always the back to show. In a match the card comes in on its own.
     if (cardPictures_isReady() || cardPictures_getCard(place) != NULL) {
-        cardDraw_glow(CARD_X, CARD_Y, 300.0f, COLOR_ALPHA(cardDraw_getRarityColor(cardBox_getRarity(card->number)), 110));
+        cardDraw_glow(CARD_X, CARD_Y, 300.0f, COLOR_ALPHA(cardDraw_getColor(card), 110));
         cardDraw_setPose(&pose, CARD_X, CARD_Y, CARD_SIZE);
         cardDraw_card(card, place, &pose, frame, 255);
         cardDraw_sheen(&pose, (frame % 170) / 45.0f, 150);
