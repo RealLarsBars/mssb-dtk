@@ -62,7 +62,8 @@ static void openWindow(const char* title, const char* note, int rows) {
 
 static void drawRow(const char* name, const char* value, const MenuTextStyle* style) {
     menuDraw_text(name, NOTES_X + 24.0f, rowY, 11.0f, &nameText, MENU_TEXT_LEFT, 0.0f);
-    menuDraw_text(value, NOTES_X + NOTES_WIDTH - 24.0f, rowY, 11.5f, style, MENU_TEXT_RIGHT, 0.0f);
+    menuDraw_text(value, NOTES_X + NOTES_WIDTH - 24.0f, rowY, 11.5f, style, MENU_TEXT_RIGHT,
+                  NOTES_WIDTH - 60.0f - menuDraw_textWidth(name, 11.0f, &nameText));
     rowY += pitch;
 }
 
@@ -225,7 +226,8 @@ static void drawSkills(const StatTable* own, const StatTable* stats) {
     drawRow("Throws", stats->FieldingArm != 0 ? "Left" : "Right", &menuValueText);
     drawRow("Hit Height", heights[stats->HitTrajectoryHighLow], &menuValueText);
     drawRow("Hit Side", sides[stats->HitTrajectoryPushPull], &menuValueText);
-    drawRow("Star Swing", isCaptain ? "Captain" : swings[stats->NonCaptainStarSwing], &menuValueText);
+    drawRow("Star Swing", isCaptain ? "Captain" : swings[stats->NonCaptainStarSwing],
+            stats->NonCaptainStarSwing != own->NonCaptainStarSwing ? &cardBetterText : &menuValueText);
     drawRow("Star Pitch", isCaptain ? "Captain" : pitches[stats->NonCaptainStarPitch], &menuValueText);
     for (i = 0; i < ARRAY_COUNT(playRows); i++) {
         if (stats->FieldingStats & playRows[i].play) {

@@ -45,7 +45,7 @@ const char* cardDraw_getKindName(CARD_KIND kind);
 u32 cardDraw_getKindColor(CARD_KIND kind);
 
 // What the kind of a card adds, in up to CARD_BOOST_LINES lines like "Power up 18". Returns how many.
-#define CARD_BOOST_LINES 7
+#define CARD_BOOST_LINES 8
 #define CARD_BOOST_LENGTH 40
 int cardDraw_writeBoost(const Card* card, char lines[][CARD_BOOST_LENGTH]);
 #define CARD_BONUS_LENGTH (CARD_BOOST_LINES * CARD_BOOST_LENGTH)

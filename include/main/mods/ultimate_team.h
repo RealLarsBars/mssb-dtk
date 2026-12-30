@@ -4,8 +4,8 @@
 #include "main/mods/card_box.h"
 
 // Ultimate Team: each profile has cards of its own for good, and a team made of them. A game between two people earns
-// both a pack. Copies that the profile doesn't need can be turned into dust, which buys packs and makes cards better. It is
-// saved with the profile. The screens are in menus/mods_menu/card_club_menu.h.
+// both a pack, or dust if it is short. Copies that the profile doesn't need can be turned into dust, which buys packs and
+// makes cards better. It is saved with the profile. The screens are in menus/mods_menu/card_club_menu.h.
 
 #define ULTIMATE_PACK_PRICE 200 // in dust
 #define MOST_COPIES 7 // of a card in the same kind. Any more turn into dust
@@ -44,8 +44,11 @@ void ultimateTeam_keepTeam(int profile, const CardTeam* team);
 void ultimateTeam_startGame(void);
 const Card* ultimateTeam_getPlayer(int team, int player);
 
-// After a match. Both players get a pack if it was an Ultimate Team game between people.
-void ultimateTeam_endGame(void);
+// After any match between people, for all of their profiles. `innings` is how many the match was meant to have, or how many
+// it had with extra innings. From 9 on, each profile gets a pack, and otherwise dust.
+// Matches with the computer earn nothing: no `earners` and 0 innings.
+void ultimateTeam_endGame(const s8* earners, int count, int innings);
+int ultimateTeam_getEarnedDust(void); // by each of them, or 0 if it was a pack
 BOOL ultimateTeam_takeReward(void); // TRUE once after such a game, for the menus to open the packs
 
 void ultimateTeam_erase(int profile);

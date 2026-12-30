@@ -173,6 +173,7 @@ void mods_addGameToCareers(void) {
     s8 found[TEAMS_PER_GAME][PAD_MAX_CONTROLLERS];
     int counts[TEAMS_PER_GAME];
     BOOL isBetweenPeople = !g_GameLogic.teamIsCPU[0] && !g_GameLogic.teamIsCPU[1];
+    int innings = 0;
     int team;
     int i;
     int j;
@@ -181,7 +182,6 @@ void mods_addGameToCareers(void) {
         return;
     }
     achievementGame_reset();
-    ultimateTeam_endGame();
     for (team = 0; team < TEAMS_PER_GAME; team++) {
         if (isBetweenPeople && cardBox_isUltimate() && cardTeams[team].isHuman &&
             cardTeams[team].profile != PROFILE_NONE) {
@@ -190,6 +190,12 @@ void mods_addGameToCareers(void) {
     }
     counts[0] = getProfiles(0, found[0]);
     counts[1] = getProfiles(1, found[1]);
+    if (isBetweenPeople) {
+        innings = g_Scores.Inning > g_Scores.inningLimit ? g_Scores.Inning : g_Scores.inningLimit;
+    }
+    for (team = 0; team < TEAMS_PER_GAME; team++) {
+        ultimateTeam_endGame(found[team], isBetweenPeople ? counts[team] : 0, innings);
+    }
     for (team = 0; team < TEAMS_PER_GAME; team++) {
         for (i = 0; i < counts[team]; i++) {
             int index = found[team][i];

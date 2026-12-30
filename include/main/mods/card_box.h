@@ -4,10 +4,10 @@
 #include "main/mods/profiles.h"
 #include "game/character_stats.h"
 
-// The box of the card packs game: 90 cards that both teams pull from, so a card that somebody has is gone for the other.
+// The box of the card packs game: 98 cards that both teams pull from, so a card that somebody has is gone for the other.
 // Each team opens packs and plays with nine of its cards. The screens are in menus/mods_menu/card_packs_menu.h.
 
-#define CARD_COUNT 90
+#define CARD_COUNT 98 // the numbers are in the save file, so new cards go at the end
 #define PACK_SIZE 5
 #define PACKS_PER_TEAM 3
 #define TEAM_CARDS (PACK_SIZE * PACKS_PER_TEAM)
@@ -38,10 +38,11 @@ typedef struct CardBoost {
     u8 strengths[2]; // CARD_STRENGTH
     u8 amounts[CARD_STRENGTH_COUNT]; // how much each one goes up
     u32 plays[2];    // FIELDING_ABILITIES that the player learns, or 0
+    u8 starSwing;    // REGULAR_STAR_SWING that it gets instead of a bad one, or REGULAR_STAR_SWING_NONE
 } CardBoost;
 
 typedef struct Card {
-    u8 number; // of the 90, in the order of tools/mods/cards/card_pictures.py
+    u8 number; // of the 98, in the order of tools/mods/cards/card_pictures.py
     u8 kind; // CARD_KIND
 } Card;
 
@@ -78,6 +79,8 @@ int cardBox_getCharacter(int number); // CHAR_ID
 CARD_RARITY cardBox_getRarity(int number);
 int cardBox_getFirst(int character); // the number of its first card. The others follow
 int cardBox_getCopies(int number); // how many cards the box has of the same character
+int cardBox_findNewNumber(int oldNumber); // of a card from version 1.0.0, which had 90
+FIELDING_POSITION cardBox_getPosition(int number); // that the better kinds of the card are made for
 
 void cardBox_fill(void); // puts all cards back in the box
 BOOL cardBox_hasTeam(void); // whether it has enough cards for all packs of a team

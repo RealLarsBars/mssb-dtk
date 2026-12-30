@@ -15,7 +15,7 @@
 #define ICON_TEAMS 30 // a picture of UI_TAG_GLYPH_SHEETS
 
 #define PAGE_CARDS TEAM_CARDS
-#define PAGE_COUNT (CARD_COUNT / PAGE_CARDS)
+#define PAGE_COUNT ((CARD_COUNT + PAGE_CARDS - 1) / PAGE_CARDS) // the last one isn't full
 #define COLUMNS 5
 #define COLUMN_PITCH 100.0f
 #define ROW_PITCH 102.0f
@@ -39,6 +39,9 @@ static QUESTION question; // the same button again is the yes
 static const char* warning;
 
 static BOOL hasCard(int number) {
+    if (number >= CARD_COUNT) {
+        return FALSE;
+    }
     return team != NULL ? ultimateTeam_has(profile, number, kind) : cardBinder_has(profile, number, kind);
 }
 
@@ -241,7 +244,7 @@ static void drawTitles(void) {
         count += countCards((CARD_KIND)i);
     }
     end = menuFrame_append(menuFrame_append(text, profiles_getName(profile)), " - ");
-    menuFrame_append(menuFrame_writeNumber(end, count), " of 450 cards");
+    menuFrame_append(menuFrame_writeNumber(end, count), " of 490 cards");
     menuDraw_text(text, 30.0f, TITLES_Y, 11.0f, &menuSelectedText, MENU_TEXT_LEFT, 300.0f);
     if (team != NULL) {
         menuFrame_append(menuFrame_writeNumber(text, ultimateTeam_getDust(profile)), " dust");
@@ -280,7 +283,8 @@ static void drawHelp(void) {
     }
     menuDraw_text(warning != NULL ? warning : text, 290.0f, 396.0f, 11.0f, warning != NULL || question != QUESTION_NONE ? &menuSelectedText : &menuValueText,
                   MENU_TEXT_CENTER, 500.0f);
-    menuFrame_append(menuFrame_writeNumber(menuFrame_append(text, "Page "), cursor / PAGE_CARDS + 1), " of 6");
+    end = menuFrame_append(menuFrame_writeNumber(menuFrame_append(text, "Page "), cursor / PAGE_CARDS + 1), " of ");
+    menuFrame_writeNumber(end, PAGE_COUNT);
     menuDraw_text(text, 610.0f, 396.0f, 10.0f, &menuValueText, MENU_TEXT_RIGHT, 0.0f);
 }
 
@@ -317,7 +321,7 @@ void cardBinderMenu_draw(int frame) {
     menuFrame_drawHeader(team != NULL ? "My Cards" : "Card Binder", ICON_TEAMS);
     menuFrame_drawPageArrows();
     drawTitles();
-    for (i = 0; i < PAGE_CARDS; i++) {
+    for (i = 0; i < PAGE_CARDS && first + i < CARD_COUNT; i++) {
         f32 x = FIRST_X + COLUMN_PITCH * (i % COLUMNS);
         f32 y = FIRST_Y + ROW_PITCH * (i / COLUMNS);
         CardPose pose;
