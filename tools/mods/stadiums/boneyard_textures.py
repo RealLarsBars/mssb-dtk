@@ -299,22 +299,6 @@ def frill():
     return s.done(0.7, 0.3)
 
 
-def wing():
-    """The skin of the wing: dark, tattered, with the last sun behind it."""
-    s = Sheet(128, 128)
-    x, y = grid(s)
-    n = s.noise(5, 7, 95) * 0.6 + s.noise(22, 22, 96) * 0.4
-    veins = np.abs(s.noise(9, 5, 97) - 0.5) < 0.022
-    s.color = (np.array((132, 58, 50)) * (0.7 + 0.5 * n)[..., None]) * (1 + 0.35 * (y / 128))[..., None]
-    s.color[veins] = (86, 38, 38)
-    s.high = 2 * n
-    q = s.noise(9, 12, 98)
-    worn = np.clip((q - 0.80 + 0.10 * (y / 128)) * 14, 0, 1)
-    s.color = s.color * (1 - 0.5 * np.clip((q - 0.70 + 0.1 * (y / 128)) * 10, 0, 1))[..., None]
-    s.alpha = 1 - worn
-    return s.done(0.6, 0.2)
-
-
 def sand():
     s = Sheet(128, 128)
     x, y = grid(s)
@@ -428,6 +412,121 @@ def scrub():
     return solid(img.convert("RGBa").resize((w, h), Image.BOX).convert("RGBA"), (128, 108, 64))
 
 
+def plants():
+    """What grew behind center field before it got too hot: four dry plants, each in a corner of the picture. A tuft of grass, a thorn
+    bush, a yucca with the stalk of its last flowers, and a small dead tree."""
+    n, k = 128, 4
+    rng = np.random.default_rng(77)
+    sheet = Image.new("RGBA", (2 * n * k, 2 * n * k))
+    d = ImageDraw.Draw(sheet)
+
+    def tone(base, light):
+        return tuple(int(max(0, min(255, v * light))) for v in base) + (255,)
+
+    def stroke(points, w0, w1, base, light):
+        """A bent line that gets thinner, dark on its right side."""
+        for side, more in ((0.22, 0.62), (0.0, 1.0)):
+            count = len(points)
+            for i, (p, q) in enumerate(zip(points, points[1:])):
+                w = w0 + (w1 - w0) * i / count
+                o = side * w
+                d.line([(p[0] + o) * k, (p[1] + o * 0.4) * k, (q[0] + o) * k, (q[1] + o * 0.4) * k], fill=tone(base, light * more), width=max(1, round(w * k)))
+                r = w * k / 2
+                d.ellipse([(q[0] + o) * k - r, (q[1] + o * 0.4) * k - r, (q[0] + o) * k + r, (q[1] + o * 0.4) * k + r], fill=tone(base, light * more))
+
+    def blade(x, y, t, long, bend, w, base, light):
+        points = []
+        for i in range(9):
+            u = i / 8
+            a = t + bend * u * u
+            points.append((x + long * u * math.sin(a), y - long * u * math.cos(a)))
+        stroke(points, w, 0.5, base, light)
+
+    # Grass: many thin blades that hang over at their ends.
+    for i in range(120):
+        light = 0.62 + 0.45 * i / 120 + rng.uniform(-0.08, 0.08)
+        t = rng.normal(0, 0.42)
+        blade(64 + rng.normal(0, 13), 127, t, rng.uniform(46, 104) * (1 - 0.35 * abs(t)), t * 1.1 + rng.normal(0, 0.3), 2.0, (214, 176, 104) if i % 4 else (178, 128, 72), light)
+
+    def clear_below(cell):
+        """Nothing hangs out of a plant's own corner of the picture."""
+        x0, y0 = cell[0] * n * k, cell[1] * n * k
+        keep = sheet.crop((x0, y0, x0 + n * k, y0 + n * k))
+        sheets.append((keep, (x0, y0)))
+        sheet.paste((0, 0, 0, 0), (0, 0, *sheet.size))
+    sheets = []
+    clear_below((0, 0))
+
+    # The bush: twigs that fork again and again.
+    def twig(x, y, t, long, w, left, base, light, wild):
+        points = [(x, y)]
+        for _ in range(4):
+            t += rng.normal(0, 0.16 * wild)
+            x, y = x + long / 4 * math.sin(t), y - long / 4 * math.cos(t)
+            points.append((x, y))
+        stroke(points, w, w * 0.62, base, light)
+        if left:
+            for turn in (-0.62, 0.42) if rng.random() < 0.5 else (-0.35, 0.68):
+                twig(x, y, t + turn * wild + rng.normal(0, 0.14), long * rng.uniform(0.66, 0.84), w * 0.62, left - 1, base, light * rng.uniform(0.94, 1.1), wild)
+    for i, t in enumerate((-1.05, 1.0, -0.62, 0.6, -0.25, 0.22, 0.0)):
+        twig(192 + 5 * t, 127, t, 27, 3.6, 4, (152, 104, 72), 0.72 + 0.06 * i, 1.0)
+
+    clear_below((1, 0))
+
+    # The yucca: a crown of stiff leaves, brown ones below, and a stalk with empty pods.
+    stroke([(64, 238), (65, 205), (63, 172), (66, 138)], 3.8, 2.0, (142, 96, 62), 1.0)
+    for i in range(34):
+        y = rng.uniform(138, 196)
+        long = rng.uniform(2, 4.5 + 5.5 * (y - 134) / 60) * rng.choice((-1, 1))
+        stroke([(64.5, y + 3), (64.5 + long, y)], 1.3, 0.9, (142, 96, 62), 0.9)
+        size = rng.uniform(1.8, 2.9)
+        for more, light in ((0.7, 0.6), (0.0, rng.uniform(0.85, 1.1))):
+            d.ellipse([(64.5 + long - size + more) * k, (y - 1.3 * size + more) * k, (64.5 + long + size + more) * k, (y + 1.3 * size + more) * k], fill=tone((186, 134, 84), light))
+    for i in range(54):
+        t = rng.uniform(-1.8, 1.8)
+        low = abs(t) > 1.0
+        blade(64, 247, t, rng.uniform(38, 57), 0.3 * t if low else 0.05 * t, 4.0, (164, 108, 66) if low else (184, 156, 96), 0.6 + 0.45 * rng.random())
+    clear_below((0, 1))
+
+    # The tree: bleached, and leaning from the wind.
+    twig(190, 255, -0.12, 38, 9, 5, (186, 152, 122), 0.95, 1.05)
+    clear_below((1, 1))
+    for img, at in sheets:
+        sheet.paste(img, at)
+    a = np.asarray(sheet.resize((2 * n, 2 * n), Image.LANCZOS)).astype(float)
+    solid_ = a[..., 3:] / 255
+    for size in (2, 8):  # the color around them, for the edges
+        near = np.stack([blur(a[..., c] * solid_[..., 0], size) for c in range(3)], -1) / np.maximum(blur(solid_[..., 0], size), 1e-3)[..., None]
+        if size == 2:
+            first, weight = near, blur(solid_[..., 0], size)
+    around = np.where((weight > 0.02)[..., None], first, near)
+    a[..., :3] = a[..., :3] * solid_ + around * (1 - solid_)
+    return Image.fromarray(a.clip(0, 255).astype(np.uint8), "RGBA")
+
+
+def tumbleweed():
+    """A ball of dry twigs, for the rounded model: long bent ones in front of dark ones."""
+    n, k = 128, 3
+    rng = np.random.default_rng(88)
+    img = Image.new("RGBA", (n * k, n * k))
+    d = ImageDraw.Draw(img)
+    for layer, (count, base, wide) in enumerate(((46, (88, 58, 40), 2.6), (52, (150, 106, 64), 1.9), (44, (206, 160, 98), 1.5))):
+        for _ in range(count):
+            x, y, t, bend = rng.uniform(0, n), rng.uniform(0, n), rng.uniform(0, 6.28), rng.choice((-1, 1)) * rng.uniform(0.05, 0.2)
+            points = [(x, y)]
+            for _ in range(rng.integers(8, 16)):
+                t += bend + rng.normal(0, 0.12)
+                x, y = x + 6 * math.cos(t), y + 6 * math.sin(t)
+                points.append((x, y))
+            color = tuple(int(v * rng.uniform(0.85, 1.12)) for v in base) + (255,)
+            for ox in (-n, 0, n):
+                for oy in (-n, 0, n):
+                    d.line([((a + ox) * k, (b_ + oy) * k) for a, b_ in points], fill=color, width=round(wide * k), joint="curve")
+    a = np.asarray(img.resize((n, n), Image.LANCZOS)).copy()
+    a[a[..., 3] < 40, :3] = (88, 58, 40)
+    return Image.fromarray(a, "RGBA")
+
+
 def sky():
     """The sun has just gone behind the canyon: violet above, gold at the foot, with long thin clouds lit from below."""
     w, h = 256, 256
@@ -503,7 +602,7 @@ def scoreboard():
 def own_textures():
     return {
         "bone": bone(), "sandstone": sandstone(), "fossil_wall": fossil_wall(), "bone_wall": bone_wall(), "bone_cap": bone_cap(), "cliff": cliff(), "sand": sand(), "dirt": dirt(),
-        "dig": dig(), "bench": bench(), "frill": frill(), "wing": wing(), "awning": awning(), "canvas": canvas(), "dugout": dugout(), "ember": ember(), "scrub": scrub(), "sky": sky(),
+        "dig": dig(), "bench": bench(), "frill": frill(), "awning": awning(), "canvas": canvas(), "dugout": dugout(), "ember": ember(), "scrub": scrub(), "plants": plants(), "tumbleweed": tumbleweed(), "sky": sky(),
         "scoreboard": scoreboard(), "dark": plain(NIGHT, 161), "timber": plain((128, 88, 58), 163, 0.3),
     }
 

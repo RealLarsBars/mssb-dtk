@@ -35,7 +35,6 @@ def high(ft, inches=0):
 
 # The outfield wall of Citizens Bank Park, from the right field pole to the left field pole. The club gives 330, 369, 401, then
 # 409, 387 and 385 for the Angle, 374 and 329, and the heights. What is between them follows the outline in the pybaseball package.
-# Which end of the Angle is 19 feet high isn't written down there; it is the deep one here.
 RIGHT = [feet(*m) for m in ((45, 330), (39.2, 326), (34.4, 329), (29.8, 336), (25.3, 345), (21.1, 356), (17.2, 369), (13.5, 383), (10.2, 398))]
 CENTER = [RIGHT[-1], feet(0, 401), feet(-6.1, 409)]
 ANGLE = [CENTER[-1], feet(-10.8, 387), feet(-15.0, 385)]
@@ -44,7 +43,9 @@ _left = LineString([feet(*m) for m in ((-17.0, 374), (-20.8, 361), (-24.9, 350),
 LEFT = [(p.x, p.y) for p in (_left.interpolate(k / STACK_COUNT, normalized=True) for k in range(STACK_COUNT + 1))]
 WALL_PATH = RIGHT + CENTER[1:] + ANGLE[1:] + LEFT
 RIGHT_TOP, CENTER_TOP, ANGLE_TOP, ANGLE_LOW, LEFT_TOP = high(13, 3), high(6), high(19), high(12, 8), high(10, 6)
-TOPS = [RIGHT_TOP] * (len(RIGHT) - 1) + [CENTER_TOP] * 2 + [ANGLE_TOP] + [ANGLE_LOW] * 2 + [LEFT_TOP] * STACK_COUNT  # of each piece
+# How high each piece is where it begins and where it ends. The top of the Angle slants: from 19 feet at its deep corner down to 12'8",
+# and on to the height of left field. Only toward center field it ends in a step.
+TOPS = [(v, v) for v in [RIGHT_TOP] * (len(RIGHT) - 1) + [CENTER_TOP] * 2] + [(ANGLE_TOP, ANGLE_LOW), (ANGLE_LOW, ANGLE_LOW), (ANGLE_LOW, LEFT_TOP)] + [(LEFT_TOP, LEFT_TOP)] * STACK_COUNT
 RIGHT_POLE, LEFT_POLE = WALL_PATH[0], WALL_PATH[-1]
 FOUL_TOP = 1.5
 STACK_LOW = LEFT_TOP / 2  # what is left of a stack of bones after a hard hit
@@ -410,16 +411,17 @@ def build_walls(b):
         if left:
             b.strip("bone_wall", (p, q), 0, STACK_LOW, math.dist(p, q) / 1.0, uv_v=(0.5, 1), dark=(0.8, 1.0), color=BONE_LIGHT, lit=False)
             continue
-        tex = "fossil_wall" if right or top > 3 else "sandstone"
-        tile = 8.2 if right else 11.6 if top > 5 else 7.7
-        start = b.strip(tex, (p, q), 0, top, tile, uv_v=(0, 1) if tex == "fossil_wall" else (0, top / 7.7), dark=(0.8, 1.04), start=start)
+        tex = "fossil_wall" if right or top[0] > 3 else "sandstone"
+        tile = 8.2 if right else 11.6 if k == len(RIGHT) + 1 else 7.7
+        start = b.strip(tex, (p, q), 0, top, tile, uv_v=(0, 1) if tex == "fossil_wall" else (0, top[0] / 7.7), dark=(0.8, 1.04), start=start)
         # The edge is a row of vertebrae.
         front, back = offset((p, q), -0.12), offset((p, q), CAP)
-        b.strip("bone_cap", front, top - 0.34, top + 0.02, 2.4, uv_v=(0, 0.7), dark=(0.85, 1.05))
-        b.band("bone_cap", front, back, top + 0.02, top + 0.02, 2.4, uv_v=(0, 1))
+        low, edge = [v - 0.34 for v in top], [v + 0.02 for v in top]
+        b.strip("bone_cap", front, low, edge, 2.4, uv_v=(0, 0.7), dark=(0.85, 1.05))
+        floor(b, "bone_cap", front, back, edge, edge, 2.4, WHITE)
     # Where a high piece ends beside a lower one.
     for k in range(1, len(TOPS)):
-        lo, hi = sorted((TOPS[k - 1], TOPS[k]))
+        lo, hi = sorted((TOPS[k - 1][1], TOPS[k][0]))
         if hi - lo > 0.1:
             p, out = WALL_PATH[k], offset(WALL_PATH, 2.4)[k]
             b.strip("sandstone", (p, out), lo - 0.05, hi, 7.7, uv_v=(0, (hi - lo) / 7.7), both_sides=True)
@@ -446,6 +448,39 @@ def build_walls(b):
     # Behind it the bones lie loose, which one sees once it is down.
     b.part("walls_back", shadow=True)
     b.band("bone_wall", LEFT, offset(LEFT, CAP), STACK_LOW, STACK_LOW, 11, uv_v=(0.03, 0.2))
+
+
+def build_rib_dirt(b):
+    """The ground has broken open where each rib comes out of it: a low bank of dirt, darker at the bone, with stones and clods in it."""
+    b.part("field_dirt", shadow=True)
+    rng = np.random.default_rng(12)
+    sides = 14
+    up = b.light((0, 1, 0))
+    for k, ((x, z), way) in enumerate(rib_places()):
+        along = np.array((way[1], -way[0]))
+        rings = []
+        for reach, y, tone, solid_ in ((0.9, 0.62, 0.42, 255), (1.35, 0.50, 0.74, 255), (1.85, 0.24, 0.96, 255), (2.6, 0.055, 0.86, 255), (3.5, 0.04, 0.92, 0)):
+            ring_ = []
+            for i in range(sides + 1):
+                t = math.pi * (i / sides) + math.pi  # only on the side of the field
+                q = i / sides
+                jag = 1 + (0.16 * math.sin(5 * t + 2.3 * k) + 0.12 * math.sin(11 * t + k)) * (reach > 1)
+                d = reach * jag
+                place = np.array((x, z)) + along * d * 1.12 * math.cos(t) + way * d * math.sin(t)
+                lump = 1 + 0.3 * math.sin(7 * t + 1.7 * k) if 1 < reach < 3 else 1
+                shade = tone * (1 + 0.1 * math.sin(4 * t + k + reach))
+                ring_.append(((place[0], y * lump + SINK, place[1]), (place[0] / 5, place[1] / 5), tuple(np.array((240, 216, 200)) * up * shade) + (solid_,)))
+            rings.append(ring_)
+        for lo, hi in zip(rings, rings[1:]):
+            for i in range(sides):
+                for tri in ((lo[i], lo[i + 1], hi[i + 1]), (lo[i], hi[i + 1], hi[i])):
+                    b.triangle("dirt", *zip(*tri), normal=(0, 1, 0))
+        # Cracks run out from it, and stones lie around.
+        for i in range(3):
+            t = math.pi * (1.2 + 0.3 * i + rng.uniform(-0.06, 0.06))
+            d, size = rng.uniform(1.5, 2.3), rng.uniform(0.14, 0.3)
+            p = np.array((x, z)) + along * d * 1.1 * math.cos(t) + way * d * math.sin(t)
+            blob(b, lambda u, v, o, p=p: (p[0] + u, 0.1 + v, p[1] + o), (0, 0, 0), (size * 1.3, size * 0.8, size), "sandstone", (236, 206, 186), 5, 3, low=-10, uv=(0.3, 0.1))
 
 
 def vertebra(b, p, way, up, r, spike, sides=7):
@@ -476,7 +511,7 @@ def spine_line():
     first, second = np.array(top[0]), np.array(top[1])
     way = (first - second) / np.linalg.norm(first - second)
     tail = [first + way * 13 + (2, -4.5, -6), first + way * 27 + (4, -14.0, -17), first + way * 38 + (2, -21.5, -32), first + way * 44 + (-3, -24.5, -48)]
-    neck = [(6.0, 21.5, 131.0), (-10.0, 22.0, 139.0), (-28.0, 23.0, 143.0), (-43.0, 23.0, 139.0), skull_at(-3.0, 20.6 + SKULL_UP, 0)]
+    neck = [(22.5, 23.5, 129.0), (15.0, 23.5, 137.0), skull_at(-6.0, 22.4 + SKULL_UP, 0), skull_at(2.0, 21.4 + SKULL_UP, 0)]
     return top, smooth([*tail[::-1], *top, *neck], 8), len(tail)
 
 
@@ -505,9 +540,10 @@ def build_skeleton(b):
         at += r * 2.12
 
 
-# The skull lies on its jaw beyond the Angle and looks past the plate to the right. SNOUT_AT is under the tip of its nose.
+# The skull lies on its jaw beyond the Angle and looks past the plate toward left field, so that the neck comes to it from the ribs.
+# SNOUT_AT is under the tip of its nose.
 
-SNOUT_AT, SKULL_YAW, SKULL_UP = np.array((-4.0, 117.0)), math.radians(15), 1.7
+SNOUT_AT, SKULL_YAW, SKULL_UP = np.array((-38.0, 117.0)), math.radians(20), 1.7
 SKULL_LONG = 38.0
 SKULL_TRIANGLES = 4000
 STRIP = dragon_skull.BOARD_WIDTH * SCOREBOARD[1] / SCOREBOARD[0]
@@ -517,7 +553,7 @@ BOARD_W = 3.55
 def skull_ways():
     """Toward the snout, and toward the side that home plate sees."""
     c, s = math.cos(SKULL_YAW), math.sin(SKULL_YAW)
-    return np.array((c, 0, -s)), np.array((-s, 0, -c))
+    return np.array((-c, 0, -s)), np.array((s, 0, -c))
 
 
 def skull_at(s, y, w):
@@ -537,7 +573,7 @@ def build_skull(b):
     rows = SCOREBOARD[1] + DIGIT_HEIGHT
     first, last = dragon_skull.BOARD_S, dragon_skull.BOARD_S + dragon_skull.BOARD_WIDTH
     low = dragon_skull.BOARD_LOW + SKULL_UP
-    b.quad("scoreboard", skull_at(first, low, BOARD_W), skull_at(last, low, BOARD_W), skull_at(last, low + STRIP, BOARD_W), skull_at(first, low + STRIP, BOARD_W),
+    b.quad("scoreboard", skull_at(last, low, BOARD_W), skull_at(first, low, BOARD_W), skull_at(first, low + STRIP, BOARD_W), skull_at(last, low + STRIP, BOARD_W),
            (0, 0, 1, SCOREBOARD[1] / rows), (264, 258, 250), lit=False, wrap=(0, 0), normal=out)
     b.part("skull")
     top = dragon_skull.GUM + SKULL_UP + 1.0
@@ -627,42 +663,6 @@ def build_skull(b):
         b.part("eyes" if way > 0 else "far_eye", origin=tuple(at((eye[0], eye[1], way * 3.4))), copies=[tuple(at((eye[0], eye[1], way * 3.4)))])
         x = 1.75
         b.quad("ember", tuple(-x * along - (0, x, 0)), tuple(x * along - (0, x, 0)), tuple(x * along + (0, x, 0)), tuple(-x * along + (0, x, 0)), lit=False, wrap=(0, 0), normal=out * way)
-
-
-def build_wing(b):
-    """One wing still stands behind right field, with what the wind has left of its skin."""
-    b.part("wing_bones")
-    arm = [np.array(p, float) for p in ((22, 20, 124), (30, 37, 134), (24, 60, 143))]
-    tips = [np.array(p, float) for p in ((62, 66, 140), (90, 50, 122), (103, 31, 98), (104, 14, 74))]
-    tint = (246, 232, 204)
-    long_bone(b, arm[0], arm[1], 1.9, tint, 7)
-    long_bone(b, arm[1], arm[2], 1.5, tint, 7)
-    tube(b, smooth([arm[2] + (0, -1, 0), arm[2] + (-2, 5, 0), arm[2] + (-7, 8, 0)], 2), [1.3, 1.1, 0.8, 0.5, 0.05], 6, tint)  # the claw
-    fingers = []
-    for k, tip in enumerate(tips):
-        middle = (arm[2] + tip) / 2 + (2, 7.5 - k, 2)
-        line = smooth([arm[2], middle, tip], 3)
-        fingers.append(line)
-        tube(b, line, [1.15 * (1 - 0.8 * i / 6) + (0.25 if i == 3 else 0) for i in range(7)], 6, tint)
-    fingers.append([arm[2] * (1 - t) + np.array((36, 17, 118.0)) * t + np.array((0, 0, 0)) for t in np.linspace(0, 1, 7)])
-    b.part("wing_skin")
-    for k, (lo, hi) in enumerate(zip(fingers, fingers[1:])):
-        for i in range(6):
-            sag = [0.0, 0.0, 0.03, 0.07, 0.12, 0.18, 0.26]  # the lower edge hangs in an arc
-            cols = []
-            for t in (0, 0.5, 1):
-                way = 4 * t * (1 - t)
-                cols.append([lo[j] * (1 - t) + hi[j] * t + (arm[2] - (lo[j] * (1 - t) + hi[j] * t)) * sag[j] * way for j in (i, i + 1)])
-            for c in range(2):
-                a, d = cols[c], cols[c + 1]
-                u = [(c * 0.5 + k, 0), ((c + 1) * 0.5 + k, 0)]
-                v0, v1 = 1 - i / 6 * 0.98, 1 - (i + 1) / 6 * 0.98
-                glow = lambda j: tuple(np.array((255, 222, 206)) * (0.72 + 0.4 * j / 6))
-                q = [(a[0], (u[0][0], v0), glow(i)), (d[0], (u[1][0], v0), glow(i)), (d[1], (u[1][0], v1), glow(i + 1)), (a[1], (u[0][0], v1), glow(i + 1))]
-                for tri in ((0, 1, 2), (0, 2, 3)):
-                    if i == 0 and tri == (0, 1, 2):
-                        continue
-                    b.triangle("wing", [tuple(q[j][0]) for j in tri], [q[j][1] for j in tri], [q[j][2] for j in tri], (2, 0))
 
 
 # The bowl: one stand goes from left center around home plate to right center.
@@ -822,9 +822,33 @@ def build_center(b):
     out = [[(0, 0.4, -1)] * (steps + 1)]
     surface(b, "sand", rows[:2], [[(x / 8, r) for x, _ in base] for r in (0, 0.6)], shades[:2], out * 2, color=(232, 208, 194))
     surface(b, "cliff", rows[1:], uvs[1:], shades[1:], out * (len(rows) - 1), color=(186, 158, 150))
-    for k, size in ((1, 2.6), (5, 2.0), (8, 2.9), (12, 2.2)):
-        x, z = base[k]
-        b.card("scrub", (x, 10.7, z + 8.0), size, size, (-x, -z), color=(255, 240, 220))
+    # Dry plants: grass right behind the wall, bushes and yuccas in front of the rock, and dead trees at both ends and on top.
+    # Behind the pitcher only low ones grow.
+    b.part("plants")
+    rng = random.Random(21)
+    grass, bush, yucca, tree = range(4)
+
+    def plant(kind, x, y, z, size, tone=1.0):
+        u, v = 0.5 * (kind % 2), 0.5 * (kind // 2)
+        uv = (u + 0.004, v + 0.004, u + 0.496, v + 0.496)
+        if rng.random() < 0.5:
+            uv = (uv[2], uv[1], uv[0], uv[3])
+        c = tuple(tone * q * rng.uniform(0.94, 1.04) for q in (262, 244, 226))
+        b.card("plants", (x, y - 0.06 * size, z), size, size, (-x, -z), uv, c)
+    ground_line = LineString(base)
+    for k in range(22):
+        p = ground_line.interpolate((k + 0.5 + rng.uniform(-0.3, 0.3)) / 22, normalized=True)
+        deep = rng.uniform(0.9, 1.8)
+        plant(grass, p.x, 1.9 + 0.3 * deep, p.y + deep, rng.uniform(2.0, 2.9))
+    for x, kind, size in ((-1.2, bush, 3.0), (3.4, grass, 2.2), (5.2, bush, 2.8), (7.6, yucca, 3.8), (9.6, grass, 2.6), (11.6, bush, 3.6), (14.2, yucca, 4.6), (16.4, bush, 3.4), (18.6, yucca, 3.6), (20.4, bush, 3.4)):
+        near = min(base, key=lambda p: abs(p[0] - x))
+        plant(kind, x, 2.9, near[1] + 3.0, 1.25 * size, 1.02)
+    for x, kind, size in ((-1.6, tree, 7.0), (1.6, grass, 2.4), (4.0, bush, 3.0), (8.4, grass, 2.6), (10.5, yucca, 4.4), (14.0, tree, 7.5), (17.0, bush, 3.6), (19.5, yucca, 4.6)):
+        near = min(base, key=lambda p: abs(p[0] - x))
+        plant(kind, x, 10.8, near[1] + 7.6, size, 0.98)
+    # And around the skull.
+    for x, z, kind, size in ((-10.5, 108.6, grass, 2.4), (-13.0, 107.6, bush, 3.2), (-16.4, 106.6, grass, 2.6), (-19.5, 105.6, yucca, 4.4), (-22.5, 104.4, grass, 2.4), (-25.0, 103.2, bush, 3.2), (-7.0, 109.6, yucca, 4.0), (-4.6, 108.4, grass, 2.2), (-44.0, 118.0, tree, 9.0)):
+        plant(kind, x, 0.2, z, size)
     # The sand that the skull lies in.
     b.part("drifts", shadow=True)
     for place, size in (((20, 0, 1), (23, 3.6, 10.5)), ((4, 0, 0), (13, 5.0, 13)), ((36, 0, 0), (7, 2.2, 7))):
@@ -919,6 +943,19 @@ def build_canyon(b):
         b.card("scrub", (x, SAND_LOW, z), size, size, (-x, 35 - z), color=(255, 240, 220))
 
 
+WEED_COUNT, WEED_RADIUS = 3, 1.05
+
+
+def build_tumbleweeds(b):
+    """Balls of dry twigs, which the game rolls through the outfield. One sees through the outer one to the darker one inside."""
+    b.part("tumbleweed", origin=(0, 0, 0), copies=[(-30.0 + 30.0 * k, WEED_RADIUS, 62.0 + 9 * (k % 2)) for k in range(WEED_COUNT)])
+    for r, shade, sides, rings in ((0.72, 0.55, 8, 4), (1.0, 1.0, 10, 6)):
+        blob(b, lambda x, y, z: (x, y, z), (0, 0, 0), (WEED_RADIUS * r * 1.06, WEED_RADIUS * r * 0.94, WEED_RADIUS * r), "tumbleweed", tuple(shade * v for v in (262, 246, 226)), sides, rings, uv=(2, 1))
+    # Pieces of one that has burst.
+    b.part("twig", origin=(0, 0, 0), copies=[(0.5 * k, -20.0, 60.0) for k in range(8)])
+    b.quad("tumbleweed", (-0.3, 0, -0.22), (0.3, 0, -0.22), (0.3, 0, 0.22), (-0.3, 0, 0.22), (0, 0, 0.4, 0.3), (262, 246, 226), lit=False, normal=(0, 1, 0), both_sides=True)
+
+
 def build_poles(b):
     b.part("poles")
     for s in (-1, 1):
@@ -943,7 +980,7 @@ def build_sky(b):
                     b.triangle("sky", [p[i] for i in tri], [uv[i] for i in tri], ((255,) * 3,) * 3, normal=-np.mean([p[i] for i in tri], 0))
 
 
-FORMATS = {name: (CI8, False) for name in ("scoreboard", "crowd0", "crowd1", "crowd2", "fans", "grass_edge", "chalk", "plate", "awning", "scrub", "frill", "wing")}
+FORMATS = {name: (CI8, False) for name in ("scoreboard", "crowd0", "crowd1", "crowd2", "fans", "grass_edge", "chalk", "plate", "awning", "scrub", "frill", "plants", "tumbleweed")}
 MIPMAPS = ("grass", "dirt", "sand", "bone", "sandstone", "fossil_wall", "bone_wall", "bone_cap", "bench", "cliff", "canvas", "timber", "crest", "dig", "skull")
 
 # The pictures that the game changes come first in the file (src/game/mods/park_show.c).
@@ -969,12 +1006,13 @@ def build(game):
     build_field(b)
     build_walls(b)
     build_skeleton(b)
+    build_rib_dirt(b)
     build_skull(b)
-    build_wing(b)
     build_center(b)
     build_bowl(b)
     build_dugouts(b)
     build_poles(b)
+    build_tumbleweeds(b)
     lay_ground(b.parts)
     images = textures(game)
     for name, amounts in SOFT.items():
