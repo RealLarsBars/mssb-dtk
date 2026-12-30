@@ -15,8 +15,8 @@
 #define SAVE_GAME_OFFSET 0x1000 // resume_game.c. It ends with a block of the memory card, which it writes during matches
 #define SAVE_GAME_ROOM 0x14FC
 #define SAVE_OLD_BINDERS_OFFSET 0x2500 // card_binder.c, before each kind of a card counted
-#define SAVE_CLUBS_OFFSET 0x2600 // ultimate_team.c
-#define SAVE_CLUBS_ROOM 0x0200
+#define SAVE_CLUBS_OFFSET 0x25C0 // ultimate_team.c
+#define SAVE_CLUBS_ROOM 0x0240
 #define SAVE_TOURNAMENT_OFFSET 0x2800 // tournament.c
 #define SAVE_TOURNAMENT_ROOM 0x0300
 #define SAVE_SHARING_OFFSET 0x2B00 // card_sharing.c

@@ -24,7 +24,7 @@ from stadium_file import encode_ci8, encode_cmpr  # noqa: E402
 
 # What is behind a character that was cut out: the light in the middle and the color at the edges.
 BACKGROUNDS = {
-    "petey": ("e8f7c0", "2f8a3c"), "birdo": ("ffe0ec", "d85a92"), "yoshi": ("d9f7ff", "3aa0c8"),
+    "bowser": ("ffe2b0", "c8541c"), "petey": ("e8f7c0", "2f8a3c"), "birdo": ("ffe0ec", "d85a92"), "yoshi": ("d9f7ff", "3aa0c8"),
     "kingboo": ("cfd0ff", "2a2468"), "boo": ("e6edff", "4a62b4"), "hammer": ("e4f3c4", "4c7f34"),
     "fire": ("ffe9b0", "c8401c"), "boomerang": ("d8ecff", "2c6cb8"), "magiblue": ("d4e2ff", "2a3f9a"),
     "magired": ("ffd9cc", "a82424"), "magiyellow": ("fff5c4", "c8901c"), "magigreen": ("d6f8dc", "1f8048"),
@@ -42,21 +42,21 @@ BACKGROUNDS = {
 
 # Paintings that fill the card, and where their middle is: (x, y) from 0 to 1.
 PAINTINGS = {
-    "bowser": (0.55, 0.0), "dk1": (0.45, 0.45), "dk2": (0.4, 0.75), "boo3": (0.5, 0.5), "kingboo1": (0.75, 0.3),
+    "bowser1": (0.55, 0.0), "dk1": (0.45, 0.45), "dk2": (0.4, 0.75), "boo3": (0.5, 0.5), "kingboo1": (0.75, 0.3),
     "kingboo2": (0.5, 0.35), "kingboo4": (0.5, 0.2), "luigi1": (0.7, 0.4), "mario1": (0.45, 0.35),
 }  # fmt: skip
 PAINTING_BORDER = {"boo3": 0.09, "kingboo1": 0.0}  # how much of each side to leave out
 
 # The tiers, their characters and how many cards of each
 CARDS = [
-    [("bowser", 1), ("dk", 2), ("petey", 2), ("birdo", 3), ("yoshi", 3), ("kingboo", 4), ("boo", 4), ("hammer", 3),
+    [("bowser", 2), ("dk", 2), ("petey", 2), ("birdo", 3), ("yoshi", 3), ("kingboo", 4), ("boo", 4), ("hammer", 3),
      ("fire", 3), ("boomerang", 3), ("magiblue", 3), ("magired", 3), ("magiyellow", 3), ("magigreen", 3)],
     [("mario", 3), ("luigi", 3), ("waluigi", 3), ("wario", 3), ("toadsworth", 3), ("rpianta", 3), ("gbones", 4),
      ("noki", 4), ("gpara", 4)],
-    [("toadette", 1), ("daisy", 1), ("jr", 1), ("diddy", 1), ("dixie", 1), ("bpianta", 1), ("bnoki", 1),
+    [("toadette", 1), ("daisy", 2), ("jr", 2), ("diddy", 2), ("dixie", 2), ("bpianta", 1), ("bnoki", 1),
      ("bbones", 1), ("rbones", 1), ("ypianta", 1)],
-    [("monty", 1), ("babyluigi", 1), ("babymario", 1), ("goomba", 1), ("paragoomba", 1), ("rtoad", 1),
-     ("gkoopa", 1), ("rpara", 1), ("peach", 1), ("bshyguy", 1)],
+    [("monty", 3), ("babyluigi", 1), ("babymario", 1), ("goomba", 1), ("paragoomba", 1), ("rtoad", 1),
+     ("gkoopa", 1), ("rpara", 1), ("peach", 2), ("bshyguy", 1)],
 ]  # fmt: skip
 
 # The cards under the characters, in the order of card_pictures.h: one for each rarity, then one for each of the better

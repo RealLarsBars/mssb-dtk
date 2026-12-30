@@ -9,6 +9,8 @@
 #define MOST_PACKS 99
 #define MOST_DUST 60000
 #define NEW_CARD_TRIES 100
+#define INNINGS_FOR_PACK 9
+#define DUST_PER_INNING 20 // for shorter games. A pack costs 200
 
 typedef struct ClubPlayer {
     u8 number; // as in Card
@@ -74,6 +76,7 @@ typedef struct OldClubsBlock {
 static Club clubs[PROFILE_COUNT];
 static ClubCopies copies[PROFILE_COUNT];
 static BOOL hasReward;
+static u8 earnedDust; // from the last match
 static Card players[TEAMS_PER_GAME][PLAYERS_PER_TEAM]; // of the match, by their place in the roster
 
 // ---- Cards ----
@@ -320,18 +323,25 @@ const Card* ultimateTeam_getPlayer(int team, int player) {
     return &players[team][player];
 }
 
-void ultimateTeam_endGame(void) {
-    int team;
+void ultimateTeam_endGame(const s8* earners, int count, int innings) {
+    int i;
 
-    if (!cardBox_isUltimate() || !cardTeams[0].isHuman || !cardTeams[1].isHuman) {
-        return;
-    }
-    for (team = 0; team < TEAMS_PER_GAME; team++) {
-        if (cardTeams[team].profile != PROFILE_NONE) {
-            addPacks(cardTeams[team].profile, 1);
-            hasReward = TRUE;
+    earnedDust = innings >= INNINGS_FOR_PACK ? 0 : innings * DUST_PER_INNING;
+    for (i = 0; i < count; i++) {
+        if (earnedDust != 0) {
+            addDust(earners[i], earnedDust);
+        } else {
+            addPacks(earners[i], 1);
         }
     }
+    // The menus only know whose packs to open after Ultimate Team. All others wait in the club.
+    if (count != 0 && earnedDust == 0 && cardBox_isUltimate()) {
+        hasReward = TRUE;
+    }
+}
+
+int ultimateTeam_getEarnedDust(void) {
+    return earnedDust;
 }
 
 BOOL ultimateTeam_takeReward(void) {

@@ -169,6 +169,9 @@ int cardDraw_writeBoost(const Card* card, char lines[][CARD_BOOST_LENGTH]) {
     if (boost.plays[1] != 0) {
         menuFrame_append(menuFrame_append(lines[count++], "And "), getPlayName(boost.plays[1]));
     }
+    if (boost.starSwing != REGULAR_STAR_SWING_NONE) {
+        strcpy(lines[count++], boost.starSwing == REGULAR_STAR_SWING_POPFLY ? "Pop fly star swing" : "Line drive star swing");
+    }
     return count;
 }
 
@@ -414,11 +417,34 @@ static int getBases(const Card* card) {
     return rarity == CARD_GRAND_SLAM ? 4 : rarity;
 }
 
-// The guides rate the characters as they are. To that comes what the card made better for the position.
+#define NEAR_BEST 3 // how far below its best position a character may be to play another one without any upgrades
+
+static int findBest(const u8* ratings) {
+    int best = 0;
+    int i;
+
+    for (i = 0; i < PLAYERS_PER_TEAM; i++) {
+        if (ratings[i] > best) {
+            best = ratings[i];
+        }
+    }
+    return best;
+}
+
+// Whether a card is good enough to play the position that it is made for. From In-Form on, all are.
+static BOOL playsOwnPosition(const Card* card) {
+    const u8* usual = mods_getPositionRatings(cardBox_getCharacter(card->number));
+
+    return card->kind >= CARD_IN_FORM || usual[cardBox_getPosition(card->number)] + NEAR_BEST >= findBest(usual);
+}
+
+// The guides rate the characters as they are. To that comes what the card made better for the position. The card's own
+// position is as good as its best one. Only pitchers have to earn it, because they decide the most.
 void cardDraw_ratePositions(const Card* card, u8* ratings) {
     int character = cardBox_getCharacter(card->number);
     const StatTable* own = getOwnStats(character);
     const u8* usual = mods_getPositionRatings(character);
+    int position = cardBox_getPosition(card->number);
     StatTable stats;
     int i;
 
@@ -426,27 +452,33 @@ void cardDraw_ratePositions(const Card* card, u8* ratings) {
     for (i = 0; i < PLAYERS_PER_TEAM; i++) {
         f32 gain = statBars_ratePosition(&stats, i) - statBars_ratePosition(own, i);
 
-        if (i == FIELDING_POSITION_PITCHER) {
+        if (i == FIELDING_POSITION_PITCHER && i != position) {
             gain *= PITCHING_GAIN;
         }
         ratings[i] = usual[i] + (int)(gain + 0.5f);
     }
+    if (position != FIELDING_POSITION_PITCHER && playsOwnPosition(card)) {
+        ratings[position] = findBest(ratings);
+    }
 }
 
+// The best ones, and first of all the one that the card is made for
 void cardDraw_writePositions(const Card* card, char* text) {
+    int own = cardBox_getPosition(card->number);
     u8 ratings[PLAYERS_PER_TEAM];
     int shown = 0;
-    int best = 0;
+    int best;
     int wanted;
     int i;
 
     cardDraw_ratePositions(card, ratings);
-    for (i = 0; i < PLAYERS_PER_TEAM; i++) {
-        if (ratings[i] > best) {
-            best = ratings[i];
-        }
-    }
+    best = findBest(ratings);
     text[0] = '\0';
+    if (playsOwnPosition(card)) {
+        text = menuFrame_append(text, positionNames[own]);
+        ratings[own] = 0;
+        shown++;
+    }
     for (wanted = best; wanted >= best - 1; wanted--) {
         for (i = 0; i < PLAYERS_PER_TEAM && shown < MOST_POSITIONS_SHOWN; i++) {
             if (ratings[i] == wanted) {

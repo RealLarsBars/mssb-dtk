@@ -32,6 +32,7 @@ static CardTeam* team;
 static int cursor;
 static BOOL hasTeam;
 static const char* warning; // about the last button, or NULL
+static char earned[40];
 
 static void loadPictures(void) {
     int i;
@@ -60,6 +61,10 @@ void cardClubMenu_open(int number) {
         loadPictures();
     }
     cursor = ultimateTeam_getPacks(team->profile) > 0 ? CLUB_ROW_OPEN : CLUB_ROW_PLAY;
+    if (ultimateTeam_getEarnedDust() != 0) {
+        menuFrame_append(menuFrame_writeNumber(menuFrame_append(earned, "Your last game earned "), ultimateTeam_getEarnedDust()), " dust.");
+        warning = earned;
+    }
 }
 
 static void deny(const char* reason) {
@@ -79,7 +84,7 @@ static CLUB_ACTION chooseRow(void) {
         if (ultimateTeam_getPacks(team->profile) > 0) {
             return CLUB_ACTION_OPEN_PACK;
         }
-        deny("No packs are waiting. Finish a game against another person to earn one.");
+        deny("No packs are waiting. Finish a 9 inning game against another person to earn one.");
         break;
     case CLUB_ROW_BUY:
         if (ultimateTeam_buyPack(team->profile)) {
@@ -136,7 +141,7 @@ static void writeValue(CLUB_ROW row, char* text) {
         menuFrame_append(menuFrame_writeNumber(text, ULTIMATE_PACK_PRICE), " dust");
         break;
     case CLUB_ROW_CARDS:
-        menuFrame_append(menuFrame_writeNumber(text, ultimateTeam_countAll(team->profile)), " of 450");
+        menuFrame_append(menuFrame_writeNumber(text, ultimateTeam_countAll(team->profile)), " of 490");
         break;
     }
 }
@@ -182,7 +187,7 @@ void cardClubMenu_draw(int frame) {
     static const FooterItem footer[] = { { FOOTER_A, "Choose" }, { FOOTER_B, "Back" }, { FOOTER_X, "Best team" } };
     static const char* const help[CLUB_ROW_COUNT] = {
         "Set up your nine and your batting order, then play.",
-        "You earn a pack for every finished game against another person.",
+        "9 inning games against another person earn a pack, shorter ones dust.",
         "Dust buys packs. Turn spare copies into dust in My Cards.",
         "Look at your cards, put them on your team or upgrade them.",
     };

@@ -175,7 +175,8 @@ void cardTeamMenu_pickBest(CardTeam* cards) {
     cards->isOrdered = FALSE;
 }
 
-// How much a card helps a team that has a place for it
+// How much a card helps a team that has a place for it. Pitching has no more weight than the other positions here, as a
+// team needs just one pitcher.
 static int rateForTeam(const Card* card) {
     StatTable stats;
     u8 ratings[PLAYERS_PER_TEAM];
@@ -184,14 +185,19 @@ static int rateForTeam(const Card* card) {
 
     cardDraw_ratePositions(card, ratings);
     for (i = 0; i < PLAYERS_PER_TEAM; i++) {
-        int rating = ratePosition(ratings, i);
-
-        if (rating > best) {
-            best = rating;
+        if (ratings[i] > best) {
+            best = ratings[i];
         }
     }
     cardDraw_getStats(card, &stats);
-    return best + (int)(RATING_SCALE * BATTING_WEIGHT * statBars_rateBatting(&stats));
+    return (int)(RATING_SCALE * (best + BATTING_WEIGHT * statBars_rateBatting(&stats)));
+}
+
+static int ratePitcher(const Card* card) {
+    u8 ratings[PLAYERS_PER_TEAM];
+
+    cardDraw_ratePositions(card, ratings);
+    return ratings[FIELDING_POSITION_PITCHER];
 }
 
 // Puts a card in its place among the best ones so far, unless there are enough better ones.
@@ -213,6 +219,9 @@ static void addIfGood(CardTeam* cards, int* ratings, const Card* card, int ratin
 
 void cardTeamMenu_pickBestOfClub(CardTeam* cards) {
     int ratings[TEAM_CARDS];
+    Card pitcher;
+    int bestPitching = 0;
+    int teamPitching = 0;
     int kind;
     int i;
 
@@ -232,7 +241,20 @@ void cardTeamMenu_pickBestOfClub(CardTeam* cards) {
             for (; copies > 0; copies--) {
                 addIfGood(cards, ratings, &card, rating);
             }
+            if (ratePitcher(&card) > bestPitching) {
+                bestPitching = ratePitcher(&card);
+                pitcher = card;
+            }
         }
+    }
+    // The best pitcher is always on the team.
+    for (i = 0; i < cards->count; i++) {
+        if (ratePitcher(&cards->cards[i]) > teamPitching) {
+            teamPitching = ratePitcher(&cards->cards[i]);
+        }
+    }
+    if (bestPitching > teamPitching) {
+        cards->cards[cards->count - 1] = pitcher;
     }
     cardTeamMenu_pickBest(cards);
 }
