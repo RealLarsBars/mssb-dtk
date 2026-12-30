@@ -396,7 +396,7 @@ def has_ivy(k):
 
 
 # Which places have thick ivy, going from right to left. There a ball drops dead, off the bare bricks it bounces.
-IVY = "xxx.xxxx.xxx.xxxx.xxx.xxx"
+IVY = "x.xxx.xx.xxx.xxx.xxxxxx.x"
 
 
 def spaced(path, step):
@@ -417,7 +417,7 @@ def build_walls(b):
             heights = [tuple(t + v if v < 0 or v is EDGE else v for t in (t0, t1)) for v in (low, high)]
             start = b.strip(tex, (p, q), *heights, tile, uv_v=uv_v, wrap=wrap, dark=dark, start=start)
     EDGE = -1e-9
-    along("bricks", 0.0, 0, EDGE, 4.0, (0, WALL_TOP / 4), dark=(0.82, 1.04))
+    along("bricks", 0.0, 0, -0.05, 4.0, (0, WALL_TOP / 4), dark=(0.82, 1.04))
     along("limestone", 0.06, 0, 0.42, 4.0, (0.02, 0.24), dark=(0.8, 1.0))
     along("molding", 0.14, -0.42, EDGE, 1.0, (0, 1))
     along("vines", 0.05, -3.3, -0.1, 7.0, (0, 1), wrap=(1, 0), dark=(0.9, 1.05), start=0.3)  # some runners grow everywhere
@@ -433,9 +433,14 @@ def build_walls(b):
     b.part("basket")
     outer = offset(BASKET_PATH, -BASKET_WIDTH)
     b.band("wire", BASKET_PATH, outer, BASKET_LOW, BASKET_HIGH, 0.9, both_sides=True, lit=False)
+    for k in (0, -1):  # its ends, where the wall turns
+        p, q = BASKET_PATH[k], outer[k]
+        b.strip("wire", (p, q), (BASKET_LOW, BASKET_HIGH - 0.05), BASKET_HIGH, 0.9, both_sides=True, lit=False)
+        b.beam("cream", (p[0], BASKET_HIGH, p[1]), (q[0], BASKET_HIGH, q[1]), 0.1, color=PALE_STEEL)
+        b.beam("cream", (p[0], BASKET_LOW, p[1]), (p[0], BASKET_HIGH, p[1]), 0.1, color=PALE_STEEL)
     b.strip("cream", offset(outer, -0.03), BASKET_HIGH - 0.08, BASKET_HIGH + 0.08, 3, color=PALE_STEEL, both_sides=True, lit=False)
     for p, q in zip(spaced(BASKET_PATH, 3.6), spaced(outer, 3.6)):
-        b.beam("cream", (p[0], BASKET_LOW - 0.03, p[1]), (q[0], BASKET_HIGH, q[1]), 0.1, color=PALE_STEEL)
+        b.beam("cream", (p[0], BASKET_LOW + 0.1, p[1]), (q[0], BASKET_HIGH, q[1]), 0.1, color=PALE_STEEL)
 
     # Thick ivy bulges out of the wall.
     b.part("ivy")
@@ -443,16 +448,20 @@ def build_walls(b):
     for k, (start, end) in enumerate(ivy_places()):
         if not has_ivy(k):
             continue
-        shares = np.linspace(-0.07, 1.07, 6)
+        shares = np.linspace(-0.1, 1.1, 6)
         points = [wall.interpolate(min(max(start + (end - start) * t, 0.02), wall.length - 0.02)) for t in shares]
         points = [(p.x, p.y) for p in points]
-        front = [offset(points, -deep)[i] for i, deep in enumerate((0.03, 0.36, 0.42, 0.42, 0.36, 0.03))]
+        # It leans against the stone at the top, and only gets thin where bare bricks follow.
+        more = 0.04 * (k % 2)
+        right, left = (has_ivy(j) if 0 <= j < len(ivy_places()) else False for j in (k - 1, k + 1))
+        deep = [0.42 if right else 0.03, 0.42 if right else 0.36, 0.42, 0.42, 0.42 if left else 0.36, 0.42 if left else 0.03]
+        foot = [offset(points, -d - more)[i] for i, d in enumerate(deep)]
+        head = [offset(points, -min(d, 0.1) - more / 2)[i] for i, d in enumerate(deep)]
         for i, u in enumerate(np.linspace(0, 0.8, 5)):
-            p, q = front[i], front[i + 1]
-            t0, t1 = get_top(points[i]) + 0.03, get_top(points[i + 1]) + 0.03
+            p, q, c, d = foot[i], foot[i + 1], head[i + 1], head[i]
+            t0, t1 = get_top(points[i]) - 0.4, get_top(points[i + 1]) - 0.4  # under the molding, which goes on above it
             way = np.array((-(q[1] - p[1]), 0, q[0] - p[0])) / math.dist(p, q)
-            b.quad("ivy", (p[0], 0.1, p[1]), (q[0], 0.1, q[1]), (q[0], t1, q[1]), (p[0], t0, p[1]), (u, 0.0, u + 0.2, 0.97), (238, 238, 228), (0.8, 1.12), wrap=(0, 0), normal=way)
-
+            b.quad("ivy", (p[0], 0.1, p[1]), (q[0], 0.1, q[1]), (c[0], t1, c[1]), (d[0], t0, d[1]), (u, 0.0, u + 0.2, 0.97), (238, 238, 228), (0.8, 1.12), wrap=(0, 0), normal=way)
 
     b.part("leaf", origin=(0, 0, 0), copies=[(0, -60, 0, 1.0, 0.0)] * LEAVES)  # these fly when a ball hits the ivy
     b.quad("ivy", (-0.2, -0.16, 0), (0.2, -0.16, 0), (0.2, 0.16, 0), (-0.2, 0.16, 0), (0.4, 0.45, 0.47, 0.55), lit=False, wrap=(0, 0), both_sides=True)

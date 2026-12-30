@@ -33,7 +33,7 @@ static const VecXZ wallCorners[] = {
     { -46.14f, 79.03f }, { -46.28f, 79.11f }, { -46.55f, 79.25f }, { -46.81f, 79.32f }, { -47.06f, 79.34f }, { -47.32f, 79.29f },
     { -47.57f, 79.18f }, { -47.81f, 79.02f }, { -65.04f, 65.04f },
 };
-static const u8 ivyPlaces[] = { 1, 1, 1, 0, 1, 1, 1, 1, 0, 1, 1, 1, 0, 1, 1, 1, 1, 0, 1, 1, 1, 0, 1, 1, 1 };
+static const u8 ivyPlaces[] = { 1, 0, 1, 1, 1, 0, 1, 1, 0, 1, 1, 1, 0, 1, 1, 1, 0, 1, 1, 1, 1, 1, 1, 0, 1 };
 
 #define WALL_SIDES (ARRAY_COUNT(wallCorners) - 1)
 
