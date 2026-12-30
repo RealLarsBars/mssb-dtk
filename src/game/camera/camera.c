@@ -1,4 +1,5 @@
 #include "game/camera/camera.h"
+#include "game/mods/replay_contact.h"
 #include "game/mods/stretch.h"
 #include "game/math/vec_math.h"
 #include "game/ball/ball_types.h"
@@ -405,6 +406,7 @@ rescan:
     }
     if (g_Stats.atBatPitchThrown != 0) {
         camera_recordPlayMarks();
+        replayContact_watch();
     }
 }
 

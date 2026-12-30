@@ -12,6 +12,7 @@
 #include "game/match_setup/match_flow.h"
 #include "game/math/vec_math.h"
 #include "game/mods/match_mods.h"
+#include "game/mods/replay_contact.h"
 #include "game/pitching/pitcher_types.h"
 #include "game/replay/replay_inputs.h"
 #include "game/stadium/stadium_draw.h"
@@ -86,11 +87,19 @@ typedef struct Cut {
     s8 side; // 1 or -1, for the shots that can be on either side
 } Cut;
 
+// The play stands still for some time.
+typedef struct Freeze {
+    int frame; // of the play
+    int length;
+} Freeze;
+
 #define MOST_CUTS 10
+#define MOST_FREEZES 2 // the contact, and a catch
 #define SHORTEST_SHOT 30
 
 #define SWING_LEAD 5 // the shot of the swing starts this long before contact
 #define ORBIT_FREEZE_FRAMES 55
+#define CONTACT_FREEZE_FRAMES 10 // in the other shots of the swing, so that the bat can be seen meeting the ball
 #define CATCH_FREEZE_FRAMES 40
 #define STRIKE_WATCH_FRAMES 45 // before the call; earlier, the ball could still be anywhere
 #define STRIKE_CUT_DISTANCE 4.0f    // of the ball from the plate, when the camera goes to the batter
@@ -107,7 +116,6 @@ typedef struct Cut {
 #define OUTFIELD_DISTANCE 54.0f // from home plate; the walls of the outfield begin at 73
 #define OUTFIELDER_AIM_PART 0.2f
 #define FARTHEST_EYE 32.0f      // from home plate, or a wall could fill the picture
-#define HOLD_NONE 0
 
 #define BODY_PART 4 // of the model
 
@@ -147,8 +155,9 @@ static int cutCount;
 static int currentCut;
 static int shotFrame; // of the screen; it goes on while the play is stopped
 static int endFrame;  // of the play, 0 to show all of it
-static int freezeFrame;
-static int freezeLength;
+static Freeze freezes[MOST_FREEZES]; // in the order of the play
+static int freezeCount;
+static int nextFreeze;
 static int lastPlayFrame;
 static u32 randomSeed;
 static u8 lastChoice[SHOT_COUNT]; // by the first shot of the group
@@ -204,6 +213,21 @@ static void addCut(int frame, SHOT shot) {
     cutCount++;
 }
 
+static void addFreeze(int frame, int length) {
+    if (freezeCount < MOST_FREEZES) {
+        freezes[freezeCount].frame = frame;
+        freezes[freezeCount].length = length;
+        freezeCount++;
+    }
+}
+
+// When the bat meets the ball: a frame later the ball is already a meter away.
+static void freezeContact(SHOT swing) {
+    if (SCRIPT->contactFrame != 0) {
+        addFreeze(replayContact_getFrame(), swing == SHOT_SWING_ORBIT ? ORBIT_FREEZE_FRAMES : CONTACT_FREEZE_FRAMES);
+    }
+}
+
 static void planPitch(void) {
     addCut(0, choose(SHOT_CENTER_FIELD, 3));
 }
@@ -242,10 +266,7 @@ static void planHomeRun(BOOL isSecond) {
 
     planPitch();
     addCut(contact - SWING_LEAD, swing);
-    if (swing == SHOT_SWING_ORBIT) {
-        freezeFrame = contact + 1;
-        freezeLength = ORBIT_FREEZE_FRAMES;
-    }
+    freezeContact(swing);
     planFlight(contact + getSwingLength(swing), gone - LANDING_LEAD);
     addCut(gone - LANDING_LEAD, choose(SHOT_PRESS_BOX, 2));
     if (gone + TROT_DELAY + SHORTEST_SHOT < g_Stats.recordedFrames) {
@@ -259,6 +280,7 @@ static void planSwingAndFlight(int end) {
 
     planPitch();
     addCut(contact - SWING_LEAD, swing);
+    freezeContact(swing);
     planFlight(contact + getSwingLength(swing), end);
 }
 
@@ -285,8 +307,7 @@ static void planCatch(void) {
 
     planSwingAndFlight(held - 50);
     addCut(held - 50, SHOT_CATCH);
-    freezeFrame = held;
-    freezeLength = CATCH_FREEZE_FRAMES;
+    addFreeze(held, CATCH_FREEZE_FRAMES);
     endFrame = held + SHOW_AFTER_CATCH;
 }
 
@@ -295,15 +316,15 @@ static void planStrikeout(void) {
 
     addCut(0, SHOT_HOME_LOW);
     addCut(strikeout - SWING_LEAD, SHOT_SWING_ORBIT);
-    freezeFrame = strikeout;
-    freezeLength = ORBIT_FREEZE_FRAMES;
+    addFreeze(strikeout, ORBIT_FREEZE_FRAMES);
     addCut(strikeout + PITCHER_AFTER_STRIKE, SHOT_PITCHER);
 }
 
 static void plan(BOOL isSecond) {
     cutCount = 0;
     endFrame = 0;
-    freezeFrame = HOLD_NONE;
+    freezeCount = 0;
+    nextFreeze = 0;
     switch (g_Stats.replayReason) {
         case REPLAY_REASON_RBI_HIT:
         case REPLAY_REASON_RBI_HIT_BATTER_SAFE:
@@ -520,13 +541,14 @@ static void takePitchShot(SHOT shot, f32 side) {
 }
 
 static void takeSwingShot(SHOT shot) {
-    const VecXYZ* ball = &g_Ball.ballPosition;
+    VecXYZ ball;
     f32 open = getOpenSide();
     BOOL isHit = g_Stats.playFrameCounter > SCRIPT->contactFrame;
     VecXYZ batter;
     f32 done;
 
     getBatter(&batter);
+    replayContact_getBall(&ball);
     switch (shot) {
         case SHOT_SWING_ORBIT:
             // From the free side, across the back, to the batter's side: the field is always behind them.
@@ -543,7 +565,7 @@ static void takeSwingShot(SHOT shot) {
         default:
             done = isHit ? ease((f32)(g_Stats.playFrameCounter - SCRIPT->contactFrame) / 120.0f) : 0.0f;
             setVec(&wantedEye, open * 2.4f, 2.6f + 11.0f * done, -7.0f - 2.0f * done);
-            wantedAim = *ball;
+            wantedAim = ball;
             break;
     }
 }
@@ -851,15 +873,15 @@ static void takeShot(void) {
 static void watchLastStrike(int frame) {
     f32 distance = g_Ball.ballPosition.z;
 
-    if (g_Stats.replayReason != REPLAY_REASON_STRIKEOUT || freezeFrame == HOLD_NONE || cutCount < 2 ||
+    if (g_Stats.replayReason != REPLAY_REASON_STRIKEOUT || nextFreeze >= freezeCount || cutCount < 2 ||
         frame + STRIKE_WATCH_FRAMES < SCRIPT->strikeoutFrame) {
         return;
     }
     if (distance < STRIKE_CUT_DISTANCE && currentCut == 0 && cuts[1].frame > frame) {
         cuts[1].frame = frame;
     }
-    if (distance < STRIKE_FREEZE_DISTANCE && freezeFrame > frame) {
-        freezeFrame = frame;
+    if (distance < STRIKE_FREEZE_DISTANCE && freezes[nextFreeze].frame > frame) {
+        freezes[nextFreeze].frame = frame;
     }
 }
 
@@ -874,10 +896,14 @@ static void checkSkip(int frame) {
     if ((pressed & (INPUT_BUTTON_A | INPUT_BUTTON_START)) && g_Stats.replayPending == REPLAY_PENDING_PLAYING &&
         frame >= FIRST_SKIP_FRAME && frame + LEAST_LEFT_TO_SKIP < g_Stats.recordedFrames) {
         g_Stats.replayPending = REPLAY_PENDING_SKIP_FADE_OUT;
-        freezeFrame = HOLD_NONE;
+        nextFreeze = freezeCount;
         SCRIPT->holdSimulationFrames = 0;
         changeScene(SCENE_TRANSITION_FADE_OUT, 6);
     }
+}
+
+BOOL replayCameras_isFrozen(void) {
+    return g_Stats.replayInd != 0 && SCRIPT->sceneId == CAM_SCENE_REPLAY_DIRECTED && SCRIPT->holdSimulationFrames != 0;
 }
 
 void replayCameras_update(void) {
@@ -902,9 +928,9 @@ void replayCameras_update(void) {
     }
     takeShot();
 
-    if (freezeFrame != HOLD_NONE && frame >= freezeFrame) {
-        freezeFrame = HOLD_NONE;
-        SCRIPT->holdSimulationFrames = freezeLength;
+    if (nextFreeze < freezeCount && frame >= freezes[nextFreeze].frame) {
+        SCRIPT->holdSimulationFrames = freezes[nextFreeze].length;
+        nextFreeze++;
     }
     if (endFrame != 0 && frame >= endFrame) {
         endFrame = 0;
