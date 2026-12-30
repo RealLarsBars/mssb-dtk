@@ -1,0 +1,956 @@
+"""Luigi's Mansion: Coors Field's walls at 85% of their distance, in the garden of the haunted house at night. The front of the
+mansion is the tall wall in right field, and the Game Boy Horror is the scoreboard."""
+
+import math
+import os
+import random
+
+import numpy as np
+import shapely
+from PIL import Image
+from shapely.geometry import LineString, Point, Polygon
+from shapely.ops import unary_union
+
+import haunted_furniture
+import paper_fans
+from mansion_textures import DIGIT_HEIGHT, LCD, LCD_DARK, LCD_LIGHT, SCOREBOARD, own_textures
+from mesh import Builder, offset, resample
+from pinthouse import soften
+from stadium_file import CI8, CMPR, DIRT, FOUL as FOUL_SIDE, FOUL_LINE, GRASS, STRUCTURE, UNCLIMBABLE, WALL, Collision
+
+FT = 0.3048 * 0.85  # one foot of the real park
+
+
+def feet(x, z):
+    return (x * FT, z * FT)
+
+
+# The outfield wall, from the right field pole to the left field pole: 350, 375, 415, 390 and 347 feet away.
+RIGHT_POLE = feet(247.5, 247.5)
+RIGHT_CENTER = feet(160, 339)
+CENTER_RIGHT = feet(70, 409)
+CENTER_LEFT = feet(-22, 415)
+LEFT_CENTER = feet(-146, 362)
+CORNER_END = feet(-216, 293)  # where the high part in the left field corner ends
+LEFT_POLE = feet(-245.4, 245.4)
+MANSION = [RIGHT_POLE, RIGHT_CENTER]
+GARDEN = [RIGHT_CENTER, CENTER_RIGHT, CENTER_LEFT, LEFT_CENTER]
+LEFT = [LEFT_CENTER, CORNER_END, LEFT_POLE]
+WALL_PATH = MANSION + GARDEN[1:] + LEFT[1:]
+HOUSE_TOP = 16.5 * 0.3048  # the real heights
+WALL_TOP = 8 * 0.3048
+CORNER_TOP = 13 * 0.3048
+FOUL_TOP = 1.5
+
+# The foul side of the field from the left field pole around home plate to the right field pole.
+FOUL_LEFT = [LEFT_POLE, (-55.0, 43.0), (-37.0, 15.0), (-29.0, -5.0), (-19.0, -17.0), (-7.0, -22.0)]
+FOUL = FOUL_LEFT + [(-x, z) for x, z in reversed(FOUL_LEFT[1:])] + [RIGHT_POLE]
+FIELD = Polygon(FOUL + WALL_PATH[1:-1])
+
+BASE = 19.4  # x and z of first base
+BASES = [(0.0, 0.0), (BASE - 0.35, BASE), (0.0, 2 * BASE), (-BASE + 0.35, BASE)]
+MOUND_RADIUS = 2.75
+MOUND = [(MOUND_RADIUS, 0.0), (2.0, 0.15), (1.3, 0.22), (0.0, 0.22)]  # radius and height, as in the original parks
+HOME_RADIUS, CORNER_RADIUS, GAP = 4.0, 3.4, 1.3
+SINK = 0.02  # how far the field is drawn under the floor that players stand on, so that no foot goes through it
+
+MOONLIGHT = (0.86, 0.95, 1.0)  # on the crowd
+PALE = (255, 255, 250)
+LOWER_ROWS, UPPER_ROWS, BLEACHER_ROWS, ROCKPILE_ROWS = 6, 5, 7, 6
+HIDDEN = -30.0
+
+
+def frame(a, c, share):
+    """A spot on the wall: (middle, the way into the field, the direction from right to left along the wall)."""
+    a, c = np.array(a), np.array(c)
+    along = (c - a) / np.linalg.norm(c - a)
+    return a + (c - a) * share, np.array((-along[1], along[0])), along
+
+
+def at_wall(spot, side, front, y):
+    """side: along the wall, from right to left. front: into the field."""
+    m, out, along = spot
+    p = m + along * side + out * front
+    return (p[0], y, p[1])
+
+
+def flat_at(spot, side, front):
+    x, _, z = at_wall(spot, side, front, 0)
+    return (x, z)
+
+
+# The crowd: paper cutouts of the official drawings from Paper Mario. The Boos laugh, then hide their faces.
+
+paper_fans.FANS.update({
+    "boo": ("PMCS_Boo_1.png", "PMCS_Boo_2.png", 64, 50),
+    "dry_bones": ("DrybonesPMSS.png", None, 64, 55),
+})
+WIDE_FANS = ("boo", "dry_bones", "boo_dark")
+NARROW_FANS = ("goomba", "shy_guy", "blue_toad", "green_toad")
+SMALL = 3  # the narrow ones are 3 to 6
+FAN_SHEET = (256, 320)
+CROWD_ROWS = [
+    [(0, 0), (64, 1), (128, 2), (192, SMALL), (224, SMALL + 1)],
+    [(0, 0), (64, 1), (128, 2), (192, SMALL + 2), (224, SMALL + 3)],
+    [(0, 0), (64, 1), (128, 2), (192, SMALL + 1), (224, SMALL)],
+]
+CROWD_PLACES = 4
+FAN_SPACING = 0.66  # of their height
+
+
+def violet(img):
+    """A Boo in the glow of the ghosts."""
+    a = np.asarray(img).astype(float)
+    gray = (a[..., :3].max(-1) - a[..., :3].min(-1) < 26)[..., None]
+    a[..., :3] = np.where(gray, a[..., :3] * (0.72, 0.74, 1.0), a[..., :3])
+    return Image.fromarray(a.clip(0, 255).astype(np.uint8))
+
+
+def crowd_textures(game):
+    """Four pictures of each fan, which the game puts together into moving rows (src/game/mods/park_show.c)."""
+    fans = {name: paper_fans.paper_fan(game.art, name) for name in ("boo", "dry_bones", *NARROW_FANS)}
+    fans["boo_dark"] = [violet(v) for v in fans["boo"][::-1]]
+    sheet = Image.new("RGBA", FAN_SHEET)
+    for kind, name in enumerate(WIDE_FANS):
+        for pose, fan in enumerate(fans[name]):
+            sheet.paste(fan, (64 * pose, 64 * kind))
+    for i, name in enumerate(NARROW_FANS):
+        for pose, fan in enumerate(fans[name]):
+            sheet.paste(fan, (128 * (i % 2) + 32 * pose, 192 + 64 * (i // 2)))
+    out = {}
+    for n, row in enumerate(CROWD_ROWS):
+        img = Image.new("RGBA", (256, 64))
+        for x, kind in row:
+            wide = kind < SMALL
+            at = (0, 64 * kind) if wide else (128 * ((kind - SMALL) % 2), 192 + 64 * ((kind - SMALL) // 2))
+            fan = sheet.crop((*at, at[0] + (64 if wide else 32), at[1] + 64))
+            img.paste(fan.crop((0, 0, fan.width, 59)), (x, 5))
+        out[f"crowd{n}"] = img
+    out["fans"] = sheet
+    return out
+
+
+def add_fans(b, path, y, size, bright, rng, spacing=FAN_SPACING, empty=None, only=None):
+    """A row of fans, each a picture of its own that the game turns toward the camera. only: the places they can have."""
+    before_part = b.current
+    name = f"crowd_{size}"
+    b.current = next((p for p in b.parts if p.name == name), None) or b.part(name, turning=size)
+    before = None
+    for p, q in zip(path, path[1:]):
+        length = math.dist(p, q)
+        count = max(1, round(length / (size * spacing)))
+        for i in range(count):
+            t = (i + 0.5 + rng.uniform(-0.14, 0.14)) / count
+            back = 0.09 * size * (-1) ** i
+            x = p[0] + (q[0] - p[0]) * t + (q[1] - p[1]) / length * back
+            z = p[1] + (q[1] - p[1]) * t - (q[0] - p[0]) / length * back
+            if empty is not None and y < 3.2 and empty.covers(Point(x, z)):
+                continue
+            place = rng.choice(only or [k for k in (0, 0, 1, 2, 3, 3) if k == 3 or k != before])
+            before = place
+            u0, u1 = (place + 0.01) / CROWD_PLACES, (place + 0.99) / CROWD_PLACES
+            if rng.random() < 0.5:
+                u0, u1 = u1, u0
+            b.quad(f"crowd{rng.randrange(3)}", (x - size / 2, y, z), (x + size / 2, y, z), (x + size / 2, y + size, z), (x - size / 2, y + size, z),
+                   (u0, 0, u1, 1), tuple(int(bright * v) for v in MOONLIGHT), (0.8, 1.0), lit=False, wrap=(0, 0), normal=(0, 0, -1))
+    b.current = before_part
+
+
+def split_at_aisles(path, spots, half):
+    """The parts of a path between its aisles. spots: how far along they are, from 0 to 1."""
+    lengths = [math.dist(p, q) for p, q in zip(path, path[1:])]
+    total, out, piece = sum(lengths), [], [path[0]]
+    cuts = [v for s in spots for v in (s * total - half, s * total + half)]
+
+    def at(d):
+        for (p, q), length in zip(zip(path, path[1:]), lengths):
+            if d <= length:
+                return tuple(np.array(p) + np.subtract(q, p) * d / length)
+            d -= length
+        return path[-1]
+    marks = sorted([(d, "cut", k % 2) for k, d in enumerate(cuts)] + [(sum(lengths[:i + 1]), "corner", path[i + 1]) for i in range(len(lengths))])
+    inside = False
+    for d, kind, v in marks:
+        if kind == "corner":
+            if not inside:
+                piece.append(v)
+        elif v == 0:
+            out.append(piece + [at(d)])
+            inside = True
+        else:
+            piece, inside = [at(d)], False
+    return out + [piece]
+
+
+def stand(b, path, rows, low, rise, run, setback, size, seed, dark=1.0, aisles=(), empty=None, purple_row=None):
+    """Rows of benches with a crowd, and stairs between them. Returns the path and height of the top row's back."""
+    rng = random.Random(seed)
+    y, d = low, setback
+    for row in range(rows):
+        front, back = offset(path, d), offset(path, d + run)
+        level = dark * (0.86 + 0.14 * row / max(1, rows - 1))
+        tint, tex = tuple(int(v * level) for v in PALE), "purple" if row == purple_row else "seat"
+        b.strip(tex, front, y - rise, y, 4.0, color=tint, dark=(0.6, 0.95))
+        b.band(tex, front, back, y, y, 4.0, tint)
+        for piece in split_at_aisles(offset(path, d + run * 0.55), aisles, 0.9):
+            add_fans(b, piece, y - 0.05, size, int(252 * level), rng, empty=empty, only=(0,) if row == purple_row else None)
+        y += rise
+        d += run
+    for s in aisles:
+        a = split_at_aisles(offset(path, setback), (s,), 0.75)
+        c = split_at_aisles(offset(path, d), (s,), 0.75)
+        p, q, r, t = a[0][-1], a[1][0], c[1][0], c[0][-1]
+        b.quad("bone", (p[0], low - rise + 0.1, p[1]), (q[0], low - rise + 0.1, q[1]), (r[0], y - rise + 0.1, r[1]), (t[0], y - rise + 0.1, t[1]),
+               (0, 0, 0.9, rows * 1.0), tuple(int(v * dark) for v in (150, 158, 160)), normal=(0, 1, 0), lit=False)
+    return offset(path, d), y - rise
+
+
+def textures(game):
+    out = own_textures()
+    out.update(crowd_textures(game))
+    out.update(horror_pictures(game.art))
+    out["crest"] = grass_crest(game.art)
+    for name, (stadium, number) in {"grass": ("mario_stadium", 12), "plate": ("mario_stadium", 21), "base": ("mario_stadium", 22), "chalk": ("mario_stadium", 20)}.items():
+        out[name] = game(stadium, number)
+    return out
+
+
+CREST = 256
+
+
+def grass_crest(folder):
+    """The paint on the grass in center field: a Boo in front of the moon."""
+    size = 1024
+    y, x = np.mgrid[0:size, 0:size] - size / 2
+    r = np.hypot(x, y)
+    a = np.zeros((size, size, 4))
+    for radius, color in ((492, (226, 232, 206)), (466, (38, 58, 92)), (420, (232, 226, 178))):
+        a[r < radius] = (*color, 255)
+    for cx, cy, cr in ((-230, 210, 62), (250, -190, 48), (300, 120, 34), (-60, 330, 44), (60, -350, 40)):
+        a[np.hypot(x - cx, y - cy) < cr] = (208, 200, 150, 255)
+    out = Image.fromarray(a.astype(np.uint8))
+    art = Image.open(os.path.join(folder, "Boo_2D_shaded.png")).convert("RGBA")
+    art = art.resize((700, round(art.height * 700 / art.width)), Image.LANCZOS)
+    out.alpha_composite(art, ((size - 700) // 2, (size - art.height) // 2))
+    a = np.asarray(out.resize((CREST, CREST), Image.LANCZOS)).astype(float)
+    blades = np.random.default_rng(5).random((CREST, CREST))
+    blades = 0.5 * blades + 0.5 * np.roll(blades, 1, 0)
+    green = np.array((74, 122, 72))
+    rgb = a[..., :3] * (0.84 + 0.16 * blades)[..., None] * 0.8 + green * 0.2
+    seen = a[..., 3] > 110 + 30 * blades
+    rgb[~seen] = green
+    return Image.fromarray(np.dstack([rgb, seen * 255.0]).clip(0, 255).astype(np.uint8))
+
+
+# The field
+
+SOFT = {"grass": (0.42, 0.6, 1.0), "grass_edge": (0.42, 0.7, 0.98), "dirt": (0.7, 0.7, 1.0), "base_stone": (0.8, 0.85, 1.0)}
+GRASS_COLOR = (178, 246, 214)
+
+
+def field_areas():
+    """The infield, the turf inside the bases and the warning track."""
+    home = Point(0, 0).buffer(HOME_RADIUS + GAP, 20)
+    infield = Point(0, 18.4).buffer(29.0, 40).intersection(Polygon([(0, -3), (60, 57), (60, 80), (-60, 80), (-60, 57)]))
+    inner = 1.3
+    diamond = Polygon([(0, inner), (BASE - inner, BASE), (0, 2 * BASE - inner), (-(BASE - inner), BASE)])
+    corners = unary_union([Point(p).buffer((HOME_RADIUS if i == 0 else CORNER_RADIUS) + GAP, 20) for i, p in enumerate(BASES)])
+    turf = diamond.difference(corners).difference(Point(0, 18.4).buffer(MOUND_RADIUS + 0.9, 24))
+    lanes = unary_union([LineString([(0, 0), (s * BASE, BASE)]).buffer(1.6) for s in (1, -1)])
+    bases = unary_union([Point(p).buffer(CORNER_RADIUS + GAP, 20) for p in BASES[1:]])
+    dirt = unary_union([infield, home, lanes, bases]).difference(turf)
+    return dirt, turf, FIELD.difference(FIELD.buffer(-3.8, join_style=2))
+
+
+CREST_Z, CREST_WIDTH, CREST_LENGTH = 72.0, 22.0, 26.0
+
+
+def build_field(b):
+    b.part("field", shadow=True)
+    infield, turf, track = field_areas()
+    lawn = FIELD.difference(track).difference(infield).difference(turf)
+    stripes = []
+    for k in range(-4, 5, 2):
+        a, c = math.radians(11 * k - 5.5), math.radians(11 * k + 5.5)
+        stripes.append((Polygon([(0, 0), (160 * math.sin(a), 160 * math.cos(a)), (160 * math.sin(c), 160 * math.cos(c))]).intersection(lawn).buffer(0), 0.88))
+    b.ground([(infield, "dirt", 7.0, PALE, 0), (turf, "grass", 5.0, tuple(v * 0.92 for v in GRASS_COLOR), 0),
+              (track, "dirt", 7.0, (222, 226, 236), 0), (lawn, "grass", 5.0, GRASS_COLOR, 0)], shapely.Polygon(), stripes)
+
+    b.part("field_edges", shadow=True)
+    for area in (lawn, turf):
+        for g in getattr(area, "geoms", [area]):
+            for ring in (g.exterior, *g.interiors):
+                points = list(ring.simplify(0.05).coords)
+                if not ring.is_ccw:
+                    points.reverse()
+                outward = 1 if ring is g.exterior else -1
+                u = 0.0
+                for p, q in zip(points, points[1:]):
+                    length = math.dist(p, q)
+                    if length < 0.02:
+                        continue
+                    w, y = 0.45, 0.015
+                    nx, nz = (q[1] - p[1]) / length * outward, -(q[0] - p[0]) / length * outward
+                    u2 = u + length / 2.6
+                    b.quad("grass_edge", (p[0] + nx * w, y, p[1] + nz * w), (q[0] + nx * w, y, q[1] + nz * w), (q[0] - nx * 0.1, y, q[1] - nz * 0.1), (p[0] - nx * 0.1, y, p[1] - nz * 0.1),
+                           (u, 0.04, u2, 0.95), GRASS_COLOR, wrap=(1, 0), normal=(0, 1, 0))
+                    u = u2
+    light = b.light((0, 1, 0))
+    for (x, z), r in zip(BASES, (HOME_RADIUS, *(CORNER_RADIUS,) * 3)):
+        c = tuple(np.array((236, 240, 244)) * light)
+        for k in range(4):
+            t = [math.pi * (0.25 + 0.5 * (k + j)) for j in (0, 1)]
+            corners = [(x, z)] + [(x + r * math.sqrt(2) * math.cos(v), z + r * math.sqrt(2) * math.sin(v)) for v in t]
+            uv = [(0.5, 0.5)] + [(0.5 + 0.5 * math.sqrt(2) * math.cos(v), 0.5 + 0.5 * math.sqrt(2) * math.sin(v)) for v in t]
+            b.triangle("base_stone", [(px, 0.02, pz) for px, pz in corners], uv, (c, c, c), (0, 0), (0, 1, 0))
+
+    b.part("field_crest", shadow=True)
+    x, z0, z1 = CREST_WIDTH / 2, CREST_Z - CREST_LENGTH / 2, CREST_Z + CREST_LENGTH / 2
+    b.quad("crest", (-x, 0.035, z0), (x, 0.035, z0), (x, 0.035, z1), (-x, 0.035, z1), wrap=(0, 0), normal=(0, 1, 0), color=(226, 230, 232))
+
+    b.part("field_lines", shadow=True)
+    y, chalk = 0.03, (255, 255, 255)
+
+    def line(x0, z0, x1, z1, width):
+        length = math.hypot(x1 - x0, z1 - z0)
+        nx, nz = -(z1 - z0) / length * width / 2, (x1 - x0) / length * width / 2
+        b.quad("chalk", (x0 - nx, y, z0 - nz), (x1 - nx, y, z1 - nz), (x1 + nx, y, z1 + nz), (x0 + nx, y, z0 + nz), (0, 0.1, length / 2, 0.9), chalk, wrap=(1, 0), normal=(0, 1, 0))
+    for s in (1, -1):
+        pole = RIGHT_POLE if s > 0 else LEFT_POLE
+        line(s * 1.55, 1.55, pole[0], pole[1], 0.26)
+        for x in (0.84, 2.69):
+            line(s * x, -1.51, s * x, 1.51, 0.17)
+        for z in (-1.42, 1.42):
+            line(s * 0.84, z, s * 2.69, z, 0.17)
+        line(s * 1.17, -3.66, s * 1.17, -1.5, 0.17)
+    line(-1.17, -3.57, 1.17, -3.57, 0.17)
+    c = tuple(np.array(chalk) * light)
+    corners = [(-0.58, 1.17), (0.58, 1.17), (0.58, 0.6), (0.0, 0.02), (-0.58, 0.6)]
+    for i in range(1, 4):
+        tri = [corners[0], corners[i], corners[i + 1]]
+        b.triangle("plate", [(x, 0.04, z) for x, z in tri], [((x + 0.58) / 1.16, (1.17 - z) / 1.15) for x, z in tri], (c, c, c), (0, 0), (0, 1, 0))
+    b.lathe("dirt", (0, 0, 18.4), MOUND, 18, (6, 0.4))
+    b.box("base", (0, 0.21, 18.4), (0.7, 0.05, 0.2), tile=1)
+    for x, z in ((BASE - 0.35, BASE), (0, 2 * BASE), (-BASE + 0.35, BASE)):
+        b.box("base", (x, 0, z), (0.55, 0.14, 0.55), math.pi / 4, tile=0.55)
+
+
+# The mansion
+
+HOUSE = frame(RIGHT_POLE, RIGHT_CENTER, 0.5)
+HALF = math.dist(RIGHT_POLE, RIGHT_CENTER) / 2
+UPPER_BACK = 2.4  # how far the upper floors stand behind the wall
+FLOOR = HOUSE_TOP + 0.9  # above the carved band
+EAVES, RIDGE = 13.4, 21.5
+RIDGE_BACK = 12.5
+DORMERS = (-HALF * 0.62, 0.0, HALF * 0.62)
+FRONT_YAW = math.atan2(HOUSE[1][0], HOUSE[1][1])
+
+
+def eave_line():
+    """The front edge of the roof from its right end to its left one, which rises over the three dormers: (side, y)."""
+    out = [(-HALF - 2.6, EAVES - 1.5), (-HALF - 0.2, EAVES - 0.7)]
+    for s in DORMERS:
+        out += [(s - 3.5, EAVES), (s - 2.3, EAVES + 1.6), (s - 1.5, EAVES + 4.4), (s - 0.9, EAVES + 5.0), (s + 0.9, EAVES + 5.0), (s + 1.5, EAVES + 4.4), (s + 2.3, EAVES + 1.6), (s + 3.5, EAVES)]
+    return out + [(HALF + 0.2, EAVES - 0.7), (HALF + 2.6, EAVES - 1.5)]
+
+
+def lower_windows():
+    return [s * way for way in (-1, 1) for s in (HALF * v for v in (0.31, 0.49, 0.67, 0.85))]
+
+
+def upper_windows():
+    return [s * way for way in (-1, 1) for s in (HALF * v for v in (0.28, 0.46, 0.64, 0.82))]
+
+
+def picture_at(b, tex, spot, side, front, y, wide, tall, mirrored=False, color=PALE, lit=False):
+    u = (1, 0, 0, 1) if mirrored else (0, 0, 1, 1)
+    b.quad(tex, at_wall(spot, -side + wide / 2, front, y), at_wall(spot, -side - wide / 2, front, y), at_wall(spot, -side - wide / 2, front, y + tall), at_wall(spot, -side + wide / 2, front, y + tall),
+           u, color, lit=lit, wrap=(0, 0), normal=(spot[1][0], 0, spot[1][1]))
+
+
+def build_mansion(b):
+    b.part("mansion", shadow=True)
+    n = np.array((HOUSE[1][0], 0, HOUSE[1][1]))
+    front = (flat_at(HOUSE, -HALF, 0), flat_at(HOUSE, HALF, 0))
+    b.strip("siding", front, 0, HOUSE_TOP, 6.0, uv_v=(0, HOUSE_TOP / 6), dark=(0.8, 1.05))
+    b.strip("bone", (flat_at(HOUSE, -HALF, 0.05), flat_at(HOUSE, HALF, 0.05)), 0, 0.5, 2.5, uv_v=(0, 0.3), dark=(0.7, 1))
+    # The carved band is the top of the wall. What is behind it is a balcony.
+    b.strip("trim", (flat_at(HOUSE, -HALF, 0.06), flat_at(HOUSE, HALF, 0.06)), HOUSE_TOP - 1.0, HOUSE_TOP, 4.0, color=(275, 275, 265))
+    b.band("bone", [flat_at(HOUSE, -HALF, 0.06), flat_at(HOUSE, HALF, 0.06)], [flat_at(HOUSE, -HALF, -UPPER_BACK), flat_at(HOUSE, HALF, -UPPER_BACK)], HOUSE_TOP, HOUSE_TOP, 3.0)
+    # The upper floors lean back a little, as if the house was drawn by somebody who shook.
+    w = HALF - 0.4
+    b.strip("siding", (flat_at(HOUSE, -w, -UPPER_BACK), flat_at(HOUSE, w, -UPPER_BACK)), HOUSE_TOP, EAVES, 6.0, uv_v=(0, (EAVES - HOUSE_TOP) / 6), lean=0.4, dark=(0.95, 1.1))
+    b.strip("trim", (flat_at(HOUSE, -w, -UPPER_BACK - 0.2), flat_at(HOUSE, w, -UPPER_BACK - 0.2)), EAVES - 2.6, EAVES - 1.2, 5.6, color=(265, 265, 255))
+    for side in lower_windows():
+        picture_at(b, "window", HOUSE, side, 0.08, 1.25, 1.75, 2.35, side < 0, (225, 235, 235))
+    for side in upper_windows():
+        picture_at(b, "window", HOUSE, side, -UPPER_BACK + 0.02, HOUSE_TOP + 1.35, 2.15, 2.9, side < 0, (235, 245, 245))
+    for side in (-2.35, 2.35):
+        picture_at(b, "eye", HOUSE, side, -UPPER_BACK + 0.05, HOUSE_TOP + 1.2, 2.7, 3.5, side < 0, (310, 300, 280))
+    # The front door, under a porch roof on two carved posts.
+    picture_at(b, "door", HOUSE, 0, 0.1, 0.0, 3.6, 3.7, color=(235, 235, 235))
+    for s in (-2.25, 2.25):
+        x, _, z = at_wall(HOUSE, s, 0.15, 0)
+        b.lathe("pillar", (x, 0, z), [(0.62, 0), (0.42, 0.7), (0.3, 1.8), (0.42, 3.0), (0.62, 3.6)], 8, (2, 1.2), (270, 275, 265))
+    porch = [(-3.1, 3.55), (-1.6, 3.95), (0, 4.2), (1.6, 3.95), (3.1, 3.55)]
+    for (s0, y0), (s1, y1) in zip(porch, porch[1:]):
+        b.quad("bone", at_wall(HOUSE, s0, 0.75, y0), at_wall(HOUSE, s1, 0.75, y1), at_wall(HOUSE, s1, 0.75, y1 + 0.42), at_wall(HOUSE, s0, 0.75, y0 + 0.42), (0, 0, 0.7, 0.3), (285, 285, 275), normal=n)
+        b.quad("shingles", at_wall(HOUSE, s0, 0.75, y0 + 0.42), at_wall(HOUSE, s1, 0.75, y1 + 0.42), at_wall(HOUSE, s1, 0, y1 + 0.75), at_wall(HOUSE, s0, 0, y0 + 0.75), (0, 0, 0.5, 0.3), PALE, normal=(0, 1, 0))
+        b.quad("bone", at_wall(HOUSE, s0, 0.75, y0), at_wall(HOUSE, s1, 0.75, y1), at_wall(HOUSE, s1, 0, y1), at_wall(HOUSE, s0, 0, y0), (0, 0, 0.7, 0.3), (110, 120, 120), normal=(0, -1, 0))
+    # Thick carved trunks at both ends.
+    for s in (-1, 1):
+        x, _, z = at_wall(HOUSE, s * (HALF + 0.5), -1.6, 0)
+        b.lathe("pillar", (x, 0, z), [(2.3, 0), (2.0, 0.7), (1.45, 2.4), (1.15, 4.6), (1.4, 5.6), (1.0, 7.0), (0.95, 9.0), (1.3, 10.3), (1.0, 11.2), (1.7, EAVES - 0.6)], 9, (3, 4), (265, 272, 258))
+
+    # The roof: from the wave along its front edge up to the ridge.
+    line, out = eave_line(), 1.0  # how far it stands out before the upper floors
+    edge = -UPPER_BACK + out
+    ridge_half = HALF * 0.6
+
+    def ridge(side):
+        return at_wall(HOUSE, side / (HALF + 2.6) * ridge_half, -RIDGE_BACK, RIDGE)
+    u = 0.0
+    for (s0, y0), (s1, y1) in zip(line, line[1:]):
+        a, c, d, e = at_wall(HOUSE, s0, edge, y0), at_wall(HOUSE, s1, edge, y1), ridge(s1), ridge(s0)
+        length = math.hypot(s1 - s0, y1 - y0)
+        way = np.cross(np.subtract(c, a), np.subtract(e, a))
+        way = way / np.linalg.norm(way) * (1 if way[1] > 0 or (abs(way[1]) < 1e-6 and np.dot(way, n) > 0) else -1)
+        # In two steps, so that it bends like the one on the box.
+        m0, m1 = [np.array(p) * 0.5 + np.array(q) * 0.5 - (0, 1.0, 0) for p, q in ((a, e), (c, d))]
+        for p, q, r, t, v0, v1 in ((a, c, m1, m0, 1.0, 2.0), (m0, m1, d, e, 0.0, 1.0)):
+            b.quad("shingles", p, q, r, t, (u / 6, v0, (u + length) / 6, v1), (250, 255, 250), (0.9, 1.05), normal=way)
+        # Its pale edge, and what is under it.
+        up = np.array((0, 0.62, 0))
+        b.quad("bone", at_wall(HOUSE, s0, edge + 0.06, y0 - 0.3), at_wall(HOUSE, s1, edge + 0.06, y1 - 0.3), np.add(at_wall(HOUSE, s1, edge + 0.06, y1 - 0.3), up), np.add(at_wall(HOUSE, s0, edge + 0.06, y0 - 0.3), up),
+               (u / 2.5, 0, (u + length) / 2.5, 0.25), (330, 335, 315), normal=n)
+        b.quad("siding", at_wall(HOUSE, s0, edge, y0 - 0.3), at_wall(HOUSE, s1, edge, y1 - 0.3), at_wall(HOUSE, s1, edge - 1.4, y1 - 0.3), at_wall(HOUSE, s0, edge - 1.4, y0 - 0.3), (0, 0, 0.4, 0.3), (120, 130, 140), normal=-way)
+        u += length
+    # The wall inside the waves, with a dormer window in each.
+    for s in DORMERS:
+        shape = [(s + dx, EAVES + dy) for dx, dy in ((-3.5, -1.3), (3.5, -1.3), (3.5, 0), (2.3, 1.6), (1.5, 4.4), (0.9, 5.0), (-0.9, 5.0), (-1.5, 4.4), (-2.3, 1.6), (-3.5, 0))]
+        c = tuple(np.array((235, 240, 240)) * b.light(n))
+        for t in shapely.constrained_delaunay_triangles(Polygon(shape)).geoms:
+            pts = list(t.exterior.coords)[:3]
+            b.triangle("siding", [at_wall(HOUSE, x, -UPPER_BACK - 0.35, y) for x, y in pts], [(x / 6, -y / 6) for x, y in pts], (c, c, c), normal=n)
+        picture_at(b, "dormer", HOUSE, -s, -UPPER_BACK + 0.1, EAVES - 1.0, 4.3, 5.4, color=(235, 245, 240))
+    # The sides and the back.
+    back = -2 * RIDGE_BACK + UPPER_BACK
+    ends = [at_wall(HOUSE, s * (HALF + 2.6), edge, EAVES - 1.5) for s in (-1, 1)] + [at_wall(HOUSE, s * (HALF + 2.6), back, EAVES - 1.5) for s in (-1, 1)]
+    tops = [at_wall(HOUSE, s * ridge_half, -RIDGE_BACK, RIDGE) for s in (-1, 1)]
+    for k, s in ((0, -1), (1, 1)):
+        way = np.array((HOUSE[2][0], 0, HOUSE[2][1])) * s + (0, 0.7, 0)
+        c = tuple(np.array((235, 245, 240)) * b.light(way / np.linalg.norm(way)))
+        middle = np.array(tops[k]) * 0.5 + (np.array(ends[k]) + ends[k + 2]) * 0.25 - (0, 1.0, 0)
+        for tri in ((ends[k], ends[k + 2], middle), (ends[k + 2], tops[k], middle), (tops[k], ends[k], middle)):
+            b.triangle("shingles", tri, [(np.dot(p, (HOUSE[1][0], 0, HOUSE[1][1])) / 6, -p[1] / 6) for p in map(np.array, tri)], (c, c, c), normal=way)
+        path = (flat_at(HOUSE, s * w, -UPPER_BACK), flat_at(HOUSE, s * w, back + 1))
+        b.strip("siding", path if s > 0 else path[::-1], 0, EAVES - 1.2, 6.0, uv_v=(0, (EAVES - 1.2) / 6), dark=(0.7, 0.95))
+    b.quad("shingles", ends[2], ends[3], tops[1], tops[0], (0, 0, 6, 3), normal=-n + (0, 0.5, 0))
+    b.strip("siding", (flat_at(HOUSE, w, back + 1), flat_at(HOUSE, -w, back + 1)), 0, EAVES - 1.2, 6.0, uv_v=(0, 2))
+
+    # The little tower on top and two chimneys.
+    x, _, z = at_wall(HOUSE, 0, -RIDGE_BACK, 0)
+    b.box("siding", (x, RIDGE - 0.8, z), (4.0, 3.4, 4.0), FRONT_YAW, tile=5)
+    picture_at(b, "window_lit", HOUSE, 0, -RIDGE_BACK + 2.05, RIDGE + 0.2, 1.7, 2.1, color=(300, 290, 270))
+    b.lathe("bone", (x, RIDGE + 2.3, z), [(4.0, -0.1), (4.0, 0.35)], 4, (6, 0.2), (300, 305, 290), arc=turned_square(), lit=True)
+    b.lathe("shingles", (x, RIDGE + 2.6, z), [(4.0, 0.0), (2.5, 1.0), (1.3, 2.9), (0.55, 5.0), (0.03, 7.4)], 4, (6, 2), PALE, arc=turned_square())
+    for s in (-1, 1):
+        x, _, z = at_wall(HOUSE, s * ridge_half * 0.82, -RIDGE_BACK, 0)
+        b.box("stones", (x, RIDGE - 1.0, z), (2.4, 3.0, 2.0), FRONT_YAW + 0.12 * s, tile=4)
+        b.box("bone", (x, RIDGE + 2.0, z), (3.0, 0.55, 2.6), FRONT_YAW + 0.12 * s, tile=2)
+
+    # Each window of the front can light up: the game takes these from under the ground.
+    b.part("light", origin=(0, 0, 0), copies=[(0, HIDDEN, 0)] * len(upper_windows()))
+    f = np.array((HOUSE[1][0], 0, HOUSE[1][1]))
+    r = np.array((-f[2], 0, f[0]))
+    b.quad("window_lit", -r * 1.08, r * 1.08, r * 1.08 + (0, 2.9, 0), -r * 1.08 + (0, 2.9, 0), color=(300, 290, 270), lit=False, wrap=(0, 0), normal=f, both_sides=True)
+
+
+def turned_square():
+    """The angles of a lathe with four sides that makes it stand like the house."""
+    start = -math.degrees(FRONT_YAW) + 45
+    return (start, start + 360)
+
+
+# The garden
+
+def tube(b, tex, points, radii, sides=5, color=PALE, tile=2.0):
+    """A crooked branch through the points."""
+    rings = []
+    for i, p in enumerate(points):
+        d = np.subtract(points[min(i + 1, len(points) - 1)], points[max(i - 1, 0)])
+        d = d / np.linalg.norm(d)
+        e1 = np.cross(d, (0.3, 0.1, 1.0))
+        e1 /= np.linalg.norm(e1)
+        e2 = np.cross(d, e1)
+        rings.append([(np.array(p) + (e1 * math.cos(t) + e2 * math.sin(t)) * radii[i], e1 * math.cos(t) + e2 * math.sin(t)) for t in np.linspace(0, 2 * math.pi, sides + 1)])
+    v = 0.0
+    for i, (low, high) in enumerate(zip(rings, rings[1:])):
+        v2 = v + math.dist(points[i], points[i + 1]) / tile
+        for k in range(sides):
+            q = [low[k], low[k + 1], high[k + 1], high[k]]
+            uv = [(2 * k / sides, v), (2 * (k + 1) / sides, v), (2 * (k + 1) / sides, v2), (2 * k / sides, v2)]
+            shades = [tuple(np.array(color) * b.light(n)) for _, n in q]
+            for tri in ((0, 1, 2), (0, 2, 3)):
+                if radii[i + 1] > 0 or tri == (0, 1, 2):
+                    b.triangle(tex, [q[j][0] for j in tri], [uv[j] for j in tri], [shades[j] for j in tri], normal=q[tri[0]][1] + q[tri[1]][1] + q[tri[2]][1])
+        v = v2
+
+
+def dead_tree(b, x, y, z, height, seed, color=PALE):
+    """A bare tree that reaches for whoever walks by."""
+    rng = random.Random(seed)
+    lean = rng.uniform(0, 2 * math.pi)
+    points, at, way = [], np.array((x, y - 0.3, z), float), np.array((0, 1.0, 0))
+    for k in range(6):
+        points.append(tuple(at))
+        way = way + np.array((math.cos(lean + k * 1.3), 0, math.sin(lean + k * 1.3))) * 0.42
+        way = way * (1, 0, 1) * 0.8 + (0, 1.0, 0)
+        at = at + way / np.linalg.norm(way) * height / 6
+    points.append(tuple(at))
+    radii = [height * v for v in (0.12, 0.066, 0.055, 0.046, 0.034, 0.02, 0.0)]
+    tube(b, "bark", points, radii, 6, color, height / 4)
+    for k in (2, 3, 3, 4):
+        t = rng.uniform(0, 2 * math.pi)
+        base = np.array(points[k])
+        out = np.array((math.cos(t), rng.uniform(0.25, 0.6), math.sin(t)))
+        length = height * rng.uniform(0.3, 0.46)
+        branch = [base, base + out * length * 0.45, base + out * length * 0.75 + (0, length * 0.12, 0), base + out * length * 0.92 + (0, length * 0.42, 0)]
+        tube(b, "bark", branch, [height * v for v in (0.034, 0.024, 0.014, 0.0)], 4, color, height / 4)
+
+
+def torch(b, x, y, z, height=3.0):
+    """A stone post with an iron bowl. The fire on it is a model of its own."""
+    b.lathe("pillar", (x, y, z), [(0.55, 0), (0.3, 0.5), (0.22, height * 0.55), (0.34, height * 0.8), (0.24, height - 0.4)], 7, (2, 2), (250, 260, 250))
+    b.lathe("iron", (x, y + height - 0.4, z), [(0.1, 0), (0.75, 0.35), (0.85, 0.6)], 8, color=(230, 240, 240), cap="iron")
+    FLAMES.append((x, y + height + 0.1, z, 1.5))
+
+
+FLAMES = []
+
+
+def grave(b, x, y, z, size, yaw, tilt=0.0):
+    """A gravestone with a round top."""
+    c, s = math.cos(yaw), math.sin(yaw)
+
+    def at(px, py, pz):
+        px += py * tilt
+        return (x + (px * c + pz * s) * size, y + py * size, z + (-px * s + pz * c) * size)
+    outline = [(-0.6, 0), (0.6, 0), (0.62, 1.0)] + [(0.62 * math.cos(t), 1.0 + 0.45 * math.sin(t)) for t in np.linspace(0, math.pi, 6)[1:]]
+    n = np.array((-s, 0, -c))
+    color = tuple(np.array((265, 270, 258)) * b.light(n))
+    for t in shapely.constrained_delaunay_triangles(Polygon(outline)).geoms:
+        pts = list(t.exterior.coords)[:3]
+        b.triangle("tomb", [at(px, py, -0.18) for px, py in pts], [((px + 0.66) / 1.32, 1 - py / 1.5) for px, py in pts], (color,) * 3, (0, 0), normal=n)
+    for (x0, y0), (x1, y1) in zip(outline[1:], outline[2:] + outline[:1]):
+        b.quad("tombstone", at(x0, y0, -0.18), at(x1, y1, -0.18), at(x1, y1, 0.22), at(x0, y0, 0.22), (0, 0, 0.5, 0.5), (235, 240, 230), normal=np.subtract(at((x0 + x1) / 2, (y0 + y1) / 2, 0), at(0, 0.7, 0)))
+    b.box("tombstone", (x, y - 0.2, z), (1.6 * size, 0.42 * size, 0.85 * size), yaw, tile=2, color=(220, 226, 216))
+
+
+HILL = [(0.7, WALL_TOP - 0.1), (8.0, 3.2), (17.0, 5.6), (25.0, 9.2)]  # how far behind the wall in center field, and how high
+
+
+def garden_height(d):
+    return float(np.interp(d, [p[0] for p in HILL], [p[1] for p in HILL]))
+
+
+FOUNTAIN = (13.0, 119.0)
+FOUNTAIN_TOP = 4.0
+
+
+def build_garden(b):
+    """The hill behind center field, with the fountain, the graves and the stairs up to the Rockpile."""
+    b.part("garden")
+    for (d0, y0), (d1, y1) in zip(HILL, HILL[1:]):
+        b.band("grass", offset(GARDEN, d0), offset(GARDEN, d1), y0, y1, 6.0, (112, 168, 168))
+    end = offset(GARDEN, HILL[-1][0])
+    b.strip("stones", end[::-1], 0, HILL[-1][1], 6)
+    for i in (0, -1):
+        for (d0, y0), (d1, y1) in zip(HILL, HILL[1:]):
+            p, q = offset(GARDEN, d0)[i], offset(GARDEN, d1)[i]
+            b.strip("stones", (q, p) if i == 0 else (p, q), 0, (y1, y0) if i == 0 else (y0, y1), 6, both_sides=True)
+    # A crooked path of pale stone slabs up the hill.
+    rng = random.Random(8)
+    previous = None
+    for k in range(15):
+        z = 109.4 + k * 1.75
+        x = -7.0 + 3.0 * math.sin(k * 0.55)
+        d = z - 107.0
+        y = garden_height(d)
+        b.box("tombstone", (x, y - 0.3, z), (3.6, 0.5, 1.5), 0.25 * math.cos(k * 0.55) + rng.uniform(-0.06, 0.06), tile=3, color=(246, 250, 240))
+    for x in (-11.6, -1.6):
+        torch(b, x, WALL_TOP - 0.1, 109.8, 3.2)
+
+    # The fountain: three bowls, and water that runs from one to the next.
+    fx, fz = FOUNTAIN
+    y = FOUNTAIN_TOP
+    b.lathe("stones", (fx, y - 1.6, fz), [(5.6, 0), (5.6, 2.3), (5.0, 2.4), (4.9, 1.9)], 14, (8, 1), (270, 280, 280))
+    b.disc("water", (fx, y + 0.45, fz), 5.0, sides=14, color=(300, 300, 300), lit=False)
+    b.lathe("pillar", (fx, y + 0.3, fz), [(1.3, 0), (0.7, 1.0), (0.9, 2.4), (0.5, 2.8)], 8, (3, 1), (260, 268, 258))
+    b.lathe("tombstone", (fx, y + 2.6, fz), [(0.5, 0), (2.9, 0.7), (3.0, 1.0), (2.7, 1.0)], 12, (6, 1), (280, 285, 275))
+    b.disc("water", (fx, y + 3.5, fz), 2.75, sides=12, color=(310, 310, 310), lit=False)
+    b.lathe("pillar", (fx, y + 3.4, fz), [(0.6, 0), (0.36, 0.6), (0.4, 1.4)], 7, (2, 1), (260, 268, 258))
+    b.lathe("tombstone", (fx, y + 4.7, fz), [(0.3, 0), (1.5, 0.45), (1.55, 0.7), (1.35, 0.7)], 10, (4, 1), (280, 285, 275))
+    b.disc("water", (fx, y + 5.35, fz), 1.4, sides=10, color=(310, 310, 310), lit=False)
+    for k in range(6):
+        t = math.pi * k / 3
+        for r0, y0, r1, y1, wide in ((2.95, 3.55, 3.5, 0.45, 0.55), (1.5, 5.3, 1.9, 3.5, 0.35)):
+            c, s = math.cos(t), math.sin(t)
+            b.quad("falls", (fx + r1 * c + s * wide, y + y1, fz + r1 * s - c * wide), (fx + r1 * c - s * wide, y + y1, fz + r1 * s + c * wide), (fx + r0 * c - s * wide, y + y0, fz + r0 * s + c * wide), (fx + r0 * c + s * wide, y + y0, fz + r0 * s - c * wide),
+                   (0, 0, 0.5, 1), (300, 300, 300), lit=False, both_sides=True)
+
+    # It shoots up after a home run.
+    b.part("jet", origin=(0, 0, 0), copies=[(fx, HIDDEN, fz)])
+    for t in (0, math.pi / 2):
+        c, s = math.cos(t), math.sin(t)
+        b.quad("falls", (-0.7 * c, 0, -0.7 * s), (0.7 * c, 0, 0.7 * s), (0.45 * c, 9, 0.45 * s), (-0.45 * c, 9, -0.45 * s), (0, 0, 0.5, 2), (310, 310, 310), lit=False, both_sides=True)
+        for way in (-1, 1):
+            b.quad("falls", (way * 2.8 * c, 3.5, way * 2.8 * s), (way * 2.2 * c, 3.0, way * 2.2 * s), (way * 0.2 * c, 8.2, way * 0.2 * s), (way * 0.3 * c, 9.4, way * 0.3 * s), (0, 0, 0.4, 1), (310, 310, 310), lit=False, both_sides=True)
+    b.current = next(p for p in b.parts if p.name == "garden")
+
+    # The graveyard, on both sides of the path.
+    for x, z, size, turn, tilt in ((-19, 109.5, 1.25, 0.12, 0.1), (-25.5, 107.8, 1.1, 0.2, -0.12), (-16, 113.6, 1.15, -0.15, -0.08), (-23, 114.5, 1.3, 0.1, 0.06), (-31, 105.5, 1.2, 0.3, 0.1),
+                                   (-13.8, 119.0, 1.1, 0.0, 0.12), (-21, 120.0, 1.2, 0.15, -0.1), (24.5, 109.5, 1.2, -0.25, 0.1), (30.5, 106.0, 1.15, -0.4, -0.1), (22.5, 114.2, 1.1, -0.1, 0.05), (29.8, 112.5, 1.25, -0.3, -0.06)):
+        d = LineString(GARDEN).distance(Point(x, z))
+        grave(b, x, garden_height(d), z, 1.45 * size, turn, tilt)
+    for x, z, height, seed in ((-28.5, 111.5, 8.0, 3), (3.4, 111.8, 5.6, 5), (34.0, 104.5, 7.6, 9), (-35.0, 103.5, 6.6, 12), (21.0, 120.0, 7.0, 14)):
+        d = LineString(GARDEN).distance(Point(x, z))
+        dead_tree(b, x, garden_height(d), z, height, seed)
+
+    # The Rockpile: seats among the graves, high over center field.
+    pile = offset([(30.0, 131.5), (-30.0, 131.5)], 0)
+    b.strip("stones", pile, 2.0, HILL[-1][1] + 0.6, 6)
+    top, y = stand(b, pile, ROCKPILE_ROWS, HILL[-1][1] + 0.6, 1.0, 1.6, 0.4, 2.3, 21, aisles=(0.25, 0.5, 0.75))
+    back_of_stand(b, top, y)
+    for i, s in ((0, 1), (-1, -1)):
+        b.strip("stones", (top[i], pile[i]) if s > 0 else (pile[i], top[i]), 0, (y + 2.0, HILL[-1][1] + 0.6) if s > 0 else (HILL[-1][1] + 0.6, y + 2.0), 6, both_sides=True)
+
+
+def back_of_stand(b, top, y, high=2.0):
+    """A low wall of boards with spikes on it behind the last row."""
+    b.strip("siding", top, y, y + high, 4.0, uv_v=(0, high / 4))
+    b.band("bone", top, offset(top, 0.5), y + high, y + high, 3)
+    b.strip("fence", offset(top, 0.25), y + high, y + high + 1.5, 1.5, wrap=(1, 0), both_sides=True, lit=False, color=(210, 220, 230))
+    b.strip("siding", offset(top, 0.5)[::-1], 0, y + high, 6.0, uv_v=(0, 3))
+
+
+# The walls and the stands
+
+def build_walls(b):
+    b.part("walls", shadow=True)
+    corner = [LEFT_POLE, CORNER_END][::-1]
+    low = GARDEN + [CORNER_END]
+    for path, top in ((low, WALL_TOP), (corner, CORNER_TOP)):
+        b.strip("stones", path, 0, top, 4.0, uv_v=(0, top / 2), dark=(0.8, 1.02), color=(225, 238, 238))
+        b.strip("bone", offset(path, -0.12), top - 0.34, top, 2.5, uv_v=(0, 0.25), color=(300, 305, 290))
+        b.band("bone", offset(path, -0.12), offset(path, 0.7), top, top, 3.0, (250, 255, 245))
+    p, q = CORNER_END, offset(corner, 0.7)[0]
+    b.strip("stones", (q, p), WALL_TOP, CORNER_TOP, 4.0, both_sides=True)
+    b.strip("stones", FOUL, 0, FOUL_TOP, 4.0, uv_v=(0, FOUL_TOP / 2), dark=(0.8, 1.05), color=(225, 238, 238))
+    b.band("bone", offset(FOUL, -0.08), offset(FOUL, 0.5), FOUL_TOP, FOUL_TOP, 3.0, (250, 255, 245))
+
+
+DUGOUTS = [((-36.4, 13.5), (-30.6, -1.0)), ((30.6, -1.0), (36.4, 13.5))]
+
+
+def dugout_area():
+    return unary_union([Polygon([*offset(d, -1.0), *offset(d, 2.6)[::-1]]) for d in DUGOUTS])
+
+
+def build_stands(b):
+    b.part("stands")
+    foul = FOUL[1:-1]
+    top, y = stand(b, foul, LOWER_ROWS, 2.2, 0.95, 1.5, 0.6, 2.3, 1, aisles=(0.1, 0.3, 0.5, 0.7, 0.9), empty=dugout_area())
+    b.strip("siding", top, y, y + 4.6, 6.0, uv_v=(0, 0.77), dark=(0.7, 0.85))
+    line = LineString(top)
+    count = 14
+    for k in range(count):
+        # Windows look out between the two decks.
+        p, q = (np.array(line.interpolate((k + 0.5) / count + d, normalized=True).coords[0]) for d in (-0.004, 0.004))
+        n = np.array((-(q - p)[1], (q - p)[0])) / np.linalg.norm(q - p)
+        c = (p + q) / 2 + n * 0.08
+        b.card("window_lit" if k % 4 == 1 else "window", (c[0], y + 0.9, c[1]), 2.0, 2.6, n, color=(255, 246, 235) if k % 4 == 1 else (170, 185, 190))
+    balcony = offset(foul, 7.6)
+    deck = y + 4.4
+    b.strip("trim", balcony, deck - 0.35, deck + 1.5, 7.0, color=(255, 258, 250))
+    b.band("bone", balcony, offset(balcony, 0.3), deck + 1.5, deck + 1.5, 3)
+    b.band("siding", balcony, offset(foul, 9.8), deck - 0.3, deck - 0.3, 5, color=(110, 120, 130), lit=False, under=True)
+    top, y = stand(b, foul, UPPER_ROWS, deck + 1.0, 1.05, 1.5, 7.8, 2.3, 2, 0.94, aisles=(0.2, 0.4, 0.6, 0.8), purple_row=UPPER_ROWS - 2)
+    back_of_stand(b, top, y)
+    for i, facing in ((0, 1), (-1, -1)):
+        front, back = foul[i], offset(top, 0.5)[i]
+        for (p, q), low, high in (((front, back), 0, (2.2, 7.4)), ((balcony[i], back), 7.0, (deck + 1.5, y + 2.0))):
+            b.strip("siding", (p, q) if facing < 0 else (q, p), low, high if facing < 0 else high[::-1], 6.0, both_sides=True)
+        x, z = balcony[i]
+        b.lathe("pillar", (x, 0, z), [(1.5, 0), (0.9, 1.5), (0.7, 5.0), (0.9, deck + 1.2), (1.2, deck + 2.2)], 8, (3, 3), (260, 268, 255))
+
+    # The rows go on around both poles.
+    for path, seed in ((FOUL[-2:], 11), (FOUL[:2], 12)):
+        top, y = stand(b, path, 5, 2.2, 0.95, 1.5, 0.6, 2.3, seed, aisles=(0.5,))
+        back_of_stand(b, top, y)
+        end = (path[-1], offset(top, 0.5)[-1]) if seed == 11 else (offset(top, 0.5)[0], path[0])
+        b.strip("siding", end[::-1], 0, (y + 2.0, 2.2) if seed == 11 else (2.2, y + 2.0), 6.0, both_sides=True)
+
+    # The pavilion in left field.
+    b.part("bleachers")
+    path = LEFT
+    first = CORNER_TOP + 0.5
+    b.strip("stones", offset(path, 0.7), 0, first, 5, uv_v=(0, first / 2.5), color=(200, 215, 220))
+    top, y = stand(b, path, BLEACHER_ROWS, first, 0.95, 1.6, 0.7, 2.3, 3, aisles=(0.2, 0.5, 0.8))
+    back_of_stand(b, top, y)
+    for end, back, turn in ((path[0], offset(top, 0.5)[0], -1), (path[-1], offset(top, 0.5)[-1], 1)):
+        b.strip("siding", (end, back) if turn > 0 else (back, end), 0, (WALL_TOP, y + 2.0)[::turn], 6.0, both_sides=True)
+
+
+def build_dugouts(b):
+    b.part("dugouts")
+    for path in DUGOUTS:
+        lid, front, back = offset(path, -0.75), offset(path, -0.25), offset(path, 2.4)
+        b.strip("dugout", front, 0, 2.45, 4.9, lit=False, color=(235, 235, 245))
+        b.strip("bone", lid, 2.3, 3.0, 2.5, uv_v=(0, 0.4), color=(280, 285, 270))
+        b.band("shingles", lid, back, 3.0, 3.7, 5, color=PALE)
+        b.band("siding", lid, front, 2.3, 2.3, 4, under=True)
+        for i in (0, 1):
+            b.strip("siding", (lid[i], back[i]) if i else (back[i], lid[i]), 0, (3.0, 3.7) if i else (3.7, 3.0), 4.0, both_sides=True)
+        for p in resample(offset(path, -0.7), 5.0)[1:-1]:
+            b.beam("bone", (p[0], 0, p[1]), (p[0], 2.3, p[1]), 0.2, color=(280, 285, 270))
+
+
+# The Game Boy Horror
+
+BOARD = np.array((-47.5, 114.5))
+BOARD_WIDTH, BOARD_TOP = 24.0, 35.0  # it is sunk into the ground like a gravestone
+FACE = (512, 800)  # the size of its front in the picture that horror_pictures() cuts out
+SCREEN = (70, 50, 440, 336)
+ROLL = math.radians(-3)
+
+
+def build_scoreboard(b):
+    """A giant Game Boy Horror stands behind left center like a crooked gravestone. Its screen shows the score."""
+    b.part("scoreboard")
+    f = -BOARD / np.linalg.norm(BOARD)
+    right = np.array((-f[1], f[0]))  # as seen from home
+    k = BOARD_WIDTH / FACE[0]
+
+    def at(px, py, back):
+        x, y = (px - FACE[0] / 2) * k, -py * k
+        x, y = x * math.cos(ROLL) - y * math.sin(ROLL), x * math.sin(ROLL) + y * math.cos(ROLL)
+        p = BOARD + right * x - f * back
+        return (p[0], BOARD_TOP + y, p[1])
+
+    def picture(name, box, back, color, uv=(0, 0, 1, 1)):
+        x0, y0, x1, y1 = box
+        b.quad(name, at(x0, y1, back), at(x1, y1, back), at(x1, y0, back), at(x0, y0, back), uv, color, lit=False, wrap=(0, 0), normal=(f[0], 0, f[1]))
+    low = FACE[1] - 60
+    picture("horror", (0, 0, FACE[0], low), 0, (238, 238, 250), (0, 0, 1, low / FACE[1]))
+    x0, y0, x1, y1 = SCREEN
+    split = y1 - (x1 - x0) / 4
+    picture("horror_screen", (x0, y0, x1, split), -0.07, (270, 270, 270))
+    picture("scoreboard", (x0, split, x1, y1), -0.07, (270, 270, 270), (0, 0, 1, SCOREBOARD[1] / (SCOREBOARD[1] + DIGIT_HEIGHT)))
+    shell = (206, 200, 216)
+    corners = [(0, low), (0, 0), (FACE[0], 0), (FACE[0], low)]
+    for (p, q), way in zip(zip(corners, corners[1:]), (-right, None, right)):
+        n = (0, 1, 0) if way is None else (way[0], 0, way[1])
+        b.quad("plastic", at(*p, 0), at(*q, 0), at(*q, 3.4), at(*p, 3.4), (0, 0, 4, 0.5), shell, normal=n)
+    b.quad("plastic", at(0, low, 3.4), at(FACE[0], low, 3.4), at(FACE[0], 0, 3.4), at(0, 0, 3.4), (0, 0, 3, 4), (120, 118, 132), normal=(-f[0], 0, -f[1]))
+
+
+def horror_pictures(folder):
+    """The front of the Game Boy Horror, out of its official picture, and what the upper part of its screen shows."""
+    art = Image.open(os.path.join(folder, "LM_Art_Game_Boy_Horror.png")).convert("RGBA").rotate(-3.6, Image.BICUBIC, expand=True)
+    corners = [(37.5, 5), (3.75, 256.25), (156.25, 278), (187, 23.75)]
+    face = art.transform(FACE, Image.QUAD, [v for p in corners for v in p], Image.BICUBIC)
+    under = Image.new("RGBA", FACE, (196, 190, 200, 255))
+    under.alpha_composite(face)
+
+    # The logo and a Boo in the four shades of a Game Boy.
+    wide, tall = 256, 128
+    k = 2
+    shades = np.array((LCD_LIGHT, LCD, tuple((np.array(LCD) + LCD_DARK) // 2), LCD_DARK))
+    picture = Image.new("RGBA", (wide, tall), (255, 255, 255, 255))
+    for name, size, x, y in (("Luigis_Mansion_logo.png", 158, 6, 0), ("Boo_2D_shaded.png", 84, 168, 0)):
+        img = Image.open(os.path.join(folder, name)).convert("RGBA")
+        img = img.crop(img.getchannel("A").getbbox())
+        img = img.resize((size, round(img.height * size / img.width)), Image.LANCZOS)
+        picture.alpha_composite(img, (x, max(0, (tall - img.height) // 2 + y)))
+    gray = np.asarray(picture.resize((wide // k, tall // k), Image.LANCZOS).convert("L")).astype(float)
+    gray = gray / 255 * 3
+    index = np.where(gray > 2.7, 0, np.where(gray > 1.7, 2, 3))
+    screen = Image.fromarray(shades[index].astype(np.uint8)).resize((wide, tall), Image.NEAREST)
+    return {"horror": under.resize((256, 512), Image.LANCZOS), "horror_screen": screen.convert("RGBA"), "plastic": Image.new("RGBA", (8, 8), (228, 222, 236, 255))}
+
+
+# Around the park
+
+def flame_shape(b, base=(0, 0, 0), size=1.0):
+    x0, y0, z0 = base
+    for turn in (0, math.pi / 2):
+        x, z = 0.5 * size * math.cos(turn), 0.5 * size * math.sin(turn)
+        b.quad("ghost_flame", (x0 - x, y0, z0 - z), (x0 + x, y0, z0 + z), (x0 + x, y0 + 1.6 * size, z0 + z), (x0 - x, y0 + 1.6 * size, z0 - z), (0.01, 0, 0.99, 1), color=(290, 290, 290), lit=False, wrap=(0, 0), both_sides=True)
+
+
+def build_surroundings(b):
+    b.part("ground")
+    area = Point(0, 45).buffer(190, 12).difference(FIELD)
+    b.ground([(area, "grass", 16.0, (84, 128, 124), -0.15)], shapely.Polygon())
+    b.part("trees")
+    for x, z, height, seed in ((74, 40, 13, 31), (-76, 46, 14, 32), (-72, 84, 15, 33), (84, 92, 15, 34), (-24, 148, 14, 35), (30, 150, 15, 36), (60, 108, 13, 37), (-60, -20, 14, 38), (60, -20, 13, 39)):
+        dead_tree(b, x, -0.2, z, height, seed, (170, 190, 200))
+    b.part("poles")
+    for x, z, low in ((RIGHT_POLE[0] + 0.15, RIGHT_POLE[1] + 0.15, 0), (LEFT_POLE[0] - 0.15, LEFT_POLE[1] + 0.15, 0)):
+        b.lathe("white", (x, low, z), [(0.2, 0), (0.17, 20)], 7, color=(255, 214, 96))
+        b.lathe("iron", (x, 20, z), [(0.1, 0), (0.9, 0.4), (1.0, 0.8)], 8, cap="iron", color=(240, 250, 250))
+        FLAMES.append((x, 20.7, z, 2.2))
+    b.part("flame", origin=(0, 0, 0), copies=[(x, y, z, size) for x, y, z, size in FLAMES])
+    flame_shape(b)
+
+
+def build_sky(b):
+    b.part("sky", sky=True)
+    n = 20
+    rings = [(330, -40, 0.0), (330, 60, 0.45), (300, 170, 1.0), (190, 260, 1.7), (0, 310, 2.6)]
+    for (r0, y0, v0), (r1, y1, v1) in zip(rings, rings[1:]):
+        for k in range(n):
+            t0, t1 = 2 * math.pi * k / n, 2 * math.pi * (k + 1) / n
+            p = [(r0 * math.sin(t0), y0, r0 * math.cos(t0)), (r0 * math.sin(t1), y0, r0 * math.cos(t1)), (r1 * math.sin(t1), y1, r1 * math.cos(t1)), (r1 * math.sin(t0), y1, r1 * math.cos(t0))]
+            uv = [(k * 0.25, 1 - v0), ((k + 1) * 0.25, 1 - v0), ((k + 1) * 0.25, 1 - v1), (k * 0.25, 1 - v1)]
+            for tri in ((0, 1, 2), (0, 2, 3)):
+                if r1 or tri == (0, 1, 2):
+                    b.triangle("night", [p[i] for i in tri], [uv[i] for i in tri], ((255,) * 3,) * 3, normal=-np.mean([p[i] for i in tri], 0))
+    b.part("moon", sky=True)
+    b.card("moon", (-62, 78, 300), 52, 52, (0.2, -1), color=(262, 262, 262))
+    b.part("forest", sky=True)
+    for k in range(16):
+        t0, t1 = 2 * math.pi * k / 16, 2 * math.pi * (k + 1) / 16
+        b.quad("forest", (260 * math.sin(t0), -14, 260 * math.cos(t0)), (260 * math.sin(t1), -14, 260 * math.cos(t1)), (260 * math.sin(t1), 40, 260 * math.cos(t1)), (260 * math.sin(t0), 40, 260 * math.cos(t0)),
+               (k * 0.5, 0.01, (k + 1) * 0.5, 0.99), lit=False, wrap=(1, 0), both_sides=True)
+
+
+def build_collision():
+    c = Collision()
+    up = np.array((0, 1.0, 0))
+
+    def ground(area, kind, y=0.0):
+        for t in shapely.constrained_delaunay_triangles(area).geoms:
+            if t.area > 1e-4:
+                c.triangle([(x, y, z) for x, z in list(t.exterior.coords)[:3]], kind, up)
+
+    def wall(path, low, high, kind):
+        """An upright wall that stops what comes from the left of its path."""
+        for (ax, az), (bx, bz) in zip(path, path[1:]):
+            c.quad((ax, low, az), (bx, low, bz), (bx, high, bz), (ax, high, az), kind, (-(bz - az), 0, bx - ax))
+
+    def slope(inner, outer, y0, y1, kind):
+        for a, b_, d, e in zip(inner, inner[1:], outer, outer[1:]):
+            c.quad((a[0], y0, a[1]), (b_[0], y0, b_[1]), (e[0], y1, e[1]), (d[0], y1, d[1]), kind, up)
+
+    fair = Polygon([(0, 0), (400, 400), (-400, 400)])
+    dirt, _, track = field_areas()
+    dirt = unary_union([dirt, track])
+    sides, z = 16, 18.4
+    rings = [[(r * math.sin(2 * math.pi * k / sides), y, z + r * math.cos(2 * math.pi * k / sides)) for k in range(sides + 1)] for r, y in MOUND]
+    for low, high in zip(rings, rings[1:]):
+        for k in range(sides):
+            c.quad(low[k], low[k + 1], high[k + 1], high[k], DIRT, up)
+    flat = FIELD.difference(Polygon([(px, pz) for px, _, pz in rings[0][:-1]]))
+    for area, kind in ((dirt.intersection(flat), DIRT), (flat.difference(dirt), GRASS)):
+        ground(area.intersection(fair), kind)
+        ground(area.difference(fair), kind | FOUL_SIDE)
+    outside = Polygon([(-150, -100), (150, -100), (150, 250), (-150, 250)]).difference(FIELD)
+    ground(outside.intersection(fair), STRUCTURE, -0.05)
+    ground(outside.difference(fair), STRUCTURE | FOUL_SIDE, -0.05)
+
+    # The outfield wall. Over its edge is a home run, also on the mansion's balcony.
+    corner = LEFT[1:]
+    wall(MANSION, 0, HOUSE_TOP, WALL)
+    wall(GARDEN + [CORNER_END], 0, WALL_TOP, WALL)
+    wall(corner, 0, CORNER_TOP, WALL)
+    slope(MANSION, offset(MANSION, UPPER_BACK), HOUSE_TOP, HOUSE_TOP, STRUCTURE)
+    wall(offset(MANSION, UPPER_BACK), HOUSE_TOP, EAVES, STRUCTURE)
+    slope(offset(MANSION, UPPER_BACK - 1.0), offset(MANSION, RIDGE_BACK), EAVES, RIDGE, STRUCTURE)
+    for (d0, y0), (d1, y1) in zip([(0, WALL_TOP)] + HILL, HILL):
+        slope(offset(GARDEN, d0), offset(GARDEN, d1), y0, y1, STRUCTURE)
+    pile = [(30.0, 131.5), (-30.0, 131.5)]
+    first = HILL[-1][1] + 0.6
+    last = first + ROCKPILE_ROWS - 1
+    slope(pile, offset(pile, 0.4 + 1.6 * ROCKPILE_ROWS), first, last, STRUCTURE)
+    wall(offset(pile, 0.4 + 1.6 * ROCKPILE_ROWS), last, last + 4.0, STRUCTURE)
+    first = CORNER_TOP + 0.5
+    last = first + 0.95 * (BLEACHER_ROWS - 1)
+    slope([LEFT_CENTER, CORNER_END], offset([LEFT_CENTER, CORNER_END], 0.7), WALL_TOP, WALL_TOP, STRUCTURE)
+    slope(corner, offset(corner, 0.7), CORNER_TOP, CORNER_TOP, STRUCTURE)
+    wall(offset(LEFT, 0.7), 0, first, STRUCTURE)
+    slope(offset(LEFT, 0.7), offset(LEFT, 0.7 + 1.6 * BLEACHER_ROWS), first, last, STRUCTURE)
+    wall(offset(LEFT, 0.7 + 1.6 * BLEACHER_ROWS), last, last + 4.0, STRUCTURE)
+    f = -BOARD / np.linalg.norm(BOARD)
+    side = np.array((-f[1], f[0])) * BOARD_WIDTH / 2
+    ends = [tuple(BOARD - side), tuple(BOARD + side)]
+    wall(ends if (ends[0][0] - ends[1][0]) > 0 else ends[::-1], 0, BOARD_TOP, STRUCTURE)
+    x, z = FOUNTAIN
+    ring = [(x + 3.0 * math.sin(k * math.pi / 3), z + 3.0 * math.cos(k * math.pi / 3)) for k in range(7)]
+    wall(ring, FOUNTAIN_TOP - 2, FOUNTAIN_TOP + 3.5, STRUCTURE)
+
+    foul = STRUCTURE | FOUL_SIDE
+    wall(FOUL, 0, FOUL_TOP, UNCLIMBABLE | FOUL_SIDE)
+    slope(FOUL, offset(FOUL, 0.6), FOUL_TOP, FOUL_TOP, foul)
+    inner = FOUL[1:-1]
+    deck = 2.2 + 0.95 * (LOWER_ROWS - 1) + 4.4
+    top = deck + 1.0 + 1.05 * (UPPER_ROWS - 1)
+    slope(offset(inner, 0.6), offset(inner, 9.6), 2.2, 2.2 + 0.95 * (LOWER_ROWS - 1), foul)
+    wall(offset(inner, 7.6), deck - 0.35, deck + 1.5, foul)
+    slope(offset(inner, 7.8), offset(inner, 15.3), deck + 1.0, top, foul)
+    wall(offset(inner, 15.3), 7.0, top + 4.0, foul)
+    for path in (FOUL[-2:], FOUL[:2]):
+        slope(offset(path, 0.6), offset(path, 8.1), 2.2, 6.0, foul)
+        wall(offset(path, 8.1), 6.0, 10.0, foul)
+    # The poles, a little inside the corners so that they belong to fair ground.
+    for (x, z), low in ((LEFT_POLE, CORNER_TOP), (RIGHT_POLE, HOUSE_TOP)):
+        r = 0.35
+        square = [(x - r, z - r), (x - r, z + r), (x + r, z + r), (x + r, z - r), (x - r, z - r)]
+        for (ax, az), (bx, bz) in zip(square, square[1:]):
+            c.quad((ax, low, az), (bx, low, bz), (bx, 20.0, bz), (ax, 20.0, az), FOUL_LINE, ((ax + bx) / 2 - x, 0, (az + bz) / 2 - z))
+    return c
+
+
+# Where the furniture floats at first, in the order of haunted_furniture.PIECES. src/game/mods/luigis_mansion.c has the same places.
+FURNITURE = [(27.0, 11.0, 76.0), (-24.0, 9.5, 74.0), (0.0, 12.5, 88.0), (12.0, 8.0, 60.0), (-12.0, 8.0, 60.0), (-43.0, 10.5, 66.0), (44.0, 10.0, 62.0)]
+
+
+FORMATS = {name: (CI8, False) for name in ("scoreboard", "crowd0", "crowd1", "crowd2", "fans", "grass_edge", "chalk", "plate", "ghost_flame", "window", "window_lit", "eye", "fence", "haunt_eyes", "haunt_shadow", "mirror")}
+MIPMAPS = ("grass", "dirt", "siding", "shingles", "trim", "stones", "seat", "purple", "bone", "pillar", "bark", "crest", "walnut", "dark_walnut", "velvet", "quilt")
+
+# The pictures that the game changes come first in the file (src/game/mods/park_show.c).
+CROWD = ("crowd0", "crowd1", "crowd2", "fans")
+FIRST = CROWD + ("scoreboard",)
+
+
+def lay_ground(parts):
+    """Lowers the field a little, and what stands on it with it."""
+    for part in parts:
+        for corners in part.groups.values():
+            for i, ((x, y, z), uv, color) in enumerate(corners):
+                if part.name.startswith("field"):
+                    corners[i] = ((x, y - SINK, z), uv, color)
+                elif part.name in ("walls", "mansion", "stands", "dugouts", "bleachers") and abs(y) < 1e-6:
+                    corners[i] = ((x, -0.06, z), uv, color)
+
+
+def build(game):
+    b = Builder(sun=(-0.45, 1.0, -0.75), sun_color=(0.86, 1.0, 1.08), ambient=(0.62, 0.72, 0.8))
+    FLAMES.clear()
+    build_sky(b)
+    build_field(b)
+    build_mansion(b)
+    build_walls(b)
+    build_garden(b)
+    build_stands(b)
+    build_dugouts(b)
+    build_scoreboard(b)
+    build_surroundings(b)
+    haunted_furniture.build(b, FURNITURE)
+    lay_ground(b.parts)
+    images = {**textures(game), **haunted_furniture.textures()}
+    for name, amounts in SOFT.items():
+        images[name] = soften(images[name], *amounts)
+    return b, {name: (img, *FORMATS.get(name, (CMPR, name in MIPMAPS))) for name, img in images.items()}
