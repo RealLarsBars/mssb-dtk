@@ -351,13 +351,13 @@ static int rateForSpot(const Card* card, int spot) {
 
 int cardTeamMenu_findPlace(const CardTeam* cards, const Card* card) {
     int most = 0;
-    int found = NO_CARD;
+    int found = 0;
     int i;
 
     for (i = 0; i < PLAYERS_PER_TEAM; i++) {
         int gain = rateForSpot(card, i) - rateForSpot(&cards->cards[cards->spots[i]], i);
 
-        if (gain > most) {
+        if (i == 0 || gain > most) {
             most = gain;
             found = i;
         }

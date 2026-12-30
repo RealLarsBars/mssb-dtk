@@ -353,7 +353,7 @@ static void pickPack(void) {
     playModsMenuSound(MENU_SFX_CONFIRM);
 }
 
-// Where a card of the pack would play for the team, or NO_CARD if it wouldn't
+// Where a card of the pack would play for the team, or NO_CARD if it is on it already
 static int findPlace(int index) {
     const Card* card = &pack[index];
     int onTeam = 0;
@@ -1701,8 +1701,8 @@ static void drawCards(void) {
 
 static void drawResult(void) {
     static const FooterItem footer[] = { { FOOTER_ARROWS, "Look" }, { FOOTER_A, "Go on" }, { FOOTER_B, "Back" } };
-    static const FooterItem placeFooter[] = {
-        { FOOTER_ARROWS, "Look" }, { FOOTER_X, "Put on Team" }, { FOOTER_A, "Go on" }, { FOOTER_B, "Back" },
+    static FooterItem placeFooter[] = {
+        { FOOTER_ARROWS, "Look" }, { FOOTER_X, NULL }, { FOOTER_A, "Go on" }, { FOOTER_B, "Back" },
     };
     const Card* card = &pack[cursor];
     int place = findPlace(cursor);
@@ -1716,10 +1716,6 @@ static void drawResult(void) {
             screenDraw_rect(getRowX(i) - 41.0f, ROW_Y - 56.0f, 82.0f, 112.0f, 0xFF9A20FF);
         }
         drawRowCard(i);
-        if (findPlace(i) != NO_CARD) {
-            menuDraw_pill(getRowX(i) - 27.0f, ROW_Y - 47.0f, 54.0f, 14.0f, 0x2FA85AFF);
-            menuDraw_text("BETTER", getRowX(i), ROW_Y - 47.0f, 8.5f, &menuValueText, MENU_TEXT_CENTER, 0.0f);
-        }
     }
     cardDraw_glow(CARD_X, CARD_Y, 190.0f, COLOR_ALPHA(cardDraw_getRarityColor(rarity), 90));
     cardDraw_setPose(&pose, CARD_X, CARD_Y, CARD_HEIGHT);
@@ -1755,8 +1751,8 @@ static void drawResult(void) {
     }
     menuDraw_text(text, 514.0f, 144.0f, 9.5f, &quietText, MENU_TEXT_CENTER, 200.0f);
     if (place != NO_CARD) {
-        menuFrame_append(menuFrame_append(text, "Better than your "), positionNames[place]);
-        menuDraw_text(text, 514.0f, 200.0f, 11.0f, &menuSelectedText, MENU_TEXT_CENTER, 200.0f);
+        menuFrame_append(menuFrame_append(text, "Play at "), positionNames[place]);
+        placeFooter[1].text = text;
         menuFrame_drawFooter(placeFooter, ARRAY_COUNT(placeFooter));
     } else {
         menuFrame_drawFooter(footer, ARRAY_COUNT(footer));
