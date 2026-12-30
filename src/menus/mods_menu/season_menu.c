@@ -15,6 +15,7 @@
 #include "menus/mods_menu/card_packs_menu.h"
 #include "menus/mods_menu/mods_menu.h"
 #include "menus/mods_menu/placement_rewards.h"
+#include "menus/mods_menu/season_clinch.h"
 #include "menus/mods_menu/season_leaders.h"
 #include "menus/mods_menu/season_schedule.h"
 #include "menus/mods_menu/season_setup.h"
@@ -113,6 +114,7 @@ static void showSeason(void) {
     page = PAGE_TABLE;
     note = "";
     seasonLeaders_open();
+    seasonClinch_open();
     if (hasNextGame()) {
         shownTeam = season_getMatchTeam(0);
     } else {
@@ -304,7 +306,7 @@ static BOOL isInChosenGame(int team) {
 static void drawTeamRow(int team, int place, f32 y, f32 pitch) {
     const MenuTextStyle* style = isHuman(team) ? &menuValueText : &quietText;
     f32 size = pitch < 20.0f ? 9.0f : TEXT_SIZE;
-    f32 nameX = LEFT_X + 44.0f;
+    f32 nameX = LEFT_X + 58.0f;
     SeasonRecord record;
     int runs;
     char text[8];
@@ -315,9 +317,11 @@ static void drawTeamRow(int team, int place, f32 y, f32 pitch) {
     }
     drawNumber(place + 1, LEFT_X + 27.0f, y, size, isQualified(team) ? &menuSelectedText : &quietText);
     if (!season.rules.hasCards) {
-        drawFace(getTeamFace(team), LEFT_X + 54.0f, y, pitch < FACE_SIZE ? pitch : FACE_SIZE);
-        nameX = LEFT_X + 74.0f;
+        drawFace(getTeamFace(team), LEFT_X + 68.0f, y, pitch < FACE_SIZE ? pitch : FACE_SIZE);
+        nameX = LEFT_X + 86.0f;
     }
+    menuDraw_text(seasonClinch_getLetter(seasonClinch_get(team)), LEFT_X + 45.0f, y, size,
+                  seasonClinch_get(team) == CLINCH_OUT ? &quietText : &menuSelectedText, MENU_TEXT_CENTER, 0.0f);
     menuDraw_text(getTeamName(team), nameX, y, size, style, MENU_TEXT_LEFT, LEFT_X + 206.0f - nameX);
     season_getRecord(team, &record);
     drawNumber(record.wins, LEFT_X + 222.0f, y, size, &menuValueText);
@@ -623,7 +627,7 @@ static void writeControllers(char* text) {
 }
 
 static void drawSeasonHelp(void) {
-    static char text[128];
+    static char text[160];
     const char* help = text;
 
     text[0] = '\0';
@@ -644,8 +648,9 @@ static void drawSeasonHelp(void) {
                    : "The season is over.";
     } else {
         writeControllers(text);
-        if (season_getPhase() == SEASON_PHASE_GAMES && season.rules.playoffs != SEASON_PLAYOFFS_NONE) {
-            strcat(text, "\nTeams with an orange number would reach the playoffs now.");
+        strcat(text, "\n");
+        if (!seasonClinch_writeHelp(&text[strlen(text)]) && season_getPhase() == SEASON_PHASE_GAMES && season.rules.playoffs != SEASON_PLAYOFFS_NONE) {
+            strcat(text, "Teams with an orange number would reach the playoffs now.");
         }
     }
     menuFrame_drawHelpLines(help, note);
