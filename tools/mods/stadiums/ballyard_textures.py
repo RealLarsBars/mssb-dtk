@@ -240,11 +240,12 @@ def iron_rail():
 
 def wire():
     """The basket on top of the wall."""
-    s = Sheet(32, 32, (44, 76, 60))
+    color = (128, 146, 134)  # not as dark as the ivy, or nobody sees it from home plate
+    s = Sheet(32, 32, color)
     x, y = grid(s)
-    a, b = np.abs(((x + y) / 8) % 1 - 0.5), np.abs(((x - y) / 8) % 1 - 0.5)
-    s.alpha = ((a > 0.4) | (b > 0.4)).astype(float)
-    return solid(s.done(0, 0), (44, 76, 60))
+    a, b = np.abs(((x + y) / 16) % 1 - 0.5), np.abs(((x - y) / 16) % 1 - 0.5)
+    s.alpha = ((a > 0.42) | (b > 0.42)).astype(float)
+    return solid(s.done(0, 0), color)
 
 
 def framed(s, x0, y0, x1, y1, lit, stone=PALE_LIME, arch=0.0):

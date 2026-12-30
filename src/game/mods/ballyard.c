@@ -33,7 +33,7 @@ static const VecXZ wallCorners[] = {
     { -46.14f, 79.03f }, { -46.28f, 79.11f }, { -46.55f, 79.25f }, { -46.81f, 79.32f }, { -47.06f, 79.34f }, { -47.32f, 79.29f },
     { -47.57f, 79.18f }, { -47.81f, 79.02f }, { -65.04f, 65.04f },
 };
-static const u8 ivyPlaces[] = { 1, 0, 1, 1, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1, 0, 1, 1, 0, 1, 0, 1, 1, 0, 1 };
+static const u8 ivyPlaces[] = { 1, 1, 1, 0, 1, 1, 1, 1, 0, 1, 1, 1, 0, 1, 1, 1, 1, 0, 1, 1, 1, 0, 1, 1, 1 };
 
 #define WALL_SIDES (ARRAY_COUNT(wallCorners) - 1)
 
@@ -602,8 +602,8 @@ static void moveModels(StadiumObject* object) {
 // Ivy, bricks, a foul for the Toad, the basket, ivy in the left field corner and a home run onto the bleachers.
 void ballyard_aimTestHit(void) {
     static const f32 goals[TEST_HITS][4] = {
-        { -9.0f, 1.6f, 102.0f, 120.0f }, { 21.0f, 1.6f, 99.0f, 120.0f },  { -56.5f, 1.6f, 52.0f, 230.0f },
-        { 28.0f, 3.1f, 93.0f, 200.0f },  { -54.0f, 1.4f, 78.0f, 110.0f }, { 30.0f, 7.0f, 100.0f, 200.0f },
+        { -9.0f, 1.6f, 102.0f, 120.0f }, { 25.5f, 1.6f, 98.4f, 120.0f },  { -56.5f, 1.6f, 52.0f, 230.0f },
+        { 36.8f, 4.0f, 88.1f, 200.0f },  { -54.0f, 1.4f, 78.0f, 110.0f }, { 30.0f, 7.0f, 100.0f, 200.0f },
     };
     static int next;
     static int target;

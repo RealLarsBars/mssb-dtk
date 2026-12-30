@@ -7,6 +7,7 @@ import random
 
 import numpy as np
 import shapely
+import shapely.ops
 from PIL import Image, ImageDraw
 from scipy.interpolate import CubicSpline
 from scipy.ndimage import binary_closing, binary_erosion, binary_fill_holes, binary_opening, distance_transform_edt, label
@@ -78,7 +79,7 @@ def curve_wall():
 (RIGHT_SIDE, MIDDLE, LEFT_SIDE), (RIGHT_FRONT, LEFT_FRONT), WELLS_DEEP = curve_wall()
 WALL_PATH = RIGHT_SIDE + MIDDLE[1:] + LEFT_SIDE[1:]
 WALL_LINE = LineString(WALL_PATH)
-# The heights are the real ones: 11 feet 6 inches in front of the bleachers, 15 feet in the corners. The basket is 42 inches wide.
+# The heights are the real ones: 11 feet 6 inches in front of the bleachers, 15 feet in the corners. The basket leans out over the field, steep enough to see its mesh from home plate and from above.
 WALL_TOP = 11.5 * 0.3048
 CORNER_TOP = 15 * 0.3048
 CAP = 0.4  # how far back the stone on top of it goes
@@ -94,7 +95,7 @@ def get_top(p):
 
 
 BASKET_PATH = [p for p in WALL_PATH if get_top(p) < WALL_TOP + 0.01]
-BASKET_WIDTH, BASKET_LOW, BASKET_HIGH = 42 * 0.0254, WALL_TOP - 2 * 0.3048, WALL_TOP + 0.25
+BASKET_WIDTH, BASKET_LOW, BASKET_HIGH = 0.8, WALL_TOP - 0.08, WALL_TOP + 0.95
 FOUL_TOP = 1.5
 
 # The foul side of the field from the left field pole around home plate to the right field pole.
@@ -378,6 +379,7 @@ def build_field(b):
 
 # The outfield wall
 
+PALE_STEEL = (132, 150, 138)  # the basket's frame, to stand out from the ivy
 IVY_WIDTH = 6.3  # of one place for it
 LEAVES = 10
 
@@ -394,7 +396,7 @@ def has_ivy(k):
 
 
 # Which places have thick ivy, going from right to left. There a ball drops dead, off the bare bricks it bounces.
-IVY = "x.xx.x.xx..xx.x.xx.x.xx.x"
+IVY = "xxx.xxxx.xxx.xxxx.xxx.xxx"
 
 
 def spaced(path, step):
@@ -430,10 +432,10 @@ def build_walls(b):
 
     b.part("basket")
     outer = offset(BASKET_PATH, -BASKET_WIDTH)
-    b.band("wire", BASKET_PATH, outer, BASKET_LOW, BASKET_HIGH, 1.6, both_sides=True, lit=False)
-    b.strip("steel", offset(outer, -0.03), BASKET_HIGH - 0.07, BASKET_HIGH + 0.07, 3, both_sides=True)
-    for p, q in zip(spaced(BASKET_PATH, 6.5), spaced(outer, 6.5)):
-        b.beam("steel", (p[0], BASKET_LOW - 0.03, p[1]), (q[0], BASKET_HIGH, q[1]), 0.07)
+    b.band("wire", BASKET_PATH, outer, BASKET_LOW, BASKET_HIGH, 0.9, both_sides=True, lit=False)
+    b.strip("cream", offset(outer, -0.03), BASKET_HIGH - 0.08, BASKET_HIGH + 0.08, 3, color=PALE_STEEL, both_sides=True, lit=False)
+    for p, q in zip(spaced(BASKET_PATH, 3.6), spaced(outer, 3.6)):
+        b.beam("cream", (p[0], BASKET_LOW - 0.03, p[1]), (q[0], BASKET_HIGH, q[1]), 0.1, color=PALE_STEEL)
 
     # Thick ivy bulges out of the wall.
     b.part("ivy")
@@ -462,10 +464,9 @@ def bleacher_parts():
     return [(RIGHT_SIDE, 21), (LEFT_SIDE, 22)]
 
 
-# Behind the outfield wall is an open gap, then a second wall with the fans behind it.
-GAP, GAP_FLOOR = 2.0, WALL_TOP - 1.0
-SECOND_TOP = WALL_TOP + 1.05
-BLEACHER_LOW, BLEACHER_RISE, BLEACHER_RUN = SECOND_TOP - 0.25, 0.95, 1.55
+# Behind the outfield wall is an open trench, then a second wall as high as the first and parallel to it. The fans sit behind that.
+TRENCH, TRENCH_FLOOR = 2.0, WALL_TOP - 1.3
+BLEACHER_LOW, BLEACHER_RISE, BLEACHER_RUN = WALL_TOP - 0.25, 0.95, 1.55
 
 
 def topiary(b, x, y, z, size):
@@ -475,29 +476,28 @@ def topiary(b, x, y, z, size):
     b.lathe("hedge", (x, y + 1.1 * size, z), [(0.3 * size, 0.04 * size), (1.12 * size, 0.0), (1.3 * size, 0.3 * size), (1.16 * size, 0.78 * size), (0.72 * size, 1.16 * size), (0.0, 1.32 * size)], 12, (5, 1.4), (255, 262, 240))
 
 
-SETBACK = GAP + 0.3  # of the first row
-LOW_ROWS = 2  # these end where the wall turns; the others go on to the pole
+SETBACK = TRENCH + 0.3  # of the first row
+LOW_ROWS = 2  # in the corners the second wall is where these would be
 
 
 def build_bleachers(b):
     b.part("bleachers")
-    for (path, seed), front, deep in zip(bleacher_parts(), (RIGHT_FRONT, LEFT_FRONT), WELLS_DEEP):
-        short = front[1:] if path is RIGHT_SIDE else front[:-1]
-        whole, part = LineString(front).length, LineString(short).length
-        aisles = (0.2, 0.4, 0.6, 0.8)
-        stand(b, short, LOW_ROWS, BLEACHER_LOW, BLEACHER_RISE, BLEACHER_RUN, SETBACK, 2.3, seed + 10, aisles=aisles, empty_top=99, first=0.3)
-        ways = [1 - (1 - t) * part / whole if path is RIGHT_SIDE else t * part / whole for t in (*aisles, 0.0 if path is RIGHT_SIDE else 1.0)]
+    for (path, seed), front in zip(bleacher_parts(), (RIGHT_FRONT, LEFT_FRONT)):
+        length = LineString(front).length
+        well = math.dist(*(front[:2] if path is RIGHT_SIDE else front[-2:])) / length
+        ways = [well + (1 - well) * t for t in (0, 0.2, 0.4, 0.6, 0.8)] if path is RIGHT_SIDE else [(1 - well) * t for t in (0.2, 0.4, 0.6, 0.8, 1)]
+        low_rows(b, front, ways, seed + 10)
         low = BLEACHER_LOW + BLEACHER_RISE * LOW_ROWS
         setback = SETBACK + BLEACHER_RUN * LOW_ROWS
-        top, y = stand(b, front, BLEACHER_ROWS - LOW_ROWS, low, BLEACHER_RISE, BLEACHER_RUN, setback, 2.3, seed, aisles=sorted(ways), empty_top=99)
+        top, y = stand(b, front, BLEACHER_ROWS - LOW_ROWS, low, BLEACHER_RISE, BLEACHER_RUN, setback, 2.3, seed, aisles=ways, empty_top=99)
         b.strip("bricks", top, y, y + 1.1, 4.0, uv_v=(0, 0.28))
         b.band("limestone", offset(top, -0.1), offset(top, 0.5), y + 1.1, y + 1.1, 4)
         b.strip("rail", offset(top, 0.2), y + 1.1, y + 2.1, 2.0, wrap=(1, 0), both_sides=True, lit=False)
         b.strip("bricks", offset(top, 0.5)[::-1], 0, y + 1.1, 4.0, uv_v=(0, (y + 1.1) / 4))
         for k, way in ((0, 1), (-1, -1)):  # their ends, which climb with the rows
             by_pole = (k == 0) == (path is RIGHT_SIDE)
-            p, q = offset(front, setback)[k] if by_pole else offset(path, GAP)[k], offset(top, 0.5)[k]
-            start = low + 0.25 if by_pole else SECOND_TOP
+            p, q = second_wall()[k] if by_pole else offset(path, TRENCH)[k], offset(top, 0.5)[k]
+            start = get_top(path[k])
             b.strip("bricks", (q, p) if way > 0 else (p, q), 0, (y + 1.1, start) if way > 0 else (start, y + 1.1), 4.0, uv_v=(0, 1.5), both_sides=True)
             b.beam("limestone", (p[0], start, p[1]), (q[0], y + 1.1, q[1]), 0.4, 0.2)
     build_second_wall(b)
@@ -505,53 +505,70 @@ def build_bleachers(b):
 
 
 def second_wall():
-    """From pole to pole, with the height of its top. Beside the poles the first rows are missing, so it is farther back and higher there."""
-    high, far = BLEACHER_LOW + BLEACHER_RISE * LOW_ROWS + 0.25, SETBACK - 0.3 + BLEACHER_RUN * LOW_ROWS
-    right, left = offset(RIGHT_FRONT[:2], far), offset(LEFT_FRONT[-2:], far)
-    line = [(p, high) for p in right] + [(p, SECOND_TOP) for p in offset(RIGHT_FRONT[1:], GAP)]
-    line += [(p, SECOND_TOP) for p in middle_path(GAP)[1:-1]]
-    line += [(p, SECOND_TOP) for p in offset(LEFT_FRONT[:-1], GAP)] + [(p, high) for p in left]
-    return [p for p, _ in line], [y for _, y in line]
+    """From pole to pole, always as far behind the first wall."""
+    edge = LineString(FIELD.buffer(TRENCH, 6).exterior.coords)
+    first, last = (Point(offset(WALL_PATH, TRENCH)[k]) for k in (0, -1))
+    ring = Polygon(edge).exterior if shapely.LinearRing(edge).is_ccw else shapely.LinearRing(list(edge.coords)[::-1])
+    a, c = ring.project(first), ring.project(last)
+    around = LineString([*ring.coords, *list(ring.coords)[1:]])
+    return list(shapely.ops.substring(around, a, c if c > a else c + ring.length).simplify(0.03).coords)
 
 
-def gap_area():
-    line, _ = second_wall()
-    return Polygon([(0, 0), *line]).buffer(0).difference(FIELD.buffer(CAP - 0.05))
+def trench_area():
+    return Polygon([(0, 0), *second_wall()]).buffer(0).difference(FIELD.buffer(CAP - 0.05))
+
+
+def low_rows(b, front, aisles, seed):
+    """The rows that the second wall cuts off where it turns."""
+    rng = random.Random(seed)
+    seats = FIELD.buffer(TRENCH + 0.2, 6)
+
+    def left(path, more=0.0):
+        rest = LineString(path).difference(seats.buffer(more) if more else seats)
+        return [list(part.coords) for part in getattr(rest, "geoms", [rest]) if part.length > 0.3]
+    for row in range(LOW_ROWS):
+        y, d = BLEACHER_LOW + BLEACHER_RISE * row, SETBACK + BLEACHER_RUN * row
+        level = 0.86 + 0.02 * row
+        for part in left(offset(front, d)):
+            b.strip("seat", part, y - BLEACHER_RISE, y, 2.4, color=(int(255 * level),) * 3, dark=(0.6, 0.95))
+        floor = Polygon([*offset(front, d - (0 if row else 0.3)), *offset(front, d + BLEACHER_RUN)[::-1]]).difference(seats)
+        b.ground([(floor, "green", 4.0, (int(255 * level),) * 3, y)], shapely.Polygon())
+        for piece in split_at_aisles(offset(front, d + BLEACHER_RUN * (0.55 if row else 0.3)), aisles, 0.9):
+            for part in left(piece, 0.1):
+                add_fans(b, part, y - 0.05, 2.3, int(252 * level), rng, empty_top=99)
+    low, high = BLEACHER_LOW - BLEACHER_RISE + 0.1, BLEACHER_LOW + BLEACHER_RISE * (LOW_ROWS - 1) + 0.1
+    for way in aisles:
+        a, c = (split_at_aisles(offset(front, SETBACK + d), (way,), 0.75) for d in (0, BLEACHER_RUN * LOW_ROWS))
+        p, q, r, t = a[0][-1], a[1][0], c[1][0], c[0][-1]
+        if not seats.intersects(LineString([p, q])):
+            b.quad("limestone", (p[0], low, p[1]), (q[0], low, q[1]), (r[0], high, r[1]), (t[0], high, t[1]), (0, 0, 0.9, LOW_ROWS), (205,) * 3, normal=(0, 1, 0), lit=False)
 
 
 def build_second_wall(b):
-    line, tops = second_wall()
-    b.ground([(gap_area(), "limestone", 4.0, (150, 146, 142), GAP_FLOOR)], shapely.Polygon())
-    # Under the ends of the first rows, where the second wall steps back.
-    for step, short, k in ((line[1:3][::-1], RIGHT_FRONT[1:], 0), (line[-3:-1], LEFT_FRONT[:-1], -1)):
-        front, back = (np.array(v) for v in step)
-        for row in range(LOW_ROWS):
-            depths = SETBACK + BLEACHER_RUN * row, SETBACK + BLEACHER_RUN * (row + 1) + 0.05
-            p, q = offset(short, depths[0])[k], offset(short, depths[1])[k]
-            a, c = (tuple(front + (back - front) * min(1, (d - GAP) / (BLEACHER_RUN * LOW_ROWS))) for d in depths)
-            y = BLEACHER_LOW + BLEACHER_RISE * row
-            b.ground([(shapely.MultiPoint([a, c, p, q]).convex_hull, "green", 4.0, (225,) * 3, y - 0.01)], shapely.Polygon())
-            b.strip("green", (a, p) if k else (p, a), y - BLEACHER_RISE, y - 0.01, 4.0, color=(190,) * 3, both_sides=True)
+    line = second_wall()
+    b.ground([(trench_area(), "limestone", 4.0, (150, 146, 142), TRENCH_FLOOR)], shapely.Polygon())
     behind = offset(WALL_PATH, CAP)[::-1]
     for p, q in zip(behind, behind[1:]):
-        b.strip("bricks", (p, q), GAP_FLOOR, (get_top(p), get_top(q)), 4.0, uv_v=(0, 0.25), color=(170,) * 3)
-    for p, q, t0, t1 in zip(line, line[1:], tops, tops[1:]):
-        b.strip("bricks", (p, q), GAP_FLOOR, (t0 - 0.02, t1 - 0.02), 4.0, uv_v=(0, (max(t0, t1) - GAP_FLOOR) / 4), dark=(0.7, 1.05))
-        if t0 == t1:
-            front, back = offset([p, q], -0.1), offset([p, q], 0.3)
-            b.band("limestone", front, back, t0, t0, 4.0)
-            b.strip("molding", front, t0 - 0.26, t0, 0.9, uv_v=(0, 0.8))
-        else:
-            b.beam("limestone", (p[0], t0, p[1]), (q[0], t1, q[1]), 0.4, 0.2)
-    for k in (0, -1):  # the ends of the gap, at the poles
-        b.strip("bricks", (WALL_PATH[k], line[k]) if k else (line[k], WALL_PATH[k]), GAP_FLOOR, CORNER_TOP, 4.0, uv_v=(0, 0.5), both_sides=True)
+        b.strip("bricks", (p, q), TRENCH_FLOOR, (get_top(p), get_top(q)), 4.0, uv_v=(0, 0.25), color=(170,) * 3)
+    front, back, u = offset(line, -0.1), offset(line, 0.3), 0.0
+    for k, (p, q) in enumerate(zip(line, line[1:])):
+        t0, t1 = get_top(p), get_top(q)
+        b.strip("bricks", (p, q), TRENCH_FLOOR, (t0 - 0.02, t1 - 0.02), 4.0, uv_v=(0, (t0 - TRENCH_FLOOR) / 4), dark=(0.7, 1.05), start=u)
+        b.strip("molding", front[k : k + 2], (t0 - 0.26, t1 - 0.26), (t0, t1), 0.9, uv_v=(0, 0.8), start=u)
+        a, c, d, e = front[k], front[k + 1], back[k + 1], back[k]
+        u2 = u + math.dist(p, q) / 4
+        b.quad("limestone", (a[0], t0, a[1]), (c[0], t1, c[1]), (d[0], t1, d[1]), (e[0], t0, e[1]), (u, 0, u2, 0.1), normal=(0, 1, 0))
+        b.strip("bricks", (back[k + 1], back[k]), BLEACHER_LOW - 0.1, (t1, t0), 4.0, uv_v=(0, 0.2))
+        u = u2
+    for k in (0, -1):  # the ends of the trench, at the poles
+        b.strip("bricks", (WALL_PATH[k], line[k]) if k else (line[k], WALL_PATH[k]), TRENCH_FLOOR, CORNER_TOP, 4.0, uv_v=(0, 0.5), both_sides=True)
 
 
 # In the middle a bank of clipped hedges climbs between the bleachers, as dark behind the pitcher as Wrigley's. Above it the
 # upper bleachers go on to the board.
 
 HEDGE_TIERS = 6
-HEDGE_LOW, HEDGE_RISE, HEDGE_DEEP = SECOND_TOP + 0.4, 1.0, 13.6
+HEDGE_LOW, HEDGE_RISE, HEDGE_DEEP = WALL_TOP + 0.4, 1.0, 13.6
 UPPER_LOW, UPPER_BLEACHERS = HEDGE_LOW + HEDGE_RISE * (HEDGE_TIERS - 1) + 1.1, 6
 
 
@@ -562,8 +579,8 @@ def middle_path(d):
 
 def build_middle(b):
     b.part("hedges", shadow=True)
-    depths = np.linspace(GAP + 0.3, HEDGE_DEEP, HEDGE_TIERS + 1)
-    y = SECOND_TOP - 0.1
+    depths = np.linspace(TRENCH + 0.3, HEDGE_DEEP, HEDGE_TIERS + 1)
+    y = WALL_TOP - 0.1
     for k, (d0, d1) in enumerate(zip(depths, depths[1:])):
         top = HEDGE_LOW + HEDGE_RISE * k
         b.strip("hedge", middle_path(d0), y, top, 3.0, uv_v=(0, (top - y) / 3), dark=(0.62, 1.0))
@@ -1028,15 +1045,16 @@ def build_collision():
         last, back = BLEACHER_LOW + BLEACHER_RISE * (BLEACHER_ROWS - 1), offset(path, SETBACK + BLEACHER_RUN * BLEACHER_ROWS)
         middle = SETBACK + BLEACHER_RUN * LOW_ROWS
         main = path[1:] if path is RIGHT_FRONT else path[:-1]
-        slope(offset(main, GAP), offset(main, middle), SECOND_TOP, BLEACHER_LOW + BLEACHER_RISE * LOW_ROWS, STRUCTURE)
+        slope(offset(main, TRENCH), offset(main, middle), WALL_TOP, BLEACHER_LOW + BLEACHER_RISE * LOW_ROWS, STRUCTURE)
         slope(offset(path, middle), back, BLEACHER_LOW + BLEACHER_RISE * LOW_ROWS, last, STRUCTURE)
         wall(back, last, last + 2.1, STRUCTURE)
-    slope(middle_path(GAP), middle_path(HEDGE_DEEP), SECOND_TOP, UPPER_LOW, STRUCTURE)
-    ground(gap_area(), STRUCTURE, GAP_FLOOR)
-    line, tops = second_wall()
-    for p, q, t0, t1 in zip(line, line[1:], tops, tops[1:]):
-        if math.dist(p, q) > 0.05:
-            c.quad((p[0], GAP_FLOOR, p[1]), (q[0], GAP_FLOOR, q[1]), (q[0], t1, q[1]), (p[0], t0, p[1]), STRUCTURE, (-(q[1] - p[1]), 0, q[0] - p[0]))
+    slope(middle_path(TRENCH), middle_path(HEDGE_DEEP), WALL_TOP, UPPER_LOW, STRUCTURE)
+    ground(trench_area(), STRUCTURE, TRENCH_FLOOR)
+    line = second_wall()
+    for p, q in zip(line, line[1:]):
+        c.quad((p[0], TRENCH_FLOOR, p[1]), (q[0], TRENCH_FLOOR, q[1]), (q[0], get_top(q), q[1]), (p[0], get_top(p), p[1]), STRUCTURE, (-(q[1] - p[1]), 0, q[0] - p[0]))
+    for front, deep in ((RIGHT_FRONT[:2], WELLS_DEEP[0]), (LEFT_FRONT[-2:], WELLS_DEEP[1])):
+        slope(offset(front, deep + TRENCH), offset(front, SETBACK + BLEACHER_RUN * LOW_ROWS), CORNER_TOP, BLEACHER_LOW + BLEACHER_RISE * LOW_ROWS, STRUCTURE)
     path = middle_path(HEDGE_DEEP)
     slope(path, offset(path, 9.7), UPPER_LOW, UPPER_LOW + BLEACHER_RISE * (UPPER_BLEACHERS - 1) + 0.3, STRUCTURE)
     f = -BOARD / np.linalg.norm(BOARD)
