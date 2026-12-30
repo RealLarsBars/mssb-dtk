@@ -19,8 +19,6 @@
 #define SAVE_GAME_ROOM 0x14FC
 #define SAVE_TOURNAMENT_OFFSET 0x2800 // tournament.c
 #define SAVE_TOURNAMENT_ROOM 0x0300
-#define SAVE_SEASON_OFFSET 0x2C00 // season.c
-#define SAVE_SEASON_ROOM 0x0500
 #define SAVE_SHARING_OFFSET 0x3100 // card_sharing.c
 #define SAVE_SHARING_ROOM 0x0300
 

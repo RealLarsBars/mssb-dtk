@@ -16,7 +16,7 @@ typedef struct SeasonBlock {
     Season season;
 } SeasonBlock;
 
-SAVE_CHECK_ROOM(SeasonBlock, SAVE_SEASON_ROOM);
+SAVE_CHECK_ROOM(SeasonBlock, 0x2000); // a block of the save file
 
 Season season;
 static BOOL hasChanged; // since it was saved
@@ -300,19 +300,27 @@ BOOL season_isSaveNeeded(void) {
     return hasChanged;
 }
 
-void season_store(u8* padding) {
-    SeasonBlock* block = (SeasonBlock*)&padding[SAVE_SEASON_OFFSET];
-
-    block->magic = SEASON_MAGIC;
-    block->season = season;
-    block->crc = getCrc(block);
+void season_noteSaved(void) {
     hasChanged = FALSE;
 }
 
-void season_load(u8* padding) {
-    SeasonBlock* block = (SeasonBlock*)&padding[SAVE_SEASON_OFFSET];
+int season_write(u8* bytes, int size) {
+    SeasonBlock* block = (SeasonBlock*)bytes;
 
-    if (block->magic == SEASON_MAGIC && block->crc == getCrc(block)) {
+    if (season.dayCount == 0 || size < sizeof(*block)) {
+        return 0;
+    }
+    memset(block, 0, sizeof(*block));
+    block->magic = SEASON_MAGIC;
+    block->season = season;
+    block->crc = getCrc(block);
+    return sizeof(*block);
+}
+
+void season_read(const u8* bytes, int size) {
+    SeasonBlock* block = (SeasonBlock*)bytes;
+
+    if (size == sizeof(*block) && block->magic == SEASON_MAGIC && block->crc == getCrc(block)) {
         season = block->season;
     }
 }

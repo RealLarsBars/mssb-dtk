@@ -81,9 +81,10 @@ int season_getHomeStadium(void); // of the team that is at home in the next game
 void season_endGame(int winner, int runs0, int runs1);
 void season_addStats(int character, const SeasonStats* stats);
 
-// `padding` is the one of the SaveImage.
+// An object of the save file (save_store.h).
+int season_write(u8* bytes, int size);       // returns the size that it took, or 0 if there is no season
+void season_read(const u8* bytes, int size); // ignores anything that isn't a whole season
 BOOL season_isSaveNeeded(void);
-void season_store(u8* padding);
-void season_load(u8* padding);
+void season_noteSaved(void);
 
 #endif // !__MODS_SEASON_H_

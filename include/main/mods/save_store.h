@@ -10,12 +10,12 @@
 // Blocks 0-1:   the icon, the banner and the comment
 // Blocks 2-9:   the main part (SaveImage), in two places that take turns
 // Blocks 10-11: the unfinished game, in two places too. It goes there during matches (card_sector.h)
-// Blocks 12-37: a pool for the objects: the profiles, and what the sharing between cards remembers
+// Blocks 12-38: a pool for the objects: the profiles, the season, and what the sharing between cards remembers
 //
 // The main part has a directory that tells which blocks of the pool each object has. A write puts every object that
 // changed in free blocks and writes the main part after them. Until that is done, the file is as it was before.
 
-#define STORE_FILE_BLOCKS 38
+#define STORE_FILE_BLOCKS 39
 #define STORE_BLOCK_BYTES 0x2000
 #define STORE_HEADER_BYTES 0x4000
 #define STORE_COMMENT_OFFSET 0x3000 // where the icon and the banner end
@@ -24,11 +24,13 @@
 #define STORE_GAME_OFFSET (STORE_HEADER_BYTES + STORE_MAIN_PLACES * SAVE_IMAGE_BYTES)
 #define STORE_GAME_PLACES 2
 #define STORE_POOL_OFFSET (STORE_GAME_OFFSET + STORE_GAME_PLACES * STORE_BLOCK_BYTES)
-#define STORE_POOL_BLOCKS 26
+#define STORE_POOL_BLOCKS 27
 
-#define STORE_SNAPSHOTS 2                  // of the profiles of another card (menus/mods_menu/profile_merge.h)
-#define STORE_FIRST_SNAPSHOT PROFILE_COUNT // the profiles are the objects before it
-#define STORE_OBJECTS (PROFILE_COUNT + STORE_SNAPSHOTS)
+// The objects. The profiles are the first ones.
+#define STORE_SEASON PROFILE_COUNT // season.h, one block
+#define STORE_FIRST_SNAPSHOT (STORE_SEASON + 1)
+#define STORE_SNAPSHOTS 2 // of the profiles of another card (menus/mods_menu/profile_merge.h)
+#define STORE_OBJECTS (STORE_FIRST_SNAPSHOT + STORE_SNAPSHOTS)
 
 #define STORE_WORK_BYTES SAVE_IMAGE_BYTES // the least that a write needs
 

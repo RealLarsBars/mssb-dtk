@@ -139,7 +139,6 @@ static void loadFrom(u8* padding) {
     savedTeams_load(padding);
     cardSharing_load(padding);
     tournament_load(padding);
-    season_load(padding);
     statEdits_load(padding);
     resumeGame_load(padding);
     packAll(&onCard);
@@ -152,7 +151,6 @@ void modSave_store(SaveImage* save) {
     savedTeams_store(save->padding);
     cardSharing_store(save->padding);
     tournament_store(save->padding);
-    season_store(save->padding);
     statEdits_store(save->padding);
     resumeGame_store(save->padding);
 }
@@ -162,6 +160,9 @@ int modSave_giveObject(int object, u8** bytes, int size) {
         *bytes = (u8*)snapshots[object - STORE_FIRST_SNAPSHOT];
         return snapshotSizes[object - STORE_FIRST_SNAPSHOT];
     }
+    if (object == STORE_SEASON) {
+        return season_write(*bytes, STORE_BLOCK_BYTES);
+    }
     if (!profiles_isMade(object)) {
         return 0;
     }
@@ -170,7 +171,9 @@ int modSave_giveObject(int object, u8** bytes, int size) {
 }
 
 static void takeObject(int object, const u8* bytes, int size) {
-    if (object < STORE_FIRST_SNAPSHOT) {
+    if (object == STORE_SEASON) {
+        season_read(bytes, size);
+    } else if (object < STORE_SEASON) {
         profilePack_read(object, bytes, size);
     }
 }
@@ -187,6 +190,7 @@ void modSave_noteSaved(void) {
         snapshotSizes[i] = STORE_KEEP;
     }
     profiles_noteSaved();
+    season_noteSaved();
 }
 
 BOOL modSave_isMoveNeeded(void) {
@@ -290,6 +294,7 @@ static void loadTask(void) {
                 loadFrom(g_SaveImage.padding);
                 applyLoadedSaveData(SAVE_BLOCK_ALL, SAVE_SLOT_ALL);
                 profiles_noteSaved();
+                season_noteSaved();
                 finishLoad(TRUE);
             } else {
                 finishLoad(FALSE); // a save now would write over a file that may only have been read badly
