@@ -10,6 +10,8 @@
 #include "Dolphin/os.h"
 #include "Dolphin/card.h"
 #include "string.h"
+#include "main/mods/card_notice.h"
+#include "main/mods/mod_save.h"
 #include "main/text/text.h"
 #include "main/system/system_state.h"
 #include "main/file/aram_stack.h"
@@ -167,6 +169,8 @@ enum {
     CARD_TASK_WAIT_DONE,
     CARD_TASK_STOP_PROBE,
     CARD_TASK_FINISH,
+    CARD_TASK_ASK_WHOSE_CARD, // of the mods: the card has another save than the one of this session, or none
+    CARD_TASK_WHOSE_CARD_ANSWER,
 };
 #else // the demos ask before they create a file and keep no copy of the save image
 enum {
@@ -1257,6 +1261,25 @@ static inline void retryOrQuit(SceneNode* task) {
 }
 #endif
 
+// TRUE if the save can't go on without the player.
+static inline BOOL askWhoseCard(SceneNode* task, BOOL hasFile) {
+    if (task->chan != 0 || modSave_findOwner(hasFile) == SAVE_OWNER_OURS) {
+        return FALSE;
+    }
+    task->result = hasFile;
+    task->step = CARD_TASK_ASK_WHOSE_CARD;
+    return TRUE;
+}
+
+static inline void giveUpSave(SceneNode* task) {
+    if (task->operation == MCARD_OPERATION_SAVE_OPTIONS || cardCheck.menuContext == MCARD_CONTEXT_AFTER_ENDING) {
+        task->result = MCARD_RESULT_DECLINED;
+    } else {
+        task->result = MCARD_RESULT_GAVE_UP;
+    }
+    task->step = CARD_TASK_STOP_PROBE;
+}
+
 void memoryCardTask(void) {
     SceneNode* task = (SceneNode*)currentDrawingItem;
     McardRequest req;
@@ -1706,6 +1729,9 @@ void memoryCardTask(void) {
             task->step = CARD_TASK_SHOW_NO_CARD;
             return;
         }
+        if (askWhoseCard(task, FALSE)) {
+            return;
+        }
         if (modSave_isMoveNeeded()) { // there is one, of an old version
             task->step = CARD_TASK_BACK_UP_IMAGE;
             return;
@@ -1861,6 +1887,9 @@ void memoryCardTask(void) {
     case CARD_TASK_WAIT_READ:
         switch (((SceneNode*)currentDrawingItem)->state) {
         case MCARD_RESULT_OK:
+            if (askWhoseCard(task, TRUE)) {
+                return;
+            }
             if (task->blockMask & SAVE_BLOCK_CHALLENGE) {
                 if (g_SaveImage.options.challengeSlotUsed[task->challengeSlot] != 0) {
                     task->step = CARD_TASK_READ_DONE;
@@ -1886,6 +1915,7 @@ void memoryCardTask(void) {
             mcardShowMessage(&cardCheck, task->slot, MCARD_MESSAGE_OTHER_CARD, 0, 0);
             task->step = CARD_TASK_SHOW_ERROR;
             return;
+        case MCARD_RESULT_IO_ERROR: // BUG in the game: it left this one out, and hung
         case MCARD_RESULT_FAILED:
             if (task->dialogKind == MCARD_DIALOG_COPY) {
                 cardCheck.result = MCARD_ANSWER_YES;
@@ -1898,6 +1928,10 @@ void memoryCardTask(void) {
             task->step = CARD_TASK_SHOW_ERROR;
             return;
         case MCARD_RESULT_BAD_DATA:
+            if (askWhoseCard(task, TRUE)) {
+                return;
+            }
+            storeSaveSlots(SAVE_BLOCK_ALL, SAVE_SLOT_ALL); // nothing of the damaged save stays
             task->step = CARD_TASK_READ_DONE;
             return;
         }
@@ -2050,6 +2084,8 @@ void memoryCardTask(void) {
         case MCARD_STATUS_FORMAT_FAILED:
         case MCARD_STATUS_OTHER_CARD:
             rememberCardSerial(task->chan);
+            // BUG in the game: it showed nothing here, and hung
+            mcardShowMessage(&cardCheck, task->slot, MCARD_MESSAGE_OTHER_CARD, 0, 0);
             task->step = CARD_TASK_SHOW_ERROR;
             return;
         case MCARD_STATUS_IO_ERROR:
@@ -2281,6 +2317,38 @@ void memoryCardTask(void) {
             parent->state = task->result;
             text_freeAllBlocks();
             removeCurrentDrawingItem();
+        }
+        break;
+    case CARD_TASK_ASK_WHOSE_CARD:
+        storeSaveSlots(SAVE_BLOCK_ALL, SAVE_SLOT_ALL); // the read has put the other card's there
+        if (cardCheck.waitingMessageShown) {
+            cardCheck.closeWaitingMessage = 1;
+            mcardShowMessage(&cardCheck, task->slot, MCARD_MESSAGE_CLOSE_WAITING, 0, 0);
+        }
+        if (modSave_isCardDeclined()) {
+            giveUpSave(task);
+            return;
+        }
+        g_System.resetAllowed = 1;
+        cardNotice_openForOwner(modSave_findOwner(task->result));
+        task->step = CARD_TASK_WHOSE_CARD_ANSWER;
+        return;
+    case CARD_TASK_WHOSE_CARD_ANSWER:
+        switch (cardNotice_getAnswer()) {
+        case CARD_NOTICE_TRY_AGAIN:
+            clearCardSerial(task->chan);
+            task->step = CARD_TASK_CHECK_CARD;
+            return;
+        case CARD_NOTICE_SAVE_HERE:
+            modSave_allowCard();
+            task->step = task->result ? CARD_TASK_SHOW_SAVING : CARD_TASK_BACK_UP_IMAGE;
+            return;
+        case CARD_NOTICE_LEAVE:
+            modSave_declineCard();
+            giveUpSave(task);
+            return;
+        default:
+            break;
         }
         break;
     }
@@ -4092,7 +4160,8 @@ void checkCardTask(void) {
     case CHECK_CARD_CHECK_FILE:
         node->cardRemoved = 0;
 #if VERSION >= VERSION_US
-        mcardCheckFile(node->chan, node->async, saveFileName, cardSerials[node->chan], node->operation ? FALSE : TRUE);
+        // The game only took the last card here. askWhoseCard looks at the save instead.
+        mcardCheckFile(node->chan, node->async, saveFileName, cardSerials[node->chan], TRUE);
 #else
         mcardCheckFile(node->chan, node->async, saveFileName, cardSerials[node->chan]);
 #endif

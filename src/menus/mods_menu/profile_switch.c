@@ -280,7 +280,7 @@ static void drawTask(void) {
     menuFrame_append(end, " Plays As");
     menuDraw_text(text, 320.0f, WINDOW_Y + 15.0f, 11.0f, &titleText, MENU_TEXT_CENTER, 0.0f);
     menuDraw_orangePill(320.0f - 0.5f * NAME_WIDTH, NAME_Y, NAME_WIDTH, 26.0f);
-    menuDraw_text(choice == PROFILE_NONE ? "GUEST" : profiles_getName(choice), 320.0f, NAME_Y, 12.0f, &menuSelectedText,
+    menuDraw_text(choice == PROFILE_NONE ? "GUEST" : profiles_getName(choice), 320.0f, NAME_Y, 12.0f, &menuValueText,
                   MENU_TEXT_CENTER, NAME_WIDTH - 24.0f);
     screenDraw_icon(UI_TAG_GLYPH_SHEETS, PICTURE_ARROW_UP, 320.0f - 0.5f * NAME_WIDTH - 15.0f, NAME_Y, 18.0f, 3,
                     COLOR_WHITE);

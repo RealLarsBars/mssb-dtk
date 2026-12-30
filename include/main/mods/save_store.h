@@ -96,6 +96,12 @@ s32 saveStore_update(
     SaveStore* store); // every frame. CARD_RESULT_BUSY until it is over, CARD_RESULT_BROKEN: no main part
 BOOL saveStore_hasObject(const SaveStore* store, int object); // after a read
 
+// Whether a main part is one that this session has read with hasGame or written in slot A. A file with another one is of
+// another card, or has been changed somewhere else since.
+BOOL saveStore_isKnown(const StoreHead* head);
+void saveStore_forget(void); // that file: none is known any more
+const StoreHead* saveStore_getLastRead(void); // of the newest main part of the file in slot A. Without one, it is empty
+
 // During matches, the unfinished game goes in the file of slot A by itself. `block` is a whole block to build it in,
 // and `game` can have SAVE_GAME_ROOM. Returns the place in the file. Only after a read with hasGame or a write.
 s32 saveStore_buildGame(u8* block, const u8* game, int size);

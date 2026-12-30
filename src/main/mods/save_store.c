@@ -8,6 +8,7 @@
 #define GAME_MAGIC 'MSBG'
 #define NO_ADDRESS 0xFFFFFFFF
 #define FREE 0
+#define KNOWN_MAINS 16
 
 typedef enum STORE_STEP {
     STORE_STEP_READ_MAIN,
@@ -40,6 +41,9 @@ typedef char GameFitsInABlock[sizeof(GameHead) + SAVE_GAME_ROOM <= STORE_BLOCK_B
 static u32 fileIDInSlotA; // 0: unknown
 static u32 numberInSlotA;
 static u32 gameNumber;
+static u32 knownMains[KNOWN_MAINS]; // checks of the main parts that this session has read or written there
+static u8 knownNext;
+static StoreHead lastRead; // of the last file that was read there
 
 // Two different sums, so that a change can hardly go unnoticed.
 static u32 getCheck(const void* bytes, int size) {
@@ -92,6 +96,32 @@ static s32 startWrite(SaveStore* store, const void* bytes, int size, int offset,
 static void noteSlotA(const SaveStore* store) {
     fileIDInSlotA = store->fileID;
     numberInSlotA = store->number;
+}
+
+static void noteMain(const SaveStore* store, const StoreHead* head) {
+    if (store->chan == SLOT_A && !saveStore_isKnown(head)) {
+        knownMains[knownNext++ % KNOWN_MAINS] = head->check;
+    }
+}
+
+BOOL saveStore_isKnown(const StoreHead* head) {
+    int i;
+
+    for (i = 0; i < KNOWN_MAINS; i++) {
+        if (head->check != 0 && knownMains[i] == head->check) {
+            return TRUE;
+        }
+    }
+    return FALSE;
+}
+
+void saveStore_forget(void) {
+    memset(knownMains, 0, sizeof(knownMains));
+    fileIDInSlotA = 0;
+}
+
+const StoreHead* saveStore_getLastRead(void) {
+    return &lastRead;
 }
 
 // ---- Reading ----
@@ -215,6 +245,12 @@ static s32 endMain(SaveStore* store) {
         store->fileID = getHead(image)->fileID;
         store->newest = store->place;
         store->directory = *getDirectory(image);
+        if (store->give == NULL && store->chan == SLOT_A) {
+            lastRead = *getHead(image);
+        }
+    }
+    if (store->hasGame && checkMain(store)) {
+        noteMain(store, getHead(image));
     }
     if (store->place + 1 < STORE_MAIN_PLACES) {
         return readMain(store, store->place + 1, STORE_STEP_READ_MAIN);
@@ -242,6 +278,7 @@ static s32 writeMain(SaveStore* store) {
     head->number = store->number + 1;
     head->fileID = store->fileID;
     head->check = getMainCheck(store->image);
+    noteMain(store, head); // even if it seems to fail, it can be on the card
     return startWrite(store, store->image, SAVE_IMAGE_BYTES,
                       STORE_HEADER_BYTES + (store->newest ^ 1) * SAVE_IMAGE_BYTES, STORE_STEP_WRITE_MAIN);
 }
@@ -401,6 +438,9 @@ static s32 end(s32 result, SaveStore* store) {
 s32 saveStore_startRead(SaveStore* store) {
     start(store);
     store->give = NULL;
+    if (store->chan == SLOT_A) {
+        memset(&lastRead, 0, sizeof(lastRead));
+    }
     return readMain(store, 0, STORE_STEP_READ_MAIN);
 }
 

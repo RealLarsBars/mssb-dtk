@@ -327,7 +327,7 @@ static s32 checkCard(void) {
     }
     if (page == PAGE_STEP_READ) {
         serial = now;
-    } else if (now != (page == PAGE_STEP_READ_OWN ? cardSerials[SLOT_A] : serial)) {
+    } else if (page == PAGE_STEP_READ_OWN ? !modSave_isOwnCard(now) : now != serial) {
         return CARD_RESULT_WRONGDEVICE; // it was swapped
     }
     return CARD_RESULT_READY;
@@ -384,6 +384,12 @@ static BOOL updateJob(void) {
 }
 
 // ---- Before the page opens ----
+
+typedef char ObjectsAreRoom[sizeof(theirObjects) >= MOD_SAVE_ROOM_BYTES ? 1 : -1];
+
+u8* cardMerge_getRoom(void) {
+    return theirObjects[0];
+}
 
 void cardMerge_start(void) {
     seasonMove_readSlotA();

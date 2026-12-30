@@ -7,6 +7,7 @@
 #include "main/system/scene_task_list.h"
 #include "menus/mods_menu/card_club_menu.h"
 #include "menus/mods_menu/card_merge_menu.h"
+#include "menus/mods_menu/card_problem.h"
 
 #define QUIET_FRAMES 20  // a check that is over sooner doesn't show
 #define RESULT_FRAMES 150 // that the result shows
@@ -20,6 +21,7 @@
 
 typedef enum AUTO_SHARE_STEP {
     AUTO_SHARE_STEP_START, // the menus get loaded anew after a match, and start here again
+    AUTO_SHARE_STEP_PROBLEM,
     AUTO_SHARE_STEP_MOVE,  // the save file of an old version (main/mods/old_save.h)
     AUTO_SHARE_STEP_WAIT_MOVE,
     AUTO_SHARE_STEP_READ,
@@ -58,6 +60,11 @@ BOOL autoShare_update(void) {
     frames++;
     switch (step) {
     case AUTO_SHARE_STEP_START:
+        if (modSave_isNews()) {
+            cardProblem_start();
+            step = AUTO_SHARE_STEP_PROBLEM;
+            break;
+        }
         if (modSave_isMoveNeeded()) {
             step = AUTO_SHARE_STEP_MOVE;
             break;
@@ -69,6 +76,11 @@ BOOL autoShare_update(void) {
         frames = 0;
         cardMerge_start();
         step = AUTO_SHARE_STEP_READ;
+        break;
+    case AUTO_SHARE_STEP_PROBLEM:
+        if (!cardProblem_update()) {
+            step = AUTO_SHARE_STEP_START;
+        }
         break;
     case AUTO_SHARE_STEP_MOVE:
         save();
@@ -110,6 +122,8 @@ BOOL autoShare_update(void) {
     case AUTO_SHARE_STEP_DONE:
         if (resultFrames > 0) {
             resultFrames--;
+        } else if ((result = cardProblem_takeResult()) != NULL) {
+            resultFrames = NEWS_FRAMES;
         } else if (ultimateTeam_takeNews()) {
             result = cardClubMenu_getNews();
             resultFrames = NEWS_FRAMES;
@@ -125,7 +139,7 @@ BOOL autoShare_update(void) {
         break;
     case AUTO_SHARE_STEP_WAIT_KEEP:
         if (currentDrawingItem->state != 0) {
-            step = AUTO_SHARE_STEP_DONE;
+            end(modSave_isCardDeclined() ? "Nothing gets saved while another card is in Slot A." : NULL);
         }
         break;
     }

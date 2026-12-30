@@ -14,6 +14,7 @@ typedef enum CARD_MERGE_RESULT {
 
 // The row. The card is read while the player does other things.
 void cardMerge_start(void);
+u8* cardMerge_getRoom(void); // MOD_SAVE_ROOM_BYTES that are free until cardMerge_start
 void cardMerge_watch(void);      // once a frame while the page isn't open
 void cardMerge_noteChange(void); // when a profile here was named or erased
 BOOL cardMerge_finish(void);     // instead of cardMerge_watch before anything else uses the cards. TRUE: they are free

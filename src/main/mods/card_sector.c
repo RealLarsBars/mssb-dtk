@@ -1,6 +1,7 @@
 #include "main/mods/card_sector.h"
 #include "main/mcard/mcard.h"
 #include "main/mcard/mcard_message_box.h"
+#include "main/mods/mod_save.h"
 #include "main/mods/save_store.h"
 
 #define SLOT_A 0
@@ -14,7 +15,6 @@ typedef enum CARD_SECTOR_STEP {
 } CARD_SECTOR_STEP;
 
 extern const char saveFileName[];
-extern u64 cardSerials[4];
 
 static CARD_SECTOR_STEP step;
 static const u8* sectorBytes;
@@ -37,7 +37,7 @@ BOOL cardSector_isWriting(void) {
 static BOOL isSameCard(void) {
     u64 serial;
 
-    return CARDGetSerialNo(SLOT_A, &serial) == CARD_RESULT_READY && serial == cardSerials[SLOT_A];
+    return CARDGetSerialNo(SLOT_A, &serial) == CARD_RESULT_READY && modSave_isOwnCard(serial);
 }
 
 static BOOL startWrite(void) {
