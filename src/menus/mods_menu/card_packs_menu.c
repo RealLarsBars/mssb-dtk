@@ -1388,6 +1388,16 @@ static void drawDeck(int first, f32 y) {
     }
 }
 
+// While a card spins, both of its sides look like the back, so that nobody sees it too early. A home run shows in its last
+// half turn, and the very rare kinds only after the flash.
+static void hideFront(CardPose* pose) {
+    BOOL isHidden = top == TOP_CARD_CHARGE || (top == TOP_CARD_REVEAL && isSpecial(topIndex));
+
+    if (isHidden && cos(pose->turn) > 0.0f) {
+        pose->turn += PI;
+    }
+}
+
 static void drawTopCard(void) {
     const Card* card = &pack[topIndex];
     CARD_RARITY rarity = cardBox_getRarity(card->number);
@@ -1442,6 +1452,7 @@ static void drawTopCard(void) {
         light = isHero ? 0.8f * (1.0f - out) : 0.0f;
         break;
     }
+    hideFront(&pose);
     if (dim > 0.0f) {
         screenDraw_rect(0.0f, 0.0f, 640.0f, 448.0f, COLOR_ALPHA(DARKNESS, (int)(222.0f * dim)));
     }
