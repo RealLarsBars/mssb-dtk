@@ -121,9 +121,6 @@ void autoShare_draw(void) {
             drawPill("Looking for new games in Slot B", PILL_Y);
         }
         break;
-    case AUTO_SHARE_STEP_MOVE:
-        drawPill("Moving your save to its new file.", PILL_Y);
-        break;
     case AUTO_SHARE_STEP_SHARE:
         drawPill("Sharing new games. Leave both cards in.", PILL_Y);
         break;

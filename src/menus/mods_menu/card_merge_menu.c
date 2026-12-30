@@ -31,7 +31,7 @@
 #define SHARE_WINDOW_HEIGHT 176.0f
 #define DONE_WINDOW_HEIGHT 190.0f
 #define MOST_PITCH 38.0f
-#define SHOWN_LINES 6
+#define SHOWN_LINES 5
 #define MORE_X 566.0f
 #define NAME_X 86.0f
 #define NAME_WIDTH 100.0f

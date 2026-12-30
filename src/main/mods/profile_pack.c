@@ -240,7 +240,9 @@ int profilePack_writeCareer(const Profile* profile, const u8* old, int oldSize, 
     if (careerEnd == 0 || careerEnd + rest > size) {
         return 0;
     }
-    memcpy(bytes + careerEnd, old + oldSize - rest, rest);
+    if (rest != 0) {
+        memcpy(bytes + careerEnd, old + oldSize - rest, rest);
+    }
     return careerEnd + rest;
 }
 
