@@ -5,6 +5,7 @@
 #include "main/frontend/start_game.h"
 #include "main/mods/card_draw.h"
 #include "main/mods/card_pictures.h"
+#include "main/mods/card_ratings.h"
 #include "main/mods/character_names.h"
 #include "main/mods/doubles.h"
 #include "main/mods/menu_frame.h"
@@ -75,6 +76,7 @@ typedef enum _CARD_PACKS_STEP {
 typedef enum _TOP_CARD {
     TOP_CARD_WAIT,
     TOP_CARD_TURN,
+    TOP_CARD_CLUES,  // what is on the other side: the position, then the two best ratings
     TOP_CARD_CHARGE, // something is about to happen
     TOP_CARD_CLIMB,  // the light of the very rare kinds, see card_fanfare.h
     TOP_CARD_REVEAL, // it turns around
@@ -104,6 +106,7 @@ typedef enum _SPARKS { SPARKS_EMBERS, SPARKS_CONFETTI, SPARKS_BALLS, SPARKS_COUN
 #define SHOW_FRAMES 60
 #define FAST_SHOW_FRAMES 16
 #define MOVE_FRAMES 16
+#define CLUES 3 // before the art of a big card
 #define DIM_FRAMES 18
 #define REVEAL_FRAMES 34
 #define SLAM_REVEAL_FRAMES 64
@@ -175,6 +178,10 @@ static f32 torn;
 static f32 wrapperSizes[WRAPPERS_SHOWN];
 
 static TOP_CARD top;
+static int cluePosition; // FIELDING_POSITION
+static u8 clueRatings[CLUES - 1]; // CARD_RATING
+static u8 clueValues[CLUES - 1];
+static BOOL hadClues; // before the charge
 static int topIndex; // of its card in the pack
 static int topTimer;
 static BOOL isFast; // START: the cards turn by themselves
@@ -668,6 +675,49 @@ static void updateTear(u16 held) {
     }
 }
 
+#define CLUE_START 20
+#define CLUE_STEP 44
+#define CLUE_HIT 7   // when it lands on the card
+#define CLUE_STAY 28 // then it flies next to the card
+#define CLUE_MOVE 12
+#define CLUES_FRAMES (CLUE_START + CLUES * CLUE_STEP + 14)
+
+static void startClues(void) {
+    const Card* card = &pack[topIndex];
+    StatTable stats;
+    CardRatings ratings;
+    char positions[CARD_POSITIONS_LENGTH];
+    int i;
+    int k;
+
+    // The first one that the card names
+    cardDraw_writePositions(card, positions);
+    for (i = 0; positions[i] != '\0' && positions[i] != ' '; i++) {
+    }
+    positions[i] = '\0';
+    for (cluePosition = 0; strcmp(positions, positionNames[cluePosition]) != 0; cluePosition++) {
+    }
+    cardDraw_getStats(card, &stats);
+    cardRatings_get(&stats, &ratings);
+    clueRatings[0] = clueRatings[1] = CARD_RATING_COUNT;
+    for (k = 0; k < ARRAY_COUNT(clueRatings); k++) {
+        int best = -1;
+
+        for (i = 0; i < CARD_RATING_COUNT; i++) {
+            if (i != clueRatings[0] && ratings.values[i] > best) {
+                best = ratings.values[i];
+                clueRatings[k] = i;
+                clueValues[k] = best;
+            }
+        }
+    }
+    if (isHomeRun(topIndex)) {
+        cardPictures_loadPoster(card->number);
+    }
+    setTop(TOP_CARD_CLUES);
+    playModsMenuSound(MENU_SFX_CURSOR);
+}
+
 static void startCharge(void) {
     CHARGE last = charge;
 
@@ -678,7 +728,8 @@ static void startCharge(void) {
             charge = (CHARGE)randRangeInclusive(0, CHARGE_COUNT - 1);
         } while (charge == last);
     }
-    if (isHomeRun(topIndex)) {
+    hadClues = top == TOP_CARD_CLUES;
+    if (isHomeRun(topIndex) && !hadClues) {
         cardPictures_loadPoster(pack[topIndex].number);
     }
     setTop(TOP_CARD_CHARGE);
@@ -777,7 +828,9 @@ static void updateCards(u16 pressed) {
     switch (top) {
     case TOP_CARD_WAIT:
         if (isNext || ((isFast || !cardTeams[current].isHuman) && topTimer >= (isFast ? 6 : TURN_WAIT_FRAMES))) {
-            if (isBig(topIndex)) {
+            if (isBig(topIndex) && !isFast) {
+                startClues();
+            } else if (isBig(topIndex)) {
                 startCharge();
             } else {
                 setTop(TOP_CARD_TURN);
@@ -792,6 +845,16 @@ static void updateCards(u16 pressed) {
                 rumble(6);
                 playModsMenuSound(MENU_SFX_SCORE_UPDATE);
             }
+        }
+        break;
+    case TOP_CARD_CLUES:
+        if (topTimer >= CLUE_START + CLUE_HIT && (topTimer - CLUE_START - CLUE_HIT) % CLUE_STEP == 0 &&
+            topTimer < CLUE_START + CLUES * CLUE_STEP) {
+            rumble(10);
+            playModsMenuSound(MENU_SFX_SCORE_UPDATE);
+        }
+        if (topTimer >= CLUES_FRAMES || (isNext && topTimer > CLUE_START)) {
+            startCharge();
         }
         break;
     case TOP_CARD_CHARGE:
@@ -1576,10 +1639,76 @@ static void drawDeck(int first, f32 y) {
 // While a card spins, both of its sides look like the back, so that nobody sees it too early. A home run shows in its last
 // half turn, and the very rare kinds only after the flash.
 static void hideFront(CardPose* pose) {
-    BOOL isHidden = top == TOP_CARD_CHARGE || (top == TOP_CARD_REVEAL && isSpecial(topIndex));
+    BOOL isHidden = top == TOP_CARD_CLUES || top == TOP_CARD_CHARGE || (top == TOP_CARD_REVEAL && isSpecial(topIndex));
 
     if (isHidden && cos(pose->turn) > 0.0f) {
         pose->turn += PI;
+    }
+}
+
+#define CLUES_FADE 14 // frames
+
+// How long ago a clue landed on the card, or below 0
+static int getClueAge(int clue, int time) {
+    return time - CLUE_START - CLUE_HIT - clue * CLUE_STEP;
+}
+
+// The card shakes when a clue lands on it. Returns how bright the light behind it is.
+static f32 poseClues(CardPose* pose) {
+    f32 light = 0.15f;
+    int i;
+
+    for (i = 0; i < CLUES; i++) {
+        int age = getClueAge(i, topTimer);
+
+        if (age >= 0 && age < 18) {
+            f32 pulse = 1.0f - age / 18.0f;
+
+            pose->height *= 1.0f - 0.07f * pulse;
+            pose->tilt = 0.03f * pulse * sin(1.4f * age);
+            light += 0.7f * pulse;
+        }
+    }
+    return light;
+}
+
+static void drawClues(int time, f32 alpha) {
+    static const char* const longNames[PLAYERS_PER_TEAM] = {
+        "Pitcher", "Catcher", "First Base", "Second Base", "Third Base", "Shortstop", "Left Field", "Center Field", "Right Field",
+    };
+    static const f32 places[CLUES][2] = { { 113.0f, HERO_Y }, { 527.0f, HERO_Y - 62.0f }, { 527.0f, HERO_Y + 62.0f } };
+    int i;
+
+    for (i = 0; i < CLUES; i++) {
+        int age = getClueAge(i, time);
+        f32 way = ease((f32)(age - CLUE_STAY) / CLUE_MOVE);
+        f32 x = blend(320.0f, places[i][0], way);
+        f32 y = blend(HERO_Y, places[i][1], way);
+        f32 size = (i == 0 ? 74.0f : 64.0f) * blend(1.0f, 0.72f, way);
+        char text[4];
+        const char* name;
+
+        if (age < -CLUE_HIT) {
+            continue;
+        }
+        screenDraw_setAlpha((int)(255.0f * alpha * clamp((age + CLUE_HIT + 1) / 4.0f)));
+        if (way <= 0.0f) {
+            cardDraw_glow(x, y, 120.0f, COLOR_ALPHA(DARKNESS, (int)(230.0f * alpha)));
+        }
+        if (age < 0) {
+            size *= blend(1.0f, 3.2f, (f32)-age / CLUE_HIT); // it comes down from the front
+        }
+        // 1B alone looks like an 18.
+        if (i == 0) {
+            strcpy(text, positionNames[cluePosition]);
+            name = longNames[cluePosition];
+        } else {
+            menuFrame_writeNumber(text, clueValues[i - 1]);
+            name = cardRatingNames[clueRatings[i - 1]];
+        }
+        bigLetters_draw(text, x, y - 0.25f * size, size, &goldText);
+        menuDraw_text(name, x, y + 0.62f * size, (i == 0 ? 0.25f : 0.42f) * size, &menuValueText, MENU_TEXT_CENTER, 0.0f);
+        screenDraw_setAlpha(255);
     }
 }
 
@@ -1599,7 +1728,7 @@ static void drawTopCard(void) {
 
     cardDraw_setPose(&pose, CARD_X, CARD_Y, CARD_HEIGHT);
     if (isHero && top != TOP_CARD_WAIT) {
-        f32 in = top == TOP_CARD_CHARGE ? ease((f32)topTimer / DIM_FRAMES) : 1.0f;
+        f32 in = top == TOP_CARD_CLUES || (top == TOP_CARD_CHARGE && !hadClues) ? ease((f32)topTimer / DIM_FRAMES) : 1.0f;
 
         pose.y = blend(CARD_Y, HERO_Y, in);
         pose.height = blend(CARD_HEIGHT, HERO_HEIGHT, in);
@@ -1612,6 +1741,10 @@ static void drawTopCard(void) {
     case TOP_CARD_TURN:
         pose.turn = PI * (1.0f - ease((f32)topTimer / TURN_FRAMES));
         pose.height *= 1.0f + 0.08f * sin(PI * topTimer / TURN_FRAMES);
+        break;
+    case TOP_CARD_CLUES:
+        pose.turn = PI;
+        light = poseClues(&pose);
         break;
     case TOP_CARD_CHARGE:
         light = poseCharge(&pose);
@@ -1658,6 +1791,11 @@ static void drawTopCard(void) {
         drawBasesLap();
     }
     cardDraw_card(card, getPackPlace(topIndex), &pose, frame, details);
+    if (top == TOP_CARD_CLUES) {
+        drawClues(topTimer, 1.0f);
+    } else if (top == TOP_CARD_CHARGE && hadClues && topTimer < CLUES_FADE) {
+        drawClues(CLUES_FRAMES, 1.0f - topTimer / (f32)CLUES_FADE);
+    }
     if (top == TOP_CARD_SHOW && (rarity >= CARD_TRIPLE || card->kind != CARD_NORMAL)) {
         cardDraw_sheen(&pose, (topTimer - 6) / 26.0f, 190);
     }

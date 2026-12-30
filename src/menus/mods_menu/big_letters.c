@@ -3,11 +3,11 @@
 #include "Dolphin/os.h"
 #include "string.h"
 
-#define BIG_LETTERS "-AFGHILRSadeglmnortu" // of the names of rarities and kinds
+#define BIG_LETTERS "-AFGHILRSadeglmnortuPCB0123456789" // of the names of rarities and kinds, the positions and numbers
 
 #define DETAIL 3 // big pixels for each pixel of the font
 #define SHEET_WIDTH 512
-#define SHEET_HEIGHT 448
+#define SHEET_HEIGHT 536 // room for six rows of letters
 #define SHEET_BYTES (SHEET_WIDTH * SHEET_HEIGHT / 2)
 #define GAP 2
 #define SPACE_WIDTH 8
