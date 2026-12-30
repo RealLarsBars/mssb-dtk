@@ -16,6 +16,9 @@ void profileSwitch_open(int port);
 // Asks whether the controller may take a profile over. FALSE: it doesn't have to, as nobody else plays as that one.
 BOOL profileSwitch_ask(int port, int profile);
 
+// Whether a controller is there. It stays TRUE while one is missing for a few frames.
+BOOL profileSwitch_isPluggedIn(int port);
+
 // Everyone's profile and what Z does, below the big buttons of a page. Call it while drawing.
 void profileSwitch_drawPlayers(void);
 

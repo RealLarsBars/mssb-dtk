@@ -104,13 +104,9 @@ static BOOL isFromClub; // the page of Ultimate Team opened this one
 // Kept for the next game.
 static u8 sides[PAD_MAX_CONTROLLERS] = { SIDE_LEFT, SIDE_NONE, SIDE_NONE, SIDE_NONE };
 
-static BOOL isPluggedIn(int port) {
-    return g_RealPads[port].err != PAD_ERR_NO_CONTROLLER;
-}
-
 // An unplugged controller keeps its side, but doesn't play.
 static SIDE getSide(int port) {
-    return isPluggedIn(port) ? (SIDE)sides[port] : SIDE_NONE;
+    return profileSwitch_isPluggedIn(port) ? (SIDE)sides[port] : SIDE_NONE;
 }
 
 static int countPlayers(SIDE side) {
@@ -127,7 +123,7 @@ static int countPlayers(SIDE side) {
 
 // Only the first two controllers can play in a tournament or a season, each with its own team.
 static BOOL isShown(int port) {
-    return isPluggedIn(port) && (tournament_getWantedTeams() == 0 || port < 2);
+    return profileSwitch_isPluggedIn(port) && (tournament_getWantedTeams() == 0 || port < 2);
 }
 
 static int countShown(void) {
