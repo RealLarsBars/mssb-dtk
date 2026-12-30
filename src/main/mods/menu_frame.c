@@ -189,7 +189,7 @@ void menuFrame_drawFooter(const FooterItem* items, int count) {
             screenDraw_icon(GLYPHS, items[i].icon == FOOTER_A ? ICON_A : ICON_B, x, 425.0f, 17.0f, 0, COLOR_WHITE);
             x += 13.0f;
         }
-        x += menuDraw_text(items[i].text, x, 425.0f, 9.0f, &menuValueText, MENU_TEXT_LEFT, 0.0f) + 22.0f;
+        x += menuDraw_text(items[i].text, x, 425.0f, 9.0f, &menuValueText, MENU_TEXT_LEFT, 0.0f) + (count > 4 ? 16.0f : 22.0f);
     }
 }
 
