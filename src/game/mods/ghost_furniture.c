@@ -22,12 +22,10 @@ typedef struct _GhostPiece {
 static GhostPiece ghosts[PIECES_MOST];
 static ActorBone* eyes;
 static u8 ghostCount;
+// While the picture fades out after a match, hugeAnimStruct doesn't have the park's file anymore, but the park is still drawn.
+static DODisplayDataPtr models;
 
 static struct DODisplayObj* getObject(const ActorBone* bone) {
-    u8* file = (u8*)hugeAnimStruct.stadiumFileHeader;
-    ActorLayoutFile* layout = (ActorLayoutFile*)(file + *(u32*)file);
-    DODisplayDataPtr models = (DODisplayDataPtr)layout->header.geoPaletteName;
-
     return (struct DODisplayObj*)models->descriptorArray[bone->geoFileID].layout;
 }
 
@@ -50,9 +48,12 @@ void ghostFurniture_setEyes(const char* name) {
 }
 
 void ghostFurniture_load(const char* const* names, int count) {
+    u8* file = (u8*)hugeAnimStruct.stadiumFileHeader;
+    ActorLayoutFile* layout = (ActorLayoutFile*)(file + *(u32*)file);
     int i;
 
     ghostFurniture_clear();
+    models = (DODisplayDataPtr)layout->header.geoPaletteName;
     for (i = 0; i < count && i < PIECES_MOST; i++) {
         ghosts[i].partCount = 0;
         ghosts[i].opacity = 0;
