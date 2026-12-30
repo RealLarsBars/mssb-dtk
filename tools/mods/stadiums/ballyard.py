@@ -8,12 +8,12 @@ import random
 import numpy as np
 import shapely
 from PIL import Image, ImageDraw
+from scipy.interpolate import CubicSpline
 from scipy.ndimage import binary_closing, binary_erosion, binary_fill_holes, binary_opening, distance_transform_edt, label
 from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import unary_union
 
 import paper_fans
-from bro import Bro
 from ballyard_textures import BOARD_HEAD, HEAD_SCORE, SCOREBOARD, own_textures
 from luigis_mansion import split_at_aisles
 from mesh import Builder, offset, resample
@@ -31,20 +31,40 @@ def feet(angle, distance):
 
 
 # The outfield wall of Wrigley Field, from the right field pole to the left field pole. Its marks are 353, 368, 400, 368 and 355.
-# The bleachers bulge into the field, so between them and each pole lies a well, where the wall is further away.
-RIGHT_POLE = feet(45, 353)
-RIGHT_WELL = feet(37.6, 371)
-RIGHT_JUT = feet(36.4, 363)
-LEFT_JUT = feet(-36.4, 360)
-LEFT_WELL = feet(-37.6, 368)
-LEFT_POLE = feet(-45, 355)
-BLEACHERS = [RIGHT_JUT, feet(29.5, 362), feet(22.5, 368), feet(14, 383), feet(6, 400), feet(0, 393), feet(-8, 385), feet(-15, 376), feet(-22.5, 368), feet(-29.5, 362), LEFT_JUT]
-RIGHT_CORNER = [RIGHT_POLE, RIGHT_WELL, RIGHT_JUT]
-LEFT_CORNER = [LEFT_JUT, LEFT_WELL, LEFT_POLE]
-WALL_PATH = RIGHT_CORNER + BLEACHERS[1:] + LEFT_CORNER[1:]
+# The bleachers bulge into the field, so between them and each pole lies a well, where the wall is further away. It is one curve.
+RIGHT_POLE, LEFT_POLE = feet(45, 353), feet(-45, 355)
+WALL_MARKS = [RIGHT_POLE, feet(41.5, 366), feet(38, 373), feet(33.5, 366), feet(28, 362), feet(21, 370), feet(14, 383), feet(6, 400), feet(0, 398), feet(-8, 388),
+              feet(-14.5, 378), feet(-21, 368), feet(-28, 361), feet(-33.5, 363), feet(-38, 370), feet(-41.5, 363), LEFT_POLE]
+EYE_SIDES = (6.5, -8.0)  # degrees; between them a bank of clipped hedges keeps the batter's view calm
+
+
+def get_angle(p):
+    return math.degrees(math.atan2(p[0], p[1]))
+
+
+def curve_wall():
+    """The wall in three parts: to the right of the hedges, in front of them and to the left."""
+    p = np.array(WALL_MARKS)
+    way = np.r_[0, np.cumsum(np.hypot(*np.diff(p, axis=0).T) ** 0.5)]
+    line = CubicSpline(way, p)(np.linspace(0, way[-1], 1500))
+    first, last = (int(np.argmin([abs(get_angle(q) - a) for q in line])) for a in EYE_SIDES)
+    return [[tuple(map(float, q)) for q in LineString(part).simplify(0.045).coords] for part in (line[:first + 1], line[first:last + 1], line[last:])]
+
+
+RIGHT_SIDE, MIDDLE, LEFT_SIDE = curve_wall()
+WALL_PATH = RIGHT_SIDE + MIDDLE[1:] + LEFT_SIDE[1:]
 # The heights are the real ones: 11 feet 6 inches in front of the bleachers, 15 feet in the corners. The basket is 42 inches wide.
 WALL_TOP = 11.5 * 0.3048
 CORNER_TOP = 15 * 0.3048
+
+
+def get_top(p):
+    """The height of the wall, which rises in the wells."""
+    t = min(1.0, max(0.0, (abs(get_angle(p)) - 34.5) / 5))
+    return WALL_TOP + (CORNER_TOP - WALL_TOP) * t * t * (3 - 2 * t)
+
+
+BASKET_PATH = [p for p in WALL_PATH if get_top(p) == WALL_TOP]
 BASKET_WIDTH, BASKET_LOW, BASKET_HIGH = 42 * 0.0254, WALL_TOP - 2 * 0.3048, WALL_TOP + 0.25
 FOUL_TOP = 1.5
 
@@ -329,76 +349,83 @@ def build_field(b):
 
 # The outfield wall
 
-IVY_WIDTH = 7.2  # of one cushion of ivy, which is a little wider than its place
+IVY_WIDTH = 6.3  # of one place for it
 
 
 def ivy_places():
-    """Where a cushion of ivy can grow: (middle, the way into the field, height of the wall), from right to left."""
-    out = []
-    for path, top in ((RIGHT_CORNER[:2], CORNER_TOP), (BLEACHERS, WALL_TOP), (LEFT_CORNER[1:], CORNER_TOP)):
-        for a, c in zip(path, path[1:]):
-            length = math.dist(a, c)
-            count = max(1, round(length / (IVY_WIDTH - 0.9)))
-            way = (-(c[1] - a[1]) / length, (c[0] - a[0]) / length)
-            for k in range(count):
-                t = (k + 0.5) / count
-                out.append(((a[0] + (c[0] - a[0]) * t, a[1] + (c[1] - a[1]) * t), way, top))
-    return out
+    """Where thick ivy can grow, from right to left: how far along the wall it begins and ends."""
+    length = LineString(WALL_PATH).length
+    count = round(length / IVY_WIDTH)
+    return [(length * k / count, length * (k + 1) / count) for k in range(count)]
+
+
+def has_ivy(k):
+    return IVY[k % len(IVY)] == "x"
 
 
 # Which places have thick ivy, going from right to left. There a ball drops dead, off the bare bricks it bounces.
 IVY = "x.xx.x.xx..xx.x.xx.x.xx.x"
 
 
+def spaced(path, step):
+    """Points along a path at even distances. Two paths side by side get as many when their lengths are close."""
+    line = LineString(path)
+    count = round(LineString(BASKET_PATH).length / step)
+    return [(p.x, p.y) for p in (line.interpolate(k / count, normalized=True) for k in range(count + 1))]
+
+
 def build_walls(b):
     b.part("walls", shadow=True)
-    for path, top in ((RIGHT_CORNER, CORNER_TOP), (BLEACHERS, WALL_TOP), (LEFT_CORNER, CORNER_TOP)):
-        b.strip("bricks", path, 0, top, 4.0, uv_v=(0, top / 4), dark=(0.82, 1.04))
-        b.strip("limestone", offset(path, -0.06), 0, 0.42, 4.0, uv_v=(0.02, 0.24), dark=(0.8, 1.0))
-        if top == CORNER_TOP:
-            b.strip("molding", offset(path, -0.14), top - 0.42, top, 1.0)
-            b.band("limestone", offset(path, -0.14), offset(path, 0.7), top, top, 4.0)
-        else:
-            b.band("limestone", path, offset(path, 0.7), top, top, 4.0)
-        # Some runners grow everywhere.
-        b.strip("vines", offset(path, -0.05), top - 3.3, top - 0.1, 7.0, wrap=(1, 0), dark=(0.9, 1.05), start=0.3)
-    for (x, z) in (RIGHT_JUT, LEFT_JUT):  # the step from the low wall up to the high one
-        p = (x, z)
-        path = RIGHT_CORNER[1:] if p == RIGHT_JUT else LEFT_CORNER[:2]
-        b.strip("bricks", path[::-1], WALL_TOP, CORNER_TOP, 4.0, uv_v=(0, 0.25))
+    tops = [get_top(p) for p in WALL_PATH]
+
+    def along(tex, out, low, high, tile, uv_v, wrap=(1, 1), dark=(1, 1), start=0.0):
+        """low, high: from the edge of the wall down, or from the ground up if they are not below 0."""
+        path = offset(WALL_PATH, -out)
+        for p, q, t0, t1 in zip(path, path[1:], tops, tops[1:]):
+            heights = [tuple(t + v if v < 0 or v is EDGE else v for t in (t0, t1)) for v in (low, high)]
+            start = b.strip(tex, (p, q), *heights, tile, uv_v=uv_v, wrap=wrap, dark=dark, start=start)
+    EDGE = -1e-9
+    along("bricks", 0.0, 0, EDGE, 4.0, (0, WALL_TOP / 4), dark=(0.82, 1.04))
+    along("limestone", 0.06, 0, 0.42, 4.0, (0.02, 0.24), dark=(0.8, 1.0))
+    along("molding", 0.14, -0.42, EDGE, 1.0, (0, 1))
+    along("vines", 0.05, -3.3, -0.1, 7.0, (0, 1), wrap=(1, 0), dark=(0.9, 1.05), start=0.3)  # some runners grow everywhere
+    u = 0.0
+    for p, q, c, d, t0, t1 in zip(offset(WALL_PATH, -0.14), offset(WALL_PATH, -0.14)[1:], offset(WALL_PATH, 0.7), offset(WALL_PATH, 0.7)[1:], tops, tops[1:]):
+        u2 = u + math.dist(p, q) / 4
+        b.quad("limestone", (p[0], t0, p[1]), (q[0], t1, q[1]), (d[0], t1, d[1]), (c[0], t0, c[1]), (u, 0, u2, 0.21), normal=(0, 1, 0))
+        u = u2
     b.strip("bricks", FOUL, 0, FOUL_TOP, 4.0, uv_v=(0, FOUL_TOP / 4), dark=(0.8, 1.05))
     b.strip("molding", offset(FOUL, -0.08), FOUL_TOP - 0.3, FOUL_TOP, 0.9, uv_v=(0, 0.8))
     b.band("limestone", offset(FOUL, -0.08), offset(FOUL, 0.5), FOUL_TOP, FOUL_TOP, 4.0)
 
     b.part("basket")
-    outer = offset(BLEACHERS, -BASKET_WIDTH)
-    b.band("wire", BLEACHERS, outer, BASKET_LOW, BASKET_HIGH, 1.6, both_sides=True, lit=False)
+    outer = offset(BASKET_PATH, -BASKET_WIDTH)
+    b.band("wire", BASKET_PATH, outer, BASKET_LOW, BASKET_HIGH, 1.6, both_sides=True, lit=False)
     b.strip("steel", offset(outer, -0.03), BASKET_HIGH - 0.07, BASKET_HIGH + 0.07, 3, both_sides=True)
-    for p, q in zip(resample(BLEACHERS, 6.5), resample(outer, 6.5)):
+    for p, q in zip(spaced(BASKET_PATH, 6.5), spaced(outer, 6.5)):
         b.beam("steel", (p[0], BASKET_LOW - 0.03, p[1]), (q[0], BASKET_HIGH, q[1]), 0.07)
 
-    places = ivy_places()
-    shown = [IVY[i % len(IVY)] == "x" for i in range(len(places))]
-    for name, high in (("ivy_low", WALL_TOP), ("ivy_high", CORNER_TOP)):
-        copies = [(m[0], 0.0, m[1], 1.0, math.atan2(-way[0], -way[1])) for (m, way, top), on in zip(places, shown) if on and top == high]
-        b.part(name, origin=(0, 0, 0), copies=copies)
-        # It bulges out of the wall. The copy at angle 0 looks toward home plate.
-        w, deep = IVY_WIDTH / 2, 0.38
-        bend = [(-w, 0.03, 0.0), (-w * 0.55, deep, 0.225), (w * 0.55, deep, 0.775), (w, 0.03, 1.0)]
-        for (x0, d0, u0), (x1, d1, u1) in zip(bend, bend[1:]):
-            n = np.array((d0 - d1, 0.0, -(x1 - x0)))
-            n = n / np.linalg.norm(n)
-            b.quad("ivy", (x0, 0.1, -d0), (x1, 0.1, -d1), (x1, high - 0.02, -d1 * 0.8), (x0, high - 0.02, -d0 * 0.8), (u0, 0.0, u1, 0.97),
-                   (238, 238, 228), (0.8, 1.12), wrap=(0, 0), normal=n)
+    # Thick ivy bulges out of the wall.
+    b.part("ivy")
+    wall = LineString(WALL_PATH)
+    for k, (start, end) in enumerate(ivy_places()):
+        if not has_ivy(k):
+            continue
+        shares = np.linspace(-0.07, 1.07, 6)
+        points = [wall.interpolate(min(max(start + (end - start) * t, 0.02), wall.length - 0.02)) for t in shares]
+        points = [(p.x, p.y) for p in points]
+        front = [offset(points, -deep)[i] for i, deep in enumerate((0.03, 0.36, 0.42, 0.42, 0.36, 0.03))]
+        for i, u in enumerate(np.linspace(0, 0.8, 5)):
+            p, q = front[i], front[i + 1]
+            t0, t1 = get_top(points[i]) + 0.03, get_top(points[i + 1]) + 0.03
+            way = np.array((-(q[1] - p[1]), 0, q[0] - p[0])) / math.dist(p, q)
+            b.quad("ivy", (p[0], 0.1, p[1]), (q[0], 0.1, q[1]), (q[0], t1, q[1]), (p[0], t0, p[1]), (u, 0.0, u + 0.2, 0.97), (238, 238, 228), (0.8, 1.12), wrap=(0, 0), normal=way)
 
 
 # The bleachers in front of the board
 
-EYE = (4, 6)  # the pieces of BLEACHERS in the middle, where a bank of clipped hedges keeps the batter's view calm
-
-
 def bleacher_parts():
-    return [(BLEACHERS[:EYE[0] + 1], 21), (BLEACHERS[EYE[1]:], 22)]
+    return [(RIGHT_SIDE, 21), (LEFT_SIDE, 22)]
 
 
 BLEACHER_LOW, BLEACHER_RISE, BLEACHER_RUN = WALL_TOP - 0.2, 0.95, 1.55
@@ -414,84 +441,63 @@ def topiary(b, x, y, z, size):
 def build_bleachers(b):
     b.part("bleachers")
     for path, seed in bleacher_parts():
-        top, y = stand(b, path, BLEACHER_ROWS, BLEACHER_LOW, BLEACHER_RISE, BLEACHER_RUN, 0.7, 2.3, seed, aisles=(0.24, 0.5, 0.76), empty_top=99)
+        top, y = stand(b, path, BLEACHER_ROWS, BLEACHER_LOW, BLEACHER_RISE, BLEACHER_RUN, 0.7, 2.3, seed, aisles=(0.17, 0.34, 0.51, 0.68, 0.85), empty_top=99)
         b.strip("bricks", top, y, y + 1.1, 4.0, uv_v=(0, 0.28))
         b.band("limestone", offset(top, -0.1), offset(top, 0.5), y + 1.1, y + 1.1, 4)
         b.strip("rail", offset(top, 0.2), y + 1.1, y + 2.1, 2.0, wrap=(1, 0), both_sides=True, lit=False)
         b.strip("bricks", offset(top, 0.5)[::-1], 0, y + 1.1, 4.0, uv_v=(0, (y + 1.1) / 4))
         for k, way in ((0, 1), (-1, -1)):  # their ends, which climb with the rows
             p, q = path[k], offset(top, 0.5)[k]
-            b.strip("bricks", (q, p) if way > 0 else (p, q), 0, (y + 1.1, WALL_TOP) if way > 0 else (WALL_TOP, y + 1.1), 4.0, uv_v=(0, 1.5), both_sides=True)
+            b.strip("bricks", (q, p) if way > 0 else (p, q), 0, (y + 1.1, get_top(p)) if way > 0 else (get_top(p), y + 1.1), 4.0, uv_v=(0, 1.5), both_sides=True)
             rail = [(p[0], p[1]), (q[0], q[1])]
-            b.beam("limestone", (rail[0][0], WALL_TOP, rail[0][1]), (rail[1][0], y + 1.1, rail[1][1]), 0.4, 0.2)
-    # The bank of hedges in the middle.
+            b.beam("limestone", (rail[0][0], get_top(p), rail[0][1]), (rail[1][0], y + 1.1, rail[1][1]), 0.4, 0.2)
+    build_middle(b)
+
+
+# In the middle a bank of clipped hedges climbs between the bleachers, as dark behind the pitcher as Wrigley's. Above it the
+# upper bleachers go on to the board.
+
+HEDGE_TIERS = 6
+HEDGE_LOW, HEDGE_RISE, HEDGE_DEEP = WALL_TOP + 0.75, 1.0, 13.6
+UPPER_LOW, UPPER_BLEACHERS = HEDGE_LOW + HEDGE_RISE * (HEDGE_TIERS - 1) + 1.1, 6
+
+
+def middle_path(d):
+    """In front of the board, so far behind the wall. It ends right at the bleachers on both sides."""
+    return [offset(RIGHT_SIDE, d)[-1]] + offset(MIDDLE, d)[1:-1] + [offset(LEFT_SIDE, d)[0]]
+
+
+def build_middle(b):
     b.part("hedges", shadow=True)
-    middle = BLEACHERS[EYE[0]:EYE[1] + 1]
-    b.strip("hedge", offset(middle, 0.75), WALL_TOP - 0.1, WALL_TOP + 0.9, 3.0, dark=(0.7, 1.0))
-    steps = [(0.75, WALL_TOP + 0.9), (3.4, WALL_TOP + 0.9), (3.4, WALL_TOP + 2.2), (6.2, WALL_TOP + 2.2), (6.2, WALL_TOP + 3.6), (13.0, WALL_TOP + 3.6)]
-    for (d0, y0), (d1, y1) in zip(steps, steps[1:]):
-        if d0 == d1:
-            b.strip("hedge", offset(middle, d0), y0, y1, 3.0, dark=(0.68, 1.0))
-        else:
-            b.band("hedge", offset(middle, d0), offset(middle, d1), y0, y1, 3.0, (250, 255, 235))
-    line = LineString(offset(middle, 2.2))
-    for t in (0.1, 0.29, 0.71, 0.9):
-        p = line.interpolate(t, normalized=True)
-        topiary(b, p.x, WALL_TOP + 0.85, p.y, 1.25)
+    depths = np.linspace(0.6, HEDGE_DEEP, HEDGE_TIERS + 1)
+    y = WALL_TOP - 0.1
+    for k, (d0, d1) in enumerate(zip(depths, depths[1:])):
+        top = HEDGE_LOW + HEDGE_RISE * k
+        b.strip("hedge", middle_path(d0), y, top, 3.0, uv_v=(0, (top - y) / 3), dark=(0.62, 1.0))
+        b.band("hedge", middle_path(d0), middle_path(d1), top, top, 3.0, (250, 255, 235))
+        y = top
+    for tier, spots in ((1, (0.1, 0.3, 0.5, 0.7, 0.9)), (3, (0.2, 0.4, 0.6, 0.8))):
+        line = LineString(middle_path((depths[tier] + depths[tier + 1]) / 2 - 0.1))
+        for t in spots:
+            p = line.interpolate(t, normalized=True)
+            topiary(b, p.x, HEDGE_LOW + HEDGE_RISE * tier - 0.05, p.y, 0.95)
 
-
-# The founder, cast in bronze from his own model in the game
-
-FOUNDER_SIZE = 4.2
-FOUNDER_WAY = 4.85  # behind the wall
-CANE_ARM, HIP_ARM = (17, 18), (23, 24)  # shoulder and elbow
-
-
-def turn_about(axis, degrees):
-    axis, t = np.array(axis, float) / np.linalg.norm(axis), math.radians(degrees)
-    k = np.array(((0, -axis[2], axis[1]), (axis[2], 0, -axis[0]), (-axis[1], axis[0], 0)))
-    return np.eye(3) + math.sin(t) * k + (1 - math.cos(t)) * k @ k
-
-
-def bronze(img):
-    """A picture of him as old bronze, green where the rain runs."""
-    a = np.asarray(img.convert("RGBA").resize((min(img.width, 32), min(img.height, 32)), Image.BOX)).astype(float)
-    light = np.clip(a[..., :3] @ (0.35, 0.5, 0.15) / 255, 0, 1)[..., None]
-    out = np.array((52, 48, 36)) * (1 - light) + np.array((142, 138, 96)) * light
-    return Image.fromarray(np.dstack([out, a[..., 3]]).clip(0, 255).astype(np.uint8))
-
-
-def founder_model(game):
-    return Bro(game.file("toadsworth/model_lod"))
-
-
-def build_founder(b, model):
-    b.part("founder")
-    middle = LineString(offset(BLEACHERS[EYE[0]:EYE[1] + 1], FOUNDER_WAY)).interpolate(0.5, normalized=True)
-    x, z = middle.x, middle.y
-    base = WALL_TOP + 2.2
-    p, q = BLEACHERS[EYE[0]], BLEACHERS[EYE[1]]
-    angle = math.atan2(p[1] - q[1], p[0] - q[0])
-    for wide, deep, low, high in ((4.0, 2.7, 0, 0.3), (3.4, 2.3, 0.3, 1.2), (3.8, 2.6, 1.2, 1.4)):
-        b.box("limestone", (x, base + low, z), (wide, high - low, deep), angle, tile=4, color=(236, 230, 218))
-    b.box("brass", (x + math.sin(angle) * 1.17, base + 0.5, z - math.cos(angle) * 1.17), (1.7, 0.5, 0.06), angle, tile=3)
-    y = base + 1.4
-    down = lambda way, a, forward: turn_about((0, 1, 0), -way * forward) @ turn_about((0, 0, 1), way * a)
-    turns = {CANE_ARM[0]: down(1, 38, 62), CANE_ARM[1]: down(1, 24, 80), HIP_ARM[0]: down(-1, 52, -8), HIP_ARM[1]: turn_about((0, 0, 1), -128)}
-    points, normals, joints = model.pose(turns)
-    flip = np.array((1, -1, 1))
-    points, normals = points * flip * FOUNDER_SIZE + (x, y, z), normals * flip
-    shades = [tuple(np.array((255, 255, 250)) * b.light(n) * 1.05) for n in normals]
-    for (texture, wrap_s, wrap_t), corners, uvs in model.triangles:
-        p = points[corners]
-        front = np.cross(p[1] - p[0], p[2] - p[0])
-        if np.linalg.norm(front) > 1e-9:
-            b.triangle(f"founder{texture}", p, uvs, [shades[k] for k in corners], (wrap_s, wrap_t), normals[corners].sum(0))
-    # His cane has a mushroom for a handle.
-    hand = joints[CANE_ARM[1] + 1] * flip * FOUNDER_SIZE + (x, y, z)
-    top = hand[1] - y + 0.35
-    b.lathe("brass", (hand[0], y, hand[2] - 0.1), [(0.13, 0), (0.1, top)], 7, color=(150, 150, 130))
-    b.lathe("brass", (hand[0], y + top - 0.1, hand[2] - 0.1), [(0.12, 0), (0.42, 0.02), (0.44, 0.2), (0.26, 0.46), (0.0, 0.54)], 9, color=(160, 160, 138))
+    b.part("bleachers_top")
+    path = middle_path(HEDGE_DEEP)
+    b.strip("bricks", path, y, UPPER_LOW, 4.0, uv_v=(0, 0.28))
+    b.strip("molding", offset(path, -0.08), UPPER_LOW - 0.3, UPPER_LOW, 0.9, uv_v=(0, 0.8))
+    b.band("limestone", offset(path, -0.1), offset(path, 0.5), UPPER_LOW, UPPER_LOW, 4)
+    top, y = stand(b, path, UPPER_BLEACHERS, UPPER_LOW + 0.3, BLEACHER_RISE, BLEACHER_RUN, 0.4, 2.3, 23, aisles=(0.25, 0.5, 0.75), empty_top=99)
+    back = offset(top, 0.5)
+    b.strip("bricks", top, y, y + 1.1, 4.0, uv_v=(0, 0.28))
+    b.band("limestone", offset(top, -0.1), back, y + 1.1, y + 1.1, 4)
+    b.strip("rail", offset(top, 0.2), y + 1.1, y + 2.1, 2.0, wrap=(1, 0), both_sides=True, lit=False)
+    b.strip("bricks", back[::-1], 0, y + 1.1, 4.0, uv_v=(0, (y + 1.1) / 4))
+    for k, way in ((0, 1), (-1, -1)):
+        p, q = path[k], back[k]
+        ends = (y + 1.1, UPPER_LOW + 0.3)
+        b.strip("bricks", (q, p) if way > 0 else (p, q), 0, ends if way > 0 else ends[::-1], 4.0, uv_v=(0, 3.2), both_sides=True)
+        b.beam("limestone", (p[0], ends[1], p[1]), (q[0], ends[0], q[1]), 0.4, 0.2)
 
 
 # The fan with the headphones, in the first row by the left field line
@@ -556,8 +562,8 @@ def build_headphones(b):
 
 # The board
 
-BOARD = np.array(((BLEACHERS[4][0] + BLEACHERS[6][0]) / 2, 116.0))
-BOARD_WIDTH, BOARD_LOW = 31.0, 13.4
+BOARD = np.array(((MIDDLE[0][0] + MIDDLE[-1][0]) / 2, 129.0))
+BOARD_WIDTH, BOARD_LOW = 31.0, 20.0
 STRIP = BOARD_WIDTH * SCOREBOARD[1] / SCOREBOARD[0]
 HEAD = BOARD_WIDTH * BOARD_HEAD[1] / BOARD_HEAD[0]
 BOARD_TOP = BOARD_LOW + STRIP + HEAD
@@ -702,7 +708,7 @@ def out_of(p, q):
     return math.degrees(math.atan2(-(q[0] - p[0]), q[1] - p[1]))
 
 
-CORNERS = [(LEFT_POLE, out_of(LEFT_WELL, LEFT_POLE), out_of(*FOUL[:2])), (RIGHT_POLE, out_of(*FOUL[-2:]), out_of(RIGHT_POLE, RIGHT_WELL))]
+CORNERS = [(LEFT_POLE, out_of(*LEFT_SIDE[-2:]), out_of(*FOUL[:2])), (RIGHT_POLE, out_of(*FOUL[-2:]), out_of(*RIGHT_SIDE[:2]))]
 
 
 def corner_arc(corner, radius, steps=4):
@@ -710,11 +716,6 @@ def corner_arc(corner, radius, steps=4):
     (x, z), a0, a1 = corner
     a1 = a0 + (a1 - a0) % 360
     return [(x + radius * math.cos(t), z + radius * math.sin(t)) for t in np.radians(np.linspace(a0, a1, steps + 1))]
-
-
-def corner_seats():
-    """The rows behind the high wall in the two corners: (path, first height, rise)."""
-    return [(RIGHT_CORNER[:2], CORNER_TOP - 0.2, 0.95), (LEFT_CORNER[1:], CORNER_TOP - 0.2, 0.95)]
 
 
 def build_corners(b):
@@ -729,11 +730,6 @@ def build_corners(b):
         side = FOUL[:2] if left else FOUL[-2:]
         inner = inner + [offset(side, WALK_FRONT - 0.6)[1]] if left else [offset(side, WALK_FRONT - 0.6)[0]] + inner
         outer = outer + [offset(side, WALK_BACK)[1]] if left else [offset(side, WALK_BACK)[0]] + outer
-        # And on behind the corner as far as the bleachers.
-        rim = LEFT_CORNER[1:] if left else RIGHT_CORNER[:2]
-        more = np.subtract(*(rim if left else rim[::-1])) / math.dist(*rim) * 1.6
-        near, far = (tuple(offset(rim, d)[0 if left else 1] + more) for d in (WALK_FRONT - 0.6, WALK_BACK))
-        inner, outer = ([near] + inner, [far] + outer) if left else (inner + [near], outer + [far])
         b.band("limestone", inner, outer, CORNER_FLOOR, CORNER_FLOOR, 5.0, (228, 222, 212))
         b.strip("rail", offset(inner, 0.7), CORNER_FLOOR, CORNER_FLOOR + 1.1, 2.0, wrap=(1, 0), both_sides=True, lit=False)
         high = CORNER_FLOOR + 4.4
@@ -745,15 +741,6 @@ def build_corners(b):
         b.band("slates", outer, offset(outer, 0.5), high + 0.15, high + 0.15, 4)
         rng = random.Random(seed)
         add_fans(b, offset(inner, 2.6), CORNER_FLOOR, 2.3, 250, rng, spacing=1.5)
-    for (path, low, rise), seed in zip(corner_seats(), (17, 18)):
-        top, y = stand(b, path, 4, low, rise, 1.5, 0.7, 2.3, seed, empty_top=99)
-        b.strip("bricks", top, y, y + 1.1, 4.0, uv_v=(0, 0.28))
-        b.band("limestone", offset(top, -0.1), offset(top, 0.5), y + 1.1, y + 1.1, 4)
-        b.strip("rail", offset(top, 0.2), y + 1.1, y + 2.1, 2.0, wrap=(1, 0), both_sides=True, lit=False)
-        b.strip("bricks", offset(top, 0.5)[::-1], 0, y + 1.1, 4.0, uv_v=(0, y / 4))
-        for k, way in ((0, 1), (-1, -1)):
-            p, q = path[k], offset(top, 0.5)[k]
-            b.strip("bricks", (q, p) if way > 0 else (p, q), 0, (y + 1.1, CORNER_TOP) if way > 0 else (CORNER_TOP, y + 1.1), 4.0, uv_v=(0, 1.5), both_sides=True)
 
 
 def build_dugouts(b):
@@ -839,7 +826,7 @@ def build_houses(b):
 
     # The street in front of them, with lamps.
     b.part("street")
-    ring = [[(r * math.sin(t), r * math.cos(t)) for t in np.radians(np.linspace(58, -58, 25))] for r in (131.0, 141.0)]
+    ring = [[(r * math.sin(t), r * math.cos(t)) for t in np.radians(np.linspace(58, -58, 25))] for r in (134.0, 141.0)]
     b.band("limestone", *ring, STREET + 0.05, STREET + 0.05, 5.0, (150, 144, 140))
     for angle in (-44, -37, -30, -23.5, 23.5, 30, 37, 44):
         t = math.radians(angle)
@@ -933,24 +920,23 @@ def build_collision():
     ground(outside.difference(fair), STRUCTURE | FOUL_SIDE, -0.05)
 
     # The outfield wall. What lands behind its edge or in the basket is a home run.
-    for path, top in ((RIGHT_CORNER, CORNER_TOP), (BLEACHERS, WALL_TOP), (LEFT_CORNER, CORNER_TOP)):
-        wall(path, 0, top, WALL)
-        slope(path, offset(path, 0.7), top, top, STRUCTURE)
-    slope(offset(BLEACHERS, -BASKET_WIDTH), BLEACHERS, BASKET_HIGH, BASKET_LOW, STRUCTURE)
+    behind = offset(WALL_PATH, 0.7)
+    for p, q, d, e in zip(WALL_PATH, WALL_PATH[1:], behind, behind[1:]):
+        t0, t1 = get_top(p), get_top(q)
+        c.quad((p[0], 0, p[1]), (q[0], 0, q[1]), (q[0], t1, q[1]), (p[0], t0, p[1]), WALL, (-(q[1] - p[1]), 0, q[0] - p[0]))
+        c.quad((p[0], t0, p[1]), (q[0], t1, q[1]), (e[0], t1, e[1]), (d[0], t0, d[1]), STRUCTURE, up)
+    slope(offset(BASKET_PATH, -BASKET_WIDTH), BASKET_PATH, BASKET_HIGH, BASKET_LOW, STRUCTURE)
     for path, _ in bleacher_parts():
         last, back = BLEACHER_LOW + BLEACHER_RISE * (BLEACHER_ROWS - 1), offset(path, 0.7 + BLEACHER_RUN * BLEACHER_ROWS)
         slope(offset(path, 0.7), back, BLEACHER_LOW, last, STRUCTURE)
         wall(back, last, last + 2.1, STRUCTURE)
-    middle = BLEACHERS[EYE[0]:EYE[1] + 1]
-    slope(offset(middle, 0.7), offset(middle, 13.0), WALL_TOP + 0.6, WALL_TOP + 4.0, STRUCTURE)
+    slope(offset(MIDDLE, 0.7), middle_path(HEDGE_DEEP), WALL_TOP + 0.6, UPPER_LOW, STRUCTURE)
+    path = middle_path(HEDGE_DEEP)
+    slope(path, offset(path, 9.7), UPPER_LOW, UPPER_LOW + BLEACHER_RISE * (UPPER_BLEACHERS - 1) + 0.3, STRUCTURE)
     f = -BOARD / np.linalg.norm(BOARD)
     side = np.array((-f[1], f[0])) * (BOARD_WIDTH / 2 + 1.2)
     ends = [tuple(BOARD + side), tuple(BOARD - side)]
     wall(ends if ends[0][0] > ends[1][0] else ends[::-1], WALL_TOP, BOARD_TOP + 0.7, STRUCTURE)
-    for path, low, rise in corner_seats():
-        last, back = low + rise * 3, offset(path, 6.7)
-        slope(offset(path, 0.7), back, low, last, STRUCTURE)
-        wall(back, last, last + 2.1, STRUCTURE)
 
     foul = STRUCTURE | FOUL_SIDE
     wall(FOUL, 0, FOUL_TOP, UNCLIMBABLE | FOUL_SIDE)
@@ -1000,8 +986,6 @@ def build(game):
     build_field(b)
     build_walls(b)
     build_bleachers(b)
-    founder = founder_model(game)
-    build_founder(b, founder)
     build_headphones(b)
     build_scoreboard(b)
     build_stands(b)
@@ -1010,8 +994,6 @@ def build(game):
     build_houses(b)
     lay_ground(b.parts)
     images = textures(game)
-    for number in {t[0][0] for t in founder.triangles}:
-        images[f"founder{number}"] = bronze(game("toadsworth/model_lod", number))
     images["headphones"] = headphones_fan(game.art)
     for name, amounts in SOFT.items():
         images[name] = soften(images[name], *amounts)
