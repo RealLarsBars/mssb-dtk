@@ -475,7 +475,7 @@ def build_walls(b):
 
 YARD_FAN_SIZE = 1.3  # how much larger than below they are drawn
 YARD_FAN_RADIUS, YARD_FAN_HEIGHT = 1.42, 1.98
-YARD_FANS = [((21.0, 66.0), (0.0, 28.0)), ((0.0, 91.0), (0.0, 0.0)), ((-21.0, 66.0), (0.0, 28.0))]  # where they stand, and the middle of what they blow at
+YARD_FANS = [((38.0, 72.0), (0.0, 28.0)), ((0.0, 91.0), (0.0, 0.0)), ((-38.0, 72.0), (0.0, 28.0))]  # where they stand, and the middle of what they blow at
 
 
 def yard_fans():

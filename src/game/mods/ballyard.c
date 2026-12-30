@@ -89,9 +89,9 @@ typedef struct _YardFan {
 } YardFan;
 
 static const YardFan yardFans[YARD_FAN_COUNT] = {
-    { 21.00f, 66.00f, 118.9f },
+    { 38.00f, 72.00f, 130.8f },
     { 0.00f, 91.00f, 90.0f },
-    { -21.00f, 66.00f, 61.1f },
+    { -38.00f, 72.00f, 49.2f },
 };
 
 typedef struct _YardFanShow {
@@ -931,7 +931,7 @@ static void moveModels(StadiumObject* object) {
 // The blades of the left fan, the top of the right one, a fly through the air of the middle one, then ivy, bricks, a foul for the Toad, the basket, ivy in the left field corner and a home run onto the bleachers.
 void ballyard_aimTestHit(void) {
     static const f32 goals[TEST_HITS][4] = {
-        { -21.0f, 2.6f, 66.0f, 75.0f },  { 21.0f, 4.5f, 66.0f, 150.0f },  { 3.0f, 0.2f, 84.0f, 190.0f },
+        { -38.0f, 2.6f, 72.0f, 85.0f },  { 38.0f, 4.5f, 72.0f, 160.0f },  { 3.0f, 0.2f, 84.0f, 190.0f },
         { -9.0f, 1.6f, 102.0f, 120.0f }, { 25.5f, 1.6f, 98.4f, 120.0f },  { -56.5f, 1.6f, 52.0f, 230.0f },
         { 37.1f, 4.4f, 88.4f, 130.0f },  { -54.0f, 1.4f, 78.0f, 110.0f }, { 30.0f, 7.0f, 100.0f, 200.0f },
     };

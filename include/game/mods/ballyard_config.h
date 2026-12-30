@@ -22,12 +22,12 @@
 #define YARD_FAN_REST_FRAMES 20    // before it can hit the ball again
 #define YARD_FAN_PERIOD 540        // from one side to the other and back
 #define YARD_FAN_SWEEP 40.0f       // degrees to both sides
-#define YARD_FAN_REACH 27.0f       // not as far as the infielders
+#define YARD_FAN_REACH 18.0f       // short, so that the air of two fans never meets
 #define YARD_FAN_WIDTH 3.0f        // to both sides, right in front of it
 #define YARD_FAN_TOP 9.0f
 #define YARD_FAN_SPREAD 0.25f      // so much wider and higher with every meter
 #define YARD_FAN_WIND 0.20f        // speed of the air
-#define YARD_FAN_LINE_ROOM 26.0f   // this close to a foul line, it doesn't blow toward it
+#define YARD_FAN_LINE_ROOM 16.0f   // this close to a foul line, it doesn't blow toward it
 #define YARD_FAN_PULL 0.13f        // share of the difference that the ball takes on in a frame
 #define YARD_FAN_BEND_MOST 0.12f    // speed that a fly gets from the fans in all, so it comes down a few meters away at most
 #define YARD_FAN_BRAKE 0.02f        // of the speed that it flies toward a fan with, in a frame
@@ -49,7 +49,7 @@
 #define HOP_DISTANCE 10.0f         // off the top of a fan
 #define HOP_FRAMES 90
 #define GUST_FRAMES 150            // the streaks of air
-#define GUST_REACH 20.0f
+#define GUST_REACH 14.0f
 
 // The Toad with the headphones, who doesn't hear that everybody shouts at him.
 #define FAN_CHANCE 40        // in percent, of the foul flies that he can reach
