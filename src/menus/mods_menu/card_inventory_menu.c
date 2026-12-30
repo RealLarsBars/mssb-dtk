@@ -53,7 +53,7 @@ typedef struct Spares {
 
 static Spares spares[CARD_TYPES];
 static BOOL isTrading; // the page is open
-static BOOL isAsking; // whether to trade the ones at the cursor
+static BOOL isAsking; // whether to do it with the ones at the cursor
 static int typeCursor;
 
 static int getType(int number, CARD_KIND kind) {
@@ -134,13 +134,13 @@ static void updateTrade(u16 pressed, u16 repeated) {
 }
 
 static void drawTrade(void) {
-    static const FooterItem footer[] = { { FOOTER_UP_DOWN, "Move" }, { FOOTER_A, "Trade" }, { FOOTER_B, "Back" } };
+    static const FooterItem footer[] = { { FOOTER_UP_DOWN, "Move" }, { FOOTER_A, "Turn to Dust" }, { FOOTER_B, "Back" } };
     const Spares* chosen = &spares[typeCursor];
     char text[96];
     char* end;
     int i;
 
-    menuFrame_drawHeader("Trade Duplicates", ICON_TEAMS);
+    menuFrame_drawHeader("Duplicates to Dust", ICON_TEAMS);
     menuDraw_window(TRADE_X, WINDOW_Y, TRADE_WIDTH, MENU_WINDOW_TOP + CARD_TYPES * TRADE_PITCH + MENU_WINDOW_BOTTOM);
     menuDraw_text(team->name, TRADE_X + 22.0f, WINDOW_Y + 15.0f, 11.0f, &titleText, MENU_TEXT_LEFT, 200.0f);
     menuFrame_append(menuFrame_writeNumber(text, ultimateTeam_getDust(team->profile)), " dust");
@@ -162,11 +162,11 @@ static void drawTrade(void) {
         menuDraw_text(text, TRADE_X + TRADE_WIDTH - 36.0f, y, 11.0f, &menuValueText, MENU_TEXT_RIGHT, 0.0f);
     }
     if (isAsking) {
-        end = menuFrame_append(menuFrame_writeNumber(menuFrame_append(text, "Press A again to trade "), chosen->copies), " for ");
+        end = menuFrame_append(menuFrame_writeNumber(menuFrame_append(text, "Press A again to turn "), chosen->copies), " into ");
         menuFrame_append(menuFrame_writeNumber(end, chosen->dust), " dust.");
         menuDraw_text(text, 320.0f, TRADE_HELP_Y, 11.0f, &menuSelectedText, MENU_TEXT_CENTER, 600.0f);
     } else {
-        menuDraw_text("One of each card and everybody on your team stay. START in My Cards trades a single copy.", 320.0f, TRADE_HELP_Y, 10.0f,
+        menuDraw_text("One of each card and everybody on your team stay. START in My Cards does it for a single copy.", 320.0f, TRADE_HELP_Y, 10.0f,
                       &menuValueText, MENU_TEXT_CENTER, 600.0f);
     }
     menuFrame_drawFooter(footer, ARRAY_COUNT(footer));
@@ -329,7 +329,7 @@ static void drawBest(int frame) {
 
 void cardInventoryMenu_draw(int frame) {
     static const FooterItem achievementsFooter[] = { { FOOTER_ARROWS, "Move" }, { FOOTER_B, "Back" } };
-    static const FooterItem footer[] = { { FOOTER_X, "Trade Duplicates" }, { FOOTER_B, "Back" } };
+    static const FooterItem footer[] = { { FOOTER_X, "Duplicates to Dust" }, { FOOTER_B, "Back" } };
 
     if (isTrading) {
         drawTrade();
