@@ -224,6 +224,9 @@ static s32 openSave(void) {
 }
 
 static void takeObject(int object, const u8* bytes, int size) {
+    if (object == STORE_SEASON) {
+        return; // it stays on its card
+    }
     if (object >= STORE_FIRST_SNAPSHOT) {
         profileMerge_unpackSnapshot(&snapshots[object - STORE_FIRST_SNAPSHOT], bytes, size);
     } else if (page == PAGE_STEP_READ && size != 0 && size <= PROFILE_PACK_BYTES &&
@@ -236,6 +239,9 @@ static void takeObject(int object, const u8* bytes, int size) {
 }
 
 static int giveObject(int object, u8** bytes, int size) {
+    if (object == STORE_SEASON) {
+        return STORE_KEEP;
+    }
     if (object >= STORE_FIRST_SNAPSHOT) {
         if (profileMerge_isReversed()) {
             return STORE_KEEP;

@@ -146,6 +146,7 @@ int season_getPlayoffWinner(int game);         // a side, or TOURNAMENT_NOBODY
 
 // ---- The table ----
 
+void season_getSeeds(u8* teams); // all teams, as they would go to the playoffs now
 void season_getRecord(int team, SeasonRecord* record);
 void season_getGroupOrder(int group, u8* teams); // the best first
 void season_getPlaces(u8* teams);                // all teams, at the end
@@ -154,6 +155,7 @@ void season_getPlaces(u8* teams);                // all teams, at the end
 
 // Goes on to the next (1) or the last (-1) game that a person has to play. FALSE: there is no other one
 BOOL season_moveChoice(int direction);
+BOOL season_chooseGame(int day, int game); // FALSE: it has its result already
 
 // Its teams as the match has them. A person is always the match's first team.
 int season_getMatchTeam(int matchTeam);

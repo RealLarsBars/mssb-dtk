@@ -241,6 +241,15 @@ static void choose(int day, int game) {
     season.firstSide = !isHuman(first) || (isHuman(second) && (holds(second, 0) || holds(first, 1)));
 }
 
+BOOL season_chooseGame(int day, int game) {
+    if (season.rules.teamCount == 0 || day >= SEASON_MOST_DAYS || game >= (season.isInPlayoffs ? season_getPlayoffGames() : SEASON_MOST_GAMES_PER_DAY) ||
+        !isWaiting(day, game) || !isForPeople(day, game)) {
+        return FALSE;
+    }
+    choose(day, game);
+    return TRUE;
+}
+
 static int countPlaces(void) {
     return season.isInPlayoffs ? season_getPlayoffGames() : season_getDays(&season.rules) * SEASON_MOST_GAMES_PER_DAY;
 }
@@ -391,7 +400,7 @@ void season_getGroupOrder(int group, u8* teams) {
 }
 
 // The winners of the groups, then the second ones, and so on
-static void getSeeds(u8* teams) {
+void season_getSeeds(u8* teams) {
     int count = 0;
     int place;
     int group;
@@ -510,7 +519,7 @@ static void simulatePlayoffs(void) {
 
 static void goOn(void) {
     if (!season.isInPlayoffs && simulateDays()) {
-        getSeeds(season.seeds);
+        season_getSeeds(season.seeds);
         season.isInPlayoffs = TRUE;
     }
     if (season.isInPlayoffs) {
