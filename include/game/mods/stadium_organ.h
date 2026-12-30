@@ -21,6 +21,9 @@ BOOL stadiumOrgan_isNext(void);
 // Call it before one of the game's jingles (a MUSIC_TRACK). TRUE if it has to stay off.
 BOOL stadiumOrgan_takeJingle(int track);
 
+// TRUE for a sound effect (SFX_) that would play its own notes over the organist.
+BOOL stadiumOrgan_mutes(int sound);
+
 // Call it when an at bat ends. TRUE if a tune starts for a strikeout or still plays, so that there is no other sound.
 BOOL stadiumOrgan_endAtBat(void);
 

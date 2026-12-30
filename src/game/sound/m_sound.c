@@ -584,6 +584,9 @@ void sound_resetVolume(void) {
 SND_VOICEID playSoundEffect(int soundNumber) {
     SND_VOICEID vid;
 
+    if (stadiumOrgan_mutes(soundNumber)) {
+        return -1;
+    }
     vid = sndFXStartEx(soundNumber, soundEffectMixes[soundNumber - SOUND_EFFECT_MIX_FIRST_ID].volume, SOUND_PAN_CENTER, 0);
     sndFXCtrl(vid, SND_MIDICTRL_REVERB, soundEffectMixes[soundNumber - SOUND_EFFECT_MIX_FIRST_ID].reverb);
     return vid;

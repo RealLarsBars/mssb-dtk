@@ -220,6 +220,18 @@ BOOL stadiumOrgan_takeJingle(int track) {
     }
 }
 
+BOOL stadiumOrgan_mutes(int sound) {
+    switch (sound) {
+    case SFX_NEXT_BATTER: // it would run into the next batter's tune
+        return isUsed();
+    case SFX_RUN_SCORED:
+    case SFX_CROWD_CHEER_EXTRA:
+        return stadiumOrgan_isPlaying();
+    default:
+        return FALSE;
+    }
+}
+
 BOOL stadiumOrgan_endAtBat(void) {
     plannedBatter = -1;
     if (!isUsed() || g_GameLogic.EventTriggers_EndOfGame != 0 || g_Pitcher.strikeOutOrWalk != AT_BAT_END_STRIKEOUT ||
