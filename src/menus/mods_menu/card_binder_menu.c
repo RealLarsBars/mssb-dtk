@@ -49,7 +49,7 @@ static const char* warning;
 
 static BINDER_OPTION option; // at the cursor
 static CARD_SORTING sorting; // both stay for the next time
-static BOOL isOwnedOnly;
+static BOOL isEveryCard; // also those that the profile hasn't pulled
 
 // The cards on the pages, in their order. The season only has those of the team.
 #define MOST_SHOWN MAX(SEASON_MOST_PACKS * SEASON_PACK_CARDS, CARD_COUNT)
@@ -127,7 +127,7 @@ static void listCards(void) {
             continue;
         }
         for (i = 0; i < CARD_COUNT && shownCount < MOST_SHOWN; i++) {
-            if ((!cardClub_isSeason() && !isOwnedOnly) || cardClub_getCopies(teamNumber, i, (CARD_KIND)k) != 0) {
+            if ((!cardClub_isSeason() && isEveryCard) || cardClub_getCopies(teamNumber, i, (CARD_KIND)k) != 0) {
                 addShown(i, (CARD_KIND)k);
             }
         }
@@ -218,7 +218,7 @@ static void changeOption(void) {
     if (option == OPTION_SORTING) {
         sorting = (CARD_SORTING)((sorting + 1) % SORTING_COUNT);
     } else {
-        isOwnedOnly = !isOwnedOnly;
+        isEveryCard = !isEveryCard;
     }
     listCards();
     cursor = 0; // the first ones are what the player wants to see
@@ -412,7 +412,7 @@ static void drawOptions(void) {
         return;
     }
     drawOption(OPTION_SORTING, "Sort by", sortings[sorting], 320.0f - 0.5f * OPTION_PITCH);
-    drawOption(OPTION_OWNED, "Show", isOwnedOnly ? "My cards only" : "All cards", 320.0f + 0.5f * OPTION_PITCH);
+    drawOption(OPTION_OWNED, "Show", isEveryCard ? "All cards" : "My cards only", 320.0f + 0.5f * OPTION_PITCH);
 }
 
 static void drawTitles(void) {
@@ -451,7 +451,7 @@ static const char* getOptionHelp(void) {
     if (option == OPTION_SORTING) {
         return help[sorting];
     }
-    return isOwnedOnly ? "Only the cards that you have." : "Every card there is, also those you haven't pulled yet.";
+    return isEveryCard ? "Also the cards you haven't pulled yet." : "Only the cards that you have.";
 }
 
 // What the card of the cursor is, and what its next kind costs
