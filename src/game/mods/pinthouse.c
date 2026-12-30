@@ -39,14 +39,15 @@
 #define COASTER_TURN 0.6f // degrees a frame. At the edge that is about as fast as a slow fielder
 #define COASTER_PUSH (COASTER_TURN * 0.0174532925f)
 #define COASTER_BALL_HEIGHT 0.4f // a ball lower than this touches the coaster
-// They whip the ball around: it bends along with the turn and gets faster, and never slower.
-#define COASTER_BEND 0.09f      // of the ball's way toward that of the turn, in a frame at the edge
-#define COASTER_INWARD 0.5f     // how much that leans toward the middle, so that the ball stays on for longer
-#define COASTER_GAIN 1.01f      // the speed of a rolling ball, in a frame
-#define COASTER_KICK 0.001f     // and what even the slowest one gets
+// They whip a hit ball around: it bends along with the turn, gets a little faster, and never slower. Both have a limit for
+// each hit, so that the fielders can still get to the ball in time.
+#define COASTER_BEND 0.06f       // of the ball's way toward that of the turn, in a frame at the edge
+#define COASTER_BEND_MOST 0.7f   // of all frames together, about 40 degrees
+#define COASTER_GAIN 1.01f       // the speed of a rolling ball, in a frame
+#define COASTER_GAIN_MOST 1.2f   // of the speed that it came with
 #define COASTER_BOUNCE_BEND 6.0f // a bouncing ball gets this many frames at once each time it comes down
-#define COASTER_BOUNCE_GAIN 1.35f
-#define COASTER_BALL_FASTEST 0.8f // a ball that is faster than this keeps its speed
+#define COASTER_BOUNCE_GAIN 1.15f
+#define COASTER_BALL_FASTEST 0.6f // a ball that is faster than this keeps its speed
 
 #define MONSTER_END_X -29.0f
 
@@ -244,6 +245,9 @@ static const VecXZ coasterPlaces[COASTER_COUNT] = { { -19.0f, 76.0f }, { 19.0f, 
 static const f32 coasterTurns[COASTER_COUNT] = { COASTER_TURN, -COASTER_TURN };
 static Control* coasters[COASTER_COUNT];
 static f32 coasterAngle;
+static s8 whippedBy;   // the coaster that has this hit, or -1. Each hit has only one
+static f32 whipSpeed;  // that it can get to
+static f32 whipBend;   // that it has got
 
 static int parkTime; // frames since the park was loaded
 
@@ -850,54 +854,74 @@ void pinthouse_moveFielders(void) {
     }
 }
 
-// The coasters whip a ball that rolls or bounces on them around with their turn. Throws are left alone.
+// The first coaster that a hit rolls or bounces on whips it around with its turn. Throws and bobbled balls are left alone,
+// and so is a ball that comes back from the wall.
 static void turnBall(void) {
     f32* velocityX = &g_Ball.physicsSubstruct.velocity.x;
     f32* velocityZ = &g_Ball.physicsSubstruct.velocity.z;
+    f32 bend = COASTER_BEND;
+    f32 gain = COASTER_GAIN;
+    f32 x, z, speed, faster, side, wayX, wayZ, length, turned;
     int k;
 
     if (g_Ball.ballPosition.y > COASTER_BALL_HEIGHT || g_Ball.deadBallReason != DEAD_BALL_REASON_NONE ||
-        g_Ball.ballState == BALL_STATE_THROWN) {
+        g_Ball.ballState != BALL_STATE_HIT || g_Ball.numFieldersWhoHandledBallDuringPlay != 0 || g_Ball.hitWallInd != 0) {
         return;
     }
-    if (!g_Ball.ballIsRollingIndicator && g_Ball.framesSinceLastBounce != 0) {
-        return; // between two bounces
+    if (!g_Ball.ballIsRollingIndicator) {
+        if (g_Ball.framesSinceLastBounce != 0) {
+            return; // between two bounces
+        }
+        bend *= COASTER_BOUNCE_BEND;
+        gain = COASTER_BOUNCE_GAIN;
     }
     for (k = 0; k < COASTER_COUNT; k++) {
         // From the middle, in shares of the radius.
-        f32 x = (g_Ball.ballPosition.x - coasterPlaces[k].x) / COASTER_RADIUS;
-        f32 z = (g_Ball.ballPosition.z - coasterPlaces[k].z) / COASTER_RADIUS;
-
+        x = (g_Ball.ballPosition.x - coasterPlaces[k].x) / COASTER_RADIUS;
+        z = (g_Ball.ballPosition.z - coasterPlaces[k].z) / COASTER_RADIUS;
         if (x * x + z * z < 1.0f) {
-            f32 speed = dolsqrtf2(*velocityX * *velocityX + *velocityZ * *velocityZ);
-            f32 side = coasterTurns[k] > 0.0f ? 1.0f : -1.0f;
-            f32 bend = COASTER_BEND;
-            f32 faster = speed * COASTER_GAIN + COASTER_KICK;
-            f32 wayX, wayZ, length;
-
-            if (!g_Ball.ballIsRollingIndicator) {
-                bend *= COASTER_BOUNCE_BEND;
-                faster = speed * COASTER_BOUNCE_GAIN + COASTER_KICK;
-            }
-            if (faster > COASTER_BALL_FASTEST) {
-                faster = COASTER_BALL_FASTEST;
-            }
-            if (faster < speed) {
-                faster = speed;
-            }
-            wayX = bend * (side * z - COASTER_INWARD * x);
-            wayZ = bend * (-side * x - COASTER_INWARD * z);
-            if (speed > 0.0f) {
-                wayX += *velocityX / speed;
-                wayZ += *velocityZ / speed;
-            }
-            length = dolsqrtf2(wayX * wayX + wayZ * wayZ);
-            if (length > 0.0f) {
-                *velocityX = faster * wayX / length;
-                *velocityZ = faster * wayZ / length;
-            }
+            break;
         }
     }
+    speed = dolsqrtf2(*velocityX * *velocityX + *velocityZ * *velocityZ);
+    if (k == COASTER_COUNT || speed <= 0.0f || (whippedBy >= 0 && whippedBy != k)) {
+        return;
+    }
+    if (whippedBy < 0) {
+        whippedBy = k;
+        whipSpeed = speed * COASTER_GAIN_MOST;
+        if (whipSpeed > COASTER_BALL_FASTEST) {
+            whipSpeed = COASTER_BALL_FASTEST;
+        }
+        whipBend = 0.0f;
+    }
+    faster = speed * gain;
+    if (faster > whipSpeed) {
+        faster = whipSpeed;
+    }
+    if (faster < speed) {
+        faster = speed;
+    }
+
+    side = coasterTurns[k] > 0.0f ? 1.0f : -1.0f;
+    *velocityX /= speed;
+    *velocityZ /= speed;
+    wayX = *velocityX + bend * side * z;
+    wayZ = *velocityZ - bend * side * x;
+    length = dolsqrtf2(wayX * wayX + wayZ * wayZ);
+    wayX /= length;
+    wayZ /= length;
+    turned = *velocityX * wayZ - *velocityZ * wayX;
+    if (turned < 0.0f) {
+        turned = -turned;
+    }
+    if (whipBend + turned <= COASTER_BEND_MOST) {
+        whipBend += turned;
+        *velocityX = wayX;
+        *velocityZ = wayZ;
+    }
+    *velocityX *= faster;
+    *velocityZ *= faster;
 }
 
 BOOL pinthouse_isMonster(const Vec* point) {
@@ -1000,6 +1024,7 @@ void pinthouse_onHit(void) {
         return;
     }
     rowdyState = ROWDY_STATE_WATCH;
+    whippedBy = -1;
 #if ROWDY_TEST
     aimTestHit();
 #endif
