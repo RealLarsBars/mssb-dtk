@@ -76,7 +76,7 @@ static int countChampionGames(void) {
     for (i = 0; i < season_getPlayoffGames(); i++) {
         games += season_getPlayoffTeam(i, 0) == team || season_getPlayoffTeam(i, 1) == team;
     }
-    return games * season_getPlayedShare() / 100; // nobody earns packs by simulating a season
+    return (games * season_getPlayedShare() + 99) / 100; // nobody earns packs by simulating a season
 }
 
 static void endSeason(void) {

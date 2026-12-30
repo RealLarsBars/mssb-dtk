@@ -722,7 +722,7 @@ int season_getPlayedShare(void) {
             count += season_countPlayoffGames(i);
         }
     }
-    return count == 0 ? 100 : (count - season.skipped) * 100 / count;
+    return count == 0 ? 100 : ((count - season.skipped) * 100 + count - 1) / count;
 }
 
 static u32 add(u32 total, u32 amount, int bits) {

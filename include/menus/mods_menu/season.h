@@ -99,7 +99,7 @@ void season_endByHand(int runs0, int runs1, BOOL isSkipped); // isSkipped: nobod
 void season_importGame(const RecentGame* game, BOOL isSwapped);
 BOOL season_isImported(u32 id);
 
-// How many of the games of people weren't skipped, out of 100
+// How many of the games of people weren't skipped, out of 100. 0 only if all of them were
 int season_getPlayedShare(void);
 
 void season_keep(void); // call it after changing `season` or `seasonExtras`
