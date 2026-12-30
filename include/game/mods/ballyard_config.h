@@ -25,22 +25,22 @@
 #define YARD_FAN_WIDTH 3.0f        // to both sides, right in front of it
 #define YARD_FAN_TOP 9.0f
 #define YARD_FAN_SPREAD 0.25f      // so much wider and higher with every meter
-#define YARD_FAN_WIND 0.20f        // speed of the air
+#define YARD_FAN_WIND 0.30f        // speed of the air
 #define YARD_FAN_LINE_ROOM 16.0f   // this close to a foul line, it doesn't blow toward it
-#define YARD_FAN_PULL 0.13f        // share of the difference that the ball takes on in a frame
-#define YARD_FAN_BEND_MOST 0.12f    // speed that a fly gets from the fans in all, so it comes down a few meters away at most
-#define YARD_FAN_BRAKE 0.02f        // of the speed that it flies toward a fan with, in a frame
+#define YARD_FAN_PULL 0.30f        // share of the difference that the ball takes on in a frame
+#define YARD_FAN_BEND_MOST 0.16f    // speed that a fly gets from the fans in all, so it comes down a few meters away at most
+#define YARD_FAN_BRAKE 0.04f        // of the speed that it flies toward a fan with, in a frame
 #define YARD_FAN_LOW 8.0f           // a hit that never got this high is a liner: the next two count instead
-#define YARD_FAN_BEND_LOW 0.30f
-#define YARD_FAN_BRAKE_LOW 0.05f
+#define YARD_FAN_BEND_LOW 0.45f
+#define YARD_FAN_BRAKE_LOW 0.10f
 #define YARD_FAN_PULL_RISING 0.0f  // while a hit still climbs, so that a good one gets through
-#define YARD_FAN_PULL_GROUND 0.10f
+#define YARD_FAN_PULL_GROUND 0.20f
 #define YARD_FAN_ON_GROUND 0.38f    // once it has landed: slower than the players run, so that it can't get away from them
 #define YARD_FAN_BUSY_FRAMES 40
 #define YARD_FAN_SPIN 6.0f         // degrees that the blades turn in a frame, once they run
-#define YARD_FAN_SIGHT 26.0f       // a fan starts when a hit is this close,
+#define YARD_FAN_SIGHT 21.0f       // a fan starts when a hit is this close,
 #define YARD_FAN_SIGHT_HEIGHT 14.0f // and not higher than this
-#define YARD_FAN_START_FRAMES 20.0f
+#define YARD_FAN_START_FRAMES 8.0f
 #define YARD_FAN_STOP_FRAMES 100.0f
 #define YARD_FAN_TURN_SPEED 2.0f   // degrees in a frame that the head turns after the ball
 #define YARD_FAN_RETURN_SPEED 0.6f
