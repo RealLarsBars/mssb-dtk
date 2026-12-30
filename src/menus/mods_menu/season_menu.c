@@ -585,9 +585,9 @@ static void drawResult(int day, int opponent, BOOL isAtHome, const SeasonGame* g
     int own = isAtHome;
     char text[16];
 
-    drawNumber(day + 1, x + 12.0f, y, 9.5f, &quietText);
-    menuDraw_text(isAtHome ? "vs" : "at", x + 32.0f, y, SMALL_SIZE, &quietText, MENU_TEXT_CENTER, 0.0f);
-    menuDraw_text(getTeamName(opponent), x + 44.0f, y, 9.5f, isPlayed ? &menuValueText : &quietText, MENU_TEXT_LEFT, 90.0f);
+    drawNumber(day + 1, x + 11.0f, y, 9.5f, &quietText);
+    menuDraw_text(isAtHome ? "vs" : "at", x + 36.0f, y, SMALL_SIZE, &quietText, MENU_TEXT_CENTER, 0.0f);
+    menuDraw_text(getTeamName(opponent), x + 51.0f, y, 9.5f, isPlayed ? &menuValueText : &quietText, MENU_TEXT_LEFT, 84.0f);
     if (isPlayed) {
         BOOL hasWon = game->runs[own] > game->runs[own ^ 1];
 
