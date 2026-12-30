@@ -73,7 +73,7 @@ static const CardBuild builds[CARD_COUNT] = {
     { FIELDING_POSITION_SHORTSTOP, { STRENGTH_POWER, STRENGTH_CONTACT }, 65 }, // DK
     { FIELDING_POSITION_SECOND_BASE, { STRENGTH_GLOVE, STRENGTH_SPEED }, 55 }, // DK: throws barrels
     { FIELDING_POSITION_CATCHER, { STRENGTH_POWER, STRENGTH_GLOVE }, 135 }, // Petey
-    { FIELDING_POSITION_FIRST_BASE, { STRENGTH_CONTACT, STRENGTH_POWER }, 150 }, // Petey
+    { FIELDING_POSITION_FIRST_BASE, { STRENGTH_GLOVE, STRENGTH_CONTACT }, 150 }, // Petey
     { FIELDING_POSITION_SHORTSTOP, { STRENGTH_GLOVE, STRENGTH_CONTACT }, 85 }, // Birdo
     { FIELDING_POSITION_PITCHER, { STRENGTH_PITCHING, STRENGTH_GLOVE }, 100 }, // Birdo: spits an egg
     { FIELDING_POSITION_SECOND_BASE, { STRENGTH_POWER, STRENGTH_GLOVE }, 50 }, // Birdo
@@ -89,14 +89,14 @@ static const CardBuild builds[CARD_COUNT] = {
     { FIELDING_POSITION_FIRST_BASE, { STRENGTH_CONTACT, STRENGTH_GLOVE }, 100 }, // Boo
     { FIELDING_POSITION_THIRD_BASE, { STRENGTH_POWER, STRENGTH_GLOVE }, 75 }, // Boo: the big one
     { FIELDING_POSITION_CATCHER, { STRENGTH_POWER, STRENGTH_CONTACT }, 225 }, // Hammer Bro: hammer up
-    { FIELDING_POSITION_FIRST_BASE, { STRENGTH_POWER, STRENGTH_GLOVE }, 195 }, // Hammer Bro
-    { FIELDING_POSITION_CENTER_FIELD, { STRENGTH_SPEED, STRENGTH_CONTACT }, 200 }, // Hammer Bro: jumps
+    { FIELDING_POSITION_FIRST_BASE, { STRENGTH_GLOVE, STRENGTH_POWER }, 230 }, // Hammer Bro
+    { FIELDING_POSITION_CENTER_FIELD, { STRENGTH_GLOVE, STRENGTH_SPEED }, 190 }, // Hammer Bro: jumps
     { FIELDING_POSITION_PITCHER, { STRENGTH_PITCHING, STRENGTH_POWER }, 75 }, // Fire Bro: throws fire
-    { FIELDING_POSITION_THIRD_BASE, { STRENGTH_CONTACT, STRENGTH_POWER }, 220 }, // Fire Bro
+    { FIELDING_POSITION_THIRD_BASE, { STRENGTH_GLOVE, STRENGTH_CONTACT }, 205 }, // Fire Bro
     { FIELDING_POSITION_CATCHER, { STRENGTH_POWER, STRENGTH_CONTACT }, 195 }, // Fire Bro
     { FIELDING_POSITION_CATCHER, { STRENGTH_CONTACT, STRENGTH_POWER }, 190 }, // Boomerang Bro
     { FIELDING_POSITION_PITCHER, { STRENGTH_PITCHING, STRENGTH_CONTACT }, 80 }, // Boomerang Bro: throws
-    { FIELDING_POSITION_CENTER_FIELD, { STRENGTH_SPEED, STRENGTH_CONTACT }, 160 }, // Boomerang Bro: runs
+    { FIELDING_POSITION_CENTER_FIELD, { STRENGTH_GLOVE, STRENGTH_SPEED }, 170 }, // Boomerang Bro: runs
     { FIELDING_POSITION_PITCHER, { STRENGTH_PITCHING, STRENGTH_GLOVE }, 160 }, // Blue Magikoopa: casts
     { FIELDING_POSITION_FIRST_BASE, { STRENGTH_CONTACT, STRENGTH_PITCHING }, 115 }, // Blue Magikoopa
     { FIELDING_POSITION_THIRD_BASE, { STRENGTH_GLOVE, STRENGTH_CONTACT }, 160 }, // Blue Magikoopa
@@ -118,14 +118,14 @@ static const CardBuild builds[CARD_COUNT] = {
     { FIELDING_POSITION_FIRST_BASE, { STRENGTH_CONTACT, STRENGTH_PITCHING }, 85 }, // Waluigi
     { FIELDING_POSITION_THIRD_BASE, { STRENGTH_GLOVE, STRENGTH_CONTACT }, 195 }, // Waluigi
     { FIELDING_POSITION_PITCHER, { STRENGTH_PITCHING, STRENGTH_POWER }, 120 }, // Waluigi: with a baseball
-    { FIELDING_POSITION_SECOND_BASE, { STRENGTH_CONTACT, STRENGTH_POWER }, 135 }, // Wario
+    { FIELDING_POSITION_SECOND_BASE, { STRENGTH_GLOVE, STRENGTH_CONTACT }, 150 }, // Wario
     { FIELDING_POSITION_CATCHER, { STRENGTH_POWER, STRENGTH_GLOVE }, 150 }, // Wario
     { FIELDING_POSITION_SHORTSTOP, { STRENGTH_GLOVE, STRENGTH_POWER }, 60 }, // Wario
     { FIELDING_POSITION_FIRST_BASE, { STRENGTH_CONTACT, STRENGTH_POWER }, 165 }, // Toadsworth
     { FIELDING_POSITION_THIRD_BASE, { STRENGTH_GLOVE, STRENGTH_CONTACT }, 200 }, // Toadsworth
     { FIELDING_POSITION_CENTER_FIELD, { STRENGTH_SPEED, STRENGTH_CONTACT }, 170 }, // Toadsworth: when he was young
     { FIELDING_POSITION_CATCHER, { STRENGTH_POWER, STRENGTH_GLOVE }, 85 }, // Red Pianta
-    { FIELDING_POSITION_SECOND_BASE, { STRENGTH_SPEED, STRENGTH_POWER }, 120 }, // Red Pianta: dances
+    { FIELDING_POSITION_SECOND_BASE, { STRENGTH_GLOVE, STRENGTH_POWER }, 165 }, // Red Pianta: dances
     { FIELDING_POSITION_SHORTSTOP, { STRENGTH_GLOVE, STRENGTH_CONTACT }, 120 }, // Red Pianta
     { FIELDING_POSITION_SECOND_BASE, { STRENGTH_CONTACT, STRENGTH_POWER }, 150 }, // Green Dry Bones
     { FIELDING_POSITION_PITCHER, { STRENGTH_PITCHING, STRENGTH_CONTACT }, 90 }, // Green Dry Bones
@@ -142,7 +142,7 @@ static const CardBuild builds[CARD_COUNT] = {
     { FIELDING_POSITION_RIGHT_FIELD, { STRENGTH_SPEED, STRENGTH_GLOVE }, 210 }, // Toadette
     { FIELDING_POSITION_SHORTSTOP, { STRENGTH_CONTACT, STRENGTH_GLOVE }, 100 }, // Daisy
     { FIELDING_POSITION_PITCHER, { STRENGTH_PITCHING, STRENGTH_CONTACT }, 60 }, // Daisy: at the beach
-    { FIELDING_POSITION_RIGHT_FIELD, { STRENGTH_SPEED, STRENGTH_POWER }, 165 }, // Bowser Jr.: on a horse
+    { FIELDING_POSITION_RIGHT_FIELD, { STRENGTH_SPEED, STRENGTH_GLOVE }, 190 }, // Bowser Jr.: on a horse
     { FIELDING_POSITION_CATCHER, { STRENGTH_POWER, STRENGTH_GLOVE }, 165 }, // Bowser Jr.: with the big mouth
     { FIELDING_POSITION_PITCHER, { STRENGTH_PITCHING, STRENGTH_SPEED }, 150 }, // Diddy
     { FIELDING_POSITION_CENTER_FIELD, { STRENGTH_SPEED, STRENGTH_CONTACT }, 150 }, // Diddy: on a frog
@@ -457,6 +457,7 @@ void cardBox_readBoost(const StatTable* stats, const Card* card, CardBoost* read
     const CardBuild* build = &builds[card->number];
     int need = needs[build->position];
     int kind = card->kind;
+    int learned = kind - (build->strengths[0] == STRENGTH_GLOVE ? CARD_FOIL : CARD_IN_FORM); // the best fielders learn sooner
     int i;
 
     read->strengths[0] = build->strengths[0];
@@ -472,9 +473,9 @@ void cardBox_readBoost(const StatTable* stats, const Card* card, CardBoost* read
         read->amounts[STRENGTH_SPEED] += FIELDER_BOWSER_SPEED;
     }
     spreadPoints(stats, read);
-    read->plays[0] = kind >= CARD_ALL_STAR ? findPlay(positionPlays[build->position], stats->FieldingStats) : 0;
+    read->plays[0] = learned >= 1 ? findPlay(positionPlays[build->position], stats->FieldingStats) : 0;
     read->plays[1] =
-        kind == CARD_LEGEND ? findPlay(strengthPlays[build->strengths[0]], stats->FieldingStats | read->plays[0]) : 0;
+        learned >= 2 ? findPlay(strengthPlays[build->strengths[0]], stats->FieldingStats | read->plays[0]) : 0;
     read->starSwing = kind >= CARD_IN_FORM ? findStarSwing(stats, build) : REGULAR_STAR_SWING_NONE;
 }
 
