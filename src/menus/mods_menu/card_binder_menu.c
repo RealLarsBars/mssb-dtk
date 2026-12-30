@@ -451,7 +451,7 @@ static const char* getOptionHelp(void) {
     if (option == OPTION_SORTING) {
         return help[sorting];
     }
-    return isEveryCard ? "Every card there is, also those you haven't pulled yet." : "Only the cards that you have.";
+    return isEveryCard ? "Also the cards you haven't pulled yet." : "Only the cards that you have.";
 }
 
 // What the card of the cursor is, and what its next kind costs
