@@ -12,6 +12,7 @@ typedef enum _OWN_FILE {
     OWN_FILE_MENU_PICTURES, // the game's own, with those of the new parks in place of some of them
     OWN_FILE_PIANTA_PINTHOUSE,
     OWN_FILE_HAMMER_TOOLSHED,
+    OWN_FILE_LUIGIS_MANSION,
     OWN_FILE_CARDS,
     OWN_FILE_DUGOUT_PLAYERS,
     OWN_FILE_CARDS_PART, // the part of it to load, which newParks_getCards fills in
@@ -24,6 +25,7 @@ static MatchFileDescriptor ownFiles[OWN_FILE_COUNT] = {
     { 0x0000040B, 0, OWN_FILE_MARK + OWN_FILE_MENU_PICTURES, 0 },
     { 0x0000040B, 0, OWN_FILE_MARK + OWN_FILE_PIANTA_PINTHOUSE, 0 },
     { 0x0000040B, 0, OWN_FILE_MARK + OWN_FILE_HAMMER_TOOLSHED, 0 },
+    { 0x0000040B, 0, OWN_FILE_MARK + OWN_FILE_LUIGIS_MANSION, 0 },
     { 0x0000040B, 0, OWN_FILE_MARK + OWN_FILE_CARDS, 0 },
     { 0x0000040B, 0, OWN_FILE_MARK + OWN_FILE_DUGOUT_PLAYERS, 0 },
 };
@@ -54,7 +56,7 @@ void newParks_choose(int stadium) {
 
 int newParks_getLook(void) {
     if (g_d_GameSettings.GameModeSelected != GAME_TYPE_EXHIBITION_GAME || g_d_GameSettings.miniGameStadiumIndicator != 0 ||
-        g_d_GameSettings.StadiumID == STADIUM_ID_TOY_FIELD) {
+        g_d_GameSettings.StadiumID == STADIUM_ID_TOY_FIELD || newParks_isIn(STADIUM_LUIGIS_MANSION)) { // it is always night there
         return STADIUM_LOOK_ORIGINAL;
     }
     return chosenLook;

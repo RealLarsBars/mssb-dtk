@@ -38,6 +38,7 @@
 #include "main/team_management/character_tables.h"
 #include "main/system/main.h"
 #include "main/mods/mod_settings.h"
+#include "game/mods/luigis_mansion.h"
 #include "game/mods/toolshed.h"
 
 
@@ -297,6 +298,9 @@ void ballAnimations(void) {
     ballSpinSetting();
     model->pos.x = g_Ball.ballPosition.x;
     model->pos.y = -g_Ball.ballPosition.y + toolshed_getSinkDepth();
+    if (mansion_isBallHidden()) {
+        model->pos.y = 100.0f; // far under the ground
+    }
     model->pos.z = g_Ball.ballPosition.z;
     model->rot.x = shortAngleToRad_Capped(BALL_SPIN.yaw);
     model->rot.y = shortAngleToRad_Capped(BALL_SPIN.pitch);

@@ -66,10 +66,11 @@ static const DugoutRow dugouts[][ROW_COUNT] = {
     // The new parks have the same ones
     { { { -35.6f, 13.1f }, { -30.0f, -0.6f }, 0.0f, 2.2f, 9 } },
     { { { -35.6f, 13.1f }, { -30.0f, -0.6f }, 0.0f, 2.2f, 9 } },
+    { { { -35.6f, 13.1f }, { -30.0f, -0.6f }, 0.0f, 2.2f, 9 } },
 };
 
 // How light it is in there, for the same order of stadiums
-static const f32 dugoutLights[] = { 0.94f, 0.66f, 0.8f, 0.94f, 0.92f, 0.78f, 1.0f, 0.94f, 0.88f };
+static const f32 dugoutLights[] = { 0.94f, 0.66f, 0.8f, 0.94f, 0.92f, 0.78f, 1.0f, 0.94f, 0.88f, 0.6f };
 
 static int loadStep;
 static DugoutPicture* pictures; // NULL if there isn't enough memory
