@@ -34,6 +34,7 @@ typedef enum _ROW {
     ROW_SOURCE = FORMAT_ROWS, // where the teams come from
     ROW_FIRST_PACKS,
     ROW_NEW_PACKS,
+    ROW_TRADES,
     ROW_COUNT
 } ROW;
 
@@ -48,7 +49,7 @@ static const MenuTextStyle titleText = { 0xFFFFFFFF, 0xFFD27AFF, FALSE, FALSE };
 #define MOST_GAME_PACKS 5
 
 // Kept for the next season
-static SeasonRules rules = { 4, 1, 2, SEASON_PLAYOFFS_KNOCKOUT, 4, 1, TRUE, FEWEST_FIRST_PACKS, 1 };
+static SeasonRules rules = { 4, 1, 2, SEASON_PLAYOFFS_KNOCKOUT, 4, 1, TRUE, FEWEST_FIRST_PACKS, 1, 0, SEASON_TRADES_LATE + 1 };
 static TeamOwner owners[SEASON_MOST_TEAMS];
 static u8 captains[SEASON_MOST_TEAMS];
 static BOOL hasTeams;
@@ -127,6 +128,7 @@ static BOOL isRowUsed(int which) {
             return rules.playoffs != SEASON_PLAYOFFS_NONE;
         case ROW_FIRST_PACKS:
         case ROW_NEW_PACKS:
+        case ROW_TRADES:
             return rules.hasCards;
         default:
             return TRUE;
@@ -174,6 +176,8 @@ static BOOL changeRow(int direction) {
             return move(!rules.hasCards, 0, 2, direction, &value) && ((rules.hasCards = !value), TRUE);
         case ROW_FIRST_PACKS:
             return move(rules.firstPacks, FEWEST_FIRST_PACKS, 4, direction, &rules.firstPacks);
+        case ROW_TRADES:
+            return move(rules.trades, SEASON_TRADES_NONE + 1, SEASON_TRADES_COUNT, direction, &rules.trades);
         default:
             return move(rules.gamePacks, 0, MOST_GAME_PACKS + 1, direction, &rules.gamePacks);
     }
@@ -472,6 +476,7 @@ static void drawCards(void) {
     static const char* const sources[] = { "CARD PACKS", "PICK CAPTAINS" };
     static const char* const firstPacks[] = { "3 PACKS", "4 PACKS", "5 PACKS", "6 PACKS" };
     static const char* const newPacks[] = { "NONE", "1", "2", "3", "4", "5" };
+    static const char* const trades[SEASON_TRADES_COUNT] = { "NO TRADES", "HALFWAY", "LATE", "PLAYOFFS" };
     f32 y = FIRST_ROW_Y;
 
     menuFrame_drawPanel((ROW_COUNT - FORMAT_ROWS) * ROW_PITCH + 22.0f);
@@ -486,6 +491,9 @@ static void drawCards(void) {
     y += ROW_PITCH;
     drawRow(ROW_NEW_PACKS, "Packs a Game", y);
     menuFrame_drawChoices(y, newPacks, ARRAY_COUNT(newPacks), rules.gamePacks, TRUE);
+    y += ROW_PITCH;
+    drawRow(ROW_TRADES, "Trade Deadline", y);
+    menuFrame_drawChoices(y, trades, ARRAY_COUNT(trades), season_getTrades(&rules), FALSE);
 }
 
 // ---- The help ----
@@ -538,7 +546,7 @@ static void writeGroupsHelp(char* end) {
 static void drawRuleHelp(void) {
     static const char* const titles[ROW_COUNT] = {
         "Teams", "Groups", "Round Robins", "Playoffs", "Playoff Teams", "Playoff Series", "Teams From", "First Packs",
-        "Packs a Game",
+        "Packs a Game", "Trade Deadline",
     };
     static const char* const playoffHelp[SEASON_PLAYOFFS_COUNT] = {
         "The team with the best record wins the season.",
@@ -591,6 +599,20 @@ static void drawRuleHelp(void) {
             } else {
                 menuFrame_append(writeCount(menuFrame_append(end, "Both teams open "), rules.gamePacks, "new pack"),
                                  " after each game,\nwin or lose. The playoffs have no new packs.");
+            }
+            break;
+        case ROW_TRADES:
+            switch (season_getTrades(&rules)) {
+                case SEASON_TRADES_NONE:
+                    strcpy(text, "Nobody can trade cards in this season.");
+                    break;
+                case SEASON_TRADES_PLAYOFFS:
+                    strcpy(text, "Two people can trade cards until the playoffs start.");
+                    break;
+                default:
+                    end = menuFrame_writeNumber(menuFrame_append(end, "Two people can trade cards until the deadline.\nIt is after day "), season_getTradeDays(&rules));
+                    menuFrame_append(menuFrame_writeNumber(menuFrame_append(end, " of "), season_getDays(&rules)), ".");
+                    break;
             }
             break;
     }

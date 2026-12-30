@@ -162,6 +162,41 @@ static void keepSeasonTeam(SeasonTeam* to, const CardTeam* team) {
     season_keep();
 }
 
+int cardClub_countSeasonCards(int seasonTeam) {
+    return countSeasonCards(&season.teams[seasonTeam]);
+}
+
+void cardClub_readSeasonCard(int seasonTeam, int index, Card* card) {
+    readCard(&season.teams[seasonTeam], index, card);
+}
+
+// A copy that isn't on the team goes first.
+static int findTradedCard(const SeasonTeam* team, const Card* card) {
+    int found = 0;
+    int i;
+
+    for (i = 0; i < countSeasonCards(team); i++) {
+        Card other;
+
+        readCard(team, i, &other);
+        if (other.number == card->number && other.kind == card->kind) {
+            found = i;
+            if (!isOnSeasonTeam(team, i)) {
+                break;
+            }
+        }
+    }
+    return found;
+}
+
+void cardClub_swapSeasonCards(int team0, const Card* card0, int team1, const Card* card1) {
+    int index0 = findTradedCard(&season.teams[team0], card0);
+    int index1 = findTradedCard(&season.teams[team1], card1);
+
+    writeCard(&season.teams[team0], index0, card1);
+    writeCard(&season.teams[team1], index1, card0);
+}
+
 // ---- Either ----
 
 BOOL cardClub_exists(int team) {

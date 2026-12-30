@@ -6,12 +6,15 @@
 #include "main/mods/ultimate_team.h"
 #include "main/system/input_types.h"
 #include "main/ui/spani_default.h"
+#include "menus/mods_menu/card_club.h"
 #include "menus/mods_menu/card_grid.h"
 #include "menus/mods_menu/mods_menu.h"
+#include "menus/mods_menu/season.h"
 
 #define ICON_TEAMS 30 // a picture of UI_TAG_GLYPH_SHEETS
 
 #define SIDES 2
+#define NOBODY (-1)
 #define MOST_OFFERED 3
 #define SLOTS (SIDES * MOST_OFFERED)
 
@@ -31,7 +34,8 @@
 
 static const MenuTextStyle titleText = { 0xECF0F8FF, 0x96A5BEFF, FALSE, TRUE };
 
-static s8 owners[SIDES]; // profiles. The second is PROFILE_NONE if there is no other one
+static BOOL isSeason;
+static s8 owners[SIDES]; // profiles, or teams of the season. The second is NOBODY if there is no other one
 static Card offers[SIDES][MOST_OFFERED];
 static int offerCounts[SIDES];
 static int cursor; // a slot
@@ -48,11 +52,13 @@ static void deny(const char* reason) {
     playModsMenuSound(MENU_SFX_DENIED);
 }
 
-static BOOL canTrade(int side) {
-    ClubSave club;
+static const char* getName(int side) {
+    return isSeason ? season.teams[owners[side]].name : profiles_getName(owners[side]);
+}
 
-    ultimateTeam_getClub(owners[side], &club);
-    return club.hasTeam && ultimateTeam_countForTeam(owners[side]) >= CARDS_TO_TRADE;
+// Whether the owner of a side could be this profile, or this team
+static BOOL isPerson(int number) {
+    return isSeason ? season.teams[number].player == TOURNAMENT_PLAYER_HUMAN : profiles_isMade(number);
 }
 
 static int countOffered(int side, int number, int kind) {
@@ -76,29 +82,40 @@ static int countFree(int side, const ClubSave* club, int number, int kind) {
     return count;
 }
 
-static void findOther(int direction) {
-    int found = owners[1] == PROFILE_NONE ? owners[0] : owners[1];
+static void changeOwner(int side, int direction) {
+    int most = isSeason ? season.rules.teamCount : PROFILE_COUNT;
+    int found = owners[side] == NOBODY ? owners[!side] : owners[side];
     int i;
 
-    for (i = 0; i < PROFILE_COUNT; i++) {
-        found = (found + PROFILE_COUNT + direction) % PROFILE_COUNT;
-        if (found != owners[0] && profiles_isMade(found)) {
-            owners[1] = found;
+    for (i = 0; i < most; i++) {
+        found = (found + most + direction) % most;
+        if (found != owners[!side] && isPerson(found)) {
+            owners[side] = found;
             break;
         }
     }
-    offerCounts[1] = 0;
+    offerCounts[side] = 0;
 }
 
-void cardTradeMenu_open(int profile) {
-    owners[0] = profile;
-    owners[1] = PROFILE_NONE;
+static void open(int first) {
+    owners[0] = first;
+    owners[1] = NOBODY;
     offerCounts[0] = 0;
-    findOther(1);
+    changeOwner(1, 1);
     cursor = 0;
     isPicking = isAsking = FALSE;
     warning = NULL;
+}
+
+void cardTradeMenu_open(int profile) {
+    isSeason = FALSE;
+    open(profile);
     playModsMenuSound(MENU_SFX_OPEN);
+}
+
+void cardTradeMenu_openForSeason(int team) {
+    isSeason = TRUE;
+    open(team);
 }
 
 static void loadOffers(int side) {
@@ -109,22 +126,36 @@ static void loadOffers(int side) {
     }
 }
 
-static void openPicker(void) {
-    int side = getSide();
-    ClubSave club;
+static void listSeasonCards(int side) {
+    u8 offered[MOST_OFFERED] = { FALSE, FALSE, FALSE };
+    Card card;
+    int i;
+    int k;
+
+    cardGrid_start(GRID_TEAM, season.teams[owners[side]].owner - 1);
+    for (i = 0; i < cardClub_countSeasonCards(owners[side]); i++) {
+        cardClub_readSeasonCard(owners[side], i, &card);
+        for (k = 0; k < offerCounts[side]; k++) {
+            if (!offered[k] && offers[side][k].number == card.number && offers[side][k].kind == card.kind) {
+                offered[k] = TRUE;
+                break;
+            }
+        }
+        if (k == offerCounts[side]) {
+            cardGrid_add(&card, 1, FALSE);
+        }
+    }
+}
+
+static void listCards(int side, const ClubSave* club) {
     Card card;
     int number;
     int kind;
 
-    if (!canTrade(side)) {
-        deny("A profile needs 20 cards and a team before it can trade.");
-        return;
-    }
-    ultimateTeam_getClub(owners[side], &club);
     cardGrid_start(GRID_TEAM, owners[side]);
     for (number = 0; number < CARD_COUNT; number++) {
         for (kind = 0; kind < CARD_KIND_COUNT; kind++) {
-            int count = countFree(side, &club, number, kind);
+            int count = countFree(side, club, number, kind);
 
             if (count > 0) {
                 card.number = number;
@@ -133,8 +164,24 @@ static void openPicker(void) {
             }
         }
     }
+}
+
+static void openPicker(void) {
+    int side = getSide();
+    ClubSave club;
+
+    if (isSeason) {
+        listSeasonCards(side);
+    } else {
+        ultimateTeam_getClub(owners[side], &club);
+        if (!club.hasTeam || ultimateTeam_countForTeam(owners[side]) < CARDS_TO_TRADE) {
+            deny("A profile needs 20 cards and a team before it can trade.");
+            return;
+        }
+        listCards(side, &club);
+    }
     if (cardGrid_getCount() == 0) {
-        deny("All other cards are on the team.");
+        deny(isSeason ? "This team has to open its packs first." : "All other cards are on the team.");
         return;
     }
     cardGrid_sort();
@@ -196,6 +243,14 @@ static void swapCards(void) {
     int side;
     int i;
 
+    if (isSeason) {
+        for (i = 0; i < offerCounts[0]; i++) {
+            cardClub_swapSeasonCards(owners[0], &offers[0][i], owners[1], &offers[1][i]);
+        }
+        season_keep();
+        offerCounts[0] = offerCounts[1] = 0;
+        return;
+    }
     // First all of them leave, as there is only room for so many copies.
     for (side = 0; side < SIDES; side++) {
         for (i = 0; i < offerCounts[side]; i++) {
@@ -213,7 +268,9 @@ static void swapCards(void) {
 static void trade(void) {
     if (offerCounts[0] == 0 || offerCounts[1] == 0) {
         deny("Both sides have to put in a card.");
-    } else if (!hasRoom(0) || !hasRoom(1)) {
+    } else if (isSeason && offerCounts[0] != offerCounts[1]) {
+        deny("In a season, both sides give the same number of cards.");
+    } else if (!isSeason && (!hasRoom(0) || !hasRoom(1))) {
         deny("Somebody already has 7 copies of a card in this trade.");
     } else if (!isAsking) {
         isAsking = TRUE;
@@ -221,7 +278,7 @@ static void trade(void) {
         return;
     } else {
         swapCards();
-        warning = "Done. The new cards are in My Cards.";
+        warning = isSeason ? "Done. Look at your lineup before your next game." : "Done. The new cards are in My Cards.";
         playModsMenuSound(MENU_SFX_SCORE_UPDATE);
     }
     isAsking = FALSE;
@@ -256,7 +313,7 @@ BOOL cardTradeMenu_update(u16 pressed, u16 repeated) {
         playModsMenuSound(MENU_SFX_CANCEL);
         return TRUE;
     }
-    if (owners[1] == PROFILE_NONE) {
+    if (owners[1] == NOBODY) {
         return FALSE;
     }
     if (pressed & INPUT_BUTTON_START) {
@@ -266,7 +323,11 @@ BOOL cardTradeMenu_update(u16 pressed, u16 repeated) {
     } else if (pressed & INPUT_BUTTON_X) {
         takeBack();
     } else if (pressed & (INPUT_TRIGGER_L | INPUT_TRIGGER_R)) {
-        findOther((pressed & INPUT_TRIGGER_L) ? -1 : 1);
+        if (isSeason) {
+            changeOwner((pressed & INPUT_TRIGGER_L) ? 0 : 1, 1);
+        } else {
+            changeOwner(1, (pressed & INPUT_TRIGGER_L) ? -1 : 1);
+        }
         playModsMenuSound(MENU_SFX_CURSOR);
     } else if (repeated & (INPUT_BUTTON_LEFT | INPUT_BUTTON_RIGHT)) {
         cursor = (cursor + SLOTS + ((repeated & INPUT_BUTTON_LEFT) ? -1 : 1)) % SLOTS;
@@ -282,7 +343,7 @@ static void drawSide(int side, int frame) {
     int i;
 
     menuDraw_window(center - 0.5f * WINDOW_WIDTH, WINDOW_Y, WINDOW_WIDTH, WINDOW_HEIGHT);
-    menuDraw_text(profiles_getName(owners[side]), center - 128.0f, WINDOW_Y + 15.0f, 12.0f, &titleText, MENU_TEXT_LEFT, 150.0f);
+    menuDraw_text(getName(side), center - 128.0f, WINDOW_Y + 15.0f, 12.0f, &titleText, MENU_TEXT_LEFT, 150.0f);
     menuDraw_text("gives", center + 128.0f, WINDOW_Y + 15.0f, 11.0f, &titleText, MENU_TEXT_RIGHT, 0.0f);
     for (i = 0; i < MOST_OFFERED; i++) {
         f32 x = center + (i - 1) * CARD_PITCH;
@@ -308,7 +369,16 @@ static void writeChosen(char* text) {
     const Card* card = &offers[getSide()][cursor % MOST_OFFERED];
 
     if (cursor % MOST_OFFERED >= offerCounts[getSide()]) {
-        menuFrame_append(text, "Up to three cards from each side. Cards on a team stay there.");
+        if (isSeason) {
+            text = menuFrame_append(text, "Up to three cards each. ");
+            if (season_getTrades(&season.rules) == SEASON_TRADES_PLAYOFFS) {
+                menuFrame_append(text, "Trades close when the playoffs start.");
+            } else {
+                menuFrame_append(menuFrame_writeNumber(menuFrame_append(text, "Trades close after day "), season_getTradeDays(&season.rules)), ".");
+            }
+        } else {
+            menuFrame_append(text, "Up to three cards from each side. Cards on a team stay there.");
+        }
         return;
     }
     text = menuFrame_append(menuFrame_append(text, characterNames[cardBox_getCharacter(card->number)]), " - ");
@@ -325,14 +395,14 @@ void cardTradeMenu_draw(int frame) {
 
     if (isPicking) {
         menuFrame_drawHeader("Pick a Card", ICON_TEAMS);
-        menuDraw_text(profiles_getName(owners[getSide()]), 30.0f, 43.0f, 11.0f, &menuSelectedText, MENU_TEXT_LEFT, 180.0f);
+        menuDraw_text(getName(getSide()), 30.0f, 43.0f, 11.0f, &menuSelectedText, MENU_TEXT_LEFT, 180.0f);
         cardGrid_draw(frame);
         menuFrame_drawFooter(pickFooter, ARRAY_COUNT(pickFooter));
         cardGrid_drawLook(frame);
         return;
     }
     menuFrame_drawHeader("Trade Cards", ICON_TEAMS);
-    if (owners[1] == PROFILE_NONE) {
+    if (owners[1] == NOBODY) {
         menuDraw_text("You need a second profile to trade with.", 320.0f, 200.0f, 13.0f, &menuValueText, MENU_TEXT_CENTER, 600.0f);
         menuFrame_drawFooter(&footer[ARRAY_COUNT(footer) - 1], 1);
         return;
@@ -347,6 +417,7 @@ void cardTradeMenu_draw(int frame) {
     }
     menuDraw_text(isAsking          ? "Press START again to trade these cards for good."
                   : warning != NULL ? warning
+                  : isSeason        ? "L changes the left team, R the right one."
                                     : "L and R change who you trade with.",
                   320.0f, TEXT_Y + 28.0f, 11.0f, isAsking || warning != NULL ? &menuSelectedText : &titleText, MENU_TEXT_CENTER, 600.0f);
     menuFrame_drawFooter(footer, ARRAY_COUNT(footer));

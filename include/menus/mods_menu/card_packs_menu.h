@@ -31,6 +31,7 @@ BOOL cardPacksScreen_hasTournamentTeams(void); // TRUE once if they finished
 // before. It goes on to the match, or back to MENU_SCREEN_SEASON.
 void cardPacksScreen_openForSeason(void);
 void cardPacksScreen_openSeasonPacks(int seasonTeam); // only that team's packs, then back
+void cardPacksScreen_openSeasonTrades(int seasonTeam); // only the page for trades
 
 // Teams of cards, in batting order. `kinds` has three bits with the CARD_KIND for each FIELDING_POSITION.
 void cardPacks_getTeam(int player, SavedTeam* team, u32* kinds);

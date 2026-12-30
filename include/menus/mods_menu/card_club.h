@@ -29,6 +29,12 @@ void cardClub_openPack(int team, Card* cards, u16* dust);
 BOOL cardClub_loadTeam(int team);
 void cardClub_keepTeam(int team);
 
+// All cards of a team of the season, by its number in season.teams. A swap puts each card in the place of the other, also in
+// the team's lineup, and doesn't save the season.
+int cardClub_countSeasonCards(int seasonTeam);
+void cardClub_readSeasonCard(int seasonTeam, int index, Card* card);
+void cardClub_swapSeasonCards(int team0, const Card* card0, int team1, const Card* card1);
+
 // Opens all packs of a CPU team of the season and picks its best team.
 void cardClub_prepareCpuTeam(int team);
 
