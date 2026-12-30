@@ -177,7 +177,6 @@ static u8 lastHome; // home_AwaySetting of the game before
 
 // The pack that is being opened
 static Card* pack;
-static CARD_THEME theme; // of the pack
 static BOOL isOpeningAll; // all waiting packs at once
 static int haulIndex; // of the very rare card that is shown, in card_grid.h
 static u16 packDust[PACK_SIZE]; // what the cards that a profile has no room for turned into
@@ -341,7 +340,6 @@ static void startPack(void) {
         wrapperSizes[i] = 0.0f;
     }
     cardPictures_loadWrappers(wrapperKinds);
-    theme = CARD_THEME_NONE;
     isOpeningAll = FALSE;
     cursor = 1;
     torn = 0.0f;
@@ -358,9 +356,7 @@ static void pickPack(void) {
         team->count = 0; // the team comes back after this
     }
     pack = &team->cards[team->count];
-    if (theme != CARD_THEME_NONE) {
-        cardThemes_openPack(theme, team->profile, pack, packDust);
-    } else if (hasClubs) {
+    if (hasClubs) {
         cardClub_openPack(current, pack, packDust);
     } else {
         cardBox_openPack(pack);
@@ -662,7 +658,7 @@ static void openAllPacks(void) {
 }
 
 static BOOL canOpenAll(void) {
-    return hasClubs && theme == CARD_THEME_NONE && cardClub_getPacks(current) > 1;
+    return hasClubs && cardClub_getPacks(current) > 1;
 }
 
 static void updateHaul(u16 pressed, u16 repeated) {
@@ -1013,7 +1009,7 @@ static void startTeam(int team) {
 static void updateResult(u16 pressed, u16 repeated) {
     if (hasClubs && (pressed & (INPUT_BUTTON_A | INPUT_BUTTON_B | INPUT_BUTTON_START))) {
         playModsMenuSound(MENU_SFX_CONFIRM);
-        if (!(pressed & INPUT_BUTTON_B) && theme == CARD_THEME_NONE && cardClub_getPacks(current) > 0) {
+        if (!(pressed & INPUT_BUTTON_B) && cardClub_getPacks(current) > 0) {
             startPack();
         } else {
             closePack();
@@ -1102,11 +1098,6 @@ static void updateClub(u16 pressed, u16 repeated) {
         break;
     case CLUB_ACTION_OPEN_PACK:
         startPack();
-        playModsMenuSound(MENU_SFX_CONFIRM);
-        break;
-    case CLUB_ACTION_OPEN_THEME:
-        startPack();
-        theme = cardClubMenu_getTheme();
         playModsMenuSound(MENU_SFX_CONFIRM);
         break;
     case CLUB_ACTION_TRADE:
@@ -1369,9 +1360,6 @@ static void prepareMatch(void) {
 
 // So that nobody mixes up the packs that they keep with the others
 static const char* getPackName(void) {
-    if (theme != CARD_THEME_NONE) {
-        return cardThemes_getName(theme);
-    }
     return isUltimate ? "Ultimate Pack" : isSeason ? "Season Pack" : "Superstar Pack";
 }
 
@@ -1382,7 +1370,7 @@ static void drawTitle(const char* title) {
     menuDraw_text(cardTeams[current].name, 30.0f, 43.0f, 11.0f, &menuSelectedText, MENU_TEXT_LEFT, 180.0f);
     if (!hasClubs) {
         menuFrame_append(menuFrame_writeNumber(menuFrame_append(text, "Pack "), packNumber / teamCount + 1), " of 3");
-    } else if (isUltimate && (step == CARD_PACKS_STEP_RESULT || theme != CARD_THEME_NONE)) {
+    } else if (isUltimate && step == CARD_PACKS_STEP_RESULT) {
         menuFrame_append(menuFrame_writeNumber(text, ultimateTeam_getDust(cardTeams[current].profile)), " dust");
     } else if (isOpeningAll) {
         text[0] = '\0';
@@ -1459,8 +1447,7 @@ static void drawPick(void) {
         return;
     }
     if (timer >= PICK_IN_FRAMES) {
-        menuFrame_drawHelpLines(theme != CARD_THEME_NONE ? cardThemes_getHelp(theme)
-                                : cardTeams[current].isHuman ? "Pick a pack. All packs have the same odds." : "The CPU team picks a pack.",
+        menuFrame_drawHelpLines(cardTeams[current].isHuman ? "Pick a pack. All packs have the same odds." : "The CPU team picks a pack.",
                                 getLeaveNote());
     }
     if (canOpenAll()) {
@@ -1976,11 +1963,7 @@ static void drawResult(void) {
     }
 
     menuDraw_text(cardDraw_getRarityName(rarity), 126.0f, 130.0f, 17.0f, rarity >= CARD_HOME_RUN ? &goldText : &menuValueText, MENU_TEXT_CENTER, 200.0f);
-    if (theme != CARD_THEME_NONE) {
-        menuFrame_append(menuFrame_writeNumber(menuFrame_append(text, "1 in "), cardThemes_getOdds(theme, card)), " packs");
-    } else {
-        cardDraw_writeOdds(card, text);
-    }
+    cardDraw_writeOdds(card, text);
     menuDraw_text(text, 126.0f, 158.0f, 9.5f, &menuValueText, MENU_TEXT_CENTER, 200.0f);
     if (card->kind != CARD_NORMAL) {
         menuDraw_text(cardDraw_getStyleName(card), 514.0f, 172.0f, 14.0f, &goldText, MENU_TEXT_CENTER, 200.0f);
@@ -2107,17 +2090,17 @@ static void drawTask(void) {
     screenDraw_begin(MENU_DRAW_LAYER);
     switch (shown) {
     case CARD_PACKS_STEP_PICK:
-        drawTitle(theme != CARD_THEME_NONE ? cardThemes_getName(theme) : isUltimate ? "Ultimate Team Packs" : isSeason ? "Season Packs" : "Choose a Pack");
+        drawTitle(isUltimate ? "Ultimate Team Packs" : isSeason ? "Season Packs" : "Choose a Pack");
         drawPick();
         break;
     case CARD_PACKS_STEP_TEAR:
-        drawTitle(theme != CARD_THEME_NONE ? cardThemes_getName(theme) : isUltimate ? "Ultimate Team Packs" : isSeason ? "Season Packs" : "Open a Pack");
+        drawTitle(isUltimate ? "Ultimate Team Packs" : isSeason ? "Season Packs" : "Open a Pack");
         drawPick();
         drawPerfectPack();
         drawFlash(isPerfect() ? 8.0f * (torn - 1.88f) : 1.6f * (torn - 1.35f));
         break;
     case CARD_PACKS_STEP_CARDS:
-        drawTitle(theme != CARD_THEME_NONE ? cardThemes_getName(theme) : isUltimate ? "Ultimate Team Packs" : isSeason ? "Season Packs" : "Open a Pack");
+        drawTitle(isUltimate ? "Ultimate Team Packs" : isSeason ? "Season Packs" : "Open a Pack");
         drawCards();
         break;
     case CARD_PACKS_STEP_RESULT:

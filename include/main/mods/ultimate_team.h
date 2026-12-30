@@ -27,8 +27,6 @@ BOOL ultimateTeam_buyPack(int profile); // FALSE: not enough dust
 // Opens a waiting pack from a full box and keeps its cards. `dust` is what each card turned into, or 0 for one that is kept,
 // as nearly all are.
 void ultimateTeam_openPack(int profile, Card* cards, u16* dust);
-void ultimateTeam_addCards(int profile, const Card* cards, u16* dust); // PACK_SIZE of them, from anywhere else
-BOOL ultimateTeam_spend(int profile, int price); // FALSE: not enough dust
 
 // Turning a copy of a card into dust
 int ultimateTeam_getCardDust(int number, CARD_KIND kind);
