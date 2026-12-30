@@ -11,7 +11,7 @@ from PIL import Image, ImageDraw
 from hand_letters import cut_word
 from mansion_textures import line, shadow, solid
 from pinthouse_textures import DIGIT, DIGIT_HEIGHT, LAMP, LAMP_Y, LAMPS, NARROW_DIGIT, SCOREBOARD, SLATE, SLATE_ROWS, SLATES
-from toolshed_textures import OVER, Sheet, blur, boards, rect, shape
+from toolshed_textures import OVER, Sheet, blur, boards, noise, rect, shape
 
 BONE, OLD_BONE = (232, 220, 190), (204, 184, 146)
 STONE, PALE_STONE, DARK_STONE = (196, 126, 82), (216, 156, 106), (142, 82, 58)
@@ -32,16 +32,16 @@ def bone():
     s = Sheet(64, 128)
     x, y = grid(s)
     n = s.noise(5, 5, 1) * 0.5 + s.noise(24, 5, 2) * 0.5
-    s.color = np.array(BONE) * (0.86 + 0.2 * n)[..., None]
+    s.color = np.array((240, 220, 192)) * (0.86 + 0.2 * n)[..., None]
     s.high = 1.2 * n
     rng = np.random.default_rng(3)
-    for _ in range(3):
+    for _ in range(2):
         px, py = rng.uniform(4, 60), rng.uniform(0, 100)
         points = [(px, py)]
         for _ in range(5):
             px, py = px + rng.normal(0, 2.2), py + rng.uniform(3, 7)
             points.append((px, py))
-        s.put(s.mask(line(points, 0.9)), np.array(OLD_BONE) * 0.78, -1.0)
+        s.put(s.mask(line(points, 0.9)), np.array((206, 176, 140)), -0.5)
     pits = np.clip((s.noise(16, 32, 4) - 0.88) * 8, 0, 1)
     s.put(pits, np.array(OLD_BONE) * 0.95, rise=-0.6)
     return s.done(0.7, 0.3)
@@ -101,46 +101,117 @@ def fossil_wall():
 
 
 def bone_wall():
-    """Bones stacked up dry, like firewood: the round ends look out, with long ones between them."""
-    s = Sheet(256, 128, (86, 54, 42))
-    x, y = grid(s)
+    """A wall like in old catacombs: rows of leg bones with their knobbed ends out, a row of skulls looking over them, and long
+    bones laid across so that it holds. The upper and the lower half are the same kind of stack, because the upper one falls down."""
+    w, h = 512, 256
+    y, x = np.mgrid[0:h * 2, 0:w * 2] / 2.0
+    deep = np.full(x.shape, -40.0)  # how far out each point is, in pixels
+    tone = np.zeros((*x.shape, 3))
     rng = np.random.default_rng(31)
+    dark = np.zeros(x.shape)
+
+    def add(z, color):
+        new = z > deep
+        deep[new] = z[new]
+        tone[new] = np.broadcast_to(color, tone.shape)[new]
+        dark[new] = 0
+
+    def ball(cx, cy, cz, rx, ry, rz, color):
+        for ox in (-w, 0, w):
+            if cx + ox + rx < 0 or cx + ox - rx > w:
+                continue
+            q = ((x - cx - ox) / rx) ** 2 + ((y - cy) / ry) ** 2
+            add(np.where(q < 1, cz + rz * np.sqrt(np.clip(1 - q, 0, 1)), -99), color)
+
+    def some():
+        return np.array(BONE) * rng.uniform(0.84, 1.06) * (1, rng.uniform(0.95, 0.99), rng.uniform(0.9, 1.04))
 
     def knob(cx, cy, r):
-        for ox in (-256, 0, 256):
-            q = np.hypot(x - cx - ox, (y - cy) * 1.05) / r
-            m = np.clip((1 - q) * r, 0, 1)
-            if not m.any():
-                continue
-            tone = np.array(BONE) * rng.uniform(0.86, 1.02)
-            s.put(m, tone * (0.72 + 0.3 * np.sqrt(np.clip(1 - q * q, 0, 1)))[..., None])
-            s.high = s.high * (1 - m) + m * 6 * np.sqrt(np.clip(1 - q * q, 0, 1))
-            core = np.clip((0.42 - q) * r, 0, 1)
-            s.put(core, np.array(OLD_BONE) * 0.7, 2.5)
+        """The end of a leg bone: two rounded lumps with a groove between them."""
+        c, t = some(), rng.uniform(0, math.pi)
+        z = rng.uniform(-5, 3)
+        for k in (-1, 1):
+            ball(cx + k * 0.42 * r * math.cos(t), cy + k * 0.36 * r * math.sin(t), z, 0.68 * r, 0.66 * r, 0.8 * r, c)
 
     def long(x0, x1, cy, r):
-        for ox in (-256, 0, 256):
-            m = s.mask(rect(x0 + ox, cy - r * 0.62, x1 + ox, cy + r * 0.62, r * 0.3))
-            for ex, way in ((x0, 1), (x1, -1)):
-                for ey in (-0.5, 0.5):
-                    m = np.maximum(m, s.mask(lambda d, k: d.ellipse([(ex + ox - r * 0.75) * k, (cy + ey * r - r * 0.62) * k, (ex + ox + r * 0.75) * k, (cy + ey * r + r * 0.62) * k], fill=255)))
-            if not m.any():
-                continue
-            t = np.clip((y - cy) / (r * 1.15), -1, 1)
-            s.put(m, np.array(BONE) * rng.uniform(0.9, 1.03) * (0.96 - 0.16 * t)[..., None] * 1.0)
-            s.high = s.high * (1 - m) + m * 6 * np.sqrt(1 - t * t)
-    for row in range(5):
-        cy = 12.8 + 25.6 * row
-        at = 13.0 if row % 2 else 0.0
-        while at < 250:
-            if rng.random() < 0.42 and at < 186:
-                wide = rng.uniform(52, 66)
-                long(at + 9, at + wide - 9, cy, 11.5)
-                at += wide
-            else:
-                knob(at + 11, cy + rng.uniform(-1, 1), 11.4)
-                at += 23
-    return s.done(0.75, 0.55)
+        c, z = some(), rng.uniform(4, 7)
+        for ox in (-w, 0, w):
+            u = np.clip((x - x0 - ox) / (x1 - x0), 0, 1)
+            thick = r * (0.62 + 0.5 * np.abs(2 * u - 1) ** 5)
+            q = (y - cy - 1.2 * np.sin(u * 5)) / thick
+            on = (np.abs(q) < 1) & (x > x0 + ox) & (x < x1 + ox)
+            add(np.where(on, z + thick * np.sqrt(np.clip(1 - q * q, 0, 1)), -99), c)
+        for end in (x0, x1):
+            for k in (-1, 1):
+                ball(end, cy + k * 0.55 * r, z + 1, 0.95 * r, 0.75 * r, r, c)
+
+    def hole(cx, cy, rx, ry, turn=0.0):
+        for ox in (-w, 0, w):
+            a, b_ = x - cx - ox, y - cy
+            q = np.hypot((a * math.cos(turn) + b_ * math.sin(turn)) / rx, (b_ * math.cos(turn) - a * math.sin(turn)) / ry)
+            m = np.clip((1 - q) * min(rx, ry), 0, 1)
+            deep[:] = deep - m * 11 * np.clip(1.6 - q, 0, 1)
+            dark[:] = np.maximum(dark, m)
+
+    def skull(cx, cy, r):
+        """Rounded, with a broad muzzle: the kind that Koopas have."""
+        c, z, lean = some() * 1.05, 6, rng.uniform(-0.1, 0.1)
+        ball(cx, cy - 0.16 * r, z, r, 0.92 * r, r, c)
+        ball(cx + lean * r, cy + 0.5 * r, z + 0.35 * r, 0.78 * r, 0.44 * r, 0.85 * r, c)
+        for k in (-1, 1):
+            ball(cx + k * 0.74 * r, cy + 0.26 * r, z, 0.3 * r, 0.3 * r, 0.7 * r, c)
+        for k in (-1, 1):
+            hole(cx + k * 0.4 * r, cy - 0.12 * r, 0.27 * r, 0.36 * r, k * 0.25)
+            hole(cx + (lean + k * 0.13) * r, cy + 0.36 * r, 0.06 * r, 0.09 * r)
+        for k in range(-3, 4):
+            hole(cx + (lean + k * 0.17) * r, cy + 0.82 * r, 0.03 * r, 0.12 * r)
+
+    def stem(cx, cy, size, turn, r):
+        """A leg bone that stands or leans between the skulls."""
+        c, z = some() * 0.94, rng.uniform(-9, -5)
+        ax, ay = math.sin(turn), math.cos(turn)
+        for ox in (-w, 0, w):
+            a, b_ = (x - cx - ox) * ax + (y - cy) * ay, (x - cx - ox) * ay - (y - cy) * ax
+            thick = r * (0.6 + 0.4 * np.clip(np.abs(a) / size, 0, 1) ** 4)
+            q = b_ / thick
+            add(np.where((np.abs(q) < 1) & (np.abs(a) < size), z + thick * np.sqrt(np.clip(1 - q * q, 0, 1)), -99), c)
+        for end in (-1, 1):
+            for k in (-1, 1):
+                ball(cx + end * size * ax + k * 0.62 * r * ay, cy + end * size * ay - k * 0.62 * r * ax, z + 1, 0.85 * r, 0.85 * r, r, c)
+
+    for top in (0, 128):
+        # From the back to the front: ends that look out, bones that lean, the skulls, and what holds it all.
+        for row, cy in enumerate((26, 50, 78, 104)):
+            for k in range(15):
+                knob(w / 15 * (k + 0.5 * (row % 2)), top + cy, 18)
+        count = 8
+        for k in range(count):
+            at = w / count * k
+            stem(at + rng.uniform(-3, 3), top + 62, 33, rng.uniform(-0.28, 0.28), 8.5)
+            stem(at + rng.uniform(-2, 2), top + 66, 31, rng.choice((-1, 1)) * rng.uniform(0.5, 0.8), 8)
+        for k in range(count):
+            skull(w / count * (k + 0.5) + rng.uniform(-2, 2), top + 64 + rng.uniform(-2, 2), 27.5 * rng.uniform(0.95, 1.05))
+        for k in range(4):
+            at = w / 4 * (k + rng.uniform(-0.04, 0.04))
+            long(at + 12, at + w / 4 - 13, top + 116, 9.5)
+            long(at + 74, at + w / 4 + 48, top + 10, 8.5)
+    # Light from above, dark in the gaps.
+    wrap = lambda a, n: blur(np.concatenate([a[:, -60:], a, a[:, :60]], 1), n)[:, 60:-60]
+    gx, gy = np.gradient(np.maximum(deep, -14), 0.5, axis=(1, 0))
+    n = np.dstack([-gx, -gy, np.ones(gx.shape)])
+    n /= np.linalg.norm(n, axis=-1, keepdims=True)
+    light = 0.62 + 0.52 * np.clip(-0.35 * n[..., 0] - 0.62 * n[..., 1] + 0.7 * n[..., 2], 0, 1)
+    d = np.maximum(deep, -22)
+    low = np.clip((wrap(d, 7) - d) / 15, 0, 1) * 0.65 + np.clip((wrap(d, 22) - d) / 24, 0, 1) * 0.55
+    grain = noise(w * 2, h * 2, 120, 60, 7) - 0.5
+    stain = noise(w * 2, h * 2, 14, 7, 8)
+    c = tone * (light * (1 + 0.14 * grain))[..., None]
+    c = c + (np.array((190, 138, 92)) * light[..., None] - c) * (np.clip(stain - 0.5, 0, 1) * 0.7)[..., None]
+    c = c + (np.array((74, 40, 30)) - c) * np.clip(low * 1.15, 0, 0.95)[..., None]
+    c = c + (np.array((48, 24, 22)) - c) * (0.9 * dark)[..., None]
+    c[deep < -39] = (52, 28, 24)
+    img = Image.fromarray(np.dstack([c.clip(0, 255), np.full(x.shape, 255.0)]).astype(np.uint8), "RGBA")
+    return img.resize((w, h), Image.LANCZOS)
 
 
 def bone_cap():
@@ -154,23 +225,94 @@ def bone_cap():
 
 
 def cliff():
-    """The canyon: layers of red rock above each other, with cracks from top to bottom. It is lighter toward the top."""
-    w, h = 256, 256
+    """The canyon: many thin layers of red rock, hard ones that stick out and soft ones that the rain has washed away, with
+    streaks that run down over them. The layers bend, and the picture goes on at its sides. It is lighter toward the top."""
+    w, h = 512, 512
     s = Sheet(w, h)
     x, y = grid(s)
-    columns = s.noise(18, 2, 51) * 0.6 + s.noise(41, 3, 52) * 0.4
-    y2 = y + 9 * (s.noise(5, 4, 53) - 0.5)
-    tones = [(214, 134, 84), (190, 104, 66), (222, 152, 100), (176, 90, 60), (204, 120, 76), (164, 82, 58), (196, 112, 72), (150, 76, 56)]
-    edges = [0, 30, 62, 84, 124, 150, 196, 220, 257]
-    s.color[:] = tones[-1]
-    for k, tone in enumerate(tones):
-        m = ((y2 >= edges[k]) & (y2 < edges[k + 1])).astype(float)
-        steep = k % 2 == 1
-        t = np.clip((y2 - edges[k]) / (edges[k + 1] - edges[k]), 0, 1)
-        s.put(m, np.array(tone) * ((0.8 + 0.34 * columns if steep else 0.92 + 0.14 * columns) * (1.06 - 0.16 * t))[..., None])
-        s.high = np.where(m > 0, (columns * 7 if steep else columns * 3) + (2.5 if steep else 5 - 4 * t), s.high)
-    s.tint(0.94 + 0.1 * s.noise(50, 50, 54))
-    return s.done(0.45, 0.35)
+    side = s.noise(4, 3, 53)
+    # The rock breaks into blocks, and each has slipped a little.
+    bent = x + 14 * (s.noise(3, 14, 60) - 0.5) + 5 * (s.noise(8, 50, 61) - 0.5)
+    slip = np.random.default_rng(9).uniform(-1, 1, 64)
+    cuts = np.sort(np.random.default_rng(10).uniform(0, w, 26))
+    block = np.searchsorted(cuts, bent % w)
+    y2 = y + 30 * (side - 0.5) + 8 * slip[block % len(cuts)] + 9 * (s.noise(11, 5, 55) - 0.5) + 7 * (s.noise(44, 22, 56) - 0.5) + 3 * (s.noise(120, 60, 62) - 0.5)
+    flutes = s.noise(34, 3, 51) * 0.55 + s.noise(90, 5, 52) * 0.45
+    rng = np.random.default_rng(8)
+    tones = [(224, 146, 92), (190, 104, 66), (232, 170, 118), (176, 88, 60), (212, 128, 80), (160, 78, 58), (204, 116, 72), (238, 186, 136), (184, 96, 66), (146, 72, 56)]
+    s.color[:] = tones[1]
+    at, k = -24.0, 0
+    while at < h + 24:
+        thick = rng.uniform(26, 58) if k % 3 == 0 else rng.uniform(7, 20)
+        t = np.clip((y2 - at) / thick, 0, 1)
+        m = np.clip((y2 - at) * 1.5, 0, 1) * np.clip((at + thick - y2) * 1.5, 0, 1)
+        tone = np.array(tones[k % len(tones)]) * rng.uniform(0.94, 1.05)
+        if k % 3 == 0:  # a hard bank that breaks along joints
+            high = 9 + 5 * flutes - 3 * t
+            s.put(m, tone * (0.86 + 0.26 * flutes)[..., None])
+        else:
+            high = (3 if k % 3 == 1 else 6) + 3 * flutes - 2 * t
+            s.put(m, tone * (0.92 + 0.14 * flutes)[..., None])
+        s.high = s.high * (1 - m) + high * m
+        at += thick
+        k += 1
+    # Joints from top to bottom, each through a few of the layers.
+    for _ in range(46):
+        px, py, left = rng.uniform(0, w), rng.uniform(-20, h), rng.uniform(30, 120)
+        points = [(px, py)]
+        while left > 0:
+            step = rng.uniform(5, 12)
+            px, py, left = px + rng.normal(0, 2.4), py + step, left - step
+            points.append((px, py))
+        for ox in (-w, 0, w):
+            m = s.mask(line([(a + ox, b) for a, b in points], rng.uniform(1.0, 2.6)))
+            s.put(0.55 * blur(m, 1.2), np.array((104, 50, 42)), rise=-4.0)
+    edge = np.zeros(s.size)
+    for cut in cuts:
+        q = np.abs((bent - cut + w / 2) % w - w / 2)
+        edge = np.maximum(edge, np.clip(1.6 - q / 1.6, 0, 1))
+    edge *= np.clip(2.4 * s.noise(7, 9, 63) - 0.7, 0, 1)
+    s.put(0.6 * edge, np.array((112, 54, 44)), rise=-5.0)
+    # Dark streaks of old water, and dust.
+    streak = np.clip(s.noise(60, 2, 57) - 0.62, 0, 1) * np.clip(s.noise(9, 4, 58) - 0.35, 0, 1)
+    s.color = s.color * (1 - 1.5 * np.clip(streak, 0, 0.3))[..., None]
+    s.tint(0.84 + 0.17 * s.noise(110, 110, 54) + 0.17 * s.noise(44, 30, 64))
+    s.high = s.high + 3.2 * s.noise(50, 44, 65) + 1.8 * s.noise(120, 90, 59)
+    return s.done(0.55, 0.42)
+
+
+def frill():
+    """Old skin between the bones of the frill, worn through in places."""
+    s = Sheet(128, 128)
+    x, y = grid(s)
+    n = s.noise(6, 6, 91) * 0.6 + s.noise(20, 20, 92) * 0.4
+    ribs = 0.5 + 0.5 * np.cos(y / 128 * 2 * math.pi * 9 + 2.5 * s.noise(4, 4, 93))
+    s.color = np.array((190, 142, 96)) * (0.8 + 0.3 * n + 0.05 * ribs)[..., None]
+    s.high = 0.7 * ribs + 2 * n
+    rng = np.random.default_rng(6)
+    for _ in range(9):
+        cx, cy = rng.uniform(12, 116), rng.uniform(20, 104)
+        a, b = rng.uniform(4, 9), rng.uniform(6, 15)
+        q = np.hypot((x - cx) / a, (y - cy) / b) + 0.5 * (s.noise(14, 14, 94) - 0.5)
+        s.put(np.clip((1.35 - q) * 4, 0, 1), np.array((140, 94, 66)))
+        s.alpha = np.minimum(s.alpha, np.clip((q - 1) * 6, 0, 1))
+    return s.done(0.7, 0.3)
+
+
+def wing():
+    """The skin of the wing: dark, tattered, with the last sun behind it."""
+    s = Sheet(128, 128)
+    x, y = grid(s)
+    n = s.noise(5, 7, 95) * 0.6 + s.noise(22, 22, 96) * 0.4
+    veins = np.abs(s.noise(9, 5, 97) - 0.5) < 0.022
+    s.color = (np.array((132, 58, 50)) * (0.7 + 0.5 * n)[..., None]) * (1 + 0.35 * (y / 128))[..., None]
+    s.color[veins] = (86, 38, 38)
+    s.high = 2 * n
+    q = s.noise(9, 12, 98)
+    worn = np.clip((q - 0.80 + 0.10 * (y / 128)) * 14, 0, 1)
+    s.color = s.color * (1 - 0.5 * np.clip((q - 0.70 + 0.1 * (y / 128)) * 10, 0, 1))[..., None]
+    s.alpha = 1 - worn
+    return s.done(0.6, 0.2)
 
 
 def sand():
@@ -218,21 +360,6 @@ def bench():
     s.put(s.mask(rect(0, 1, 64, 10)), np.array((156, 108, 70)) * (0.84 + 0.3 * n)[..., None], 3)
     s.high = blur(s.high, OVER * 0.5)
     return s.done(0.6)
-
-
-def rail():
-    """Long bones on short ones, tied with rope."""
-    s = Sheet(64, 32, BONE)
-    x, y = grid(s)
-    m = np.maximum(s.mask(rect(0, 3, 64, 7.5)), s.mask(rect(0, 17, 64, 21)))
-    post = s.mask(rect(29.5, 0, 34.5, 32))
-    for ex in (28.5, 35.5):
-        post = np.maximum(post, s.mask(lambda d, k: d.ellipse([(ex - 3.4) * k, 0, (ex + 3.4) * k, 6.8 * k], fill=255)))
-    s.alpha = np.maximum(m, post)
-    s.high = 4 * blur(s.alpha, OVER * 0.8)
-    for y0 in (2.6, 16.4):
-        s.put(s.mask(rect(28.6, y0, 35.4, y0 + 5.2)), (150, 104, 60), 5)
-    return solid(s.done(0.8), OLD_BONE)
 
 
 def awning():
@@ -376,7 +503,7 @@ def scoreboard():
 def own_textures():
     return {
         "bone": bone(), "sandstone": sandstone(), "fossil_wall": fossil_wall(), "bone_wall": bone_wall(), "bone_cap": bone_cap(), "cliff": cliff(), "sand": sand(), "dirt": dirt(),
-        "dig": dig(), "bench": bench(), "rail": rail(), "awning": awning(), "canvas": canvas(), "dugout": dugout(), "ember": ember(), "scrub": scrub(), "sky": sky(),
+        "dig": dig(), "bench": bench(), "frill": frill(), "wing": wing(), "awning": awning(), "canvas": canvas(), "dugout": dugout(), "ember": ember(), "scrub": scrub(), "sky": sky(),
         "scoreboard": scoreboard(), "dark": plain(NIGHT, 161), "timber": plain((128, 88, 58), 163, 0.3),
     }
 

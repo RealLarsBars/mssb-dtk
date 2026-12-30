@@ -12,6 +12,7 @@ from scipy.ndimage import binary_closing, binary_fill_holes, binary_opening, lab
 from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import unary_union
 
+import dragon_skull
 import paper_fans
 from boneyard_textures import SCOREBOARD, own_textures
 from mesh import Builder, offset, resample
@@ -62,10 +63,6 @@ SINK = 0.02  # how far the field is drawn under the floor that players stand on,
 WHITE = (255, 255, 255)
 SUNLIGHT = (1.0, 0.93, 0.84)  # on the crowd
 SAND_LOW = -0.15
-
-# The sand traps, one in each gap: the middle, how wide and how deep they are, and which way they lie.
-TRAPS = [(feet(-24.5, 288), 8.6, 5.2, 24.5), (feet(20.5, 300), 8.6, 5.2, -20.5)]
-
 
 # The crowd: paper Dry Bones of all colors, and those who came through the desert to see them.
 
@@ -178,6 +175,22 @@ def tube(b, path, radii, sides=8, color=WHITE, tex="bone", flat=1.0):
                 b.triangle(tex, *zip(*(v[:3] for v in tri)), normal=n)
 
 
+def surface(b, tex, places, uvs, shades, out, wrap=(1, 1), color=WHITE):
+    """A bent sheet: rows of places. shades: how bright it is there. out: about where its front looks, for each place."""
+    p = np.array(places, float)
+    n = np.cross(np.gradient(p, axis=1), np.gradient(p, axis=0))
+    n /= np.maximum(np.linalg.norm(n, axis=-1, keepdims=True), 1e-9)
+    n *= np.sign((n * np.asarray(out)).sum(-1, keepdims=True) + 1e-9)
+    rows, cols = p.shape[:2]
+    light = [[tuple(np.array(color) * b.light(n[r, k]) * shades[r][k]) for k in range(cols)] for r in range(rows)]
+    for r in range(rows - 1):
+        for k in range(cols - 1):
+            a, c, d, e = (r, k), (r, k + 1), (r + 1, k + 1), (r + 1, k)
+            halves = ((a, c, d), (a, d, e)) if (r + k) % 2 else ((a, c, e), (c, d, e))
+            for tri in halves:
+                b.triangle(tex, [tuple(p[i]) for i in tri], [uvs[i[0]][i[1]] for i in tri], [light[i[0]][i[1]] for i in tri], wrap, sum(n[i] for i in tri))
+
+
 def blob(b, at, center, size, tex="bone", color=WHITE, sides=18, rings=9, low=-90, tall=90, under=1.0, lit=True, uv=(5, 3)):
     """A rounded shape. at: turns its own (x, y, out) into a place in the park. low, tall: from which angle to which.
     under: how much of its height is below the middle."""
@@ -259,6 +272,7 @@ def textures(game):
     out = own_textures()
     out.update(crowd_textures(game))
     out["crest"] = grass_crest(game.art)
+    out["skull"] = dragon_skull.picture()
     for name, (stadium, number) in {"grass": ("mario_stadium", 12), "plate": ("mario_stadium", 21), "base": ("mario_stadium", 22), "chalk": ("mario_stadium", 20)}.items():
         out[name] = game(stadium, number)
     out["grass"], out["grass_edge"] = straw(out["grass"]), straw(grass_edge())
@@ -267,12 +281,6 @@ def textures(game):
 
 SOFT = {"grass": (1.0, 0.7, 1.0), "grass_edge": (1.0, 0.7, 0.98), "dirt": (0.85, 0.7, 1.0), "sand": (0.9, 0.8, 1.0)}
 GRASS_COLOR = (250, 250, 240)
-
-
-def trap_area(k, grow=0.0):
-    (x, z), wide, deep, turn = TRAPS[k]
-    round_ = shapely.affinity.scale(Point(0, 0).buffer(1, 10), wide + grow, deep + grow)
-    return shapely.affinity.translate(shapely.affinity.rotate(round_, turn, origin=(0, 0)), x, z)
 
 
 def field_areas():
@@ -296,14 +304,13 @@ MOWN = 11.0  # how wide the stripes in the grass are
 def build_field(b):
     b.part("field", shadow=True)
     infield, turf, track = field_areas()
-    traps = unary_union([trap_area(k) for k in range(len(TRAPS))])
-    lawn = FIELD.difference(track).difference(infield).difference(turf).difference(traps)
+    lawn = FIELD.difference(track).difference(infield).difference(turf)
     stripes = []
     for k in range(-5, 6, 2):  # they run out from home plate
         a0, a1 = math.radians(9 * k), math.radians(9 * (k + 1))
         stripes.append(Polygon([(0, 0), (200 * math.sin(a0), 200 * math.cos(a0)), (200 * math.sin(a1), 200 * math.cos(a1))]))
     stripes = [(unary_union(stripes).intersection(lawn).buffer(0), 0.92)]
-    b.ground([(traps, "sand", 6.0, (255, 246, 226), 0), (infield, "dirt", 7.0, WHITE, 0), (turf, "grass", 5.0, tuple(v * 0.96 for v in GRASS_COLOR), 0),
+    b.ground([(infield, "dirt", 7.0, WHITE, 0), (turf, "grass", 5.0, tuple(v * 0.96 for v in GRASS_COLOR), 0),
               (track, "dirt", 7.0, (244, 232, 224), 0), (lawn, "grass", 5.0, GRASS_COLOR, 0)], shapely.Polygon(), stripes)
 
     b.part("field_edges", shadow=True)
@@ -369,7 +376,8 @@ def build_field(b):
 # The walls
 
 CAP = 0.7
-RIB_STEP, RIB_RADIUS = 7.6, 0.85
+BONE_LIGHT = (262, 238, 222)  # the evening on the stacks in left field
+RIB_STEP, RIB_RADIUS = 7.6, 1.05
 
 
 def rib_places():
@@ -400,7 +408,7 @@ def build_walls(b):
     for k, (p, q, top) in enumerate(zip(WALL_PATH, WALL_PATH[1:], TOPS)):
         right, left = k < len(RIGHT) - 1, k >= len(WALL_PATH) - 1 - STACK_COUNT
         if left:
-            b.strip("bone_wall", (p, q), 0, STACK_LOW, math.dist(p, q) / 1.0, uv_v=(0.5, 1), dark=(0.72, 0.95))
+            b.strip("bone_wall", (p, q), 0, STACK_LOW, math.dist(p, q) / 1.0, uv_v=(0.5, 1), dark=(0.8, 1.0), color=BONE_LIGHT, lit=False)
             continue
         tex = "fossil_wall" if right or top > 3 else "sandstone"
         tile = 8.2 if right else 11.6 if top > 5 else 7.7
@@ -422,102 +430,239 @@ def build_walls(b):
     length = np.mean([v[2] for v in stack_places()]) + 0.1
     b.part("stack", origin=(0, 0, 0), copies=[(x, STACK_LOW, z, 1.0, turn) for (x, z), turn, _ in stack_places()])
     x, h = length / 2, LEFT_TOP - STACK_LOW
-    b.quad("bone_wall", (x, 0, 0), (-x, 0, 0), (-x, h, 0), (x, h, 0), (0, 0, 1, 0.5), dark=(0.95, 1.08), normal=(0, 0, -1), lit=False)
+    b.quad("bone_wall", (x, 0, 0), (-x, 0, 0), (-x, h, 0), (x, h, 0), (0, 0, 1, 0.5), dark=(1.0, 1.06), normal=(0, 0, -1), color=BONE_LIGHT, lit=False)
     b.quad("bone_wall", (-x, 0, CAP), (x, 0, CAP), (x, h, CAP), (-x, h, CAP), (0, 0, 1, 0.5), (190, 176, 160), normal=(0, 0, 1), lit=False)
     b.quad("bone_wall", (x, h, 0), (-x, h, 0), (-x, h, CAP), (x, h, CAP), (0, 0.03, 1, 0.2), normal=(0, 1, 0))
+    # Some of them stick out, and long ones lie on top.
+    rng = random.Random(5)
+    for k in range(4):
+        c = length * ((k + 0.5) / 4 - 0.5)
+        y, z = h + 0.03 * (k % 2), 0.06 + 0.1 * (k % 2)
+        tube(b, [(c - 1.2, y, z), (c - 0.75, y, z), (c + 0.75, y, z), (c + 1.2, y, z)], [0.25, 0.15, 0.15, 0.25], 4, (262, 254, 232))
+    for k in range(5):
+        c = length * ((k + 0.5) / 5 - 0.5) + rng.uniform(-0.4, 0.4)
+        y = h * rng.choice((0.2, 0.78, 0.84))
+        blob(b, lambda u, v, o, c=c, y=y: (c + u, y + v, -o), (0, 0, 0.0), (0.2, 0.19, 0.24), color=(262, 254, 232), sides=5, rings=2, uv=(1, 1))
     # Behind it the bones lie loose, which one sees once it is down.
     b.part("walls_back", shadow=True)
     b.band("bone_wall", LEFT, offset(LEFT, CAP), STACK_LOW, STACK_LOW, 11, uv_v=(0.03, 0.2))
 
 
-def build_skeleton(b):
-    """The ribs rise out of the right field wall, bend back over the seats and meet at the spine, which goes on as a neck to the skull."""
-    b.part("ribs")
+def vertebra(b, p, way, up, r, spike, sides=7):
+    """A spool with a blade on top and a wing to each side."""
+    side = np.cross(way, up)
+    side /= np.linalg.norm(side)
+    up = np.cross(side, way)
+    tint = (250, 240, 216)
+    tube(b, [p - way * r * 0.95, p - way * r * 0.55, p + way * r * 0.55, p + way * r * 0.95], [r * 1.04, r * 0.74, r * 0.74, r * 1.04], sides, tint)
+    for end in (-1, 1):  # its flat ends
+        ring_ = [p + way * end * r * 0.95 + r * 1.04 * (side * math.cos(t) + up * math.sin(t)) for t in np.linspace(0, 2 * math.pi, sides + 1)]
+        shade = tuple(np.array(tint) * b.light(way * end) * 0.8)
+        for q, s in zip(ring_, ring_[1:]):
+            b.triangle("bone", [tuple(p + way * end * r * 0.8), tuple(q), tuple(s)], [(0.5, 0.5), (0, 0), (1, 0)], (shade,) * 3, normal=way * end)
+    # The blade leans back, the wings hang a little.
+    tube(b, [p + up * r * 0.5, p + up * r * (0.9 + spike * 0.5) - way * r * 0.25, p + up * r * (0.9 + spike) - way * r * 0.95], [r * 0.72, r * 0.42, 0.06], 4, tint, flat=0.45)
+    for s in (-1, 1):
+        tube(b, [p + side * s * r * 0.5, p + side * s * r * 1.75 - up * r * 0.25 - way * r * 0.3], [r * 0.45, r * 0.16], 3, tint)
+
+
+def spine_line():
+    """From the end of the tail over the ribs and behind center field to the back of the skull."""
     top = []
     for k, ((x, z), way) in enumerate(rib_places()):
         t = k / (len(rib_places()) - 1)
-        grow = 0.86 + 0.2 * math.sin(math.pi * (0.15 + 0.7 * t))
-        curve = [(-0.05, -0.5), (-0.05, 2.0), (0.25, 4.3), (2.6, 10.5 * grow), (8.0, 16.6 * grow), (15.5, 19.5 * grow)]
-        points = smooth([(x + way[0] * d, y, z + way[1] * d) for d, y in curve], 3)
-        radii = [RIB_RADIUS * v for v in np.interp(np.linspace(0, 1, len(points)), [0, 0.25, 0.7, 1], [1.15, 1.0, 1.05, 1.35])]
-        tube(b, points, radii, 8)
-        top.append(tuple(points[-1]))
-    b.part("spine")
+        grow = 0.95 + 0.2 * math.sin(math.pi * (0.15 + 0.7 * t))
+        top.append((x + way[0] * RIB_OUT, RIB_HIGH * grow, z + way[1] * RIB_OUT))
     first, second = np.array(top[0]), np.array(top[1])
     way = (first - second) / np.linalg.norm(first - second)
-    tail = [first + way * 11 + (0, -5.0, -6), first + way * 22 + (0, -13.0, -16), first + way * 30 + (0, -21, -28)]
-    f, right = skull_way()
-    neck_end = np.array(skull_at(0, 21, -9))
-    last = np.array(top[-1])
-    neck = [last * (1 - t) + neck_end * t + np.array((0, y, 11 * math.sin(math.pi * t))) for t, y in ((0.3, -4.0), (0.55, -5.5), (0.8, -2.5))]
-    curve = smooth([*tail[::-1], *top, *neck, neck_end], 6)
-    line = [curve[0]]
-    for p in curve[1:]:  # one vertebra every 2.6 m
-        while np.linalg.norm(p - line[-1]) >= 1.3:
-            line.append(line[-1] + (p - line[-1]) / np.linalg.norm(p - line[-1]) * 1.3)
-    share = np.linspace(0, 1, len(line))
-    thick = np.interp(share, [0, 0.2, 0.7, 1], [0.35, 1.25, 1.45, 1.35])
-    tube(b, line, [r * (1.0 if i % 2 else 0.66) for i, r in enumerate(thick)], 7)
-    for i in range(1, len(line) - 3, 2):  # what stands up from each
-        p, r = np.array(line[i]), thick[i]
-        way = line[i + 1] - line[i - 1]
-        way /= np.linalg.norm(way)
-        up = np.array((0, 1.0, 0))
-        tube(b, [p, p + up * r * 1.6 - way * r * 0.2, p + up * r * 2.7 - way * r * 0.8], [r * 0.55, r * 0.42, 0.05], 5)
+    tail = [first + way * 13 + (2, -4.5, -6), first + way * 27 + (4, -14.0, -17), first + way * 38 + (2, -21.5, -32), first + way * 44 + (-3, -24.5, -48)]
+    neck = [(6.0, 21.5, 131.0), (-10.0, 22.0, 139.0), (-28.0, 23.0, 143.0), (-43.0, 23.0, 139.0), skull_at(-3.0, 20.6 + SKULL_UP, 0)]
+    return top, smooth([*tail[::-1], *top, *neck], 8), len(tail)
 
 
-# The skull. x is to the right of somebody who looks at it, and out is the way toward home plate.
-
-SKULL = np.array(feet(-12.3, 387)) * 1.17
-BOARD_WIDTH, BOARD_LOW, BOARD_OUT = 27.0, 7.3, 3.6
-STRIP = BOARD_WIDTH * SCOREBOARD[1] / SCOREBOARD[0]
-SNOUT = BOARD_LOW + STRIP + 1.5
+RIB_OUT, RIB_HIGH = 15.5, 21.5
 
 
-def skull_way():
-    f = -SKULL / np.linalg.norm(SKULL)
-    return f, np.array((-f[1], f[0]))
+def build_skeleton(b):
+    """The ribs rise out of the right field wall, bend back over the seats and meet at the spine, which goes on as a neck to the skull."""
+    b.part("ribs")
+    top, curve, _ = spine_line()
+    for ((x, z), way), up in zip(rib_places(), top):
+        grow = up[1] / RIB_HIGH
+        bend = [(-0.05, -0.5), (-0.05, 2.0), (0.25, 4.3), (2.4, 11.0 * grow), (7.6, 18.2 * grow), (RIB_OUT, up[1])]
+        points = smooth([(x + way[0] * d, y, z + way[1] * d) for d, y in bend], 2)
+        radii = [RIB_RADIUS * v for v in np.interp(np.linspace(0, 1, len(points)), [0, 0.12, 0.3, 0.7, 1], [1.12, 0.98, 1.0, 1.22, 1.75])]
+        tube(b, points, radii, 7, (250, 240, 216))
+    b.part("spine")
+    curve = np.array(curve)
+    runs = np.r_[0, np.cumsum(np.linalg.norm(np.diff(curve, axis=0), axis=1))]
+    at = 0.8
+    while at < runs[-1] - 0.5:
+        share = at / runs[-1]
+        r = float(np.interp(share, [0, 0.12, 0.27, 0.5, 0.62, 1], [0.6, 1.8, 3.4, 3.8, 3.3, 2.8]))
+        p, q = (np.array([np.interp(at + d, runs, curve[:, i]) for i in range(3)]) for d in (-0.4, 0.4))
+        vertebra(b, (p + q) / 2, (q - p) / np.linalg.norm(q - p), np.array((0, 1.0, 0)), r, float(np.interp(share, [0, 0.3, 0.55, 1], [0.8, 1.35, 1.35, 1.0])), 6 if r > 1 else 4)
+        at += r * 2.12
 
 
-def skull_at(x, y, out):
-    f, right = skull_way()
-    p = SKULL + right * x + f * out
-    return (p[0], y, p[1])
+# The skull lies on its jaw beyond the Angle and looks past the plate to the right. SNOUT_AT is under the tip of its nose.
+
+SNOUT_AT, SKULL_YAW, SKULL_UP = np.array((-4.0, 117.0)), math.radians(15), 1.7
+SKULL_LONG = 38.0
+SKULL_TRIANGLES = 4000
+STRIP = dragon_skull.BOARD_WIDTH * SCOREBOARD[1] / SCOREBOARD[0]
+BOARD_W = 3.55
+
+
+def skull_ways():
+    """Toward the snout, and toward the side that home plate sees."""
+    c, s = math.cos(SKULL_YAW), math.sin(SKULL_YAW)
+    return np.array((c, 0, -s)), np.array((-s, 0, -c))
+
+
+def skull_at(s, y, w):
+    along, out = skull_ways()
+    return np.array((SNOUT_AT[0], y, SNOUT_AT[1])) + along * (s - SKULL_LONG) + out * w
 
 
 def build_skull(b):
-    f, _ = skull_way()
-    front = np.array((f[0], 0, f[1]))
+    along, out = skull_ways()
+
+    def at(p):
+        return skull_at(p[0], p[1] + SKULL_UP, p[2])
+
+    def turned(n):
+        return along * n[0] + np.array((0, n[1], 0)) + out * n[2]
     b.part("scoreboard")
     rows = SCOREBOARD[1] + DIGIT_HEIGHT
-    half = BOARD_WIDTH / 2
-    b.quad("scoreboard", skull_at(-half, BOARD_LOW, BOARD_OUT), skull_at(half, BOARD_LOW, BOARD_OUT), skull_at(half, BOARD_LOW + STRIP, BOARD_OUT), skull_at(-half, BOARD_LOW + STRIP, BOARD_OUT),
-           (0, 0, 1, SCOREBOARD[1] / rows), (264, 258, 250), lit=False, wrap=(0, 0), normal=front)
+    first, last = dragon_skull.BOARD_S, dragon_skull.BOARD_S + dragon_skull.BOARD_WIDTH
+    low = dragon_skull.BOARD_LOW + SKULL_UP
+    b.quad("scoreboard", skull_at(first, low, BOARD_W), skull_at(last, low, BOARD_W), skull_at(last, low + STRIP, BOARD_W), skull_at(first, low + STRIP, BOARD_W),
+           (0, 0, 1, SCOREBOARD[1] / rows), (264, 258, 250), lit=False, wrap=(0, 0), normal=out)
     b.part("skull")
-    b.quad("dark", skull_at(-half - 1.2, 3, BOARD_OUT - 0.3), skull_at(half + 1.2, 3, BOARD_OUT - 0.3), skull_at(half + 1.2, SNOUT + 1, BOARD_OUT - 0.3), skull_at(-half - 1.2, SNOUT + 1, BOARD_OUT - 0.3), lit=False, normal=front)
-    y = SNOUT
-    blob(b, skull_at, (0, y + 9.2, -4.5), (11.2, 9.6, 9.5), sides=22, rings=10)
-    blob(b, skull_at, (0, y, 2.0), (16.4, 7.6, 9.6), sides=26, rings=9, low=-90, under=0.14)
-    for s in (-1, 1):
-        blob(b, skull_at, (s * 13.2, y + 1.5, -4.0), (3.6, 4.4, 5.0), sides=12, rings=6)  # the cheeks
-        blob(b, skull_at, (s * 4.5, y + 10.6, 3.9), (3.1, 4.7, 1.5), "dark", sides=14, rings=6, lit=False)
-        blob(b, skull_at, (s * 2.6, y + 5.6, 7.6), (1.15, 0.8, 1.0), "dark", sides=8, rings=4, lit=False)  # the nostrils
-        tube(b, [skull_at(s * 15.0, 5.0, -2.0), skull_at(s * 16.4, 10.0, -3.0), skull_at(s * 14.6, y + 1.0, -4.0)], [2.0, 1.5, 2.2], 9)
-    # The lower jaw lies in the sand.
-    blob(b, skull_at, (0, 5.6, 2.4), (16.8, 5.8, 9.8), sides=26, rings=7, low=-90, tall=8)
-    # Teeth: a zigzag all along the upper jaw, and a few in the corners of the lower one.
-    for k in range(9):
-        x = -14.0 + 3.5 * k
-        out = 2.0 + 9.6 * math.sqrt(1 - (x / 16.4) ** 2) - 1.1
-        long = 2.1 if k % 2 == 0 else 1.5
-        tube(b, [skull_at(x, y + 0.2, out), skull_at(x, y - long * 0.5, out), skull_at(x, y - long - 0.6, out + 0.1)], [1.5, 0.95, 0.06], 6, (262, 256, 240))
-    for x in (-15.0, -12.4, 12.4, 15.0):
-        out = 2.4 + 9.8 * math.sqrt(max(0, 1 - (x / 16.8) ** 2)) - 1.0
-        tube(b, [skull_at(x, 5.8, out), skull_at(x, 7.0, out), skull_at(x, 8.6, out)], [1.3, 0.85, 0.05], 6, (262, 256, 240))
+    top = dragon_skull.GUM + SKULL_UP + 1.0
+    for way in (1, -1):
+        b.quad("dark", skull_at(first - 2.0, 5.0, way * (BOARD_W - 0.15)), skull_at(last + 0.5, 5.0, way * (BOARD_W - 0.15)), skull_at(last + 0.5, top, way * (BOARD_W - 0.15)),
+               skull_at(first - 2.0, top, way * (BOARD_W - 0.15)), lit=False, normal=out * way)
+    b.quad("dark", skull_at(last + 0.5, 5.0, BOARD_W), skull_at(last + 0.5, 5.0, -BOARD_W), skull_at(last + 0.5, top, -BOARD_W), skull_at(last + 0.5, top, BOARD_W), lit=False, normal=along)
+    points, faces, normals = dragon_skull.mesh(SKULL_TRIANGLES)
+    tint = np.array((262, 254, 236))
+    colors = [tuple(tint * (0.55 * b.light(turned(n)) + 0.42)) for n in normals]
+    for tri in faces:
+        p = points[tri]
+        n = np.cross(p[1] - p[0], p[2] - p[0])
+        if np.linalg.norm(n) < 1e-7:
+            continue
+        n *= 1 if n.dot(normals[tri].sum(0)) >= 0 else -1
+        smooth_n = normals[tri].mean(0)
+        b.triangle("skull", [tuple(at(q)) for q in p], dragon_skull.spots(p, smooth_n), [colors[i] for i in tri], normal=turned(n))
+
+    # The teeth: long, bent back a little, and yellow at the root.
+    b.part("teeth")
+
+    def tooth(s, w, root, tip, r, lean, sides, steps):
+        rings = []
+        for i in range(steps + 1):
+            t = i / steps
+            middle = np.array((s - lean * t * t, root + (tip - root) * t, w - math.copysign(0.25, w) * t * t))
+            size = r * (1 - t) ** 0.75
+            color = np.array((206, 168, 112)) * (1 - min(1, 1.7 * t)) + np.array((262, 252, 226)) * min(1, 1.7 * t)
+            rings.append([(middle + size * np.array((math.cos(a), 0, math.sin(a))), np.array((math.cos(a), 0.2, math.sin(a))), color, (0.4 + 0.1 * k, 0.1 + 0.3 * t)) for k, a in enumerate(np.linspace(0, 2 * math.pi, sides + 1))])
+        for lo, hi in zip(rings, rings[1:]):
+            for k in range(sides):
+                for tri in ((lo[k], lo[k + 1], hi[k + 1]), (lo[k], hi[k + 1], hi[k])):
+                    if hi is rings[-1] and tri[1] is hi[k + 1]:
+                        continue
+                    b.triangle("bone", [tuple(at(v[0])) for v in tri], [v[3] for v in tri], [tuple(v[2] * (0.35 + 0.65 * b.light(turned(v[1])))) for v in tri], normal=turned(sum(v[1] for v in tri)))
+    for way in (1, -1):
+        sides, steps = (6, 3) if way > 0 else (4, 1)
+        for s, long in dragon_skull.upper_teeth():
+            root = float(np.interp(s, [10, 30, 34, 37], [15.2, 15.2, 14.9, 14.0]))
+            tooth(s, way * dragon_skull.tooth_side(s), root, root - 0.5 - long, 0.34 + 0.16 * long, 0.12 * long, sides, steps)
+        for s, long in dragon_skull.lower_teeth():
+            tooth(s, way * (dragon_skull.tooth_side(s) - 0.1), dragon_skull.LIP - 0.4, dragon_skull.LIP + long, 0.34 + 0.15 * long, 0.12 * long, sides, steps)
+        # The tusk in the corner of its mouth.
+        tube(b, [at((7.4, 11.0, way * 6.4)), at((9.0, 9.6, way * 7.6)), at((11.0, 10.2, way * 7.9)), at((12.4, 12.2, way * 7.4))], [0.9, 0.75, 0.45, 0.05], 6 if way > 0 else 4, (262, 246, 214))
+
+    b.part("horns")
+
+    def horn(points, r, sides, steps):
+        """Thick at the root, with rings that get flatter toward the tip."""
+        line = smooth([at(p) for p in points], steps)
+        n = len(line)
+        tube(b, line, [r * (1 - i / (n - 1)) ** 0.7 * (1.0 + (0.09 if i % 2 else -0.05) * (1 - i / n)) + 0.04 for i in range(n)], sides, (248, 232, 200))
+    for way in (1, -1):
+        near = way > 0
+        horn([(7.0, 26.0, way * 3.6), (1.0, 28.5, way * 6.0), (-7.0, 31.5, way * 8.6), (-14.0, 38.0, way * 9.4), (-17.5, 48.0, way * 8.2)], 2.1, 8 if near else 6, 4 if near else 3)
+        horn([(4.0, 23.0, way * 5.0), (-3.0, 24.0, way * 8.2), (-10.0, 27.0, way * 11.0), (-15.0, 33.0, way * 11.6)], 1.25, 6, 3 if near else 2)
+        horn([(13.0, 24.6, way * 5.4), (11.0, 27.4, way * 6.4), (7.6, 30.6, way * 6.8)], 0.85, 6, 2)
+        # The frill: five long bones that spread from the hinge of the jaw, with old skin between them.
+        root = np.array((4.6, 16.0, way * 6.0))
+        tips = [np.array(v) * (1, 1, way) for v in ((-15.0, 26.5, 13.0), (-18.5, 19.0, 14.0), (-17.0, 11.5, 14.0), (-12.0, 5.0, 13.0), (-5.0, 1.0, 11.0))]
+        rods = []
+        for k, tip in enumerate(tips):
+            start = root + np.array((0, 3.0 - 1.9 * k, 0))
+            middle = (start + tip) / 2 + np.array((0, 1.2 - 0.4 * k, way * 1.0))
+            line = smooth([start, middle, tip], 2)
+            rods.append(line)
+            tube(b, [at(p) for p in line], [0.8, 0.62, 0.55, 0.36, 0.05], 5 if near else 4, (252, 238, 208))
+        for lo, hi in zip(rods, rods[1:]):
+            n = turned(np.cross(hi[-1] - lo[0], lo[-1] - lo[0]))
+            shade = np.array((262, 240, 214)) * (0.45 * b.light(n / np.linalg.norm(n), True) + 0.5)
+            edge = (lo[-1] + hi[-1]) / 2 * 0.62 + root * 0.38  # it hangs in an arc between the tips
+            rowsf = [(lo[0], hi[0]), (lo[1], hi[1]), (lo[2], hi[2]), (lo[3], hi[3])]
+            for i, ((p, q), (r_, s_)) in enumerate(zip(rowsf, rowsf[1:])):
+                u0, u1 = i / 3.4, (i + 1) / 3.4
+                for tri in (((p, u0, 0), (q, u0, 1), (s_, u1, 1)), ((p, u0, 0), (s_, u1, 1), (r_, u1, 0))):
+                    b.triangle("frill", [tuple(at(v[0])) for v in tri], [(v[2], v[1]) for v in tri], (tuple(shade),) * 3, (0, 0))
+            for a_, u in ((lo, 0), (hi, 1)):
+                b.triangle("frill", [tuple(at(a_[3])), tuple(at(a_[4])), tuple(at(edge))], [(u, 0.88), (u, 0.99), (0.5, 0.88)], (tuple(shade),) * 3, (0, 0))
+            b.triangle("frill", [tuple(at(lo[3])), tuple(at(hi[3])), tuple(at(edge))], [(0, 0.88), (1, 0.88), (0.5, 0.96)], (tuple(shade),) * 3, (0, 0))
+    # A comb of spikes from the forehead to the neck, and small ones on the nose.
+    for s, y, long, r in ((12.0, 27.0, 2.6, 0.75), (9.4, 27.8, 4.2, 0.95), (6.4, 28.0, 4.8, 1.0), (3.4, 27.2, 3.8, 0.9), (22.0, 22.0, 1.3, 0.5), (24.6, 21.6, 1.7, 0.55), (27.2, 21.2, 1.5, 0.5), (29.6, 21.1, 1.2, 0.45)):
+        tube(b, [at((s, y - 0.8, 0)), at((s - 0.3 * long, y + 0.55 * long, 0)), at((s - 0.8 * long, y + long, 0))], [r, r * 0.6, 0.04], 5, (252, 238, 208), flat=0.6)
     # The light in its eyes is a model of its own, so that the game can make it flare up after a home run.
-    b.part("eyes")
-    for s in (-1, 1):
-        b.disc("ember", skull_at(s * 4.3, y + 10.2, 5.5), 1.3, front, 12, lit=False)
+    eye = dragon_skull.EYE
+    for way in (1, -1):
+        b.part("eyes" if way > 0 else "far_eye", origin=tuple(at((eye[0], eye[1], way * 3.4))), copies=[tuple(at((eye[0], eye[1], way * 3.4)))])
+        x = 1.75
+        b.quad("ember", tuple(-x * along - (0, x, 0)), tuple(x * along - (0, x, 0)), tuple(x * along + (0, x, 0)), tuple(-x * along + (0, x, 0)), lit=False, wrap=(0, 0), normal=out * way)
+
+
+def build_wing(b):
+    """One wing still stands behind right field, with what the wind has left of its skin."""
+    b.part("wing_bones")
+    arm = [np.array(p, float) for p in ((22, 20, 124), (30, 37, 134), (24, 60, 143))]
+    tips = [np.array(p, float) for p in ((62, 66, 140), (90, 50, 122), (103, 31, 98), (104, 14, 74))]
+    tint = (246, 232, 204)
+    long_bone(b, arm[0], arm[1], 1.9, tint, 7)
+    long_bone(b, arm[1], arm[2], 1.5, tint, 7)
+    tube(b, smooth([arm[2] + (0, -1, 0), arm[2] + (-2, 5, 0), arm[2] + (-7, 8, 0)], 2), [1.3, 1.1, 0.8, 0.5, 0.05], 6, tint)  # the claw
+    fingers = []
+    for k, tip in enumerate(tips):
+        middle = (arm[2] + tip) / 2 + (2, 7.5 - k, 2)
+        line = smooth([arm[2], middle, tip], 3)
+        fingers.append(line)
+        tube(b, line, [1.15 * (1 - 0.8 * i / 6) + (0.25 if i == 3 else 0) for i in range(7)], 6, tint)
+    fingers.append([arm[2] * (1 - t) + np.array((36, 17, 118.0)) * t + np.array((0, 0, 0)) for t in np.linspace(0, 1, 7)])
+    b.part("wing_skin")
+    for k, (lo, hi) in enumerate(zip(fingers, fingers[1:])):
+        for i in range(6):
+            sag = [0.0, 0.0, 0.03, 0.07, 0.12, 0.18, 0.26]  # the lower edge hangs in an arc
+            cols = []
+            for t in (0, 0.5, 1):
+                way = 4 * t * (1 - t)
+                cols.append([lo[j] * (1 - t) + hi[j] * t + (arm[2] - (lo[j] * (1 - t) + hi[j] * t)) * sag[j] * way for j in (i, i + 1)])
+            for c in range(2):
+                a, d = cols[c], cols[c + 1]
+                u = [(c * 0.5 + k, 0), ((c + 1) * 0.5 + k, 0)]
+                v0, v1 = 1 - i / 6 * 0.98, 1 - (i + 1) / 6 * 0.98
+                glow = lambda j: tuple(np.array((255, 222, 206)) * (0.72 + 0.4 * j / 6))
+                q = [(a[0], (u[0][0], v0), glow(i)), (d[0], (u[1][0], v0), glow(i)), (d[1], (u[1][0], v1), glow(i + 1)), (a[1], (u[0][0], v1), glow(i + 1))]
+                for tri in ((0, 1, 2), (0, 2, 3)):
+                    if i == 0 and tri == (0, 1, 2):
+                        continue
+                    b.triangle("wing", [tuple(q[j][0]) for j in tri], [q[j][1] for j in tri], [q[j][2] for j in tri], (2, 0))
 
 
 # The bowl: one stand goes from left center around home plate to right center.
@@ -641,7 +786,7 @@ def build_bowl(b):
     b.band("canvas", fore, rear, low, tall, 5.0, both_sides=True, lit=False, color=(244, 226, 206))
     b.strip("awning", offset(fore, -0.05), low - 1.7, low + 0.05, 3.4, wrap=(1, 0), both_sides=True, lit=False, uv_v=(0, 0.99), color=(255, 244, 230))
     for p in resample(fore, 11.0):
-        long_bone(b, (p[0], low - 4.6, p[1]), (p[0], low - 0.1, p[1]), 0.24)
+        tube(b, [(p[0], low - 4.6, p[1]), (p[0], low - 4.1, p[1]), (p[0], low - 0.6, p[1]), (p[0], low - 0.1, p[1])], [0.36, 0.2, 0.2, 0.36], 5)
     for p in resample(rear, 11.0):
         b.beam("timber", (p[0], float(y.min()), p[1]), (p[0], tall, p[1]), 0.3)
 
@@ -665,56 +810,110 @@ def build_dugouts(b):
 def build_center(b):
     """Behind the low wall a shaded ledge of rock, plain and dark behind the pitcher, and sand that drifts up to it."""
     b.part("center")
-    path = [offset(WALL_PATH, 0.6)[len(RIGHT) - 1], offset(CENTER, 0.6)[1], offset(CENTER, 0.6)[2]]
-    path[0] = tuple(np.array(CENTER[0]) + (0.2, 0.6))
-    line = LineString([tuple(np.array(CENTER[0]) + (4, 1)), tuple(np.array(CENTER[1]) + (0, 0.6)), (-3.5, CENTER[1][1] + 1.2)])
-    base = [(p.x, p.y) for p in (line.interpolate(t, normalized=True) for t in np.linspace(0, 1, 10))]
-    ledge = [(x + 0.6 * math.sin(k * 2.1), z + 4.6 + 0.9 * math.sin(k * 1.3 + 1)) for k, (x, z) in enumerate(base)]
-    b.band("sand", base, ledge, CENTER_TOP - 0.1, 3.4, 8.0, (226, 204, 190))
-    b.strip("cliff", ledge, 3.0, 10.6, 26.0, uv_v=(0.3, 0.72), color=(158, 134, 126), dark=(0.8, 1.0))
-    upper = [(x * 1.02, z + 6.0 + 1.2 * math.sin(k * 1.7)) for k, (x, z) in enumerate(ledge)]
-    b.band("sand", ledge, upper, 10.6, 11.4, 8.0, (236, 214, 200))
-    b.strip("cliff", upper, 11.0, 16.0, 26.0, uv_v=(0.0, 0.2), color=(190, 160, 150))
-    for k, size in ((1, 2.6), (4, 2.0), (6, 2.9), (8, 2.2)):
-        x, z = (np.array(ledge[k]) + upper[k]) / 2
-        b.card("scrub", (x, 10.9, z), size, size, (-x, -z), color=(255, 240, 220))
-    # Drifts around the skull and behind the Angle.
+    steps = 14
+    line = LineString([tuple(np.array(CENTER[0]) + (4, 1)), tuple(np.array(CENTER[1]) + (0, 0.6)), (-2.6, CENTER[1][1] + 1.2)])
+    base = [(p.x, p.y) for p in (line.interpolate(k / steps, normalized=True) for k in range(steps + 1))]
+    ridge = bumps(np.arange(steps + 1) / (steps + 1) * 2 * math.pi, 5, ((5, 0.7), (steps + 1, 0.8)))
+    rows, uvs, shades = [], [], []
+    for y, back, tone, rough in ((CENTER_TOP - 0.1, 0.0, 1.1, 0), (3.2, 4.0, 1.0, 0.4), (6.8, 4.6, 0.92, 0.8), (7.3, 5.6, 0.9, 0.9), (10.4, 6.2, 1.0, 0.9), (11.0, 9.6, 1.15, 1.0), (13.4, 10.2, 1.0, 1.0), (16.2, 10.8, 1.1, 1.3), (16.6, 14.0, 1.2, 1.0)):
+        rows.append([(x + 0.02 * back * x, y + (0.5 * rough * ridge[(3 * k) % (steps + 1)] if y > 4 else 0), z + back + rough * ridge[k]) for k, (x, z) in enumerate(base)])
+        uvs.append([(x / 44, 1 - (y + 14) / 60) for x, _ in base])
+        shades.append([tone * (1 - 0.14 * v) for v in ridge])
+    out = [[(0, 0.4, -1)] * (steps + 1)]
+    surface(b, "sand", rows[:2], [[(x / 8, r) for x, _ in base] for r in (0, 0.6)], shades[:2], out * 2, color=(232, 208, 194))
+    surface(b, "cliff", rows[1:], uvs[1:], shades[1:], out * (len(rows) - 1), color=(186, 158, 150))
+    for k, size in ((1, 2.6), (5, 2.0), (8, 2.9), (12, 2.2)):
+        x, z = base[k]
+        b.card("scrub", (x, 10.7, z + 8.0), size, size, (-x, -z), color=(255, 240, 220))
+    # The sand that the skull lies in.
     b.part("drifts", shadow=True)
-    for (x, out), (wide, tall, deep) in (((-13, 4), (8, 3.2, 9)), ((13, 4), (8, 3.6, 9)), ((0, 9), (18, 2.6, 7)), ((0, -8), (24, 8, 9))):
-        blob(b, skull_at, (x, 0, out), (wide, tall, deep), "sand", (255, 238, 220), 16, 4, low=0, uv=(6, 2))
+    for place, size in (((20, 0, 1), (23, 3.6, 10.5)), ((4, 0, 0), (13, 5.0, 13)), ((36, 0, 0), (7, 2.2, 7))):
+        blob(b, skull_at, (place[0], SAND_LOW, place[2]), size, "sand", (255, 238, 220), 16, 4, low=0, uv=(6, 2))
 
 
-def canyon_ring(radius, seed, low, tall, steps, wobble):
+def bumps(t, seed, waves):
+    """Noise around a circle. t: angles. waves: (how many around it, how strong)."""
     rng = np.random.default_rng(seed)
+    out = np.zeros(np.shape(t))
+    for count, size in waves:
+        v = rng.uniform(-1, 1, count)
+        x = np.asarray(t) / (2 * math.pi) * count % count
+        i = np.floor(x).astype(int)
+        f = x - i
+        f = f * f * (3 - 2 * f)
+        out = out + size * (v[i % count] * (1 - f) + v[(i + 1) % count] * f)
+    return out
+
+
+def cliffs(b, radius, seed, high, steps, levels, color, foot, turns):
+    """A ring of cliffs. They go back in steps, with buttresses and gullies that the rain has cut, and their edge goes up and down."""
     t = np.linspace(0, 2 * math.pi, steps + 1)
-    r = radius + wobble * (np.sin(5 * t + seed) * 0.5 + np.sin(11 * t + 2 * seed) * 0.3) + wobble * 0.5 * np.r_[(n := rng.uniform(-1, 1, steps)), n[0]]
-    blocks = np.repeat(rng.uniform(low, tall, steps // 4 + 1), 4)[:steps]
-    return [(a * math.cos(s), 35 + a * math.sin(s)) for a, s in zip(r, t)], blocks
+    low, tall = high
+    edge = np.clip(0.5 + bumps(t, seed, ((7, 0.55), (17, 0.3), (41, 0.16))), 0, 1)
+    edge = low + (tall - low) * edge * edge * (3 - 2 * edge)
+    ridges = bumps(t, seed + 1, ((11, 1.0), (29, 0.75), (61, 0.45)))
+    rows, uvs, shades, outs = [], [], [], []
+    # How high each row is, and how far back it stands: banks go straight up, and between them are ledges.
+    for r, (share, back) in enumerate(levels):
+        jag = bumps(t, seed + 10 + r, ((23, 0.6), (53, 0.6)))
+        up = share * edge + (0 if r in (0, len(levels) - 1) else 0.045 * tall * jag)
+        out = radius + back * tall * 0.3 - foot * (1 - share) ** 3 + 0.17 * tall * ridges * (0.5 + 0.5 * share) + 0.05 * tall * jag
+        rows.append([(a * math.cos(s), SAND_LOW + y, 35 + a * math.sin(s)) for a, s, y in zip(out, t, up)])
+        uvs.append([(turns * k / steps, 1 - (y + 3) / 88) for k, y in enumerate(up)])
+        hollow = np.clip(0.5 + 0.35 * ridges, 0, 1)  # gullies are dark, and so is the foot of a bank
+        shades.append((1.14 - 0.42 * hollow) * (0.86 + 0.2 * share) * (0.86 if r % 2 and r > 0 else 1.06))
+        outs.append([(-math.cos(s), 0.35, -math.sin(s)) for s in t])
+    surface(b, "cliff", rows, uvs, shades, outs, color=color)
+
+
+def spire(b, x, z, tall, r, seed):
+    """A pillar of rock with a hard stone on its head."""
+    rng = np.random.default_rng(seed)
+    levels = [(0, 1.7), (0.12, 1.15), (0.34, 0.8), (0.5, 0.95), (0.68, 0.6), (0.78, 0.55), (0.82, 0.95), (0.93, 1.0), (1.0, 0.5)]
+    sides = 7
+    lumps = rng.uniform(0.82, 1.18, (len(levels), sides))
+    rows, uvs, shades, outs = [], [], [], []
+    for k, (h, size) in enumerate(levels):
+        ring_ = []
+        for i in range(sides + 1):
+            a = 2 * math.pi * i / sides
+            d = r * size * lumps[k, i % sides]
+            ring_.append((x + d * math.sin(a) + 0.6 * math.sin(3 * h + seed), SAND_LOW + h * tall, z + d * math.cos(a)))
+        rows.append(ring_)
+        uvs.append([(0.5 * i / sides + 0.13 * seed, 1 - (h * tall + 3) / 60) for i in range(sides + 1)])
+        shades.append([1.06 if size > 0.9 else 0.88] * (sides + 1))
+        outs.append([(math.sin(2 * math.pi * i / sides), 0.2, math.cos(2 * math.pi * i / sides)) for i in range(sides + 1)])
+    rows.append([(x, SAND_LOW + tall * 1.02, z)] * (sides + 1))
+    uvs.append(uvs[-1])
+    shades.append(shades[-1])
+    outs.append([(0, 1, 0)] * (sides + 1))
+    surface(b, "cliff", rows, uvs, shades, outs, color=(255, 244, 236))
+
+
+def boulder(b, x, z, size, seed):
+    rng = np.random.default_rng(seed)
+    turn, long, tall = rng.uniform(0, 3), rng.uniform(1.0, 1.5), rng.uniform(0.6, 0.95)
+    c, s = math.cos(turn), math.sin(turn)
+    blob(b, lambda u, v, o: (x + (u * c + o * s), SAND_LOW + v, z + (o * c - u * s)), (0, 0.2 * size, 0), (size * long, size * tall, size), "cliff", (250, 226, 210), 7, 4, low=-20, uv=(0.4, 0.12))
 
 
 def build_canyon(b):
     b.part("ground")
     b.ground([(Point(0, 45).buffer(260, 12).difference(FIELD), "sand", 18.0, (240, 214, 196), SAND_LOW)], shapely.Polygon())
     b.part("canyon", shadow=True)
-    for radius, seed, low, tall, wobble, color, foot in ((168, 3, 30, 52, 9, (255, 246, 240), 7), (212, 8, 58, 84, 12, (232, 206, 214), 0)):
-        path, blocks = canyon_ring(radius, seed, low, tall, 64, wobble)
-        for k, (p, q) in enumerate(zip(path, path[1:])):
-            top = blocks[k]
-            b.strip("cliff", (p, q), SAND_LOW, top, 52, uv_v=(0.02, 0.02 + top / 60), color=color, dark=(0.8, 1.08), start=k * 0.32)
-            near = blocks[k - 1]
-            if abs(near - top) > 0.5:  # the side of a block that stands higher than the one beside it
-                x, z = p
-                far = (x * 1.12, 35 + (z - 35) * 1.12)
-                b.strip("cliff", (p, far), min(top, near), max(top, near), 52, uv_v=(0.3, 0.5), color=tuple(v * 0.8 for v in color), both_sides=True)
-            if foot:
-                inner = [(x - (x) * foot / radius, z - (z - 35) * foot / radius) for x, z in (p, q)]
-                b.band("sand", inner, [p, q], SAND_LOW, 4.0 + 2 * math.sin(k), 14, (244, 210, 186))
-    # Dry bushes, and bones of others.
+    cliffs(b, 166, 3, (26, 54), 100, ((0, 0), (0.16, 0.08), (0.42, 0.16), (0.47, 0.34), (0.74, 0.42), (0.79, 0.6), (1.0, 0.68)), (255, 244, 236), 13, 7)
+    cliffs(b, 214, 8, (56, 88), 64, ((0, 0), (0.55, 0.1), (0.62, 0.3), (0.84, 0.36), (1.0, 0.44)), (236, 206, 214), 0, 6)
+    b.part("spires", shadow=True)
+    for k, (angle, away, tall, r) in enumerate(((-33, 162, 40, 5.0), (-29.5, 170, 28, 4.2), (14, 176, 34, 4.4), (38, 160, 44, 5.4), (43, 166, 30, 4.4), (-58, 150, 36, 5.0))):
+        spire(b, away * math.sin(math.radians(angle)), away * math.cos(math.radians(angle)), tall, r, k + 1)
+    # Fallen rocks at the foot of the cliffs and around the skull, dry bushes between them.
     b.part("litter")
+    for k, (x, z, size) in enumerate(((-41, 112, 2.6), (-46, 116, 1.8), (-20, 109.5, 1.5), (-13.5, 109.0, 1.1), (-60, 128, 4.0), (-72, 118, 3.0), (52, 142, 4.4), (70, 128, 3.2), (-5, 152, 4.0), (18, 150, 3.0))):
+        boulder(b, x, z, size, 40 + k)
     rng = random.Random(4)
     for k in range(26):
         t = math.radians(rng.uniform(-62, 242))
-        r = rng.uniform(128, 150)
+        r = rng.uniform(126, 144)
         x, z = r * math.cos(t), 35 + r * math.sin(t)
         size = rng.uniform(3, 5)
         b.card("scrub", (x, SAND_LOW, z), size, size, (-x, 35 - z), color=(255, 240, 220))
@@ -725,7 +924,7 @@ def build_poles(b):
     for s in (-1, 1):
         x, z = np.array(RIGHT_POLE if s > 0 else LEFT_POLE) + (0.15 * s, 0.15)
         for k in range(4):  # long bones on top of each other, tied with rope
-            long_bone(b, (x, 0.4 + 5.0 * k, z), (x, 4.9 + 5.0 * k, z), 0.34, (280, 274, 254), 8)
+            long_bone(b, (x, 0.4 + 5.0 * k, z), (x, 4.9 + 5.0 * k, z), 0.34, (280, 274, 254), 6)
             if k:
                 b.lathe("timber", (x, 5.0 * k - 0.35, z), [(0.42, 0), (0.5, 0.35), (0.42, 0.7)], 8, color=(255, 190, 130))
 
@@ -744,8 +943,8 @@ def build_sky(b):
                     b.triangle("sky", [p[i] for i in tri], [uv[i] for i in tri], ((255,) * 3,) * 3, normal=-np.mean([p[i] for i in tri], 0))
 
 
-FORMATS = {name: (CI8, False) for name in ("scoreboard", "crowd0", "crowd1", "crowd2", "fans", "grass_edge", "chalk", "plate", "rail", "awning", "scrub")}
-MIPMAPS = ("grass", "dirt", "sand", "bone", "sandstone", "fossil_wall", "bone_wall", "bone_cap", "bench", "cliff", "canvas", "timber", "crest", "dig")
+FORMATS = {name: (CI8, False) for name in ("scoreboard", "crowd0", "crowd1", "crowd2", "fans", "grass_edge", "chalk", "plate", "awning", "scrub", "frill", "wing")}
+MIPMAPS = ("grass", "dirt", "sand", "bone", "sandstone", "fossil_wall", "bone_wall", "bone_cap", "bench", "cliff", "canvas", "timber", "crest", "dig", "skull")
 
 # The pictures that the game changes come first in the file (src/game/mods/park_show.c).
 CROWD = ("crowd0", "crowd1", "crowd2", "fans")
@@ -771,6 +970,7 @@ def build(game):
     build_walls(b)
     build_skeleton(b)
     build_skull(b)
+    build_wing(b)
     build_center(b)
     build_bowl(b)
     build_dugouts(b)
