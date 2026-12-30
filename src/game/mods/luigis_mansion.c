@@ -93,6 +93,7 @@ typedef struct _Plan {
     s16 time;       // the ball's framesSinceHit when it does it
     Vec goal;       // the middle of the piece then
     int driftTime;  // of the hit, for its replay
+    f32 lower;      // how much slower the ball goes up, so that it meets the front of a dormer
 } Plan;
 
 static Piece pieces[PIECE_COUNT];
@@ -152,6 +153,10 @@ static const WallCorner wallCorners[WALL_SIDES + 1] = {
 #define HOLE_MOST 11.6f
 #define HOUSE_DORMER_SIDE 10.17f // from the middle one to the others
 #define DORMER_DEPTH 2.15f
+#define DORMER_CRASH_MOST 3.4f // over the eaves
+#define DORMER_REACH 2.2f      // to the side of its middle
+#define DORMER_AIM_STEP 0.002f // of the ball's speed up
+#define DORMER_AIM_STEPS 20
 #define ROOF_THICK 0.35f
 #define HOLE_ON_ROOF 0.3f // over the shingles, which aren't quite flat there
 
@@ -953,6 +958,56 @@ static void breakIntoHouse(const Vec* place, f32 side, f32 depth, BOOL isRoof) {
     lightTime = 0;
 }
 
+// Where this hit would break into the house. FALSE: it wouldn't.
+static BOOL findCrash(f32 lower, f32* side, f32* y, BOOL* isRoof) {
+    Vec place = *(const Vec*)&g_Ball.ballPosition;
+    Vec speed = *(const Vec*)&g_Ball.physicsSubstruct.velocity;
+    f32 air = parkShow_getAirFactor();
+    int time;
+
+    speed.y -= lower;
+    for (time = 0; time < 420 && place.y > 0.0f; time++) {
+        f32 along;
+        f32 depth;
+
+        stepBall(&place, &speed, air);
+        depth = getDepth(HOUSE_SIDE, place.x, place.z, &along);
+        *side = along - 0.5f * HOUSE_LENGTH;
+        *y = place.y;
+        if (depth > 0.0f && isInsideHouse(*side, depth, place.y, isRoof)) {
+            return TRUE;
+        }
+    }
+    return FALSE;
+}
+
+// A home run that comes down just behind the edge of a dormer crashes out of sight, on top of it. Such a ball goes a little
+// lower, from the bat on, so that it breaks through the front. Returns how much slower it goes up.
+static f32 aimAtDormer(void) {
+    f32 side, y, away;
+    BOOL isRoof;
+    int i;
+
+    if (g_Ball.currentStarSwing != CAPTAIN_STAR_TYPE_NONE || g_Ball.AtBat_ContactResult != BALL_RESULT_TYPE_IN_AIR ||
+        !findCrash(0.0f, &side, &y, &isRoof) || y < HOUSE_EAVES + DORMER_CRASH_MOST) {
+        return 0.0f;
+    }
+    away = absolute(side);
+    away = away > 0.5f * HOUSE_DORMER_SIDE ? absolute(away - HOUSE_DORMER_SIDE) : away;
+    if (away > DORMER_REACH) {
+        return 0.0f;
+    }
+    for (i = 1; i <= DORMER_AIM_STEPS; i++) {
+        if (!findCrash(DORMER_AIM_STEP * i, &side, &y, &isRoof)) {
+            break;
+        }
+        if (!isRoof && y < HOUSE_EAVES + DORMER_CRASH_MOST) {
+            return DORMER_AIM_STEP * i;
+        }
+    }
+    return 0.0f; // it is too high for that
+}
+
 static void checkHouse(void) {
     Vec* ball = (Vec*)&g_Ball.ballPosition;
     const Vec* speed = (const Vec*)&g_Ball.physicsSubstruct.velocity;
@@ -1453,7 +1508,9 @@ void mansion_updateBall(void) {
             if (isHaunted()) {
                 makePlan();
             }
+            plan.lower = plan.kind == PLAN_KIND_NONE ? aimAtDormer() : 0.0f;
         }
+        g_Ball.physicsSubstruct.velocity.y -= plan.lower;
         isPlanDone = plan.kind == PLAN_KIND_NONE;
         if (!isPlanDone) {
             setState(&pieces[plan.piece], PIECE_STATE_WAKE);

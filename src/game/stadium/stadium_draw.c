@@ -534,6 +534,7 @@ void initStadiumFile(void* file) {
 void freeStadiumFile(void) {
     u8* bytes = (u8*)hugeAnimStruct.stadiumFileHeader;
     stadiumLooks_unload();
+    ghostFurniture_clear();
     unregisterUIContainer(5);
     GEOFreePaletteTextures((DODisplayDataPtr)(bytes + ((StadiumFileHeader*)bytes)->skyGeometry));
     GEOFreePaletteTextures((DODisplayDataPtr)(bytes + ((StadiumFileHeader*)bytes)->stadiumGeometry));
