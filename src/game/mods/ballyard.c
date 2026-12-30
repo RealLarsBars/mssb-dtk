@@ -109,6 +109,7 @@ static int sweepAtHit;   // so that a replay has the same wind
 static BOOL areFansAway; // without hazards, nothing stands in the field
 static s16 blownTime;    // frames since a fan first moved the ball, or -1
 static f32 bent;         // how much speed the fans have given a ball in the air
+static f32 highest;      // how high the ball has been since the hit
 static BOOL isTestOfWall; // a test hit that has to reach its goal, whatever the fans do
 static BOOL isSwatted;   // the ball got into the blades, and flies as they sent it
 
@@ -324,6 +325,9 @@ static void blowBall(void) {
     BOOL isOnGround = g_Ball.AtBat_ContactResult != BALL_RESULT_TYPE_IN_AIR;
     int i;
 
+    if (ball->y > highest) {
+        highest = ball->y;
+    }
     for (i = 0; i < YARD_FAN_COUNT; i++) {
         f32 x = ball->x - yardFans[i].x;
         f32 z = ball->z - yardFans[i].z;
@@ -361,7 +365,7 @@ static void blowBall(void) {
             if (!isOnGround) {
                 // A fly bends and goes on. It never stops in the air, hangs there or turns around.
                 // A low liner may take more: it lands a moment later anyway.
-                BOOL isLow = ball->y < YARD_FAN_LOW;
+                BOOL isLow = highest < YARD_FAN_LOW;
 
                 push = clamp(push, 0.0f, MAX((isLow ? YARD_FAN_BEND_LOW : YARD_FAN_BEND_MOST) - bent, 0.0f));
                 if (toward > 0.0f) {
@@ -706,6 +710,7 @@ void ballyard_updateBall(void) {
         isSwatted = FALSE;
         blownTime = -1;
         bent = 0.0f;
+        highest = 0.0f;
         if (g_Stats.replayInd == 0) {
             sweepAtHit = sweepTime;
         }
