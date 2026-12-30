@@ -61,6 +61,12 @@ static const CardNotice emptyNotice = {
       { CARD_NOTICE_SAVE_HERE, "Save a Copy Here" },
       { CARD_NOTICE_LEAVE, "Go On Without Saving" } },
 };
+static const CardNotice fullNotice = {
+    "Memory Card Full",
+    "Your save needs 39 free blocks and 1 free file,\nand the card in Slot A doesn't have that.\n"
+    "Make room on it, or put in another card.",
+    { { CARD_NOTICE_TRY_AGAIN, "Try Again" }, { CARD_NOTICE_LEAVE, "Go On Without Saving" } },
+};
 
 static int countChoices(void) {
     int count = 0;
@@ -186,9 +192,9 @@ void cardNotice_open(const CardNotice* newNotice) {
 }
 
 void cardNotice_openForOwner(SAVE_OWNER owner) {
-    cardNotice_open(owner == SAVE_OWNER_OTHER     ? &otherNotice
-                    : owner == SAVE_OWNER_DAMAGED ? &damagedNotice
-                                                  : &emptyNotice);
+    static const CardNotice* const notices[] = { NULL, &otherNotice, &damagedNotice, &emptyNotice, &fullNotice };
+
+    cardNotice_open(notices[owner]);
 }
 
 CARD_NOTICE_ANSWER cardNotice_getAnswer(void) {
