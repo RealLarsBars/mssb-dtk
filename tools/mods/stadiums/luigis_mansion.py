@@ -1118,7 +1118,7 @@ def build_collision():
 
 
 # Where the furniture floats at first, in the order of haunted_furniture.PIECES. src/game/mods/luigis_mansion.c has the same places.
-FURNITURE = [(27.0, 16.5, 76.0), (34.0, 15.0, 62.0), (0.0, 18.0, 88.0), (11.0, 14.0, 60.0), (-14.0, 14.5, 62.0), (-40.0, 15.5, 62.0), (47.0, 16.5, 57.0)]
+FURNITURE = [(27.4, 16.5, 64.4), (37.7, 15.5, 52.9), (0.0, 17.5, 82.0), (13.2, 14.5, 64.7), (-12.6, 15.0, 64.8), (-35.9, 15.8, 55.4), (-40.9, 16.4, 46.6)]
 
 
 FORMATS = {name: (CI8, False) for name in ("scoreboard", "crowd0", "crowd1", "crowd2", "fans", "grass_edge", "chalk", "plate", "ghost_flame", "window", "window_lit", "eye", "fence", "haunt_eyes", "haunt_shadow", "mirror", "root_line", "hole")}

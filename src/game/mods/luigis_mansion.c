@@ -40,13 +40,13 @@ typedef struct _PieceInfo {
 enum { PIECE_WARDROBE, PIECE_PIANO, PIECE_CLOCK, PIECE_BED };
 
 static const PieceInfo pieceInfos[PIECE_COUNT] = {
-    { "wardrobe", { 1.9f, 2.8f, 1.0f }, FALSE, 18.3f, 1.8f, 70.0f, 5.0f, 16.5f, 860 },
-    { "piano", { 2.3f, 1.7f, 1.8f }, FALSE, 28.0f, 2.2f, 66.0f, 4.5f, 15.5f, 1040 },
-    { "clock", { 0.95f, 2.8f, 0.75f }, FALSE, -1.0f, 3.2f, 82.0f, 5.0f, 17.5f, 780 },
-    { "bed", { 1.8f, 1.6f, 2.6f }, TRUE, 8.9f, 1.9f, 66.0f, 4.5f, 14.5f, 960 },
-    { "armchair", { 1.7f, 1.9f, 1.5f }, TRUE, -10.0f, 2.2f, 66.0f, 6.0f, 15.0f, 720 },
-    { "bookcase", { 1.9f, 2.6f, 0.75f }, FALSE, -37.0f, 3.6f, 64.0f, 5.0f, 15.8f, 900 },
-    { "dresser", { 1.9f, 2.3f, 0.9f }, FALSE, 38.4f, 2.8f, 64.0f, 5.0f, 16.2f, 820 },
+    { "wardrobe", { 1.9f, 2.8f, 1.0f }, FALSE, 23.0f, 2.6f, 70.0f, 5.0f, 16.5f, 860 },
+    { "piano", { 2.3f, 1.7f, 1.8f }, FALSE, 35.5f, 3.0f, 65.0f, 4.5f, 15.5f, 1040 },
+    { "clock", { 0.95f, 2.8f, 0.75f }, FALSE, 0.0f, 3.4f, 82.0f, 5.0f, 17.5f, 780 },
+    { "bed", { 1.8f, 1.6f, 2.6f }, TRUE, 11.5f, 2.6f, 66.0f, 4.5f, 14.5f, 960 },
+    { "armchair", { 1.7f, 1.9f, 1.5f }, TRUE, -11.0f, 2.2f, 66.0f, 6.0f, 15.0f, 720 },
+    { "bookcase", { 1.9f, 2.6f, 0.75f }, FALSE, -33.0f, 1.4f, 66.0f, 5.0f, 15.8f, 900 },
+    { "dresser", { 1.9f, 2.3f, 0.9f }, FALSE, -41.3f, 1.4f, 62.0f, 5.0f, 16.4f, 820 },
 };
 
 #define BOB 1.3f
