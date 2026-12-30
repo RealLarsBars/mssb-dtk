@@ -278,7 +278,7 @@ def cliff():
     s.color = s.color * (1 - 1.5 * np.clip(streak, 0, 0.3))[..., None]
     s.tint(0.84 + 0.17 * s.noise(110, 110, 54) + 0.17 * s.noise(44, 30, 64))
     s.high = s.high + 3.2 * s.noise(50, 44, 65) + 1.8 * s.noise(120, 90, 59)
-    return s.done(0.55, 0.42)
+    return s.done(0.55, 0.42).resize((512, 256), Image.LANCZOS)
 
 
 def frill():
@@ -602,7 +602,7 @@ def scoreboard():
 def own_textures():
     return {
         "bone": bone(), "sandstone": sandstone(), "fossil_wall": fossil_wall(), "bone_wall": bone_wall(), "bone_cap": bone_cap(), "cliff": cliff(), "sand": sand(), "dirt": dirt(),
-        "dig": dig(), "bench": bench(), "frill": frill(), "awning": awning(), "canvas": canvas(), "dugout": dugout(), "ember": ember(), "scrub": scrub(), "plants": plants(), "tumbleweed": tumbleweed(), "sky": sky(),
+        "dig": dig(), "bench": bench(), "frill": frill(), "awning": awning(), "canvas": canvas(), "dugout": dugout(), "ember": ember(), "scrub": scrub(), "plants": plants(), "tumbleweed": tumbleweed().resize((96, 96), Image.LANCZOS), "sky": sky(),
         "scoreboard": scoreboard(), "dark": plain(NIGHT, 161), "timber": plain((128, 88, 58), 163, 0.3),
     }
 

@@ -980,12 +980,119 @@ def build_sky(b):
                     b.triangle("sky", [p[i] for i in tri], [uv[i] for i in tri], ((255,) * 3,) * 3, normal=-np.mean([p[i] for i in tri], 0))
 
 
+CAP_MARK = 0x10  # of the top of a stack in the collision, plus its number from 1. Its upper half only has the number.
+
+
+def rib_curve(k):
+    """The middle of a rib, from the ground up."""
+    (x, z), way = rib_places()[k]
+    top = spine_line()[0][k][1]
+    grow = top / RIB_HIGH
+    return [(x + way[0] * d, y, z + way[1] * d) for d, y in ((-0.05, 0.0), (-0.05, 2.0), (0.25, 4.3), (2.4, 11.0 * grow), (7.6, 18.2 * grow))]
+
+
+def build_collision():
+    c = Collision()
+    up = np.array((0, 1.0, 0))
+
+    def ground(area, kind, y=0.0):
+        for t in shapely.constrained_delaunay_triangles(area).geoms:
+            if t.area > 1e-4:
+                c.triangle([(x, y, z) for x, z in list(t.exterior.coords)[:3]], kind, up)
+
+    def wall(path, low, tall, kind):
+        """An upright wall that stops what comes from the left of its path."""
+        for (ax, az), (bx, bz) in zip(path, path[1:]):
+            c.quad((ax, low, az), (bx, low, bz), (bx, tall, bz), (ax, tall, az), kind, (-(bz - az), 0, bx - ax))
+
+    fair = Polygon([(0, 0), (400, 400), (-400, 400)])
+    dirt, _, track = field_areas()
+    dirt = unary_union([dirt, track])
+    sides, z = 16, 18.4
+    rings = [[(r * math.sin(2 * math.pi * k / sides), y, z + r * math.cos(2 * math.pi * k / sides)) for k in range(sides + 1)] for r, y in MOUND]
+    for low, tall in zip(rings, rings[1:]):
+        for k in range(sides):
+            c.quad(low[k], low[k + 1], tall[k + 1], tall[k], DIRT, up)
+    flat = FIELD.difference(Polygon([(px, pz) for px, _, pz in rings[0][:-1]]))
+    for area, kind in ((dirt.intersection(flat), DIRT), (flat.difference(dirt), GRASS)):
+        ground(area.intersection(fair), kind)
+        ground(area.difference(fair), kind | FOUL_SIDE)
+    outside = Polygon([(-150, -100), (150, -100), (150, 250), (-150, 250)]).difference(FIELD)
+    ground(outside.intersection(fair), STRUCTURE, -0.05)
+    ground(outside.difference(fair), STRUCTURE | FOUL_SIDE, -0.05)
+
+    # The outfield wall. What lands behind its edge is a home run. The game moves what has a mark when a stack falls down.
+    behind = offset(WALL_PATH, CAP)
+    first = len(WALL_PATH) - 1 - STACK_COUNT
+    for k, (p, q, (t0, t1)) in enumerate(zip(WALL_PATH, WALL_PATH[1:], TOPS)):
+        out, stack = (-(q[1] - p[1]), 0, q[0] - p[0]), max(0, k - first + 1)
+        middle = STACK_LOW if stack else 0
+        if stack:
+            c.quad((p[0], 0, p[1]), (q[0], 0, q[1]), (q[0], middle, q[1]), (p[0], middle, p[1]), WALL, out)
+        c.quad((p[0], middle, p[1]), (q[0], middle, q[1]), (q[0], t1, q[1]), (p[0], t0, p[1]), WALL, out, stack)
+        d, e = (offset((p, q), SETBACK) if stack else behind[k : k + 2])
+        c.quad((p[0], t0, p[1]), (q[0], t1, q[1]), (e[0], t1, e[1]), (d[0], t0, d[1]), STRUCTURE, up, CAP_MARK + stack if stack else 0)
+    wall(offset(LEFT, SETBACK), 0, LEFT_TOP + 0.5, STRUCTURE)
+
+    # The ribs. In front of the wall they are round, and a ball that hits one above it is a home run.
+    for k, ((x, z), way) in enumerate(rib_places()):
+        along, curve_ = np.array((-way[1], way[0])), rib_curve(k)
+        rows = []
+        for px, y, pz in [curve_[0], (curve_[2][0], RIGHT_TOP, curve_[2][2])] + curve_[3:]:
+            turns = np.linspace(-math.pi / 2, math.pi / 2, 7)
+            rows.append([(px + RIB_RADIUS * (along[0] * math.sin(t) - way[0] * math.cos(t)), y, pz + RIB_RADIUS * (along[1] * math.sin(t) - way[1] * math.cos(t))) for t in turns])
+        for r, (low, tall) in enumerate(zip(rows, rows[1:])):
+            for i in range(6):
+                t = (turns[i] + turns[i + 1]) / 2
+                n = along * math.sin(t) - way * math.cos(t)
+                c.quad(low[i], low[i + 1], tall[i + 1], tall[i], STRUCTURE if r else UNCLIMBABLE, (n[0], 0, n[1]))
+
+    # The seats all around, their back wall and the wall in front of them on the foul side.
+    foul = STRUCTURE | FOUL_SIDE
+    wall(FOUL, 0, FOUL_TOP, UNCLIMBABLE | FOUL_SIDE)
+    path, front, heights = bowl_paths()
+    back = offset(front, ROW_RUN * ROWS)
+    for k in range(len(front) - 1):
+        side = foul if not fair.contains(Point((front[k][0] + front[k + 1][0]) / 2, (front[k][1] + front[k + 1][1]) / 2)) else STRUCTURE
+        h0, h1 = heights[k], heights[k + 1]
+        (ax, az), (bx, bz), (cx, cz), (dx, dz) = front[k], front[k + 1], back[k + 1], back[k]
+        if side == foul or k >= len(LEFT) - 1:
+            c.quad((path[k][0], h0, path[k][1]), (path[k + 1][0], h1, path[k + 1][1]), (bx, h1, bz), (ax, h0, az), side, up)
+        rise = 0.55 + ROW_RISE * (ROWS - 1)
+        c.quad((ax, h0 + 0.5, az), (bx, h1 + 0.5, bz), (cx, h1 + rise, cz), (dx, h0 + rise, dz), side, up)
+        c.quad((dx, h0 + rise, dz), (cx, h1 + rise, cz), (cx, h1 + rise + 2.4, cz), (dx, h0 + rise + 2.4, dz), side, (-(cz - dz), 0, cx - dx))
+
+    # What stands behind center field: the ledge and the skull.
+    wall([(20.0, CENTER[0][1] + 7.0), (-2.5, CENTER[1][1] + 7.0)], -0.05, 16.0, STRUCTURE)
+    p, q = (skull_at(s, 0, 5.0) for s in (0, SKULL_LONG))
+    wall([(p[0], p[2]), (q[0], q[2])], -0.05, 23.0, STRUCTURE)
+
+    # The poles, a little inside the corners so that they belong to fair ground.
+    for (x, z), top in ((LEFT_POLE, LEFT_TOP), (RIGHT_POLE, RIGHT_TOP)):
+        r = 0.35
+        square = [(x - r, z - r), (x - r, z + r), (x + r, z + r), (x + r, z - r), (x - r, z - r)]
+        for (ax, az), (bx, bz) in zip(square, square[1:]):
+            c.quad((ax, top, az), (bx, top, bz), (bx, 20.0, bz), (ax, 20.0, az), FOUL_LINE, ((ax + bx) / 2 - x, 0, (az + bz) / 2 - z))
+    return c
+
+
 FORMATS = {name: (CI8, False) for name in ("scoreboard", "crowd0", "crowd1", "crowd2", "fans", "grass_edge", "chalk", "plate", "awning", "scrub", "frill", "plants", "tumbleweed")}
 MIPMAPS = ("grass", "dirt", "sand", "bone", "sandstone", "fossil_wall", "bone_wall", "bone_cap", "bench", "cliff", "canvas", "timber", "crest", "dig", "skull")
 
 # The pictures that the game changes come first in the file (src/game/mods/park_show.c).
 CROWD = ("crowd0", "crowd1", "crowd2", "fans")
 FIRST = CROWD + ("scoreboard",)
+STRIPS = True  # the smaller way to write the models
+
+
+def round_off(parts):
+    """Shades and places in the pictures that are almost the same become the same, which makes the file smaller."""
+    for part in parts:
+        for (tex, *_), corners in part.groups.items():
+            if tex in FIRST or tex in ("dark", "sky"):
+                continue
+            for i, (p, (u, v), color) in enumerate(corners):
+                corners[i] = (p, (round(u * 128) / 128, round(v * 128) / 128), tuple(min(255, (c + 4) // 8 * 8) for c in color[:3]) + color[3:])
 
 
 def lay_ground(parts):
@@ -1014,7 +1121,23 @@ def build(game):
     build_poles(b)
     build_tumbleweeds(b)
     lay_ground(b.parts)
+    round_off(b.parts)
     images = textures(game)
     for name, amounts in SOFT.items():
         images[name] = soften(images[name], *amounts)
     return b, {name: (img, *FORMATS.get(name, (CMPR, name in MIPMAPS))) for name, img in images.items()}
+
+
+if __name__ == "__main__":
+    # The tables of src/game/mods/boneyard.c.
+    def pairs(name, points, count=""):
+        print(f"static const VecXZ {name}[{count}] = {{")
+        texts = [f"{{ {x:.2f}f, {z:.2f}f }}" for x, z in points]
+        for k in range(0, len(texts), 6):
+            print("    " + ", ".join(texts[k : k + 6]) + ",")
+        print("};")
+    pairs("stackCorners", LEFT, "STACK_COUNT + 1")
+    pairs("ribs", [p for p, _ in rib_places()], "RIB_COUNT")
+    print("STACK_LOW", round(STACK_LOW, 3), "LEFT_TOP", round(LEFT_TOP, 3), "RIB_RADIUS", RIB_RADIUS)
+    print("stacks:", [tuple(round(v, 3) for v in (*p, math.degrees(t), n)) for p, t, n in stack_places()])
+    print("center:", CENTER, "right:", RIGHT[-1], "poles:", LEFT_POLE)

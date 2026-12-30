@@ -27,7 +27,7 @@ def main():
     park = importlib.import_module(args.park)
     builder, images = park.build(game)
     collision = park.build_collision()
-    data, _ = write_stadium(builder.parts, images, collision, game.sun_textures("yoshi_park"), getattr(park, "FIRST", ()), len(getattr(park, "CROWD", ())))
+    data, _ = write_stadium(builder.parts, images, collision, game.sun_textures("yoshi_park"), getattr(park, "FIRST", ()), len(getattr(park, "CROWD", ())), getattr(park, "STRIPS", False))
     with open(args.out, "wb") as f:
         f.write(data)
     triangles = sum(len(g) // 3 for p in builder.parts for g in p.groups.values())

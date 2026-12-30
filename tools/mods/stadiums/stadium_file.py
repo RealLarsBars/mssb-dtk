@@ -166,7 +166,40 @@ def write_textures(images, together=0):
 
 # Models
 
-def write_layout(part, texture_ids):
+def find_strips(corners):
+    """Joins triangles that share a side to strips, which need only one more corner for each. What is left stays as it was."""
+    triangles = [tuple(corners[i:i + 3]) for i in range(0, len(corners), 3)]
+    beside = {}
+    for k, (a, b, c) in enumerate(triangles):
+        for one, two, last in ((a, b, c), (b, c, a), (c, a, b)):
+            beside.setdefault((one, two), []).append((k, last))
+    done = set()
+
+    def follow(k, start):
+        strip, used = list(start), {k}
+        while True:
+            side = (strip[-1], strip[-2]) if len(strip) % 2 else (strip[-2], strip[-1])
+            step = next(((n, last) for n, last in beside.get(side, ()) if n not in done and n not in used), None)
+            if step is None or len(strip) > 60000:
+                return strip, used
+            used.add(step[0])
+            strip.append(step[1])
+    strips, quads, single = [], [], []
+    for k, (a, b, c) in enumerate(triangles):
+        if k in done:
+            continue
+        strip, used = max((follow(k, v) for v in ((a, b, c), (b, c, a), (c, a, b))), key=lambda v: len(v[0]))
+        done |= used
+        if len(strip) == 3:
+            single += strip
+        elif len(strip) == 4:
+            quads += [strip[0], strip[1], strip[3], strip[2]]
+        else:
+            strips.append(strip)
+    return strips, quads, single
+
+
+def write_layout(part, texture_ids, strips=False):
     """One model, where its middle is, and its points as they were built."""
     vertices = [v for group in part.groups.values() for v in group]
     if part.turning:
@@ -196,6 +229,10 @@ def write_layout(part, texture_ids):
             built.setdefault(q, group[i][0])
             corners.append((index(0, q), index(1, c), index(2, (round(float(uv[0]), 5), round(float(uv[1]), 5)))))
         quads, triangles, i = [], [], 0
+        joined = []
+        if strips and not part.turning and not part.rig:
+            joined, quads, triangles = find_strips(corners)
+            i = len(corners)
         while i < len(corners):
             t, n = corners[i:i + 3], corners[i + 3:i + 6]
             # Two triangles that share a side are one four-cornered shape, whichever way round they go.
@@ -208,7 +245,7 @@ def write_layout(part, texture_ids):
             else:
                 triangles += t
                 i += 3
-        commands = []
+        commands = [(0x98, strip) for strip in joined]
         for op, run, size in ((0x80, quads, 4), (0x90, triangles, 3)):
             most = 65535 // size * size
             commands += [(op, run[k:k + most]) for k in range(0, len(run), most)]
@@ -239,8 +276,13 @@ def write_layout(part, texture_ids):
     out += b"".join(bytes(c) for c in colors)
     tex_at = block(16)
     data = align(out)
-    struct.pack_into(">IHBB", out, tex_at, data, len(uvs), 4 << 4, 2)
-    out += b"".join(struct.pack(">2f", *t) for t in uvs)
+    if strips and max((abs(v) for t in uvs for v in t), default=0) < 127:
+        # Steps of 1/256 in half the room.
+        struct.pack_into(">IHBB", out, tex_at, data, len(uvs), 3 << 4 | 8, 2)
+        out += b"".join(struct.pack(">2h", *(round(v * 256) for v in t)) for t in uvs)
+    else:
+        struct.pack_into(">IHBB", out, tex_at, data, len(uvs), 4 << 4, 2)
+        out += b"".join(struct.pack(">2f", *t) for t in uvs)
     display_at = block(12)
     count = 2 + len(lists)
     states_at = align(out)
@@ -291,9 +333,9 @@ def borrow_layout(geometry, source, at, textures):
     return bytes(out)
 
 
-def write_models(parts, texture_ids):
+def write_models(parts, texture_ids, strips=False):
     """A layout with one bone for each place where a model stands, and the palette with the models."""
-    layouts = [(None, np.zeros(3), []) if p.like else write_layout(p, texture_ids) for p in parts]
+    layouts = [(None, np.zeros(3), []) if p.like else write_layout(p, texture_ids, strips) for p in parts]
     number = {part.name: i for i, part in enumerate(parts)}
     geometry = bytearray(0x14 + 8 * len(parts))
     struct.pack_into(">5I", geometry, 0, 0x005BBC61, 0, 0, len(parts), 0x14)
@@ -356,42 +398,43 @@ class Collision:
     def __init__(self):
         self.triangles = []
 
-    def triangle(self, points, kind, normal):
-        """normal: the side that stops the ball. The other side lets it through."""
+    def triangle(self, points, kind, normal, mark=0):
+        """normal: the side that stops the ball. The other side lets it through. mark: a number for the park's own code, which the
+        game doesn't read."""
         a, b, c = (np.array(p, float) for p in points)
         n = np.cross(b - a, c - a)
         if np.linalg.norm(n) < 1e-6:
             return
         # The collision code wants the corners the other way round than the models.
-        self.triangles.append(((a, c, b) if np.dot(n, normal) > 0 else (a, b, c), kind))
+        self.triangles.append(((a, c, b) if np.dot(n, normal) > 0 else (a, b, c), kind, mark))
 
-    def quad(self, a, b, c, d, kind, normal):
-        self.triangle((a, b, c), kind, normal)
-        self.triangle((a, c, d), kind, normal)
+    def quad(self, a, b, c, d, kind, normal, mark=0):
+        self.triangle((a, b, c), kind, normal, mark)
+        self.triangle((a, c, d), kind, normal, mark)
 
     def write(self):
         cells = {}
-        for corners, kind in self.triangles:
+        for corners, kind, mark in self.triangles:
             p = np.array(corners) * (1, -1, 1)
             low, high = np.floor(p.min(0) / CELL).astype(int), np.floor(p.max(0) / CELL).astype(int)
             for x in range(low[0], high[0] + 1):
                 for z in range(low[2], high[2] + 1):
                     if touches(p[:, [0, 2]], x * CELL, z * CELL):
-                        cells.setdefault((x, z), []).append((p, kind))
+                        cells.setdefault((x, z), []).append((p, kind, mark))
         # The ball is checked against at most 256 boxes.
         assert len(cells) <= 200, len(cells)
         out = bytearray(4 + 4 * (len(cells) + 1))
         struct.pack_into(">H", out, 0, len(cells))
         struct.pack_into(">I", out, 4, align(out, 4))
         for (x, z), triangles in cells.items():
-            y = np.concatenate([p[:, 1] for p, _ in triangles])
+            y = np.concatenate([p[:, 1] for p, _, _ in triangles])
             out += struct.pack(">6f", x * CELL - 0.01, y.min() - 0.1, z * CELL - 0.01, (x + 1) * CELL + 0.01, y.max() + 0.1, (z + 1) * CELL + 0.01)
         for i, triangles in enumerate(cells.values()):
             struct.pack_into(">I", out, 8 + 4 * i, len(out))
             out += struct.pack(">BBH", 0, 0, len(triangles))
-            for p, kind in triangles:
+            for p, kind, mark in triangles:
                 for q in p:
-                    out += struct.pack(">3fHH", *q, kind, 0)
+                    out += struct.pack(">3fHH", *q, kind, mark)
             out += bytes(4)
         align(out)
         return bytes(out)
@@ -408,14 +451,14 @@ def touches(p, x, z):
     return True
 
 
-def write_stadium(parts, images, collision, sun_textures, first=(), together=0):
+def write_stadium(parts, images, collision, sun_textures, first=(), together=0, strips=False):
     """images: name -> (picture, format, mipmaps). sun_textures: the block of another stadium file.
     first: names of the pictures that come first in the file. As many of them as together says share their colors."""
     used = list(first)
     for part in parts:
         used += [name for name in (*(k[0] for k in part.groups), *part.swap.values()) if name not in used]
     ids = {name: i for i, name in enumerate(used)}
-    layout, geometry, rig = write_models([p for p in parts if not p.sky], ids)
+    layout, geometry, rig = write_models([p for p in parts if not p.sky], ids, strips)
     sky_layout, sky_geometry, _ = write_models([p for p in parts if p.sky], ids)
     blocks = {0x00: layout, 0x04: sky_layout, 0x08: collision.write(), 0x0C: geometry, 0x10: sky_geometry,
               0x14: write_textures([images[n] for n in used], together), 0x28: sun_textures}
