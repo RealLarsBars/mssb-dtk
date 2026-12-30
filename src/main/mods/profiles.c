@@ -109,6 +109,9 @@ int profiles_getPicked(int port) {
 void profiles_pick(int port, int profile) {
     int i;
 
+    if (picked[port] == profile) {
+        return;
+    }
     for (i = 0; i < PAD_MAX_CONTROLLERS; i++) {
         if (profile != PROFILE_NONE && picked[i] == profile) {
             picked[i] = picked[port];

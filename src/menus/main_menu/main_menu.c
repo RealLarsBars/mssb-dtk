@@ -683,6 +683,7 @@ void mainMenu_update(void) {
         break;
 
     case MAIN_MENU_START:
+        autoShare_noteOpened();
         menuControlVariables->currentState++;
         break;
 

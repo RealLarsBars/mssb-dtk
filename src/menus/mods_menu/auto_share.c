@@ -23,6 +23,7 @@ typedef enum AUTO_SHARE_STEP {
     AUTO_SHARE_STEP_SHARE,
     AUTO_SHARE_STEP_WAIT_SAVE,
     AUTO_SHARE_STEP_DONE,
+    AUTO_SHARE_STEP_WAIT_KEEP, // the save of what changed on the pages behind the main menu
 } AUTO_SHARE_STEP;
 
 static const MenuTextStyle whiteText = { 0xFFFFFFFF, 0xE8ECF4FF, FALSE, TRUE };
@@ -31,6 +32,7 @@ static AUTO_SHARE_STEP step;
 static int frames;       // since the start
 static int resultFrames; // that are left
 static const char* result;
+static E(u8, BOOL) isOpened; // the main menu, and nothing has been saved since
 
 static void save(void) {
     startMemoryCardTask(0, 0, 0, 0, 1, MCARD_OPERATION_SAVE_OPTIONS, 1, 0, MCARD_DIALOG_OPTIONS);
@@ -41,6 +43,10 @@ static void end(const char* newResult) {
     step = AUTO_SHARE_STEP_DONE;
     result = newResult;
     resultFrames = newResult != NULL ? RESULT_FRAMES : 0;
+}
+
+void autoShare_noteOpened(void) {
+    isOpened = TRUE;
 }
 
 BOOL autoShare_update(void) {
@@ -87,6 +93,7 @@ BOOL autoShare_update(void) {
             save();
             step = AUTO_SHARE_STEP_WAIT_SAVE;
         } else if (cardMerge_isOver()) {
+            isOpened = FALSE; // it has saved, or there was a message about the card already
             end(cardMerge_isDone() ? "The new games are on both memory cards."
                                    : "Couldn't share the new games. See Profiles.");
         }
@@ -100,6 +107,19 @@ BOOL autoShare_update(void) {
     case AUTO_SHARE_STEP_DONE:
         if (resultFrames > 0) {
             resultFrames--;
+        }
+        // Once each time, so that a card that can't be written doesn't hold up the menu.
+        if (isOpened) {
+            isOpened = FALSE;
+            if (modSave_isNeeded()) {
+                save();
+                step = AUTO_SHARE_STEP_WAIT_KEEP;
+            }
+        }
+        break;
+    case AUTO_SHARE_STEP_WAIT_KEEP:
+        if (currentDrawingItem->state != 0) {
+            step = AUTO_SHARE_STEP_DONE;
         }
         break;
     }
