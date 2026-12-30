@@ -87,6 +87,7 @@ typedef struct Cut {
 #define SWING_LEAD 5 // the shot of the swing starts this long before contact
 #define ORBIT_FREEZE_FRAMES 55
 #define CATCH_FREEZE_FRAMES 40
+#define STRIKE_WATCH_FRAMES 45 // before the call; earlier, the ball could still be anywhere
 #define STRIKE_CUT_DISTANCE 4.0f    // of the ball from the plate, when the camera goes to the batter
 #define STRIKE_FREEZE_DISTANCE 0.4f // and when the play stops
 #define PITCHER_AFTER_STRIKE 30
@@ -825,7 +826,8 @@ static void takeShot(void) {
 static void watchLastStrike(int frame) {
     f32 distance = g_Ball.ballPosition.z;
 
-    if (g_Stats.replayReason != REPLAY_REASON_STRIKEOUT || freezeFrame == HOLD_NONE || cutCount < 2) {
+    if (g_Stats.replayReason != REPLAY_REASON_STRIKEOUT || freezeFrame == HOLD_NONE || cutCount < 2 ||
+        frame + STRIKE_WATCH_FRAMES < SCRIPT->strikeoutFrame) {
         return;
     }
     if (distance < STRIKE_CUT_DISTANCE && currentCut == 0 && cuts[1].frame > frame) {
