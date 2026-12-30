@@ -469,31 +469,25 @@ def build_walls(b):
     b.quad("ivy", (-0.2, -0.16, 0), (0.2, -0.16, 0), (0.2, 0.16, 0), (-0.2, 0.16, 0), (0.4, 0.45, 0.47, 0.55), lit=False, wrap=(0, 0), both_sides=True)
 
 
-# The big fans: antique desk fans of brass and cast iron, as tall as the wall. Each one looks out of the wall and turns from side to
-# side. The game turns the heads and the blades, both around the x axis of their own, which is the way the air goes.
+# The big fans: antique desk fans of brass and cast iron, taller than the wall. They stand in the grass of the outfield, clear of
+# where the fielders wait, and turn from side to side. The game turns the heads and the blades, both around the x axis of their
+# own, which is the way the air goes. It also keeps the ball and the players out of them, so they have no collision here.
 
-YARD_FAN_SIZE, YARD_FAN_OUT = 1.3, 2.4  # how much larger than below they are drawn, and how far from the wall they stand
+YARD_FAN_SIZE = 1.3  # how much larger than below they are drawn
 YARD_FAN_RADIUS, YARD_FAN_HEIGHT = 1.42, 1.98
+YARD_FANS = [((21.0, 66.0), (0.0, 28.0)), ((0.0, 91.0), (0.0, 0.0)), ((-21.0, 66.0), (0.0, 28.0))]  # where they stand, and the middle of what they blow at
 
 
 def yard_fans():
-    """Where the wall is behind each fan, where the fan stands, and the middle of what it blows at."""
-    fans = []
-    for way, goal in ((TURNS[0][0] + 0.55 * (TURNS[0][1] - TURNS[0][0]), (0.0, 52.0)), (WALL_LINE.project(Point(feet(0.0, 400))), (0.0, 0.0)),
-                      (TURNS[1][0] + 0.55 * (TURNS[1][1] - TURNS[1][0]), (0.0, 52.0))):
-        p, before, after = (WALL_LINE.interpolate(way + d) for d in (0, -2.5, 2.5))
-        along = np.array((after.x - before.x, after.y - before.y))
-        inward = np.array((-along[1], along[0])) / np.hypot(*along)
-        spot = np.array((p.x, p.y)) + inward * YARD_FAN_OUT
-        to = np.array(goal) - spot
-        fans.append((way, inward, spot, to / np.hypot(*to)))
-    return fans
+    """Where each fan stands, and which way it looks."""
+    return [(spot, (np.array(goal) - spot) / math.dist(goal, spot)) for spot, goal in YARD_FANS]
 
 
 def build_yard_fans(b):
-    places = [(x, 0, z, 1.0, math.atan2(-d[1], d[0])) for _, _, (x, z), d in yard_fans()]
+    places = [(x, 0, z, 1.0, math.atan2(-d[1], d[0])) for (x, z), d in yard_fans()]
     iron, brass = (150, 176, 158), (255, 236, 190)
     b.part("yard_fan_foot", origin=(0, 0, 0), copies=places, scale=YARD_FAN_SIZE, shadow=True)
+    b.lathe("limestone", (0, 0, 0), [(1.42, -0.02), (1.38, 0.05), (0.0, 0.05)], 20, (6, 1), (236, 230, 214))  # a round slab in the grass
     b.lathe("brass", (0, 0, 0), [(0.98, 0), (1.0, 0.06), (0.94, 0.12)], 16, color=brass)
     b.lathe("green", (0, 0, 0), [(0.93, 0.1), (0.86, 0.24), (0.5, 0.36), (0.2, 0.5), (0.15, 0.9), (0.2, 1.2)], 16, color=iron)
     b.lathe("brass", (0, 0, 0), [(0.2, 0.5), (0.27, 0.55), (0.2, 0.6)], 12, color=brass)
@@ -1114,18 +1108,6 @@ def build_collision():
         c.quad((p[0], 0, p[1]), (q[0], 0, q[1]), (q[0], t1, q[1]), (p[0], t0, p[1]), WALL, (-(q[1] - p[1]), 0, q[0] - p[0]))
         c.quad((p[0], t0, p[1]), (q[0], t1, q[1]), (e[0], t1, e[1]), (d[0], t0, d[1]), STRUCTURE, up)
     slope(offset(BASKET_PATH, -BASKET_WIDTH), BASKET_PATH, BASKET_HIGH, BASKET_LOW, STRUCTURE)
-    # The big fans fill what is between them and the wall, so that no ball gets behind one, and it rolls off their tops.
-    for way, inward, spot, _ in yard_fans():
-        along = np.array((inward[1], -inward[0]))  # to the right for someone who looks out of the wall
-        front = [spot + inward * 0.6 + along * s for s in (1.55, -1.55)]
-        back = [WALL_LINE.interpolate(way + s) for s in (-3.3, 3.3)]
-        back = sorted((np.array((q.x, q.y)) - inward * 0.05 for q in back), key=lambda q: -float(np.dot(q, along)))
-        for (p, q) in ((back[0], front[0]), (front[0], front[1]), (front[1], back[1])):
-            out = (p + q) / 2 - (back[0] + back[1]) / 2
-            t0, t1 = (3.5 if any(e is f_ for f_ in front) else get_top(e) + 1.0 for e in (p, q))
-            c.quad((p[0], 0, p[1]), (q[0], 0, q[1]), (q[0], t1, q[1]), (p[0], t0, p[1]), UNCLIMBABLE, (out[0], 0, out[1]))
-        t = [get_top(e) + 1.0 for e in back]
-        c.quad((front[0][0], 3.5, front[0][1]), (front[1][0], 3.5, front[1][1]), (back[1][0], t[1], back[1][1]), (back[0][0], t[0], back[0][1]), UNCLIMBABLE, up)
     for path in (RIGHT_FRONT, LEFT_FRONT):
         # Beside the poles its front end lies under the field, behind the wall.
         last, back = BLEACHER_LOW + BLEACHER_RISE * (BLEACHER_ROWS - 1), offset(path, SETBACK + BLEACHER_RUN * BLEACHER_ROWS)
@@ -1220,7 +1202,7 @@ if __name__ == "__main__":
     print("};")
     print("static const u8 ivyPlaces[] = { " + ", ".join(str(int(has_ivy(k))) for k in range(len(ivy_places()))) + " };")
     print("static const YardFan yardFans[YARD_FAN_COUNT] = {")
-    for _, _, (x, z), (dx, dz) in yard_fans():
+    for (x, z), (dx, dz) in yard_fans():
         print(f"    {{ {x:.2f}f, {z:.2f}f, {math.degrees(math.atan2(-dz, dx)):.1f}f }},")
     print("};")
     f = -BOARD / np.linalg.norm(BOARD)

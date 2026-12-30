@@ -2093,7 +2093,9 @@ void fairOrFoulBall(BALL_COLLISION_TYPE collType) {
     g_Ball.physicsSubstruct.velocity.x *= stadiumWallHitSpeedKept[g_d_GameSettings.StadiumID];
     g_Ball.physicsSubstruct.velocity.y *= stadiumWallHitSpeedKept[g_d_GameSettings.StadiumID];
     g_Ball.physicsSubstruct.velocity.z *= stadiumWallHitSpeedKept[g_d_GameSettings.StadiumID];
-    ballyard_hitWall(collType);
+    if (collType == BALL_COLLISION_TYPE_WALL) {
+        ballyard_hitWall();
+    }
 
     if (collKind != BALL_COLLISION_TYPE_CHOMP_HAZARD && g_Ball.AtBat_ContactResult == BALL_RESULT_TYPE_IN_AIR) {
         if ((collType & BALL_COLLISION_TYPE_FOUL) != 0 && g_Ball.numFieldersWhoHandledBallDuringPlay == 0) {
