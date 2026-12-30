@@ -596,9 +596,9 @@ int cardFanfare_updateClimb(const Card* card, int timer) {
 
     for (i = 0; i < getBlowCount(kind); i++) {
         if (timer == getBlowFrame(card, i) + 1) {
-            playHigher(MENU_SFX_MINIGAME_START, 0.5f * i);
+            playHigher(MENU_SFX_CONFIRM, 0.5f * i);
             if (i > 0) {
-                playModsMenuSound(MENU_SFX_MINIGAME_END);
+                playModsMenuSound(MENU_SFX_SCORE_UPDATE);
             }
             return 14 + 12 * i;
         }
@@ -709,7 +709,7 @@ void cardFanfare_poseTurn(CARD_KIND kind, int timer, CardPose* pose) {
 
 int cardFanfare_updateShow(const Card* card, int since) {
     if (isGreatest(card) && since > 0 && since % FIREWORK_FRAMES == 0) {
-        playModsMenuSound(MENU_SFX_MINIGAME_END);
+        playModsMenuSound(MENU_SFX_SCORE_UPDATE);
         return 5;
     }
     return 0;

@@ -581,7 +581,7 @@ static void updateTear(u16 held) {
         if (torn >= 1.0f) {
             torn = 1.0f;
             rumble(12);
-            playModsMenuSound(MENU_SFX_MINIGAME_START);
+            playModsMenuSound(MENU_SFX_OPEN);
         }
         return;
     }
@@ -627,7 +627,7 @@ static const u8 chargeFrames[CHARGE_COUNT] = { 162, 176, 146, 170 };
 static void startReveal(void) {
     setTop(TOP_CARD_REVEAL);
     rumble(24);
-    playModsMenuSound(MENU_SFX_MINIGAME_START);
+    playModsMenuSound(MENU_SFX_OPEN);
 }
 
 static void updateClimb(void) {
@@ -663,7 +663,7 @@ static void updateCharge(void) {
     case CHARGE_PITCH:
         if (topTimer == PITCH_HIT) {
             rumble(20);
-            playModsMenuSound(MENU_SFX_MINIGAME_END);
+            playModsMenuSound(MENU_SFX_SCORE_UPDATE);
         }
         break;
     case CHARGE_PEEK:
@@ -738,7 +738,7 @@ static void updateCards(u16 pressed) {
         if (topTimer >= getRevealFrames()) {
             rumble(30);
             if (isSpecial(topIndex)) {
-                playModsMenuSound(MENU_SFX_MINIGAME_END);
+                playModsMenuSound(MENU_SFX_SCORE_UPDATE);
             }
             setTop(isHomeRun(topIndex) ? TOP_CARD_POSTER : TOP_CARD_SHOW);
         }
