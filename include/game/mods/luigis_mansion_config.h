@@ -57,4 +57,9 @@
 #define PUSH_GENTLY 0.06f // of what is missing to PUSH_ROOM, each frame
 #define PUSH_PASSES 4
 
+// How solid the furniture looks: while it floats, so that nobody loses the ball behind it, and once it is after a hit.
+#define OPACITY_DRIFT 0.45f
+#define OPACITY_AWAKE 0.9f
+#define OPACITY_STEP 0.05f // each frame
+
 #endif // !__GAME_MODS_LUIGIS_MANSION_CONFIG_H_

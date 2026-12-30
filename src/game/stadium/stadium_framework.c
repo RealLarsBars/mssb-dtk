@@ -43,6 +43,7 @@
 #include "game/stadium/sta_c5.h"
 #include "game/stadium/sta_c6.h"
 #include "game/stadium/sta_c2.h"
+#include "game/mods/ghost_furniture.h"
 #include "game/mods/hazards_off.h"
 #include "game/mods/pinthouse.h"
 #include "game/mods/luigis_mansion.h"
@@ -288,6 +289,7 @@ void setupStadium(int stadiumType, void* stadiumData) {
     int i;
 
     clearStadiumDrawHooks();
+    ghostFurniture_clear();
     memset(&stadiumObjectCollision, 0, sizeof(stadiumObjectCollision));
     setCrowdTextureSwapFunc(0);
     if (stadiumData != NULL) {
@@ -540,6 +542,7 @@ void cleanupStadium(void) {
         scoreboardDigits_stop();
         clearCameraShakeCallback();
         clearStadiumDrawHooks();
+        ghostFurniture_clear();
         indirectTexBufferInUse = 0;
         memset(&stadiumObjectCollision, 0, sizeof(stadiumObjectCollision));
         stadiumCleanedUp = 1;

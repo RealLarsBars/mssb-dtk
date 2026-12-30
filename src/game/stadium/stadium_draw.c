@@ -23,6 +23,7 @@
 #include "game/animation/scene_effects.h"
 #include "game/animation/scene_fx.h"
 #include "game/stadium/sta_c5.h"
+#include "game/mods/ghost_furniture.h"
 #include "game/mods/stadium_looks.h"
 #include "C3/actor/act.h"
 #include "C3/actor/actorAnim.h"
@@ -617,6 +618,7 @@ void drawStadiumObjects(void) {
         updateSunScreenPos(getCameraByMode(0)->view);
     }
     prepareStadiumObjectDraw(getCameraByMode(0)->view);
+    ghostFurniture_queue();
     STADIUM_DRAW_STATE->skyRotation += STADIUM_DRAW_STATE->settings.skyRotationSpeed;
     if (STADIUM_DRAW_STATE->skyRotation >= 6.2831855f) {
         STADIUM_DRAW_STATE->skyRotation -= 6.2831855f;
@@ -1193,7 +1195,7 @@ void drawStadiumLayout(void* object) {
     entry = layout;
     for (i = 0; i < layout->header.totalBones;
          entry = (ActorLayoutFile*)((ActorBone*)entry + 1), i++) {
-        if (entry->bones[0].geoFileID == U16_MAX) {
+        if (entry->bones[0].geoFileID == U16_MAX || ghostFurniture_has(&entry->bones[0])) {
             continue;
         }
         dispObj = (struct DODisplayObj*)palette->descriptorArray[entry->bones[0].geoFileID].layout;
