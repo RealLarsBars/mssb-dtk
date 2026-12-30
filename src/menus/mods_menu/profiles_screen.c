@@ -116,10 +116,6 @@ static int firstRecord;
 static int choice;     // of the window that is open
 static int page;
 
-static BOOL isPluggedIn(int port) {
-    return g_RealPads[port].err != PAD_ERR_NO_CONTROLLER;
-}
-
 // ---- The list ----
 
 // The profiles, then a place for a new one. Returns how many rows there are.
@@ -165,7 +161,7 @@ static BOOL pickForControllers(void) {
     int port;
 
     for (port = 0; port < PAD_MAX_CONTROLLERS; port++) {
-        if (isPluggedIn(port) && (g_RealPads[port].trg & INPUT_BUTTON_A)) {
+        if (profileSwitch_isPluggedIn(port) && (g_RealPads[port].trg & INPUT_BUTTON_A)) {
             if (profiles_getPicked(port) == profile) {
                 profiles_pick(port, PROFILE_NONE);
             } else if (!profileSwitch_ask(port, profile)) {
@@ -382,10 +378,10 @@ static void drawPlayers(int row, f32 y) {
     int port;
 
     for (port = 0; port < PAD_MAX_CONTROLLERS; port++) {
-        count += isPluggedIn(port) && profiles_getPicked(port) == row;
+        count += profileSwitch_isPluggedIn(port) && profiles_getPicked(port) == row;
     }
     for (port = 0; port < PAD_MAX_CONTROLLERS; port++) {
-        if (isPluggedIn(port) && profiles_getPicked(port) == row) {
+        if (profileSwitch_isPluggedIn(port) && profiles_getPicked(port) == row) {
             screenDraw_icon(GLYPHS, ICON_PLAYER_1 + port, PLAYERS_X + PLAYER_PITCH * (shown - 0.5f * (count - 1)), y,
                             24.0f, 0, COLOR_WHITE);
             shown++;

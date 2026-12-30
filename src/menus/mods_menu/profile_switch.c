@@ -21,6 +21,7 @@
 #define INPUT_PRIORITY 0 // before any screen looks at the controllers: the Records menu does at 2
 #define SWITCH_LAYER 2   // in front of the screens, but not of the fades between them
 
+#define GONE_FRAMES 45 // that a controller has to be missing to count as unplugged
 #define HOLD_FRAMES 24 // on the character screens
 #define OPEN_STEP 48   // of 255 a frame
 
@@ -97,12 +98,26 @@ static s8 firstRow;                        // that the list shows
 static int shown;                          // 0 to 255
 static PageFade nameFade;
 static u8 heldFrames[PAD_MAX_CONTROLLERS]; // of Z, on the character screens
+static u8 seenFrames[PAD_MAX_CONTROLLERS]; // that are left until the controller counts as unplugged
 static u16 tipScreen;                      // the MENU_SCREEN of tipFrames
 static int tipFrames;
 static int footerFrames;
 
-static BOOL isPluggedIn(int port) {
-    return g_RealPads[port].err != PAD_ERR_NO_CONTROLLER;
+// A controller can be missing for a few frames. That neither closes its window nor frees its profile.
+BOOL profileSwitch_isPluggedIn(int port) {
+    return seenFrames[port] != 0;
+}
+
+static void updateSeen(void) {
+    int port;
+
+    for (port = 0; port < PAD_MAX_CONTROLLERS; port++) {
+        if (g_RealPads[port].err != PAD_ERR_NO_CONTROLLER) {
+            seenFrames[port] = GONE_FRAMES;
+        } else if (seenFrames[port] != 0) {
+            seenFrames[port]--;
+        }
+    }
 }
 
 // ---- Which screens ----
@@ -238,7 +253,7 @@ static int getOtherPort(int profile) {
     int port;
 
     for (port = 0; port < PAD_MAX_CONTROLLERS; port++) {
-        if (port != shownPort && isPluggedIn(port) && profiles_getPicked(port) == profile) {
+        if (port != shownPort && profileSwitch_isPluggedIn(port) && profiles_getPicked(port) == profile) {
             return port;
         }
     }
@@ -330,7 +345,7 @@ static void updateWindow(void) {
 
     if (view == VIEW_NAME) {
         updateName(pad);
-    } else if (!isPluggedIn(openPort)) {
+    } else if (!profileSwitch_isPluggedIn(openPort)) {
         close();
     } else if (pad->trg & INPUT_BUTTON_A) {
         if (view == VIEW_TAKE_OVER) {
@@ -378,6 +393,7 @@ static void clearHeldFrames(void) {
 static void updateTask(void) {
     int port;
 
+    updateSeen();
     if (openPort != NOBODY) {
         updateWindow();
         clearPads();
@@ -404,7 +420,7 @@ static void updateTask(void) {
     }
     if (isForEveryone()) {
         for (port = 1; port < PAD_MAX_CONTROLLERS; port++) {
-            if (isPluggedIn(port)) {
+            if (profileSwitch_isPluggedIn(port)) {
                 addPad(&g_PadInput[0], &g_RealPads[port]);
             }
         }
@@ -449,7 +465,7 @@ static void drawUsers(int profile, f32 y) {
     int port;
 
     for (port = PAD_MAX_CONTROLLERS - 1; port >= 0; port--) {
-        if (isPluggedIn(port) && profiles_getPicked(port) == profile) {
+        if (profileSwitch_isPluggedIn(port) && profiles_getPicked(port) == profile) {
             screenDraw_icon(GLYPHS, ICON_PLAYER_1 + port, x - 14.0f, y, 17.0f, 0, COLOR_WHITE);
             x -= 32.0f;
         }
@@ -525,7 +541,7 @@ void profileSwitch_drawPlayers(void) {
     f32 x = PLAYERS_X;
 
     for (port = 0; port < PAD_MAX_CONTROLLERS; port++) {
-        if (isPluggedIn(port)) {
+        if (profileSwitch_isPluggedIn(port)) {
             count++;
             hasProfile |= profiles_getPicked(port) != PROFILE_NONE;
         }
@@ -539,7 +555,7 @@ void profileSwitch_drawPlayers(void) {
     profileSwitch_drawZ(right + 0.5f * Z_SHAPE * Z_HEIGHT, PLAYERS_Y, Z_HEIGHT);
     width = count != 0 ? (right - 16.0f - PLAYERS_X) / count : 0.0f;
     for (port = 0; port < PAD_MAX_CONTROLLERS; port++) {
-        if (isPluggedIn(port)) {
+        if (profileSwitch_isPluggedIn(port)) {
             screenDraw_icon(GLYPHS, ICON_PLAYER_1 + port, x + 0.5f * PLAYER_ICON_WIDTH, PLAYERS_Y, 15.0f, 0, COLOR_WHITE);
             menuDraw_text(getPickedName(port), x + PLAYER_ICON_WIDTH + 1.0f, PLAYERS_Y, 9.0f, &menuValueText, MENU_TEXT_LEFT,
                           width - PLAYER_ICON_WIDTH - 6.0f);
@@ -553,10 +569,13 @@ static void drawFooterPlayer(void) {
     int port = footerFrames / FOOTER_TURN_FRAMES % PAD_MAX_CONTROLLERS;
 
     footerFrames++;
-    if (!isPluggedIn(port)) {
-        for (port = 0; port < PAD_MAX_CONTROLLERS - 1 && !isPluggedIn(port); port++) {
+    if (!profileSwitch_isPluggedIn(port)) {
+        for (port = 0; port < PAD_MAX_CONTROLLERS - 1 && !profileSwitch_isPluggedIn(port); port++) {
         }
         footerFrames = port * FOOTER_TURN_FRAMES;
+    }
+    if (openPort != NOBODY) {
+        port = openPort;
     }
     profileSwitch_drawZ(FOOTER_Z_X, FOOTER_Y_CENTER, Z_HEIGHT);
     menuDraw_text("Profile", FOOTER_TEXT_X, FOOTER_Y_CENTER, 9.0f, &menuValueText, MENU_TEXT_LEFT, 0.0f);
