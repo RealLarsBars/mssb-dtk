@@ -313,7 +313,7 @@ static void endTournament(void) {
     }
     if (!tournament.isRewarded) {
         tournament.isRewarded = TRUE;
-        placementRewards_give(placements, tournament.teamCount, countChampionGames());
+        placementRewards_give(placements, tournament.teamCount, FALSE, countChampionGames());
         tournament_noteChange();
     }
 }
@@ -658,7 +658,7 @@ static void drawRewards(void) {
         for (i = 0; i < tournament.teamCount; i++) {
             if (placements[i].place == place && placements[i].owner != 0) {
                 end = menuFrame_append(menuFrame_append(end, profiles_getName(placements[i].owner - 1)), " wins ");
-                placementRewards_write(countChampionGames(), &placements[i], end);
+                placementRewards_write(FALSE, countChampionGames(), &placements[i], end);
                 end = menuFrame_append(end + strlen(end), ". ");
             }
         }

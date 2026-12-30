@@ -80,7 +80,7 @@ static void endSeason(void) {
     }
     if (!season.isRewarded) {
         season.isRewarded = TRUE;
-        placementRewards_give(placements, season.rules.teamCount, countChampionGames());
+        placementRewards_give(placements, season.rules.teamCount, TRUE, countChampionGames());
         season_keep();
     }
 }
@@ -460,7 +460,7 @@ static void drawPlaces(void) {
         menuDraw_text(getTeamName(places[i]), RIGHT_X + 44.0f, y, 9.5f, isHuman(places[i]) ? &menuValueText : &quietText,
                       MENU_TEXT_LEFT, 94.0f);
         if (hasRewards && placements[i].owner != 0) {
-            placementRewards_write(games, &placements[i], text);
+            placementRewards_write(TRUE, games, &placements[i], text);
             menuDraw_text(text, RIGHT_X + RIGHT_WIDTH - 22.0f, y, 9.0f, &menuSelectedText, MENU_TEXT_RIGHT, 108.0f);
         }
     }
