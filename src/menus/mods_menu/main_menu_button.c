@@ -55,9 +55,13 @@ static const ButtonPicture modsPicture = {
     "Mods", { "Change the rules, the players", "and the stadiums." }, GREEN_TITLE, 133, 27, 87, 0,
 };
 
-// The picture that stands for each row, or NULL: the game's own pictures show it.
+static const ButtonPicture optionsPicture = {
+    "Options", { "Change the music, the sound", "and the rumble." }, PURPLE_TITLE, 133, PREVIEW_OPTIONS, NO_CHARACTER, 0,
+};
+
+// The picture that stands for each row.
 static const ButtonPicture* const rowPictures[MAIN_MENU_ROW_COUNT] = {
-    &playBallPicture, &seasonPicture, &tournamentPicture, &ultimateTeamPicture, &moreModesPicture, &profilesPicture, &modsPicture, NULL,
+    &playBallPicture, &seasonPicture, &tournamentPicture, &ultimateTeamPicture, &moreModesPicture, &profilesPicture, &modsPicture, &optionsPicture,
 };
 
 static void drawName(int row) {

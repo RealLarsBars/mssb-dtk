@@ -1,4 +1,5 @@
 #include "menus/mods_menu/profile_switch.h"
+#include "main/mcard/mcard_scene.h"
 #include "main/mods/doubles.h"
 #include "main/mods/menu_draw.h"
 #include "main/mods/menu_frame.h"
@@ -67,7 +68,10 @@ enum {
 #define TIP_FIRST_FRAME 30
 #define TIP_LAST_FRAME 270
 #define TIP_FADE_FRAMES 12
-#define TIP_Y 424.0f
+#define TIP_X 358.0f // between the page's name and "Back"
+#define TIP_Y 24.5f
+#define CHARACTER_TIP_X 320.0f // the character screens have more buttons up there, so below the help text
+#define CHARACTER_TIP_Y 441.5f
 
 #define NOBODY (-1)
 
@@ -128,9 +132,21 @@ static BOOL isCharacterScreen(void) {
            screen == MENU_SCREEN_TEAM_MANAGEMENT;
 }
 
+// A save, or a question about the memory card.
+static BOOL isCardBusy(void) {
+    int i;
+
+    for (i = 0; i < ARRAY_COUNT(DSS_Head1); i++) {
+        if (DSS_Head1[i].func == memoryCardTask) {
+            return TRUE;
+        }
+    }
+    return FALSE;
+}
+
 // When packs are opened for a game, the cards already belong to the profiles.
 static BOOL canOpen(void) {
-    if (sceneTransition.state != SCENE_TRANSITION_NONE || menuKeyboard_isOpen()) {
+    if (sceneTransition.state != SCENE_TRANSITION_NONE || menuKeyboard_isOpen() || isCardBusy()) {
         return FALSE;
     }
     switch (menuControlVariables->currentScreen) {
@@ -541,7 +557,10 @@ static BOOL hasTip(void) {
 }
 
 static void drawTip(void) {
-    const char* key = isCharacterScreen() ? "Hold Z" : "Z";
+    BOOL isBelow = isCharacterScreen();
+    const char* key = isBelow ? "Hold Z" : "Z";
+    f32 x = isBelow ? CHARACTER_TIP_X : TIP_X;
+    f32 y = isBelow ? CHARACTER_TIP_Y : TIP_Y;
     f32 keyWidth;
     f32 width;
     int fade;
@@ -564,9 +583,11 @@ static void drawTip(void) {
     keyWidth = menuDraw_textWidth(key, 9.0f, &menuSelectedText);
     width = keyWidth + 7.0f + menuDraw_textWidth("Change Profile", 9.0f, &menuValueText);
     screenDraw_setAlpha(fade >= TIP_FADE_FRAMES ? 255 : 255 * fade / TIP_FADE_FRAMES);
-    menuDraw_pill(320.0f - 0.5f * width - 14.0f, TIP_Y, width + 28.0f, 22.0f, 0x0A2250E0);
-    menuDraw_text(key, 320.0f - 0.5f * width, TIP_Y, 9.0f, &menuSelectedText, MENU_TEXT_LEFT, 0.0f);
-    menuDraw_text("Change Profile", 320.0f + 0.5f * width, TIP_Y, 9.0f, &menuValueText, MENU_TEXT_RIGHT, 0.0f);
+    if (!isBelow) {
+        menuDraw_pill(x - 0.5f * width - 12.0f, y, width + 24.0f, 20.0f, 0x0A2250E0);
+    }
+    menuDraw_text(key, x - 0.5f * width, y, 9.0f, &menuSelectedText, MENU_TEXT_LEFT, 0.0f);
+    menuDraw_text("Change Profile", x + 0.5f * width, y, 9.0f, &menuValueText, MENU_TEXT_RIGHT, 0.0f);
 }
 
 static void drawTask(void) {

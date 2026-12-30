@@ -17,6 +17,7 @@
 #define PILL_HEIGHT 34.0f
 #define PILL_BORDER 2.0f
 #define PILL_Y 224.0f
+#define RESULT_X 242.0f // left of the page's name
 #define RESULT_Y 40.0f
 
 typedef enum AUTO_SHARE_STEP {
@@ -159,27 +160,27 @@ BOOL autoShare_update(void) {
     return step != AUTO_SHARE_STEP_DONE;
 }
 
-static void drawPill(const char* text, f32 y) {
-    f32 x = 320.0f - 0.5f * PILL_WIDTH;
+static void drawPill(const char* text, f32 centerX, f32 y) {
+    f32 x = centerX - 0.5f * PILL_WIDTH;
 
     menuDraw_pill(x, y, PILL_WIDTH, PILL_HEIGHT, 0xD2E1E1FF);
     menuDraw_pill(x + PILL_BORDER, y, PILL_WIDTH - 2.0f * PILL_BORDER, PILL_HEIGHT - 2.0f * PILL_BORDER, 0x0A2250FF);
-    menuDraw_text(text, 320.0f, y, 11.0f, &whiteText, MENU_TEXT_CENTER, PILL_WIDTH - 30.0f);
+    menuDraw_text(text, centerX, y, 11.0f, &whiteText, MENU_TEXT_CENTER, PILL_WIDTH - 30.0f);
 }
 
 void autoShare_draw(void) {
     switch (step) {
     case AUTO_SHARE_STEP_READ:
         if (frames > QUIET_FRAMES) {
-            drawPill("Looking for new games in Slot B", PILL_Y);
+            drawPill("Looking for new games in Slot B", 320.0f, PILL_Y);
         }
         break;
     case AUTO_SHARE_STEP_SHARE:
-        drawPill("Sharing new games. Leave both cards in.", PILL_Y);
+        drawPill("Sharing new games. Leave both cards in.", 320.0f, PILL_Y);
         break;
     case AUTO_SHARE_STEP_DONE:
         if (resultFrames > 0) {
-            drawPill(result, RESULT_Y);
+            drawPill(result, RESULT_X, RESULT_Y);
         }
         break;
     default:

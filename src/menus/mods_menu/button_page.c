@@ -124,7 +124,7 @@ static void drawButton(const ButtonPage* page, int i) {
 void buttonPage_drawPreview(const ButtonPicture* picture, u8 alpha) {
     static const PicturePart backdropPart = { 90, 0, 498, 209 };
     static const PicturePart previewPart = { 15, 41, 341, 208 }; // the scene of one of the game's previews
-    BOOL isPreview = picture->backdrop >= PREVIEW_EXHIBITION && picture->backdrop <= PREVIEW_RECORDS;
+    BOOL isPreview = picture->backdrop >= PREVIEW_EXHIBITION && picture->backdrop <= PREVIEW_OPTIONS;
     MenuTextStyle titleText;
     int i;
 
