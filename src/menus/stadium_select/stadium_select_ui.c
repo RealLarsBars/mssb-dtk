@@ -63,9 +63,9 @@ enum {
     REC_STADIUM_CELL = 6,         // 6 + i: the grid cell of stadium i
 };
 
-// Mod: the element has places for six cells. The nine are closer together, and each is moved from the place that it hangs on.
+// Mod: the element has places for six cells. The ten are closer together, and each is moved from the place that it hangs on.
 #define PLACE_PITCH 75.0f
-#define CELL_PITCH 67.0f
+#define CELL_PITCH 60.5f
 #define CELL_MOVE(cell, place) \
     { CELL_PITCH * ((cell) - (STADIUM_SELECT_CURSOR_COUNT - 1) / 2.0f) - PLACE_PITCH * ((place) - 2.5f), 0.0f }
 
@@ -165,7 +165,7 @@ static inline BOOL isNewPark(s32 cursor) {
     return stadiumCursorToStadiumID[cursor] >= STADIUM_PIANTA_PINTHOUSE;
 }
 
-// Mod: the Pinthouse has the pictures of a locked stadium, as everything is unlocked. The other two parks have the textures of
+// Mod: the Pinthouse has the pictures of a locked stadium, as everything is unlocked. The other parks have the textures of
 // the second and the third view of a stadium, and three more. tools/mods/stadiums/menu_pictures.py puts them there.
 typedef struct _ParkPictures {
     u16 view;
@@ -176,6 +176,7 @@ typedef struct _ParkPictures {
 static const ParkPictures parkPictures[] = {
     { 32, 33, 122 }, // Hammer Bros. Toolshed, from Bowser's Castle
     { 36, 41, 125 }, // Luigi's Mansion, from Peach Garden
+    { 34, 39, 128 }, // Toadsworth's Ballyard, from Wario Palace
 };
 
 static u16 getParkPicture(int park, u32 element) {
@@ -416,7 +417,7 @@ void stadiumSelect_updateScene(void) {
             stadiumCursorPrevious == -1) {
             // These have one view.
             if (isNewPark(current) || stadiumCursorToStadiumID[current] == STADIUM_ID_BOWSERS_CASTLE ||
-                stadiumCursorToStadiumID[current] == STADIUM_ID_PEACH_GARDEN) {
+                stadiumCursorToStadiumID[current] == STADIUM_ID_PEACH_GARDEN || stadiumCursorToStadiumID[current] == STADIUM_ID_WARIO_PALACE) {
                 showPicture(scene, REC_STADIUM_PREVIEW_IN, 1, PICTURES_VIEW, current);
                 showPicture(scene, REC_STADIUM_PREVIEW_OUT, 1, PICTURES_VIEW, current);
                 return;
