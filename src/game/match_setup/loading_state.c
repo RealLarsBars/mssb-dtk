@@ -1,3 +1,4 @@
+#include "game/mods/dugout_players.h"
 #include "game/match_setup/loading_state.h"
 #include "main/file/hand_item_queue.h"
 #define REP_HEADER_DATA_FN getRepHeaderData_loadingState
@@ -71,11 +72,15 @@ void manageLoadingState(void) {
     case STADIUM_LOAD_STATE_WAIT_FOR_FILE:
         if (g_DiskLoader.loadStatus.bytes[1] == DISK_LOAD_NONE_RUNNING) {
             initStadiumFile(*(void**)&node->unk_14);
+            dugoutPlayers_startLoading();
             node->state = STADIUM_LOAD_STATE_LOAD_OBJECTS;
             cancelStadiumFileLoad();
         }
         break;
     case STADIUM_LOAD_STATE_LOAD_OBJECTS:
+        if (!dugoutPlayers_load()) {
+            break;
+        }
         switch (loadStadiumObjects(g_d_GameSettings.StadiumID)) {
         case 1:
             node->state = STADIUM_LOAD_STATE_WAIT_FOR_OBJECTS;
