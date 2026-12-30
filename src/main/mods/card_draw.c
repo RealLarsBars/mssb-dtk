@@ -27,7 +27,6 @@
 #define BASE_COLOR 0xFFD257FF
 #define OUTLINE_COLOR 0x14161EFF
 #define SHADE_COLOR 0x04060CD0
-#define SILHOUETTE_COLOR 0x020308FF
 
 #define BAND_ROWS 3
 #define BAND_SLANT 0.3f
@@ -170,6 +169,9 @@ int cardDraw_writeBoost(const Card* card, char lines[][CARD_BOOST_LENGTH]) {
     if (boost.plays[1] != 0) {
         menuFrame_append(menuFrame_append(lines[count++], "And "), getPlayName(boost.plays[1]));
     }
+    if (boost.starSwing != REGULAR_STAR_SWING_NONE) {
+        strcpy(lines[count++], boost.starSwing == REGULAR_STAR_SWING_POPFLY ? "Pop fly star swing" : "Line drive star swing");
+    }
     return count;
 }
 
@@ -237,8 +239,7 @@ static void drawBox(const CardPose* pose, f32 left, f32 top, f32 right, f32 bott
     screenDraw_shape(points, colors, NULL);
 }
 
-static void drawColored(const CardPose* pose, f32 fullHeight, f32 left, f32 top, f32 right, f32 bottom, const SpriteTexObj* texture,
-                        u32 rgba) {
+static void drawPart(const CardPose* pose, f32 fullHeight, f32 left, f32 top, f32 right, f32 bottom, const SpriteTexObj* texture) {
     Vec points[4];
     u32 colors[4];
 
@@ -246,12 +247,8 @@ static void drawColored(const CardPose* pose, f32 fullHeight, f32 left, f32 top,
     place(pose, fullHeight, left, bottom, &points[1]);
     place(pose, fullHeight, right, bottom, &points[2]);
     place(pose, fullHeight, right, top, &points[3]);
-    setColors(colors, rgba);
+    setColors(colors, COLOR_WHITE);
     screenDraw_shape(points, colors, texture);
-}
-
-static void drawPart(const CardPose* pose, f32 fullHeight, f32 left, f32 top, f32 right, f32 bottom, const SpriteTexObj* texture) {
-    drawColored(pose, fullHeight, left, top, right, bottom, texture, COLOR_WHITE);
 }
 
 static void drawWhole(const CardPose* pose, f32 fullHeight, const SpriteTexObj* texture) {
@@ -420,11 +417,34 @@ static int getBases(const Card* card) {
     return rarity == CARD_GRAND_SLAM ? 4 : rarity;
 }
 
-// The guides rate the characters as they are. To that comes what the card made better for the position.
+#define NEAR_BEST 3 // how far below its best position a character may be to play another one without any upgrades
+
+static int findBest(const u8* ratings) {
+    int best = 0;
+    int i;
+
+    for (i = 0; i < PLAYERS_PER_TEAM; i++) {
+        if (ratings[i] > best) {
+            best = ratings[i];
+        }
+    }
+    return best;
+}
+
+// Whether a card is good enough to play the position that it is made for. From In-Form on, all are.
+static BOOL playsOwnPosition(const Card* card) {
+    const u8* usual = mods_getPositionRatings(cardBox_getCharacter(card->number));
+
+    return card->kind >= CARD_IN_FORM || usual[cardBox_getPosition(card->number)] + NEAR_BEST >= findBest(usual);
+}
+
+// The guides rate the characters as they are. To that comes what the card made better for the position. The card's own
+// position is as good as its best one. Only pitchers have to earn it, because they decide the most.
 void cardDraw_ratePositions(const Card* card, u8* ratings) {
     int character = cardBox_getCharacter(card->number);
     const StatTable* own = getOwnStats(character);
     const u8* usual = mods_getPositionRatings(character);
+    int position = cardBox_getPosition(card->number);
     StatTable stats;
     int i;
 
@@ -432,27 +452,33 @@ void cardDraw_ratePositions(const Card* card, u8* ratings) {
     for (i = 0; i < PLAYERS_PER_TEAM; i++) {
         f32 gain = statBars_ratePosition(&stats, i) - statBars_ratePosition(own, i);
 
-        if (i == FIELDING_POSITION_PITCHER) {
+        if (i == FIELDING_POSITION_PITCHER && i != position) {
             gain *= PITCHING_GAIN;
         }
         ratings[i] = usual[i] + (int)(gain + 0.5f);
     }
+    if (position != FIELDING_POSITION_PITCHER && playsOwnPosition(card)) {
+        ratings[position] = findBest(ratings);
+    }
 }
 
+// The best ones, and first of all the one that the card is made for
 void cardDraw_writePositions(const Card* card, char* text) {
+    int own = cardBox_getPosition(card->number);
     u8 ratings[PLAYERS_PER_TEAM];
     int shown = 0;
-    int best = 0;
+    int best;
     int wanted;
     int i;
 
     cardDraw_ratePositions(card, ratings);
-    for (i = 0; i < PLAYERS_PER_TEAM; i++) {
-        if (ratings[i] > best) {
-            best = ratings[i];
-        }
-    }
+    best = findBest(ratings);
     text[0] = '\0';
+    if (playsOwnPosition(card)) {
+        text = menuFrame_append(text, positionNames[own]);
+        ratings[own] = 0;
+        shown++;
+    }
     for (wanted = best; wanted >= best - 1; wanted--) {
         for (i = 0; i < PLAYERS_PER_TEAM && shown < MOST_POSITIONS_SHOWN; i++) {
             if (ratings[i] == wanted) {
@@ -615,29 +641,6 @@ void cardDraw_card(const Card* card, int cardPlace, const CardPose* pose, int fr
     }
 }
 
-// PAINTINGS of tools/mods/cards/card_pictures.py
-static BOOL isScene(int number) {
-    static const u8 scenes[] = { 0, 1, 2, 11, 12, 14, 17, 40, 43 };
-    int i;
-
-    for (i = 0; i < ARRAY_COUNT(scenes); i++) {
-        if (scenes[i] == number) {
-            return TRUE;
-        }
-    }
-    return FALSE;
-}
-
-void cardDraw_silhouette(const Card* card, int cardPlace, const CardPose* pose) {
-    const SpriteTexObj* front = cardPictures_getCard(cardPlace);
-
-    if (front == NULL || isScene(card->number)) {
-        drawColored(pose, CARD_HEIGHT, 0.0f, 0.0f, CARD_WIDTH, CARD_HEIGHT, cardPictures_getBase(cardDraw_getBase(card)), SILHOUETTE_COLOR);
-    } else {
-        drawColored(pose, FIGURE_BOTTOM - FIGURE_TOP, FIGURE_LEFT, 0.0f, FIGURE_RIGHT, FIGURE_BOTTOM - FIGURE_TOP, front, SILHOUETTE_COLOR);
-    }
-}
-
 // ---- Wrappers ----
 
 static void drawTornTop(const CardPose* pose, const SpriteTexObj* texture, f32 torn) {
@@ -685,7 +688,7 @@ static void drawTearLight(const CardPose* pose, f32 torn, u32 light) {
     screenDraw_shape(points, colors, NULL);
 }
 
-void cardDraw_wrapper(int index, const CardPose* pose, f32 torn, u32 light) {
+void cardDraw_wrapper(int index, const CardPose* pose, f32 torn, u32 light, const char* name) {
     const SpriteTexObj* texture = cardPictures_getWrapper(index);
     PicturePart part;
     Vec points[4];
@@ -714,7 +717,7 @@ void cardDraw_wrapper(int index, const CardPose* pose, f32 torn, u32 light) {
         f32 scale = pose->height / WRAPPER_HEIGHT;
         f32 top = pose->y - 0.5f * pose->height;
 
-        menuDraw_text("Superstar Pack", pose->x, top + 367.0f * scale, 18.0f * scale, &titleText, MENU_TEXT_CENTER, 270.0f * scale);
+        menuDraw_text(name, pose->x, top + 367.0f * scale, 18.0f * scale, &titleText, MENU_TEXT_CENTER, 270.0f * scale);
         menuDraw_text("5 CARDS", pose->x, top + 391.0f * scale, 11.0f * scale, &positionText, MENU_TEXT_CENTER, 0.0f);
     }
     if (torn > 0.0f) {

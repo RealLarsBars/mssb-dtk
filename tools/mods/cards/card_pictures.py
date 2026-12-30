@@ -24,7 +24,7 @@ from stadium_file import encode_ci8, encode_cmpr  # noqa: E402
 
 # What is behind a character that was cut out: the light in the middle and the color at the edges.
 BACKGROUNDS = {
-    "petey": ("e8f7c0", "2f8a3c"), "birdo": ("ffe0ec", "d85a92"), "yoshi": ("d9f7ff", "3aa0c8"),
+    "bowser": ("ffe2b0", "c8541c"), "petey": ("e8f7c0", "2f8a3c"), "birdo": ("ffe0ec", "d85a92"), "yoshi": ("d9f7ff", "3aa0c8"),
     "kingboo": ("cfd0ff", "2a2468"), "boo": ("e6edff", "4a62b4"), "hammer": ("e4f3c4", "4c7f34"),
     "fire": ("ffe9b0", "c8401c"), "boomerang": ("d8ecff", "2c6cb8"), "magiblue": ("d4e2ff", "2a3f9a"),
     "magired": ("ffd9cc", "a82424"), "magiyellow": ("fff5c4", "c8901c"), "magigreen": ("d6f8dc", "1f8048"),
@@ -42,21 +42,21 @@ BACKGROUNDS = {
 
 # Paintings that fill the card, and where their middle is: (x, y) from 0 to 1.
 PAINTINGS = {
-    "bowser": (0.55, 0.0), "dk1": (0.45, 0.45), "dk2": (0.4, 0.75), "boo3": (0.5, 0.5), "kingboo1": (0.75, 0.3),
+    "bowser1": (0.55, 0.0), "dk1": (0.45, 0.45), "dk2": (0.4, 0.75), "boo3": (0.5, 0.5), "kingboo1": (0.75, 0.3),
     "kingboo2": (0.5, 0.35), "kingboo4": (0.5, 0.2), "luigi1": (0.7, 0.4), "mario1": (0.45, 0.35),
 }  # fmt: skip
 PAINTING_BORDER = {"boo3": 0.09, "kingboo1": 0.0}  # how much of each side to leave out
 
 # The tiers, their characters and how many cards of each
 CARDS = [
-    [("bowser", 1), ("dk", 2), ("petey", 2), ("birdo", 3), ("yoshi", 3), ("kingboo", 4), ("boo", 4), ("hammer", 3),
+    [("bowser", 2), ("dk", 2), ("petey", 2), ("birdo", 3), ("yoshi", 3), ("kingboo", 4), ("boo", 4), ("hammer", 3),
      ("fire", 3), ("boomerang", 3), ("magiblue", 3), ("magired", 3), ("magiyellow", 3), ("magigreen", 3)],
     [("mario", 3), ("luigi", 3), ("waluigi", 3), ("wario", 3), ("toadsworth", 3), ("rpianta", 3), ("gbones", 4),
      ("noki", 4), ("gpara", 4)],
-    [("toadette", 1), ("daisy", 1), ("jr", 1), ("diddy", 1), ("dixie", 1), ("bpianta", 1), ("bnoki", 1),
+    [("toadette", 1), ("daisy", 2), ("jr", 2), ("diddy", 2), ("dixie", 2), ("bpianta", 1), ("bnoki", 1),
      ("bbones", 1), ("rbones", 1), ("ypianta", 1)],
-    [("monty", 1), ("babyluigi", 1), ("babymario", 1), ("goomba", 1), ("paragoomba", 1), ("rtoad", 1),
-     ("gkoopa", 1), ("rpara", 1), ("peach", 1), ("bshyguy", 1)],
+    [("monty", 3), ("babyluigi", 1), ("babymario", 1), ("goomba", 1), ("paragoomba", 1), ("rtoad", 1),
+     ("gkoopa", 1), ("rpara", 1), ("peach", 2), ("bshyguy", 1)],
 ]  # fmt: skip
 
 # The cards under the characters, in the order of card_pictures.h: one for each rarity, then one for each of the better
@@ -84,6 +84,9 @@ WRAPPERS = [
     ("mario2", "ff8a3c", "b8200c"), ("waluigi3", "9a6ae0", "35157a"), ("petey2", "6cc850", "0f5c2c"),
     ("birdo1", "ff9ac4", "b02468"), ("kingboo3", "5a78e8", "141a5c"), ("yoshi1", "4cd0e0", "0c5c84"),
 ]  # fmt: skip
+
+# Those of the season: also the color of their lines
+SEASON_WRAPPERS = [("yoshi1", "f6f3e8", "d9d2bc", "1d7a48"), ("daisy1", "f6f3e8", "d9d2bc", "a8242c"), ("diddy1", "f6f3e8", "d9d2bc", "23408c")]
 
 # The sizes in the file. A card is 300x420 and a wrapper 300x460 when they are drawn, so their pixels aren't square.
 CARD_SIZE = (184, 256)
@@ -434,7 +437,53 @@ def draw_back():
     return finish(card, CARD_SIZE)
 
 
-def draw_wrapper(image, light, dark):
+def draw_grass(size):
+    """The mowed field of the season's cards, with its diamond."""
+    f = FINER
+    x, y = grid(size)
+    stripes = np.where(np.floor((x * CARD[0] + y * CARD[1]) / 34) % 2 == 0, 1.0, 0.0)
+    field = mix(color("0d5a34"), color("17794a"), stripes)
+    field.alpha_composite(mix((0, 0, 0, 0), (0, 0, 0, 150), np.clip(np.hypot(x - 0.5, y - 0.5) * 1.5 - 0.25, 0, 1)))
+    lines = Image.new("RGBA", size)
+    draw = ImageDraw.Draw(lines)
+    middle = (size[0] / 2, size[1] / 2)
+    for reach, width, line in ((118, 26, "b9713c"), (118, 3, "ffffff")):
+        corners = [(middle[0] + a * reach * f, middle[1] + b * reach * f) for a, b in ((0, 1), (1, 0), (0, -1), (-1, 0))]
+        draw.line(corners + corners[:2], fill=color(line), width=width * f, joint="curve")
+    for a, b in ((0, 1), (1, 0), (0, -1), (-1, 0)):
+        draw.polygon(star((middle[0] + a * 118 * f, middle[1] + b * 118 * f), 15 * f, 0.7071, 4), fill="white")
+    field.alpha_composite(lines)
+    return field
+
+
+def draw_season_back():
+    """The same ball as on the other back, but in the middle of a field."""
+    f = FINER
+    size = (CARD[0] * f, CARD[1] * f)
+    field = draw_grass(size)
+    ball = draw_ball(64 * f)
+    field.alpha_composite(ball, ((size[0] - ball.width) // 2, (size[1] - ball.height) // 2))
+    card = Image.new("RGBA", size)
+    layers = ((1, 16, color("a88a6c")), (4, 14, color("06070c")), (9, 10, color("f4f0e2")), (13, 8, color("a8242c")), (17, 6, field))
+    for inset, radius, fill in layers:
+        card.paste(fill, (0, 0), rounded(size, (inset * f, inset * f, size[0] - inset * f, size[1] - inset * f), radius * f))
+    return finish(card, CARD_SIZE)
+
+
+def draw_season_foil(foil, color_of_lines):
+    """Pinstripes and a base behind the character, instead of the rays and the ball."""
+    f = FINER
+    lines = Image.new("RGBA", foil.size)
+    draw = ImageDraw.Draw(lines)
+    for x in range(10, 300, 20):
+        draw.rectangle((x * f, 0, (x + 2) * f, foil.size[1]), fill=color(color_of_lines, 120))
+    middle = (150 * f, 215 * f)
+    for radius, fill in ((136, color_of_lines), (128, "ffffff"), (116, "17794a")):
+        draw.polygon(star(middle, radius * f, 0.7071, 4), fill=color(fill))
+    foil.alpha_composite(lines)
+
+
+def draw_wrapper(image, light, dark, season_lines=None):
     f = FINER
     size = (WRAPPER[0] * f, WRAPPER[1] * f)
     outline = [(4, 6)]
@@ -449,16 +498,19 @@ def draw_wrapper(image, light, dark):
 
     x, y = grid(size)
     foil = mix(color(light), color(dark), y)
-    rays = Image.new("RGBA", size)
-    draw = ImageDraw.Draw(rays)
-    middle = np.array([150, 215]) * f
-    for i in range(24):
-        angle = i * np.pi / 12
-        ends = [middle + 420 * f * np.array([np.sin(a), -np.cos(a)]) for a in (angle - 0.052, angle + 0.052)]
-        draw.polygon([tuple(middle), *(tuple(end) for end in ends)], fill=(255, 255, 255, 22))
-    foil.alpha_composite(rays)
-    ball = draw_ball(112 * f)
-    foil.alpha_composite(ball, (38 * f, 110 * f))
+    if season_lines is not None:
+        draw_season_foil(foil, season_lines)
+    else:
+        rays = Image.new("RGBA", size)
+        draw = ImageDraw.Draw(rays)
+        middle = np.array([150, 215]) * f
+        for i in range(24):
+            angle = i * np.pi / 12
+            ends = [middle + 420 * f * np.array([np.sin(a), -np.cos(a)]) for a in (angle - 0.052, angle + 0.052)]
+            draw.polygon([tuple(middle), *(tuple(end) for end in ends)], fill=(255, 255, 255, 22))
+        foil.alpha_composite(rays)
+        ball = draw_ball(112 * f)
+        foil.alpha_composite(ball, (38 * f, 110 * f))
     figure = scale(image, min(268 * f / image.width, 236 * f / image.height))
     foil.alpha_composite(figure, (150 * f - figure.width // 2, 222 * f - figure.height // 2))
     top = Image.new("RGBA", size)
@@ -523,8 +575,11 @@ def main():
                 if tier == 0:
                     poster = draw_art(name, image, (POSTER_SIZE[0] * 2, POSTER_SIZE[1] * 2), (0.5, 0.41), (0.9, 0.76))
                     posters += encode_cmpr(keep(f"poster_{name}", finish(poster, POSTER_SIZE)))
-    args.output.write_bytes(common + wrappers + cards + posters)
-    print(f"{args.output}: {len(common)} + {len(wrappers)} + {len(cards)} + {len(posters)} bytes")
+    season = encode(keep("season_back", draw_season_back()))
+    for i, (name, light, dark, lines) in enumerate(SEASON_WRAPPERS):
+        season += encode(keep(f"season_wrapper{i}", draw_wrapper(load(args.art, name), light, dark, lines)))
+    args.output.write_bytes(common + wrappers + cards + posters + season)
+    print(f"{args.output}: {len(common)} + {len(wrappers)} + {len(cards)} + {len(posters)} + {len(season)} bytes")
 
 
 if __name__ == "__main__":

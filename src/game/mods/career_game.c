@@ -4,10 +4,9 @@
 #include "game/mods/match_mods.h"
 #include "game/replay/replay_inputs.h"
 #include "game/stats/result_stats.h"
-#include "main/mods/card_binder.h"
 #include "main/mods/card_stats.h"
 #include "main/mods/profiles.h"
-#include "main/mods/season.h"
+#include "main/mods/season_store.h"
 #include "main/mods/ultimate_team.h"
 #include "main/team_management/roster_data.h"
 
@@ -112,33 +111,45 @@ static int getProfiles(int team, s8* found) {
 }
 
 // The player's team is the first one.
-static void addSeasonStats(void) {
+static void addSeasonStats(int team) {
     int i;
 
     for (i = 0; i < PLAYERS_PER_TEAM; i++) {
-        const StatisticsBatter* batting = &BatterStats_P1_P2[0][i];
-        const StatisticsPitcher* pitching = &PitcherStats_P1_P2[0][i];
-        SeasonStats stats;
+        const StatisticsBatter* batting = &BatterStats_P1_P2[team][i];
+        const StatisticsPitcher* pitching = &PitcherStats_P1_P2[team][i];
+        int player = inMemRoster[team][i].stats.CharID;
+        SeasonStats game;
 
-        stats.atBats = batting->AtBats;
-        stats.hits = batting->Hits;
-        stats.homeRuns = batting->HomeRuns;
-        stats.runsBattedIn = batting->RBI;
-        stats.outsPitched = pitching->outsAsPitcher;
-        stats.earnedRuns = pitching->earnedRunsAllowed;
-        stats.strikeouts = pitching->strikeouts;
-        season_addStats(inMemRoster[0][i].stats.CharID, &stats);
+        if (seasonMatch.hasCards) {
+            const Card* card = cardBox_getPlayer(team, i);
+
+            // A game that was loaded from the memory card only knows the characters.
+            player = card != NULL ? SEASON_CARD(card->number, card->kind) : cardBox_getFirst(player);
+        }
+        game.player = player + 1;
+        game.games = 1;
+        game.pitchingWins = pitching->wins;
+        game.steals = batting->BasesStolen;
+        game.atBats = batting->AtBats;
+        game.hits = batting->Hits;
+        game.homeRuns = batting->HomeRuns;
+        game.runsBattedIn = batting->RBI;
+        game.runs = batting->runs;
+        game.outsPitched = pitching->outsAsPitcher;
+        game.earnedRuns = pitching->earnedRunsAllowed;
+        game.strikeouts = pitching->strikeouts;
+        seasonMatch.stats[team][i] = game;
     }
 }
 
 // Whether a player before this one is a copy of the same card. All copies share their stats, but it is one game for
 // them.
 static BOOL playsAlready(int team, int player) {
-    const Card* card = ultimateTeam_getPlayer(team, player);
+    const Card* card = cardBox_getPlayer(team, player);
     int i;
 
     for (i = 0; i < player; i++) {
-        const Card* other = ultimateTeam_getPlayer(team, i);
+        const Card* other = cardBox_getPlayer(team, i);
 
         if (other->number == card->number && other->kind == card->kind) {
             return TRUE;
@@ -147,9 +158,10 @@ static BOOL playsAlready(int team, int player) {
     return FALSE;
 }
 
-// Each card keeps its own stats for the profile that has it.
-static void addCardStats(int team) {
+// Each card keeps its own stats for everybody who plays with it, also a card that they only had for this game.
+static void addCardStats(int team, const s8* found, int count) {
     int i;
+    int k;
 
     for (i = 0; i < PLAYERS_PER_TEAM; i++) {
         const StatisticsBatter* batting = &BatterStats_P1_P2[team][i];
@@ -164,7 +176,9 @@ static void addCardStats(int team) {
         game.outsPitched = pitching->outsAsPitcher;
         game.strikeouts = pitching->strikeouts;
         game.earnedRuns = pitching->earnedRunsAllowed;
-        cardStats_add(cardTeams[team].profile, ultimateTeam_getPlayer(team, i), &game);
+        for (k = 0; k < count; k++) {
+            cardStats_add(found[k], cardBox_getPlayer(team, i), &game);
+        }
     }
 }
 
@@ -173,6 +187,7 @@ void mods_addGameToCareers(void) {
     s8 found[TEAMS_PER_GAME][PAD_MAX_CONTROLLERS];
     int counts[TEAMS_PER_GAME];
     BOOL isBetweenPeople = !g_GameLogic.teamIsCPU[0] && !g_GameLogic.teamIsCPU[1];
+    int innings = 0;
     int team;
     int i;
     int j;
@@ -181,15 +196,17 @@ void mods_addGameToCareers(void) {
         return;
     }
     achievementGame_reset();
-    ultimateTeam_endGame();
-    for (team = 0; team < TEAMS_PER_GAME; team++) {
-        if (isBetweenPeople && cardBox_isUltimate() && cardTeams[team].isHuman &&
-            cardTeams[team].profile != PROFILE_NONE) {
-            addCardStats(team);
-        }
-    }
     counts[0] = getProfiles(0, found[0]);
     counts[1] = getProfiles(1, found[1]);
+    for (team = 0; team < TEAMS_PER_GAME && isBetweenPeople && cardBox_isPlaying(); team++) {
+        addCardStats(team, found[team], counts[team]);
+    }
+    if (isBetweenPeople) {
+        innings = g_Scores.Inning > g_Scores.inningLimit ? g_Scores.Inning : g_Scores.inningLimit;
+    }
+    for (team = 0; team < TEAMS_PER_GAME; team++) {
+        ultimateTeam_endGame(found[team], isBetweenPeople ? counts[team] : 0, innings);
+    }
     for (team = 0; team < TEAMS_PER_GAME; team++) {
         for (i = 0; i < counts[team]; i++) {
             int index = found[team][i];
@@ -208,14 +225,13 @@ void mods_addGameToCareers(void) {
                     addResult(index, index, team); // guests
                 }
             }
-            if (cardBox_isPlaying()) {
-                cardBinder_endGame(index, StatsScreenScores.winnerSlot == team);
-            }
             achievementGame_add(index, team);
             profiles_noteChange();
         }
     }
     if (tournament_isPlaying() && tournament_isSeason()) {
-        addSeasonStats();
+        for (team = 0; team < TEAMS_PER_GAME; team++) {
+            addSeasonStats(team);
+        }
     }
 }

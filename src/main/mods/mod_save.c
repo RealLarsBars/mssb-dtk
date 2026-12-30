@@ -4,23 +4,22 @@
 #include "main/mcard/mcard.h"
 #include "main/mcard/mcard_message_box.h"
 #include "main/mods/always_on.h"
-#include "main/mods/card_binder.h"
 #include "main/mods/card_sharing.h"
-#include "main/mods/card_stats.h"
-#include "main/mods/extra_save.h"
 #include "main/mods/mod_settings.h"
+#include "main/mods/old_save.h"
+#include "main/mods/profile_pack.h"
 #include "main/mods/profiles.h"
 #include "main/mods/resume_game.h"
-#include "main/mods/save_layout.h"
+#include "main/mods/save_store.h"
 #include "main/mods/saved_teams.h"
 #include "main/mods/stat_edits.h"
-#include "main/mods/season.h"
+#include "main/mods/season_store.h"
 #include "main/mods/tournament.h"
 #include "main/sound/sound_setup.h"
 #include "main/system/scene_task_list.h"
 #include "main/system/main.h"
 #include "main/system/system_state.h"
-#include "main/mods/ultimate_team.h"
+#include "main/system/memory_stack.h"
 #include "string.h"
 
 #define SLOT_A 0
@@ -36,7 +35,7 @@ typedef struct SavedSetup {
 
 typedef struct ModSave {
     u32 magic;
-    u16 crc; // of what follows
+    u16 crc;  // of what follows
     u8 rules; // NORMAL_RULES. A save from before they changed gets the new ones once
     u8 modCount;
     SavedSetup setups[1 + SAVED_PRESETS]; // the current one, then the presets
@@ -49,7 +48,8 @@ typedef enum LOAD_STEP {
     LOAD_STEP_FIND,
     LOAD_STEP_WAIT_FIND,
     LOAD_STEP_WAIT_READ,
-    LOAD_STEP_WAIT_EXTRA,
+    LOAD_STEP_WAIT_FIND_OLD,
+    LOAD_STEP_WAIT_READ_OLD,
 } LOAD_STEP;
 
 extern const char saveFileName[];
@@ -57,6 +57,9 @@ extern u64 cardSerials[4];
 
 static LOAD_STEP loadStep;
 static void (*loadCallback)(void);
+static u8* loadRoom;
+static const u8* snapshots[STORE_SNAPSHOTS]; // for the next save
+static int snapshotSizes[STORE_SNAPSHOTS] = { STORE_KEEP, STORE_KEEP };
 static ModSave onCard;
 static ModSave current;
 
@@ -123,63 +126,75 @@ static void unpackAll(ModSave* save) {
     mods_loadSettings(settings);
 }
 
-static BOOL loadSetups(const u8* place) {
+static void loadSetups(const u8* place) {
     memcpy(&onCard, place, sizeof(onCard));
-    if (onCard.magic != SAVE_MAGIC || onCard.crc != getCrc(&onCard)) {
-        return FALSE;
-    }
-    unpackAll(&onCard);
-    return TRUE;
-}
-
-// If the first Challenge file is empty, a used one of the two that are gone takes its place.
-static void keepOldChallengeFile(SaveImage* image) {
-    u8* isUsed = image->options.challengeSlotUsed;
-    int i;
-
-    for (i = 1; i < SAVE_CHALLENGE_SLOTS_IN_GAME; i++) {
-        if (isUsed[i] && !isUsed[0]) {
-            memcpy(&image->challenge[0].state, &image->challenge[i].state, sizeof(ChallengeState));
-            isUsed[0] = TRUE;
-        }
-        isUsed[i] = FALSE;
+    if (onCard.magic == SAVE_MAGIC && onCard.crc == getCrc(&onCard)) {
+        unpackAll(&onCard);
     }
 }
 
-// Before applyLoadedSaveData, which takes the Challenge file.
-static void loadFrom(SaveImage* image) {
-    if (loadSetups(&image->padding[SAVE_SETUP_OFFSET])) {
-        profiles_load(image->padding);
-        cardBinder_load(image->padding);
-        ultimateTeam_load(image->padding);
-        cardStats_load(image->padding);
-        savedTeams_load(image->padding);
-        cardSharing_load(image->padding);
-        tournament_load(image->padding);
-        season_load(image->padding);
-        statEdits_load(image->padding);
-        resumeGame_load(image->padding);
-    } else { // of the game without mods, or of a version with three Challenge files
-        loadSetups(&image->padding[OLD_SAVE_MODS_OFFSET]);
-        profiles_loadOldTotals(image->padding);
-        keepOldChallengeFile(image);
-    }
+// The profiles have been read before.
+static void loadFrom(u8* padding) {
+    loadSetups(&padding[SAVE_SETUP_OFFSET]);
+    savedTeams_load(padding);
+    cardSharing_load(padding);
+    tournament_load(padding);
+    statEdits_load(padding);
+    resumeGame_load(padding);
     packAll(&onCard);
 }
 
 void modSave_store(SaveImage* save) {
     packAll(&onCard);
     memcpy(&save->padding[SAVE_SETUP_OFFSET], &onCard, sizeof(onCard));
-    profiles_store(save->padding);
-    cardBinder_store(save->padding);
-    ultimateTeam_store(save->padding);
-    cardStats_store(save->padding);
+    profiles_storePicks(save->padding);
     savedTeams_store(save->padding);
     cardSharing_store(save->padding);
     tournament_store(save->padding);
-    season_store(save->padding);
     statEdits_store(save->padding);
     resumeGame_store(save->padding);
+}
+
+int modSave_giveObject(int object, u8** bytes, int size) {
+    if (object >= STORE_FIRST_SNAPSHOT) {
+        *bytes = (u8*)snapshots[object - STORE_FIRST_SNAPSHOT];
+        return snapshotSizes[object - STORE_FIRST_SNAPSHOT];
+    }
+    if (object == STORE_SEASON) {
+        return season_write(*bytes, STORE_BLOCK_BYTES);
+    }
+    if (!profiles_isMade(object)) {
+        return 0;
+    }
+    size = profilePack_write(object, *bytes, size < PROFILE_PACK_BYTES ? size : PROFILE_PACK_BYTES);
+    return size != 0 ? size : STORE_KEEP;
+}
+
+static void takeObject(int object, const u8* bytes, int size) {
+    if (object == STORE_SEASON) {
+        season_read(bytes, size);
+    } else if (object < STORE_SEASON) {
+        profilePack_read(object, bytes, size);
+    }
+}
+
+void modSave_addObject(int object, const u8* bytes, int size) {
+    snapshots[object - STORE_FIRST_SNAPSHOT] = bytes;
+    snapshotSizes[object - STORE_FIRST_SNAPSHOT] = size;
+}
+
+void modSave_noteSaved(void) {
+    int i;
+
+    for (i = 0; i < STORE_SNAPSHOTS; i++) {
+        snapshotSizes[i] = STORE_KEEP;
+    }
+    profiles_noteSaved();
+    season_noteSaved();
+}
+
+BOOL modSave_isMoveNeeded(void) {
+    return oldSave_isWaiting() && modSave_isPossible();
 }
 
 BOOL modSave_isPossible(void) {
@@ -191,8 +206,8 @@ BOOL modSave_isNeeded(void) {
     if (!modSave_isPossible()) {
         return FALSE;
     }
-    return profiles_isSaveNeeded() || savedTeams_isSaveNeeded() || tournament_isSaveNeeded() ||
-           season_isSaveNeeded() || statEdits_isSaveNeeded() || memcmp(&current, &onCard, sizeof(current)) != 0;
+    return profiles_isSaveNeeded() || savedTeams_isSaveNeeded() || tournament_isSaveNeeded() || season_isSaveNeeded() ||
+           statEdits_isSaveNeeded() || memcmp(&current, &onCard, sizeof(current)) != 0;
 }
 
 // ---- Reading the card ----
@@ -224,18 +239,18 @@ static BOOL areBlocksWhole(const SaveImage* save) {
     return TRUE;
 }
 
-static void startRead(void) {
+static void startRead(const char* fileName, void* image, int size, u32 flags) {
     McardRequest request;
 
     memset(&request, 0, sizeof(request));
-    request.fileName = saveFileName;
-    request.buffer = &g_SaveImage;
-    request.size = sizeof(g_SaveImage);
+    request.fileName = fileName;
+    request.buffer = image;
+    request.size = size;
     request.chan = SLOT_A;
     request.async = TRUE;
     request.callback = checkSaveDataCrc;
     request.callbackArg = SAVE_BLOCK_MASK_ALL;
-    request.flags = 1;
+    request.flags = flags | 1;
     cardSerials[SLOT_A] = mcardState.chan[SLOT_A].serialNo;
     mcardLoad(&request, cardSerials[SLOT_A]);
 }
@@ -243,46 +258,80 @@ static void startRead(void) {
 // The tasks of mcard.c set this task's state when they end, and leave their result in mcardState.status.
 static void loadTask(void) {
     switch (loadStep) {
-    case LOAD_STEP_START:
-        mcardStartProbe();
-        loadStep = LOAD_STEP_FIND;
-        break;
-    case LOAD_STEP_FIND:
-        if (mcardState.chan[SLOT_A].probeResult != CARD_RESULT_BUSY) {
-            mcardCheckFile(SLOT_A, TRUE, saveFileName, ANY_CARD, TRUE);
-            loadStep = LOAD_STEP_WAIT_FIND;
-        }
-        break;
-    case LOAD_STEP_WAIT_FIND:
-        if (currentDrawingItem->state == 0) {
+        case LOAD_STEP_START:
+            mcardStartProbe();
+            loadStep = LOAD_STEP_FIND;
+            break;
+        case LOAD_STEP_FIND:
+            if (mcardState.chan[SLOT_A].probeResult != CARD_RESULT_BUSY) {
+                mcardCheckFile(SLOT_A, TRUE, saveFileName, ANY_CARD, TRUE);
+                loadStep = LOAD_STEP_WAIT_FIND;
+            }
+            break;
+        case LOAD_STEP_WAIT_FIND:
+            if (currentDrawingItem->state == 0) {
+                break;
+            }
+            if (mcardState.status == MCARD_STATUS_FILE_EXISTS) {
+                loadRoom = _OSAllocFromHeap(0x20, PROFILE_PACK_BYTES);
+                mcardTakeObjects(loadRoom, PROFILE_PACK_BYTES, takeObject);
+                startRead(saveFileName, &g_SaveImage, sizeof(g_SaveImage), 0);
+                loadStep = LOAD_STEP_WAIT_READ;
+            } else if (mcardState.status == MCARD_STATUS_READY) {
+                mcardCheckFile(SLOT_A, TRUE, OLD_SAVE_FILE, ANY_CARD, TRUE);
+                loadStep = LOAD_STEP_WAIT_FIND_OLD;
+            } else {
+                finishLoad(FALSE);
+            }
+            break;
+        case LOAD_STEP_WAIT_READ:
+            if (currentDrawingItem->state == 0) {
+                break;
+            }
+            freeMemoryBlock(loadRoom);
+            if (mcardState.status == MCARD_STATUS_READY && areBlocksWhole(&g_SaveImage)) {
+                profiles_loadPicks(g_SaveImage.padding);
+                loadFrom(g_SaveImage.padding);
+                applyLoadedSaveData(SAVE_BLOCK_ALL, SAVE_SLOT_ALL);
+                profiles_noteSaved();
+                season_noteSaved();
+                finishLoad(TRUE);
+            } else {
+                finishLoad(FALSE); // a save now would write over a file that may only have been read badly
+            }
+            break;
+        case LOAD_STEP_WAIT_FIND_OLD:
+            if (currentDrawingItem->state == 0) {
+                break;
+            }
+            if (mcardState.status == MCARD_STATUS_FILE_EXISTS) {
+                loadRoom = _OSAllocFromHeap(0x20, OLD_SAVE_BYTES);
+                startRead(OLD_SAVE_FILE, loadRoom, OLD_SAVE_BYTES, MCARD_REQUEST_RAW);
+                loadStep = LOAD_STEP_WAIT_READ_OLD;
+            } else {
+                // With a good card and no file, the first save makes the file.
+                finishLoad(mcardState.status == MCARD_STATUS_READY);
+            }
+            break;
+        case LOAD_STEP_WAIT_READ_OLD: {
+            const SaveImage* old = (SaveImage*)loadRoom;
+            BOOL isRead;
+
+            if (currentDrawingItem->state == 0) {
+                break;
+            }
+            isRead = mcardState.status == MCARD_STATUS_READY && areBlocksWhole(old);
+            if (isRead) {
+                memcpy(&g_SaveImage, old, OFFSET_OF(SaveImage, padding));
+                oldSave_load((u8*)old->padding);
+                loadFrom((u8*)old->padding);
+                applyLoadedSaveData(SAVE_BLOCK_ALL, SAVE_SLOT_ALL);
+                oldSave_noteRead(cardSerials[SLOT_A]);
+            }
+            freeMemoryBlock(loadRoom);
+            finishLoad(isRead);
             break;
         }
-        if (mcardState.status == MCARD_STATUS_FILE_EXISTS) {
-            startRead();
-            loadStep = LOAD_STEP_WAIT_READ;
-        } else {
-            // With a good card and no file, the first save makes the file.
-            finishLoad(mcardState.status == MCARD_STATUS_READY);
-        }
-        break;
-    case LOAD_STEP_WAIT_READ:
-        if (currentDrawingItem->state == 0) {
-            break;
-        }
-        if (mcardState.status == MCARD_STATUS_READY && areBlocksWhole(&g_SaveImage)) {
-            loadFrom(&g_SaveImage);
-            applyLoadedSaveData(SAVE_BLOCK_ALL, SAVE_SLOT_ALL);
-            extraSave_startLoad();
-            loadStep = LOAD_STEP_WAIT_EXTRA;
-        } else {
-            finishLoad(FALSE); // a save now would write over a file that may only have been read badly
-        }
-        break;
-    case LOAD_STEP_WAIT_EXTRA:
-        if (!extraSave_isBusy()) {
-            finishLoad(TRUE);
-        }
-        break;
     }
 }
 

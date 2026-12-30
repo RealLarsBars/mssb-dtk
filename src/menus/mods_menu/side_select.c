@@ -128,9 +128,9 @@ static int countPlayers(SIDE side) {
     return count;
 }
 
-// Only the first two controllers can play in a tournament, each with its own team, and only the first one in a season.
+// Only the first two controllers can play in a tournament or a season, each with its own team.
 static BOOL isShown(int port) {
-    return isPluggedIn(port) && (tournament_getWantedTeams() == 0 || port < (tournament_isSeason() ? 1 : 2));
+    return isPluggedIn(port) && (tournament_getWantedTeams() == 0 || port < 2);
 }
 
 static int countShown(void) {
@@ -635,7 +635,7 @@ static void drawHelp(void) {
     static const char* const formats[FORMAT_COUNT] = {
         "4 teams play for the cup. The champion wins 2 rounds.\nLosing one round knocks a team out.",
         "8 teams play for the cup. The champion wins 3 rounds.\nLosing one round knocks a team out.",
-        "One player plays 7 or 14 games against 7 CPU teams.\nThen the best four teams play for the cup.",
+        "Up to 12 players with their own teams or card packs.\nYou choose the groups, the games and the playoffs.",
     };
     int port = isShown(lastPort) ? lastPort : 0;
     char series[120];

@@ -17,7 +17,7 @@
 #define SAVE_BLOCK_MASK_ALL 0xF
 #define SAVE_ICON_BYTES 0x2380   // the save file icon data
 #define SAVE_BANNER_BYTES 0xE60  // the save file banner data: colour-indexed (96 x 32 pixels, 0x200-byte palette)
-#define SAVE_IMAGE_BYTES US_JP_DEMO(0x10000, 0x10000, 0xD600) // the size of the save image
+#define SAVE_IMAGE_BYTES US_JP_DEMO(0x8000, 0x8000, 0xD600) // the size of the save image, 0x10000 in the game
 
 // Block header written in front of each checksummed block of the save image.
 typedef struct SaveBlockHeader {
@@ -51,10 +51,10 @@ typedef struct SaveChallengeSlot {
     /* 0x4 */ ChallengeState state;
 } SaveChallengeSlot; // size: 0x450C
 
-// Memory card save image (the 0x10000-byte card I/O buffer).
+// Memory card save image, the main part of the save file (main/mods/save_store.h).
 typedef struct SaveImage {
 #if VERSION >= VERSION_JP // the demos have another order, below
-    /* 0x000 */ u8 _000[0x44];
+    /* 0x000 */ u8 _000[0x44]; // the StoreHead
     /* 0x044 */ SaveBlockHeader header;
     /* 0x048 */ SaveOptions options;
     /* 0x5F8 */ SaveChallengeSlot challenge[SAVE_CHALLENGE_SLOTS];
@@ -68,17 +68,19 @@ typedef struct SaveImage {
     /* 0xD511 */ u8 _D511[3];
     /* 0xD514 */ u8 padding[SAVE_IMAGE_BYTES - 0xD514];
 #endif
-} SaveImage; // size: 0x10000
+} SaveImage;
 
 // In-memory copy of the save's Challenge slots and option tables.
 typedef struct SaveMirror {
     /* 0x0000 */ ChallengeState challenge[SAVE_CHALLENGE_SLOTS];
-    /* 0x4508 */ u8 profileRoom[(SAVE_CHALLENGE_SLOTS_IN_GAME - SAVE_CHALLENGE_SLOTS) * sizeof(ChallengeState)]; // main/mods/profiles.h
-    /* 0xCF18 */ E(u8, BOOL) wasMvp[NUM_CHOOSABLE_CHARACTERS]; // same bytes as SaveOptions.wasMvp
-    /* 0xCF4E */ u8 practiceLevelCompleted[0x10];
-    /* 0xCF5E */ u8 challengeSlotUsed[SAVE_CHALLENGE_SLOTS_IN_GAME];
-    /* 0xCF61 */ u8 _CF61[3];
-} SaveMirror; // size: 0xCF64
+    /* 0x4508 */ E(u8, BOOL) wasMvp[NUM_CHOOSABLE_CHARACTERS]; // same bytes as SaveOptions.wasMvp
+    /* 0x453E */ u8 practiceLevelCompleted[0x10];
+    /* 0x454E */ u8 challengeSlotUsed[SAVE_CHALLENGE_SLOTS_IN_GAME];
+    /* 0x4551 */ u8 _4551[3];
+} SaveMirror; // size: 0x4554
+
+#define SAVE_MIRROR_FLAGS_OFFSET 0x4508 // of wasMvp, for the modules with a view of their own
+#define SAVE_MIRROR_LEVELS_OFFSET 0x453E // of practiceLevelCompleted
 
 extern SaveImage g_SaveImage;
 // Owner of g_SaveMirror. Other modules also declare it with their own view type.

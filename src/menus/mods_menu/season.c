@@ -1,0 +1,644 @@
+#include "menus/mods_menu/season.h"
+#include "main/frontend/mb_subfunc.h"
+#include "main/team_management/orderchange.h"
+#include "main/mods/profiles.h"
+#include "main/mods/stadium_names.h"
+#include "string.h"
+
+#define MOST_NEW_PACKS 99
+#define MOST_SIMULATED_RUNS 6
+
+Season season ATTRIBUTE_ALIGN(32);
+static int loadedVersion;
+
+// ---- The rules ----
+
+int season_getGroupSize(const SeasonRules* rules, int group) {
+    return rules->teamCount / rules->groups + (group < rules->teamCount % rules->groups);
+}
+
+int season_getFirstTeam(const SeasonRules* rules, int group) {
+    int team = 0;
+
+    while (group-- > 0) {
+        team += season_getGroupSize(rules, group);
+    }
+    return team;
+}
+
+int season_getGroup(const SeasonRules* rules, int team) {
+    int group = 0;
+
+    while (group + 1 < rules->groups && team >= season_getFirstTeam(rules, group + 1)) {
+        group++;
+    }
+    return group;
+}
+
+static int getDaysPerRound(const SeasonRules* rules, int group) {
+    return (season_getGroupSize(rules, group) - 1) | 1;
+}
+
+// The first group is the largest.
+int season_getDays(const SeasonRules* rules) {
+    return rules->rounds * getDaysPerRound(rules, 0);
+}
+
+const u8* season_getPlayoffSizes(int playoffs, int* count) {
+    static const u8 knockoutSizes[] = { 2, 4, 6, 8, 12 };
+    static const u8 ladderSizes[] = { 3, 4, 5, 6, 8 };
+    static const u8 doubleSizes[] = { 4, 8 };
+
+    switch (playoffs) {
+        case SEASON_PLAYOFFS_KNOCKOUT:
+            *count = ARRAY_COUNT(knockoutSizes);
+            return knockoutSizes;
+        case SEASON_PLAYOFFS_LADDER:
+            *count = ARRAY_COUNT(ladderSizes);
+            return ladderSizes;
+        case SEASON_PLAYOFFS_DOUBLE:
+            *count = ARRAY_COUNT(doubleSizes);
+            return doubleSizes;
+    }
+    *count = 0;
+    return NULL;
+}
+
+// ---- Who plays whom ----
+
+// The last team of a group stays where it is, and each day the others move on by one around it.
+static int getGroupTeam(int group, int day, int game, int side) {
+    int last = getDaysPerRound(&season.rules, group);
+    int turn = day % last;
+    BOOL isSwapped = ((day / last) ^ (game == 0 ? turn : game)) & 1;
+
+    if (day >= season.rules.rounds * last) {
+        return TOURNAMENT_NOBODY;
+    }
+    if (game == 0) {
+        return side ^ isSwapped ? last : turn;
+    }
+    return (side ^ isSwapped ? turn + last - game : turn + game) % last;
+}
+
+int season_getTeam(int day, int game, int side) {
+    int group;
+
+    for (group = 0; group < season.rules.groups; group++) {
+        int size = season_getGroupSize(&season.rules, group);
+        int games = (size + 1) / 2;
+
+        if (game < games) {
+            int team = getGroupTeam(group, day, game, side);
+            int other = getGroupTeam(group, day, game, side ^ 1);
+
+            // Whoever would play a team that doesn't exist rests.
+            return team == TOURNAMENT_NOBODY || team >= size || other >= size
+                       ? TOURNAMENT_NOBODY
+                       : season_getFirstTeam(&season.rules, group) + team;
+        }
+        game -= games;
+    }
+    return TOURNAMENT_NOBODY;
+}
+
+static BOOL isPlayed(const SeasonGame* game) {
+    return game->runs[0] != SEASON_NOT_PLAYED;
+}
+
+static int getWinner(const SeasonGame* game) {
+    return game->runs[1] > game->runs[0];
+}
+
+static BOOL isHuman(int team) {
+    return season.teams[team].player == TOURNAMENT_PLAYER_HUMAN;
+}
+
+// ---- The playoffs ----
+
+#define W(game) (SEASON_WINNER_OF + (game))
+#define L(game) (SEASON_LOSER_OF + (game))
+
+// Where the two teams of each game come from. The last game is the final.
+typedef u8 PlayoffSources[2];
+
+static const PlayoffSources knockout2[] = { { 1, 0 } };
+static const PlayoffSources knockout4[] = { { 3, 0 }, { 2, 1 }, { W(1), W(0) } };
+static const PlayoffSources knockout6[] = { { 4, 3 }, { 5, 2 }, { W(0), 0 }, { W(1), 1 }, { W(3), W(2) } };
+static const PlayoffSources knockout8[] = {
+    { 7, 0 }, { 4, 3 }, { 5, 2 }, { 6, 1 }, { W(1), W(0) }, { W(2), W(3) }, { W(5), W(4) },
+};
+static const PlayoffSources knockout12[] = {
+    { 8, 7 },    { 11, 4 },   { 10, 5 },      { 9, 6 },       { W(0), 0 },    { W(1), 3 },
+    { W(2), 2 }, { W(3), 1 }, { W(5), W(4) }, { W(6), W(7) }, { W(9), W(8) },
+};
+static const PlayoffSources double4[] = {
+    { 3, 0 }, { 2, 1 }, { L(1), L(0) }, { W(1), W(0) }, { W(2), L(3) }, { W(4), W(3) },
+};
+static const PlayoffSources double8[] = {
+    { 7, 0 },       { 4, 3 },       { 5, 2 },       { 6, 1 },       { L(1), L(0) }, { L(3), L(2) },   { W(1), W(0) },
+    { W(2), W(3) }, { W(4), L(7) }, { W(5), L(6) }, { W(7), W(6) }, { W(8), W(9) }, { W(11), L(10) }, { W(12), W(10) },
+};
+
+// Of a ladder there is none, as it is simple enough.
+static const PlayoffSources* getSources(void) {
+    if (season.rules.playoffs == SEASON_PLAYOFFS_DOUBLE) {
+        return season.rules.playoffTeams == 4 ? double4 : double8;
+    }
+    switch (season.rules.playoffTeams) {
+        case 2:
+            return knockout2;
+        case 4:
+            return knockout4;
+        case 6:
+            return knockout6;
+        case 8:
+            return knockout8;
+        default:
+            return knockout12;
+    }
+}
+
+int season_getPlayoffGames(void) {
+    switch (season.rules.playoffs) {
+        case SEASON_PLAYOFFS_NONE:
+            return 0;
+        case SEASON_PLAYOFFS_DOUBLE:
+            return 2 * season.rules.playoffTeams - 2;
+        default:
+            return season.rules.playoffTeams - 1;
+    }
+}
+
+int season_getPlayoffSource(int game, int side) {
+    if (season.rules.playoffs != SEASON_PLAYOFFS_LADDER) {
+        return getSources()[game][side];
+    }
+    if (side == 1) {
+        return season.rules.playoffTeams - 2 - game;
+    }
+    return game == 0 ? season.rules.playoffTeams - 1 : W(game - 1);
+}
+
+int season_getPlayoffWinner(int game) {
+    int side;
+
+    for (side = 0; side < 2; side++) {
+        if (season.playoffs[game].wins[side] >= season.rules.winsNeeded) {
+            return side;
+        }
+    }
+    return TOURNAMENT_NOBODY;
+}
+
+int season_getPlayoffTeam(int game, int side) {
+    int source = season_getPlayoffSource(game, side);
+    int earlier = source % SEASON_WINNER_OF;
+    int winner;
+
+    if (!season.isInPlayoffs) {
+        return TOURNAMENT_NOBODY;
+    }
+    if (source < SEASON_WINNER_OF) {
+        return season.seeds[source];
+    }
+    winner = season_getPlayoffWinner(earlier);
+    if (winner == TOURNAMENT_NOBODY) {
+        return TOURNAMENT_NOBODY;
+    }
+    return season_getPlayoffTeam(earlier, source < SEASON_LOSER_OF ? winner : winner ^ 1);
+}
+
+// ---- The chosen game ----
+
+static int getSideTeam(int day, int game, int side) {
+    return season.isInPlayoffs ? season_getPlayoffTeam(game, side) : season_getTeam(day, game, side);
+}
+
+// Whether a game is known and hasn't got its result
+static BOOL isWaiting(int day, int game) {
+    if (getSideTeam(day, game, 0) == TOURNAMENT_NOBODY || getSideTeam(day, game, 1) == TOURNAMENT_NOBODY) {
+        return FALSE;
+    }
+    return season.isInPlayoffs ? season_getPlayoffWinner(game) == TOURNAMENT_NOBODY : !isPlayed(&season.games[day][game]);
+}
+
+static BOOL isForPeople(int day, int game) {
+    return isHuman(getSideTeam(day, game, 0)) || isHuman(getSideTeam(day, game, 1));
+}
+
+// Whether a team's owner holds a controller
+static BOOL holds(int team, int port) {
+    return season.teams[team].owner != 0 && season.teams[team].owner - 1 == profiles_getPicked(port);
+}
+
+static void choose(int day, int game) {
+    int first = getSideTeam(day, game, 0);
+    int second = getSideTeam(day, game, 1);
+
+    season.day = day;
+    season.game = game;
+    season.firstSide = !isHuman(first) || (isHuman(second) && (holds(second, 0) || holds(first, 1)));
+}
+
+BOOL season_chooseGame(int day, int game) {
+    int games = season.isInPlayoffs ? season_getPlayoffGames() : SEASON_MOST_GAMES_PER_DAY;
+
+    if (season.rules.teamCount == 0 || day >= SEASON_MOST_DAYS || game >= games || !isWaiting(day, game) || !isForPeople(day, game)) {
+        return FALSE;
+    }
+    choose(day, game);
+    return TRUE;
+}
+
+static int countPlaces(void) {
+    return season.isInPlayoffs ? season_getPlayoffGames() : season_getDays(&season.rules) * SEASON_MOST_GAMES_PER_DAY;
+}
+
+// The first one from a place on, in either direction
+static BOOL findGame(int place, int direction) {
+    int count = countPlaces();
+    int i;
+
+    for (i = 0; i < count; i++) {
+        int day = season.isInPlayoffs ? 0 : place / SEASON_MOST_GAMES_PER_DAY;
+        int game = season.isInPlayoffs ? place : place % SEASON_MOST_GAMES_PER_DAY;
+
+        if (isWaiting(day, game) && isForPeople(day, game)) {
+            choose(day, game);
+            return TRUE;
+        }
+        place = (place + direction + count) % count;
+    }
+    return FALSE;
+}
+
+BOOL season_moveChoice(int direction) {
+    int count = countPlaces();
+    int place = season.isInPlayoffs ? season.game : season.day * SEASON_MOST_GAMES_PER_DAY + season.game;
+
+    return count != 0 && findGame((place + direction + count) % count, direction) &&
+           (season.isInPlayoffs ? season.game : season.day * SEASON_MOST_GAMES_PER_DAY + season.game) != place;
+}
+
+SEASON_PHASE season_getPhase(void) {
+    if (season.rules.teamCount == 0) {
+        return SEASON_PHASE_NONE;
+    }
+    if (!season.isInPlayoffs) {
+        return SEASON_PHASE_GAMES;
+    }
+    return season_getPlayoffGames() == 0 || season_getPlayoffWinner(season_getPlayoffGames() - 1) != TOURNAMENT_NOBODY
+               ? SEASON_PHASE_OVER
+               : SEASON_PHASE_PLAYOFFS;
+}
+
+int season_getMatchTeam(int matchTeam) {
+    return getSideTeam(season.day, season.game, season.firstSide ^ matchTeam);
+}
+
+// In the playoffs they take turns, and the better team begins.
+BOOL season_isAtHome(int matchTeam) {
+    int side = season.firstSide ^ matchTeam;
+
+    if (season.isInPlayoffs) {
+        side ^= (season.playoffs[season.game].wins[0] + season.playoffs[season.game].wins[1]) & 1;
+    }
+    return side;
+}
+
+int season_getHomeStadium(void) {
+    const SeasonTeam* team = &season.teams[season_getMatchTeam(season_isAtHome(1))];
+
+    if (season.rules.hasCards) {
+        return STADIUM_RANDOM;
+    }
+    switch (SAVED_TEAM_CAPTAIN(&team->u.fixed)) {
+        case CHAR_ID_PEACH:
+        case CHAR_ID_DAISY:
+            return STADIUM_ID_PEACH_GARDEN;
+        case CHAR_ID_WARIO:
+        case CHAR_ID_WALUIGI:
+            return STADIUM_ID_WARIO_PALACE;
+        case CHAR_ID_YOSHI:
+        case CHAR_ID_BIRDO:
+            return STADIUM_ID_YOHSI_PARK;
+        case CHAR_ID_DK:
+        case CHAR_ID_DIDDY:
+            return STADIUM_ID_DK_JUNGLE;
+        case CHAR_ID_BOWSER:
+        case CHAR_ID_BOWSERJR:
+            return STADIUM_ID_BOWSERS_CASTLE;
+        default:
+            return STADIUM_ID_MARIO_STADIUM;
+    }
+}
+
+// ---- The table ----
+
+static void addToRecord(const SeasonGame* game, int side, SeasonRecord* record) {
+    record->wins += getWinner(game) == side;
+    record->losses += getWinner(game) != side;
+    record->runsFor += game->runs[side];
+    record->runsAgainst += game->runs[side ^ 1];
+}
+
+void season_getRecord(int team, SeasonRecord* record) {
+    int day;
+    int i;
+    int side;
+
+    memset(record, 0, sizeof(*record));
+    for (day = 0; day < season_getDays(&season.rules); day++) {
+        for (i = 0; i < SEASON_MOST_GAMES_PER_DAY; i++) {
+            for (side = 0; side < 2 && isPlayed(&season.games[day][i]); side++) {
+                if (season_getTeam(day, i, side) == team) {
+                    addToRecord(&season.games[day][i], side, record);
+                }
+            }
+        }
+    }
+}
+
+// A higher share of wins, then more runs than the others got
+static BOOL isBetter(const SeasonRecord* a, const SeasonRecord* b) {
+    int shareA = a->wins * (b->wins + b->losses);
+    int shareB = b->wins * (a->wins + a->losses);
+
+    if (shareA != shareB) {
+        return shareA > shareB;
+    }
+    if (a->wins != b->wins) {
+        return a->wins > b->wins;
+    }
+    return a->runsFor - a->runsAgainst > b->runsFor - b->runsAgainst;
+}
+
+// Puts a team in its place behind those from `first` on that are better.
+static void sortIn(u8* teams, int first, int count, int team) {
+    SeasonRecord record;
+    SeasonRecord other;
+    int place;
+
+    season_getRecord(team, &record);
+    for (place = count; place > first; place--) {
+        season_getRecord(teams[place - 1], &other);
+        if (!isBetter(&record, &other)) {
+            break;
+        }
+        teams[place] = teams[place - 1];
+    }
+    teams[place] = team;
+}
+
+void season_getGroupOrder(int group, u8* teams) {
+    int first = season_getFirstTeam(&season.rules, group);
+    int i;
+
+    for (i = 0; i < season_getGroupSize(&season.rules, group); i++) {
+        sortIn(teams, 0, i, first + i);
+    }
+}
+
+// The winners of the groups, then the second ones, and so on
+void season_getSeeds(u8* teams) {
+    int count = 0;
+    int place;
+    int group;
+
+    for (place = 0; count < season.rules.teamCount; place++) {
+        int first = count;
+
+        for (group = 0; group < season.rules.groups; group++) {
+            u8 order[SEASON_MOST_TEAMS];
+
+            if (place < season_getGroupSize(&season.rules, group)) {
+                season_getGroupOrder(group, order);
+                sortIn(teams, first, count, order[place]);
+                count++;
+            }
+        }
+    }
+}
+
+static void moveToTop(u8* teams, int team) {
+    int i = 0;
+
+    while (teams[i] != team) {
+        i++;
+    }
+    for (; i > 0; i--) {
+        teams[i] = teams[i - 1];
+    }
+    teams[0] = team;
+}
+
+// Whoever got further in the playoffs is better.
+void season_getPlaces(u8* teams) {
+    int i;
+
+    memcpy(teams, season.seeds, sizeof(season.seeds));
+    for (i = 0; i < season_getPlayoffGames(); i++) {
+        int winner = season_getPlayoffWinner(i);
+
+        if (winner != TOURNAMENT_NOBODY) {
+            moveToTop(teams, season_getPlayoffTeam(i, winner ^ 1));
+            moveToTop(teams, season_getPlayoffTeam(i, winner));
+        }
+    }
+}
+
+// ---- Playing ----
+
+static void givePacks(int number, int count) {
+    SeasonTeam* team = &season.teams[number];
+
+    team->newPacks = team->newPacks + count > MOST_NEW_PACKS ? MOST_NEW_PACKS : team->newPacks + count;
+}
+
+// Both teams may have earned a pack.
+static void finishGame(int day, int game) {
+    int side;
+
+    for (side = 0; side < 2 && season.rules.hasCards; side++) {
+        givePacks(season_getTeam(day, game, side), season.rules.gamePacks);
+    }
+}
+
+// A stronger CPU team scores more.
+static void simulate(u8* runs, int team0, int team1) {
+    runs[0] = randRangeInclusive(0, MOST_SIMULATED_RUNS) + season.teams[team0].player;
+    runs[1] = randRangeInclusive(0, MOST_SIMULATED_RUNS) + season.teams[team1].player;
+    if (runs[0] == runs[1]) {
+        runs[randRangeInclusive(0, 1)]++;
+    }
+}
+
+static void addPlayoffGame(SeasonPlayoffGame* game) {
+    game->wins[game->runs[1] > game->runs[0]]++;
+}
+
+// The CPU teams play up to the first day with a game that people haven't played. TRUE: everything is played
+static BOOL simulateDays(void) {
+    BOOL isOver = TRUE;
+    int day;
+    int i;
+
+    for (day = 0; day < season_getDays(&season.rules) && isOver; day++) {
+        for (i = 0; i < SEASON_MOST_GAMES_PER_DAY; i++) {
+            if (!isWaiting(day, i)) {
+                continue;
+            }
+            if (isForPeople(day, i)) {
+                isOver = FALSE;
+            } else {
+                simulate(season.games[day][i].runs, season_getTeam(day, i, 0), season_getTeam(day, i, 1));
+                finishGame(day, i);
+            }
+        }
+    }
+    return isOver;
+}
+
+static void simulatePlayoffs(void) {
+    int i;
+
+    for (i = 0; i < season_getPlayoffGames(); i++) {
+        while (isWaiting(0, i) && !isForPeople(0, i)) {
+            simulate(season.playoffs[i].runs, season_getPlayoffTeam(i, 0), season_getPlayoffTeam(i, 1));
+            addPlayoffGame(&season.playoffs[i]);
+        }
+    }
+}
+
+static void goOn(void) {
+    if (!season.isInPlayoffs && simulateDays()) {
+        season_getSeeds(season.seeds);
+        season.isInPlayoffs = TRUE;
+    }
+    if (season.isInPlayoffs) {
+        simulatePlayoffs();
+    }
+    findGame(0, 1);
+    season_keep();
+}
+
+void season_start(void) {
+    int i;
+
+    season.isInPlayoffs = season.isRewarded = FALSE;
+    memset(season.games, SEASON_NOT_PLAYED, sizeof(season.games));
+    memset(season.playoffs, 0, sizeof(season.playoffs));
+    memset(season.stats, 0, sizeof(season.stats));
+    for (i = 0; i < season.rules.teamCount && season.rules.hasCards; i++) {
+        givePacks(i, season.rules.firstPacks);
+    }
+    goOn();
+}
+
+static void endGame(int winner, int runs0, int runs1) {
+    SEASON_PHASE phase = season_getPhase();
+    u8* runs;
+
+    if ((winner != 0 && winner != 1) || runs0 == runs1 || phase == SEASON_PHASE_NONE || phase == SEASON_PHASE_OVER) {
+        return;
+    }
+    runs = phase == SEASON_PHASE_GAMES ? season.games[season.day][season.game].runs : season.playoffs[season.game].runs;
+    runs[season.firstSide] = runs0;
+    runs[season.firstSide ^ 1] = runs1;
+    if (phase == SEASON_PHASE_GAMES) {
+        finishGame(season.day, season.game);
+    } else {
+        addPlayoffGame(&season.playoffs[season.game]);
+    }
+    goOn();
+}
+
+static u32 add(u32 total, u32 amount, int bits) {
+    u32 most = (1 << bits) - 1;
+
+    return total + amount > most ? most : total + amount;
+}
+
+// The room of a player, or that of whoever has played the fewest games if there is none left. A person's players stay as
+// long as there are others.
+static SeasonStats* findStats(int team, int player) {
+    SeasonStats* found = NULL;
+    int fewest = 0;
+    int i;
+
+    for (i = 0; i < SEASON_MOST_STATS; i++) {
+        SeasonStats* stats = &season.stats[i];
+        int games = stats->player == 0 ? -1 : stats->games + (isHuman(stats->team) ? SEASON_MOST_DAYS : 0);
+
+        if (stats->player == player && stats->team == team) {
+            return stats;
+        }
+        if (found == NULL || games < fewest) {
+            found = stats;
+            fewest = games;
+        }
+    }
+    memset(found, 0, sizeof(*found));
+    found->player = player;
+    found->team = team;
+    return found;
+}
+
+// With the same character twice on the team, the first one gets the stats of both.
+static void addStats(int matchTeam, const SeasonStats* game) {
+    SeasonStats* total;
+
+    if (season_getPhase() != SEASON_PHASE_GAMES || game->player == 0) {
+        return;
+    }
+    total = findStats(season_getMatchTeam(matchTeam), game->player);
+    total->games = add(total->games, game->games, 6);
+    total->pitchingWins = add(total->pitchingWins, game->pitchingWins, 6);
+    total->steals = add(total->steals, game->steals, 7);
+    total->atBats = add(total->atBats, game->atBats, 10);
+    total->hits = add(total->hits, game->hits, 9);
+    total->homeRuns = add(total->homeRuns, game->homeRuns, 8);
+    total->runsBattedIn = add(total->runsBattedIn, game->runsBattedIn, 9);
+    total->runs = add(total->runs, game->runs, 9);
+    total->outsPitched = add(total->outsPitched, game->outsPitched, 11);
+    total->earnedRuns = add(total->earnedRuns, game->earnedRuns, 9);
+    total->strikeouts = add(total->strikeouts, game->strikeouts, 10);
+}
+
+// ---- Between the menus and a match ----
+
+void season_keep(void) {
+    seasonStore_put(&season);
+    loadedVersion = seasonStore_getVersion();
+    season_noteChange();
+}
+
+void season_startMatch(void) {
+    seasonStore_put(&season);
+    loadedVersion = seasonStore_getVersion();
+    memset(&seasonMatch, 0, sizeof(seasonMatch));
+    seasonMatch.day = season.day;
+    seasonMatch.game = season.game;
+    seasonMatch.hasCards = season.rules.hasCards;
+}
+
+void season_load(void) {
+    int team;
+    int i;
+
+    if (loadedVersion != seasonStore_getVersion()) {
+        seasonStore_take(&season);
+        loadedVersion = seasonStore_getVersion();
+    }
+    if (!seasonMatch.isOver) {
+        return;
+    }
+    seasonMatch.isOver = FALSE;
+    for (team = 0; team < TEAMS_PER_GAME; team++) {
+        for (i = 0; i < PLAYERS_PER_TEAM; i++) {
+            addStats(team, &seasonMatch.stats[team][i]);
+        }
+    }
+    endGame(seasonMatch.winner, seasonMatch.runs[0], seasonMatch.runs[1]);
+}

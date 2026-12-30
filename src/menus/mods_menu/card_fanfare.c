@@ -1,21 +1,31 @@
 #include "menus/mods_menu/card_fanfare.h"
+#include "main/mods/card_box.h"
 #include "main/mods/menu_draw.h"
-#include "main/mods/menu_frame.h"
 #include "main/mods/screen_draw.h"
 #include "math.h"
+#include "menus/mods_menu/big_letters.h"
 #include "menus/mods_menu/mods_menu.h"
 
 #define STEP_FRAMES 46
 #define DARK_FRAMES 62    // the lights go out before a Legend
-#define WALKOUT_RATING 86 // about one pack in seven has such a card
 
-#define CLUE_START 46 // of the walkout
-#define CLUE_FRAMES 62
-#define COUNT_START (CLUE_START + 2 * CLUE_FRAMES)
-#define COUNT_FRAMES 76
-#define WALKOUT_FRAMES (COUNT_START + COUNT_FRAMES + 34)
-#define FOOTSTEP_FRAMES 24
-#define COUNT_FROM 40
+// For the greatest Legends the dark takes longer: the light breaks out of the card, falls back into it, and then the
+// whole screen shatters.
+#define BREAK_FRAMES 176
+#define CRACK_START 30
+#define CRACK_STEP 30  // between the heartbeats that break it further
+#define CRACK_STEPS 4
+#define COLLAPSE_START 146
+#define SILENCE_START 164
+#define CRACKS 11
+#define CRACK_PARTS 6
+#define SHARD_COLUMNS 8
+#define SHARD_ROWS 6
+#define SHARD_FRAMES 52
+#define WARP_LINES 60
+#define HALO_PARTS 36
+#define FIREWORK_FRAMES 44 // from one to the next
+#define FIREWORK_SPARKS 22
 
 #define DARKNESS 0x02030800
 #define FIRST_COLOR 0xFFCF6000 // of a home run, where every climb starts
@@ -24,12 +34,7 @@
 #define BOLT_PARTS 7
 #define NO_BLOW 1000
 #define PRISM_RAYS 20
-#define TUNNEL_X 320.0f // the way out, at the far end
-#define TUNNEL_Y 170.0f
-#define TUNNEL_WIDTH 62.0f // half of it
-#define TUNNEL_HEIGHT 46.0f
-#define TUNNEL_NEAR 9.0f // how much bigger it is where the players look from
-#define ARCHES 6
+#define NAME_IN_FRAMES 10
 #define PITCH_CENTER 0x2000
 #define PITCH_TOP 0x3FFF
 
@@ -38,7 +43,36 @@ static const MenuTextStyle nameTexts[CARD_KIND_COUNT] = {
     { 0xFFF0B0FF, 0xFF8A14FF, TRUE, TRUE }, { 0xFFFFFFFF, 0x4A9CFFFF, TRUE, TRUE },
     { 0xFFFFFFFF, 0xFFD25AFF, TRUE, TRUE },
 };
-static const MenuTextStyle labelText = { 0xB8C8DCFF, 0x93A8C0FF, FALSE, TRUE };
+
+// The Legends with the animation of their own
+static const u8 greatest[] = {
+    0, 1,                   // Bowser
+    2, 3,                   // DK
+    4, 5,                   // Petey
+    6, 7, 8,                // Birdo
+    9, 10,                  // Yoshi
+    12, 13, 14, 15,         // King Boo
+    16,                     // Boo
+    20, 21, 22, 24, 25, 26, 28, // Hammer Bros
+    50, 51,                 // Wario
+    74, 75,                 // Bowser Jr.
+    87,                     // Monty Mole
+    92,                     // Red Toad
+};
+
+static BOOL isGreatest(const Card* card) {
+    int i;
+
+    if (card->kind != CARD_LEGEND) {
+        return FALSE;
+    }
+    for (i = 0; i < ARRAY_COUNT(greatest); i++) {
+        if (greatest[i] == card->number) {
+            return TRUE;
+        }
+    }
+    return FALSE;
+}
 
 // ---- Numbers and colors ----
 
@@ -90,6 +124,12 @@ static u32 getLight(CARD_KIND kind, int frame) {
     return lights[kind];
 }
 
+static u32 getGold(int i) {
+    static const u32 golds[] = { 0xFFE27000, 0xFFB01400, 0xFF780A00, 0xFFC83200 };
+
+    return golds[i % ARRAY_COUNT(golds)];
+}
+
 // Right behind the card
 static u32 getGlow(CARD_KIND kind) {
     return kind == CARD_LEGEND ? 0xFFE9A800 : mix(getLight(kind, 0), 0xFFFFFF00, 0.3f);
@@ -139,14 +179,14 @@ static void drawRing(f32 x, f32 y, int since, f32 reach, u32 color) {
     }
 }
 
-// The rays of a Legend, each in its own color
-static void drawPrism(f32 x, f32 y, int frame, f32 alpha) {
+// The rays of a Legend, each in its own color, or all in gold
+static void drawPrism(f32 x, f32 y, int frame, f32 alpha, BOOL isGold) {
     int i;
 
     for (i = 0; i < PRISM_RAYS; i++) {
         f32 middle = 2.0f * PI / PRISM_RAYS * i + (i % 2 == 0 ? 0.009f : -0.006f) * frame;
         f32 width = 0.06f + 0.05f * scatter(i) + 0.02f * sin(0.07f * frame + 2 * i);
-        u32 color = getLight(CARD_LEGEND, 16 * i + frame);
+        u32 color = isGold ? getGold(i) : getLight(CARD_LEGEND, 16 * i + frame);
         Vec points[4];
         u32 colors[4];
 
@@ -301,20 +341,7 @@ static void drawAir(CARD_KIND kind, int frame, f32 strength) {
     }
 }
 
-// ---- The climb ----
-
-static int getBlowCount(CARD_KIND kind) {
-    return kind - CARD_FOIL;
-}
-
-// The frame of a blow of the climb, from 0 on
-static int getBlowFrame(int blow) {
-    return blow * STEP_FRAMES + (blow >= getBlowCount(CARD_ALL_STAR) ? DARK_FRAMES : 0);
-}
-
-int cardFanfare_getClimbFrames(CARD_KIND kind) {
-    return getBlowFrame(getBlowCount(kind) - 1) + STEP_FRAMES;
-}
+// ---- The greatest Legends ----
 
 static void playHigher(int sound, f32 height) {
     SND_VOICEID voice = playModsMenuSound(sound);
@@ -322,12 +349,253 @@ static void playHigher(int sound, f32 height) {
     sndFXCtrl14(voice, SND_MIDICTRL_PITCHBEND, PITCH_CENTER + (int)((PITCH_TOP - PITCH_CENTER) * clamp(height)));
 }
 
+// Light that breaks out of the card. `reach` is how far, from 0 to 1. The cracks stay where they are.
+static void drawCracks(f32 x, f32 y, f32 reach, f32 strength) {
+    int i;
+    int k;
+
+    for (i = 0; i < CRACKS; i++) {
+        f32 angle = 2.0f * PI * (i + 0.7f * scatter(300 + i)) / CRACKS;
+        f32 oldX = x + 3.0f * cos(angle);
+        f32 oldY = y + 3.0f * sin(angle);
+        f32 length = reach * CRACK_PARTS * (0.75f + 0.25f * scatter(320 + i));
+
+        for (k = 0; k < CRACK_PARTS && k < length; k++) {
+            f32 part = clamp(length - k);
+            f32 far = 74.0f * (k + 1);
+            f32 bend = angle + 0.5f * (scatter(400 + CRACK_PARTS * i + k) - 0.5f);
+            f32 newX = oldX + (x + far * cos(bend) - oldX) * part;
+            f32 newY = oldY + (y + far * sin(bend) - oldY) * part;
+            f32 width = 1.9f - 0.24f * k;
+
+            drawLine(oldX, oldY, newX, newY, 4.5f * width, fade(0xFF8A1400, 0.25f * strength));
+            drawLine(oldX, oldY, newX, newY, 1.8f * width, fade(0xFFC83200, 0.6f * strength));
+            drawLine(oldX, oldY, newX, newY, 0.6f * width, fade(0xFFFFE600, strength));
+            if (k % 2 == 1 && part >= 1.0f) {
+                // A branch
+                f32 side = bend + (i % 2 == 0 ? 0.8f : -0.8f);
+
+                drawLine(newX, newY, newX + 46.0f * cos(side), newY + 46.0f * sin(side), 0.7f * width,
+                         fade(0xFFD66400, 0.8f * strength));
+            }
+            oldX = newX;
+            oldY = newY;
+        }
+    }
+}
+
+// Sparks from everywhere that fall into the card, faster and faster
+static void drawPull(f32 x, f32 y, int frame, f32 strength) {
+    int i;
+
+    for (i = 0; i < 40; i++) {
+        f32 way = frame * (0.012f + 0.012f * scatter(3 * i)) + scatter(3 * i + 1);
+        f32 angle = 2.0f * PI * scatter(3 * i + 2) + 0.9f * way;
+        f32 far;
+        f32 tail;
+
+        way -= (int)way;
+        far = 420.0f * (1.0f - way * way);
+        tail = far + 14.0f + 60.0f * way;
+        drawLine(x + far * cos(angle), y + far * sin(angle), x + tail * cos(angle), y + tail * sin(angle), 1.6f,
+                 fade(getGold(i), strength * way));
+    }
+}
+
+// The screen as broken glass that flies at the players
+static void drawShards(f32 x, f32 y, int since) {
+    f32 way = since / (f32)SHARD_FRAMES;
+    int i;
+    int k;
+
+    if (since < 0 || since >= SHARD_FRAMES) {
+        return;
+    }
+    for (i = 0; i < SHARD_COLUMNS * SHARD_ROWS; i++) {
+        f32 centerX = (i % SHARD_COLUMNS + 0.2f + 0.6f * scatter(7 * i + 500)) * 640.0f / SHARD_COLUMNS;
+        f32 centerY = (i / SHARD_COLUMNS + 0.2f + 0.6f * scatter(7 * i + 501)) * 448.0f / SHARD_ROWS;
+        f32 speed = 0.6f + 2.4f * scatter(7 * i + 502);
+        f32 grow = 1.0f + 1.6f * speed * way * way;
+        f32 turn = 2.0f * PI * scatter(7 * i + 506) + 6.0f * (scatter(7 * i + 503) - 0.5f) * way;
+        f32 flip = cos(9.0f * (scatter(7 * i + 504) - 0.5f) * way);
+        f32 shine = __fabs(flip) * scatter(7 * i + 505);
+        f32 left = 1.0f - way * way;
+        Vec points[4];
+        u32 colors[4];
+
+        centerX += (centerX - x) * speed * easeOut(way) * 1.3f;
+        centerY += (centerY - y) * speed * easeOut(way) * 1.3f + 160.0f * way * way;
+        for (k = 0; k < 4; k++) {
+            f32 corner = turn + 0.6f * PI * k + 0.9f * scatter(7 * i + 510 + k);
+            f32 size = (34.0f + 26.0f * scatter(7 * i + 520 + k)) * grow;
+
+            setPoint(&points[k], centerX + size * flip * cos(corner), centerY + size * sin(corner));
+            colors[k] = fade(k < 2 ? mix(0xFFB84000, 0xFFFFFF00, shine) : 0xA8641000,
+                             (k < 2 ? 0.9f : 0.25f) * left);
+        }
+        points[3] = points[2]; // most glass breaks into triangles
+        colors[3] = colors[2];
+        screenDraw_shape(points, colors, NULL);
+        drawLine(points[0].x, points[0].y, points[1].x, points[1].y, 1.2f, fade(0xFFFFFF00, left));
+    }
+}
+
+// Light that rushes past, out of the card
+static void drawWarp(f32 x, f32 y, int frame, f32 strength) {
+    int i;
+
+    for (i = 0; i < WARP_LINES; i++) {
+        f32 way = frame * (0.011f + 0.014f * scatter(3 * i + 700)) + scatter(3 * i + 701);
+        f32 angle = 2.0f * PI * (i + scatter(3 * i + 702)) / WARP_LINES;
+        f32 from;
+        f32 to;
+        Vec points[4];
+        u32 colors[4];
+        f32 width;
+
+        way -= (int)way;
+        way *= way;
+        from = 90.0f + 400.0f * way;
+        to = from + 20.0f + 190.0f * way;
+        width = 0.004f + 0.006f * scatter(i + 900);
+        setPoint(&points[0], x + from * cos(angle), y + from * sin(angle));
+        setPoint(&points[1], x + to * cos(angle - width), y + to * sin(angle - width));
+        setPoint(&points[2], x + to * cos(angle + width), y + to * sin(angle + width));
+        points[3] = points[0];
+        colors[0] = colors[3] = fade(getGold(i), 0.0f);
+        colors[1] = colors[2] = fade(i % 5 == 0 ? 0xFFFFFF00 : getGold(i), strength * clamp(5.0f * way));
+        screenDraw_shape(points, colors, NULL);
+    }
+}
+
+// Two rings around the card that turn against each other
+static void drawHalo(f32 x, f32 y, int frame, f32 size, f32 strength) {
+    int ring;
+    int i;
+
+    for (ring = 0; ring < 2; ring++) {
+        f32 reach = size * (ring == 0 ? 172.0f : 204.0f);
+        f32 spin = (ring == 0 ? 0.012f : -0.008f) * frame;
+
+        for (i = 0; i < HALO_PARTS; i++) {
+            f32 angle = spin + 2.0f * PI / HALO_PARTS * i;
+            f32 next = angle + 2.0f * PI / HALO_PARTS * (ring == 0 ? 1.0f : 0.55f);
+            u32 color = fade(getGold(i / 3), strength * (0.6f + 0.4f * sin(3.0f * angle + 0.1f * frame)));
+
+            drawLine(x + reach * cos(angle), y + reach * sin(angle), x + reach * cos(next), y + reach * sin(next),
+                     ring == 0 ? 1.6f : 3.0f, color);
+            if (ring == 0 && i % 6 == 0) {
+                drawStar(x + reach * cos(angle), y + reach * sin(angle), 15.0f * size, fade(0xFFFFE600, strength));
+            }
+        }
+    }
+}
+
+// They go off to the left and right of the card.
+static void drawFireworks(int since, f32 strength) {
+    int number;
+    int i;
+
+    for (number = MAX(0, since / FIREWORK_FRAMES - 1); number <= since / FIREWORK_FRAMES; number++) {
+        f32 way = (since - number * FIREWORK_FRAMES) / (1.9f * FIREWORK_FRAMES);
+        f32 x = number % 2 == 0 ? 50.0f + 90.0f * scatter(number + 40) : 500.0f + 90.0f * scatter(number + 40);
+        f32 y = 70.0f + 130.0f * scatter(number + 60);
+        u32 color = getLight(CARD_LEGEND, 16 * number);
+
+        if (since < 0 || way >= 1.0f) {
+            continue;
+        }
+        cardDraw_glow(x, y, 90.0f, fade(color, 0.6f * strength * clamp(1.0f - 5.0f * way)));
+        for (i = 0; i < FIREWORK_SPARKS; i++) {
+            f32 angle = 2.0f * PI / FIREWORK_SPARKS * i;
+            f32 reach = (i % 2 == 0 ? 120.0f : 76.0f) * easeOut(way);
+            f32 tail = reach * (0.55f + 0.4f * way);
+            f32 fall = 46.0f * way * way;
+            f32 left = strength * (1.0f - way * way);
+
+            drawLine(x + tail * cos(angle), y + tail * sin(angle) + 0.7f * fall, x + reach * cos(angle),
+                     y + reach * sin(angle) + fall, 1.3f, fade(i % 2 == 0 ? color : 0xFFE9A800, 0.7f * left));
+            drawStar(x + reach * cos(angle), y + reach * sin(angle) + fall, 7.0f, fade(0xFFFFFF00, left));
+        }
+    }
+}
+
+// From when the lights go out to the last blow
+static void drawBreak(const Card* card, int place, const CardPose* pose, int timer, int frame) {
+    CardPose moved = *pose;
+    int steps = timer < CRACK_START ? 0 : MIN(CRACK_STEPS, (timer - CRACK_START) / CRACK_STEP + 1);
+    int beat = timer - CRACK_START - CRACK_STEP * (steps - 1);
+    f32 pulse = steps > 0 ? clamp(1.0f - beat / 20.0f) : 0.0f;
+    f32 collapse = clamp((timer - COLLAPSE_START) / (f32)(SILENCE_START - COLLAPSE_START));
+    f32 reach = steps > 0 ? (steps - 1 + easeOut(beat / 9.0f)) / CRACK_STEPS : 0.0f;
+    f32 power = reach * (1.0f - collapse);
+
+    if (timer >= SILENCE_START) {
+        // Nothing but one spark is left.
+        f32 left = clamp((BREAK_FRAMES - timer) / (f32)(BREAK_FRAMES - SILENCE_START));
+
+        drawDark(1.0f);
+        drawStar(pose->x, pose->y, 26.0f + 60.0f * left, 0xFFFFFFFF);
+        cardDraw_glow(pose->x, pose->y, 40.0f, 0xFFE9A8C0);
+        return;
+    }
+    moved.turn = PI;
+    moved.x += 5.0f * reach * sin(1.9f * timer) * (0.35f + pulse);
+    moved.y += 4.0f * reach * sin(2.7f * timer) * (0.35f + pulse);
+    moved.tilt = 0.05f * reach * pulse * sin(1.5f * timer);
+    moved.height *= (0.86f + 0.12f * reach + 0.06f * pulse) * (1.0f - collapse * collapse);
+    cardDraw_rays(moved.x, moved.y, 560.0f, 0.02f * frame, fade(0xFFB43200, 0.5f * power * (0.5f + 0.5f * pulse)));
+    cardDraw_glow(moved.x, moved.y, 170.0f + 110.0f * reach + 50.0f * pulse, fade(0xFFD27800, power * (0.55f + 0.45f * pulse)));
+    if (steps >= 2) {
+        drawPull(moved.x, moved.y, timer, clamp(0.4f * steps - 0.4f));
+    }
+    cardDraw_card(card, place, &moved, frame, 0);
+    drawDark(0.8f * (1.0f - reach) * (1.0f - 0.5f * pulse));
+    drawCracks(moved.x, moved.y, reach * (1.0f - collapse), 0.75f + 0.25f * pulse);
+    if (steps == CRACK_STEPS) {
+        drawFlash(0.5f * pulse * pulse);
+    }
+}
+
+// Returns for how many frames to rumble
+static int updateBreak(int timer) {
+    int step = (timer - CRACK_START) / CRACK_STEP;
+
+    if (timer >= CRACK_START && step < CRACK_STEPS && (timer - CRACK_START) % CRACK_STEP == 0) {
+        playHigher(MENU_SFX_TALLY_TICK, step / (f32)CRACK_STEPS);
+        if (step >= 2) {
+            playHigher(MENU_SFX_SCORE_UPDATE, 0.5f * (step - 1));
+        }
+        return 8 + 5 * step;
+    }
+    return 0;
+}
+
+// ---- The climb ----
+
+static int getBlowCount(CARD_KIND kind) {
+    return kind - CARD_FOIL;
+}
+
+static int getDarkFrames(const Card* card) {
+    return isGreatest(card) ? BREAK_FRAMES : DARK_FRAMES;
+}
+
+// The frame of a blow of the climb, from 0 on
+static int getBlowFrame(const Card* card, int blow) {
+    return blow * STEP_FRAMES + (blow >= getBlowCount(CARD_ALL_STAR) ? getDarkFrames(card) : 0);
+}
+
+int cardFanfare_getClimbFrames(const Card* card) {
+    return getBlowFrame(card, getBlowCount((CARD_KIND)card->kind) - 1) + STEP_FRAMES;
+}
+
 int cardFanfare_updateClimb(const Card* card, int timer) {
     CARD_KIND kind = (CARD_KIND)card->kind;
     int i;
 
     for (i = 0; i < getBlowCount(kind); i++) {
-        if (timer == getBlowFrame(i) + 1) {
+        if (timer == getBlowFrame(card, i) + 1) {
             playHigher(MENU_SFX_MINIGAME_START, 0.5f * i);
             if (i > 0) {
                 playModsMenuSound(MENU_SFX_MINIGAME_END);
@@ -336,8 +604,11 @@ int cardFanfare_updateClimb(const Card* card, int timer) {
         }
     }
     if (kind == CARD_LEGEND) {
-        int dark = timer - getBlowFrame(2) + DARK_FRAMES;
+        int dark = timer - getBlowFrame(card, 2) + getDarkFrames(card);
 
+        if (isGreatest(card)) {
+            return updateBreak(dark);
+        }
         // Two heartbeats in the dark
         if (dark == 20 || dark == 44) {
             playModsMenuSound(MENU_SFX_TALLY_TICK);
@@ -351,8 +622,8 @@ void cardFanfare_drawClimb(const Card* card, int place, const CardPose* pose, in
     CARD_KIND kind = (CARD_KIND)card->kind;
     CARD_KIND shown = CARD_FOIL; // how high it climbed
     CardPose moved = *pose;
-    int dark = kind == CARD_LEGEND ? timer - getBlowFrame(2) + DARK_FRAMES : -1;
-    BOOL isDark = dark >= 0 && dark < DARK_FRAMES;
+    int dark = kind == CARD_LEGEND ? timer - getBlowFrame(card, 2) + getDarkFrames(card) : -1;
+    BOOL isDark = dark >= 0 && dark < getDarkFrames(card);
     int since = NO_BLOW;
     f32 power;
     f32 pulse;
@@ -360,8 +631,8 @@ void cardFanfare_drawClimb(const Card* card, int place, const CardPose* pose, in
     int i;
 
     for (i = 0; i < getBlowCount(kind); i++) {
-        if (timer >= getBlowFrame(i)) {
-            since = timer - getBlowFrame(i);
+        if (timer >= getBlowFrame(card, i)) {
+            since = timer - getBlowFrame(card, i);
             shown = (CARD_KIND)(CARD_IN_FORM + i);
         }
     }
@@ -369,6 +640,10 @@ void cardFanfare_drawClimb(const Card* card, int place, const CardPose* pose, in
     pulse = clamp(1.0f - since / 24.0f);
     moved.turn = PI;
     drawDark(0.93f);
+    if (isDark && isGreatest(card)) {
+        drawBreak(card, place, pose, dark, frame);
+        return;
+    }
     if (isDark) {
         // Only the card is left, and its heart beats twice.
         int beat = dark >= 44 ? dark - 44 : dark - 20;
@@ -384,12 +659,16 @@ void cardFanfare_drawClimb(const Card* card, int place, const CardPose* pose, in
     moved.y += (2.0f + 3.0f * power) * pulse * sin(2.6f * since);
     moved.tilt = 0.03f * power * pulse * sin(1.5f * since);
     moved.height *= 1.0f + 0.12f * power * pulse;
-    color = getLight(shown, frame);
+    color = shown == CARD_LEGEND && isGreatest(card) ? getGold(1) : getLight(shown, frame);
     if (shown >= CARD_ALL_STAR) {
         drawBeams(shown == CARD_LEGEND ? 8 : 5, frame, color, 0.8f);
     }
     if (shown == CARD_LEGEND) {
-        drawPrism(moved.x, moved.y, frame, 0.6f + 0.4f * pulse);
+        drawPrism(moved.x, moved.y, frame, 0.6f + 0.4f * pulse, isGreatest(card));
+        if (isGreatest(card)) {
+            drawWarp(moved.x, moved.y, frame, 1.0f);
+            drawHalo(moved.x, moved.y, frame, easeOut(since / 20.0f), 0.9f);
+        }
     } else {
         cardDraw_rays(moved.x, moved.y, 560.0f, 0.008f * power * frame,
                       fade(color, 0.35f + 0.08f * power + 0.3f * pulse));
@@ -404,211 +683,10 @@ void cardFanfare_drawClimb(const Card* card, int place, const CardPose* pose, in
         drawAir(CARD_LEGEND, frame, 0.6f);
     }
     drawBurst(moved.x, moved.y, since, 14 * (shown - CARD_FOIL), shown);
+    if (shown == CARD_LEGEND && isGreatest(card)) {
+        drawShards(moved.x, moved.y, since);
+    }
     drawFlash((0.45f + 0.18f * power) * (1.0f - since / (5.0f + 3.0f * power)));
-}
-
-// ---- The walkout ----
-
-static int getRating(const Card* card) {
-    StatTable stats;
-
-    cardDraw_getStats(card, &stats);
-    return cardBox_rate(card, &stats);
-}
-
-BOOL cardFanfare_hasWalkout(const Card* card) {
-    return getRating(card) >= WALKOUT_RATING;
-}
-
-int cardFanfare_getWalkoutFrames(void) {
-    return WALKOUT_FRAMES;
-}
-
-// It slows down toward the end.
-static int getCount(const Card* card, int since) {
-    f32 way = 1.0f - clamp(since / (f32)COUNT_FRAMES);
-
-    return getRating(card) - (int)((getRating(card) - COUNT_FROM) * way * way);
-}
-
-int cardFanfare_updateWalkout(const Card* card, int timer) {
-    int count = timer - COUNT_START;
-
-    if (timer == CLUE_START || timer == CLUE_START + CLUE_FRAMES) {
-        playHigher(MENU_SFX_MINIGAME_START, timer == CLUE_START ? 0.0f : 0.5f);
-        return 16;
-    }
-    if (count == COUNT_FRAMES) {
-        playHigher(MENU_SFX_MINIGAME_START, 1.0f);
-        return 24;
-    }
-    if (count > 0 && count < COUNT_FRAMES && getCount(card, count) != getCount(card, count - 1)) {
-        playHigher(MENU_SFX_TALLY_TICK, count / (f32)COUNT_FRAMES);
-        return 2;
-    }
-    if (timer % FOOTSTEP_FRAMES == 0) {
-        playModsMenuSound(MENU_SFX_TALLY_TICK);
-        return 4;
-    }
-    return 0;
-}
-
-static void drawClue(const char* label, const char* text, CARD_KIND kind, int since) {
-    f32 in = clamp(since / 7.0f);
-    int i;
-
-    if (since < 0) {
-        return;
-    }
-    menuDraw_text(label, 320.0f, 352.0f, 11.0f, &labelText, MENU_TEXT_CENTER, 0.0f);
-    // The word leaves its echo behind while it lands.
-    for (i = 2; i >= 0; i--) {
-        f32 size = 44.0f * (1.0f + (2.2f + 0.5f * i) * (1.0f - easeOut(in)) + 0.012f * i * since);
-
-        if (i > 0 && since > 16) {
-            continue;
-        }
-        screenDraw_setAlpha(i == 0 ? (int)(255.0f * in) : (int)(90.0f * clamp(1.0f - since / 16.0f)));
-        menuDraw_text(text, 320.0f, 390.0f, size, &nameTexts[kind], MENU_TEXT_CENTER,
-                      i == 0 && in >= 1.0f ? 600.0f : 0.0f);
-    }
-    screenDraw_setAlpha(255);
-}
-
-static void drawClues(const Card* card, int timer) {
-    int count = timer - COUNT_START;
-    char text[CARD_POSITIONS_LENGTH + 8];
-
-    if (count >= 0) {
-        // The last number lands like a word.
-        menuFrame_writeNumber(text, getCount(card, count));
-        drawClue("Overall", text, (CARD_KIND)card->kind, count < COUNT_FRAMES ? 40 : count - COUNT_FRAMES);
-    } else if (timer >= CLUE_START + CLUE_FRAMES) {
-        drawClue("Style", cardDraw_getStyleName(card), (CARD_KIND)card->kind, timer - CLUE_START - CLUE_FRAMES);
-    } else {
-        cardDraw_writePositions(card, text);
-        drawClue("Position", text, (CARD_KIND)card->kind, timer - CLUE_START);
-    }
-}
-
-// A corner of the tunnel. `size` is 1 at the way out and grows toward the players.
-static void setCorner(Vec* point, int corner, f32 size) {
-    setPoint(point, TUNNEL_X + (corner == 0 || corner == 3 ? -TUNNEL_WIDTH : TUNNEL_WIDTH) * size,
-             TUNNEL_Y + (corner < 2 ? -TUNNEL_HEIGHT : TUNNEL_HEIGHT) * size);
-}
-
-// One wall, or the ceiling or the floor, between two places
-static void drawWall(int corner, f32 from, f32 to, u32 far, u32 near) {
-    Vec points[4];
-    u32 colors[4];
-
-    setCorner(&points[0], corner, from);
-    setCorner(&points[1], corner, to);
-    setCorner(&points[2], (corner + 1) % 4, to);
-    setCorner(&points[3], (corner + 1) % 4, from);
-    colors[0] = colors[3] = far;
-    colors[1] = colors[2] = near;
-    screenDraw_shape(points, colors, NULL);
-}
-
-// The way out to the field, full of light and flashing cameras. Lamps go on one after the other as the player passes.
-static void drawTunnel(CARD_KIND kind, f32 walker, int timer, int frame) {
-    static const u32 walls[4] = { 0x1A203200, 0x232B4200, 0x3A445E00, 0x232B4200 };
-    u32 light = getLight(kind, frame);
-    int i;
-    int k;
-
-    screenDraw_rect(0.0f, 0.0f, 640.0f, 448.0f, 0x020308FF);
-    screenDraw_rect(TUNNEL_X - TUNNEL_WIDTH, TUNNEL_Y - TUNNEL_HEIGHT, 2.0f * TUNNEL_WIDTH, 2.0f * TUNNEL_HEIGHT,
-                    fade(mix(light, 0xFFFFFF00, 0.55f), 1.0f));
-    for (i = 0; i < 4; i++) {
-        drawWall(i, 1.0f, TUNNEL_NEAR, fade(mix(light, walls[i], 0.6f), 1.0f),
-                 fade(mix(walls[i], 0x02030800, 0.9f), 1.0f));
-    }
-    for (i = 0; i < ARCHES; i++) {
-        f32 size = 1.25f + 0.32f * i * (1.0f + 0.3f * i);
-        f32 lit = clamp((walker - 0.85f * size) * 5.0f);
-        u32 lamp = fade(mix(0x0C101C00, mix(light, 0xFFFFFF00, 0.5f), lit), 0.5f + 0.45f * lit);
-
-        for (k = 0; k < 4; k++) {
-            if (k != 2) {
-                drawWall(k, size, size * 1.07f, lamp, lamp);
-            }
-        }
-        if (lit > 0.0f) {
-            // On the floor
-            drawWall(2, size * 0.93f, size * 1.2f, fade(light, 0.0f), fade(light, 0.3f * lit));
-            cardDraw_glow(TUNNEL_X, TUNNEL_Y - TUNNEL_HEIGHT * size, 34.0f * size,
-                          fade(mix(light, 0xFFFFFF00, 0.4f), 0.45f * lit));
-        }
-    }
-    cardDraw_glow(TUNNEL_X, TUNNEL_Y, 160.0f + 12.0f * sin(0.11f * frame), fade(mix(light, 0xFFFFFF00, 0.3f), 0.8f));
-    if (kind == CARD_LEGEND) {
-        drawPrism(TUNNEL_X, TUNNEL_Y, frame, 0.3f);
-    } else {
-        cardDraw_rays(TUNNEL_X, TUNNEL_Y, 480.0f, 0.005f * frame, fade(light, 0.18f));
-    }
-    for (i = 0; i < 9; i++) {
-        int since = (timer + 11 * i) % 31;
-        int seed = 40 * ((timer + 11 * i) / 31) + 7 * i;
-
-        if (since < 7) {
-            drawStar(TUNNEL_X + 1.7f * TUNNEL_WIDTH * (scatter(seed) - 0.5f),
-                     TUNNEL_Y - 0.7f * TUNNEL_HEIGHT * scatter(seed + 1), 24.0f - 3.0f * since, fade(0xFFFFFF00, 1.0f));
-        }
-    }
-}
-
-void cardFanfare_drawWalkout(const Card* card, int place, int timer, int frame) {
-    CARD_KIND kind = (CARD_KIND)card->kind;
-    f32 way = clamp(timer / (f32)WALKOUT_FRAMES);
-    f32 size = 0.95f / (1.0f - 0.75f * way);
-    f32 step = PI * timer / FOOTSTEP_FRAMES;
-    u32 light = getLight(kind, frame);
-    f32 floor = TUNNEL_Y + TUNNEL_HEIGHT * size;
-    CardPose walker;
-    Vec points[4];
-    u32 colors[4];
-    int i;
-
-    drawTunnel(kind, size, timer, frame);
-    cardDraw_setPose(&walker, TUNNEL_X + 1.8f * size * sin(step), 0.0f, 66.0f * size);
-    walker.y = floor - 0.46f * walker.height - 0.03f * walker.height * __fabs(sin(step));
-    walker.tilt = 0.035f * sin(step);
-
-    // Its shadow falls toward the players.
-    setPoint(&points[0], TUNNEL_X - 17.0f * size, floor - 2.0f * size);
-    setPoint(&points[1], TUNNEL_X - 44.0f * size, floor + 60.0f * size);
-    setPoint(&points[2], TUNNEL_X + 44.0f * size, floor + 60.0f * size);
-    setPoint(&points[3], TUNNEL_X + 17.0f * size, floor - 2.0f * size);
-    colors[0] = colors[3] = fade(DARKNESS, 0.85f);
-    colors[1] = colors[2] = fade(DARKNESS, 0.0f);
-    screenDraw_shape(points, colors, NULL);
-
-    cardDraw_glow(walker.x, walker.y, 0.72f * walker.height, fade(mix(light, 0xFFFFFF00, 0.6f), 0.85f));
-    cardDraw_silhouette(card, place, &walker);
-    // Mist on the floor
-    for (i = 0; i < 10; i++) {
-        f32 drift = 0.0016f * frame * (1.0f + scatter(i)) + scatter(i + 20);
-
-        drift -= (int)drift;
-        cardDraw_glow(760.0f * drift - 60.0f, 400.0f + 40.0f * scatter(i + 40), 90.0f + 50.0f * scatter(i + 60),
-                      fade(mix(light, 0xFFFFFF00, 0.5f), 0.16f * sin(PI * drift)));
-    }
-    // The clues are easier to read on something dark.
-    setPoint(&points[0], 0.0f, 300.0f);
-    setPoint(&points[1], 0.0f, 390.0f);
-    setPoint(&points[2], 640.0f, 390.0f);
-    setPoint(&points[3], 640.0f, 300.0f);
-    colors[0] = colors[3] = fade(DARKNESS, 0.0f);
-    colors[1] = colors[2] = fade(DARKNESS, 0.75f);
-    screenDraw_shape(points, colors, NULL);
-    screenDraw_rect(0.0f, 390.0f, 640.0f, 58.0f, fade(DARKNESS, 0.75f));
-    if (timer >= CLUE_START) {
-        drawClues(card, timer);
-    }
-    drawDark(1.0f - timer / 20.0f);
-    drawFlash((timer - WALKOUT_FRAMES + 10) / 9.0f);
 }
 
 // ---- While it turns around, and after that ----
@@ -629,8 +707,17 @@ void cardFanfare_poseTurn(CARD_KIND kind, int timer, CardPose* pose) {
     }
 }
 
-void cardFanfare_drawBehind(CARD_KIND kind, const CardPose* pose, int since, int frame, f32 strength) {
-    u32 color = getLight(kind, frame);
+int cardFanfare_updateShow(const Card* card, int since) {
+    if (isGreatest(card) && since > 0 && since % FIREWORK_FRAMES == 0) {
+        playModsMenuSound(MENU_SFX_MINIGAME_END);
+        return 5;
+    }
+    return 0;
+}
+
+void cardFanfare_drawBehind(const Card* card, const CardPose* pose, int since, int frame, f32 strength) {
+    CARD_KIND kind = (CARD_KIND)card->kind;
+    u32 color = isGreatest(card) ? getGold(1) : getLight(kind, frame);
     f32 pulse = since < 0 ? 0.0f : clamp(1.0f - since / 40.0f);
     int i;
 
@@ -638,17 +725,25 @@ void cardFanfare_drawBehind(CARD_KIND kind, const CardPose* pose, int since, int
         drawBeams(kind == CARD_LEGEND ? 8 : 5, frame, color, 0.9f * strength);
     }
     if (kind == CARD_LEGEND) {
-        drawPrism(pose->x, pose->y, frame, (0.65f + 0.35f * pulse) * strength);
+        drawPrism(pose->x, pose->y, frame, (0.65f + 0.35f * pulse) * strength, isGreatest(card));
+        if (isGreatest(card)) {
+            drawWarp(pose->x, pose->y, frame, strength);
+            drawHalo(pose->x, pose->y, frame, 1.0f + 0.25f * pulse, strength);
+            drawFireworks(since, strength);
+        }
     } else if (kind >= CARD_IN_FORM) {
         cardDraw_rays(pose->x, pose->y, 560.0f, 0.007f * frame, fade(color, (0.45f + 0.4f * pulse) * strength));
     }
     cardDraw_glow(pose->x, pose->y, 230.0f + 120.0f * pulse, fade(getGlow(kind), 0.8f * strength));
     for (i = 0; i < (kind == CARD_FOIL ? 1 : kind); i++) {
-        drawRing(pose->x, pose->y, since - 9 * i, kind == CARD_FOIL ? 170.0f : 430.0f, getLight(kind, frame + 20 * i));
+        drawRing(pose->x, pose->y, since - 9 * i, kind == CARD_FOIL ? 170.0f : 430.0f,
+                 isGreatest(card) ? getGold(i) : getLight(kind, frame + 20 * i));
     }
 }
 
-void cardFanfare_drawInFront(CARD_KIND kind, const CardPose* pose, int since, int frame, f32 strength) {
+void cardFanfare_drawInFront(const Card* card, const CardPose* pose, int since, int frame, f32 strength) {
+    CARD_KIND kind = (CARD_KIND)card->kind;
+
     if (kind >= CARD_IN_FORM) {
         drawAir(kind, frame, strength);
     }
@@ -661,26 +756,16 @@ void cardFanfare_drawInFront(CARD_KIND kind, const CardPose* pose, int since, in
     if (kind == CARD_LEGEND) {
         drawBurst(pose->x, pose->y, since - 26, 50, kind);
         if (since < 34) {
-            drawBolts(pose->x, pose->y, 6, frame, getLight(kind, frame), since < 0 ? 0.8f : 1.0f - since / 34.0f);
+            drawBolts(pose->x, pose->y, 6, frame, isGreatest(card) ? getGold(2) : getLight(kind, frame), since < 0 ? 0.8f : 1.0f - since / 34.0f);
         }
     }
 }
 
 void cardFanfare_drawName(CARD_KIND kind, f32 y, int since) {
-    f32 size = kind == CARD_LEGEND ? 54.0f : kind == CARD_ALL_STAR ? 44.0f : 38.0f;
-    f32 in = easeOut(since / 10.0f);
-    f32 shake = since > 10 && since < 26 ? 0.35f * (26 - since) * sin(1.8f * since) : 0.0f;
-    int i;
+    f32 size = kind == CARD_LEGEND ? 56.0f : kind == CARD_ALL_STAR ? 46.0f : 40.0f;
+    f32 shake = since > NAME_IN_FRAMES && since < 26 ? 0.35f * (26 - since) * sin(1.8f * since) : 0.0f;
 
-    for (i = kind == CARD_LEGEND ? 3 : 1; i >= 0; i--) {
-        f32 echo = i * (0.12f + 0.012f * since);
-        f32 alpha = i == 0 ? 1.0f : 0.4f * clamp(1.0f - (since - 8) / 26.0f);
-
-        if (alpha > 0.0f) {
-            screenDraw_setAlpha((int)(255.0f * alpha * clamp(since / 4.0f)));
-            menuDraw_text(cardDraw_getKindName(kind), 320.0f + shake, y, size * (3.2f - 2.2f * in + echo),
-                          &nameTexts[kind], MENU_TEXT_CENTER, 0.0f);
-        }
-    }
+    screenDraw_setAlpha((int)(255.0f * clamp(since / 4.0f)));
+    bigLetters_draw(cardDraw_getKindName(kind), 320.0f + shake, y, size * (3.2f - 2.2f * easeOut(since / (f32)NAME_IN_FRAMES)), &nameTexts[kind]);
     screenDraw_setAlpha(255);
 }

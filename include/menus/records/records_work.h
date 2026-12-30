@@ -24,9 +24,9 @@ enum {
 
 // View of the save mirror (SaveMirror in main/mcard/save.h).
 typedef struct RecordCharacterFlags {
-    u8 _0000[0xCF18];
-    /* 0xCF18 */ E(u8, BOOL) wasMvp[NUM_CHOOSABLE_CHARACTERS];
-    u8 _CF4E[0xCF64 - 0xCF4E];
+    u8 _0000[0x4508]; // SAVE_MIRROR_FLAGS_OFFSET
+    /* 0x4508 */ E(u8, BOOL) wasMvp[NUM_CHOOSABLE_CHARACTERS];
+    u8 _453E[0x4554 - 0x453E];
 } RecordCharacterFlags;
 
 // Same address as save.h g_SaveMirror (SaveMirror); this module reads it as RecordCharacterFlags.

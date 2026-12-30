@@ -1,5 +1,5 @@
 #include "menus/mods_menu/profile_merge.h"
-#include "main/mcard/mcard.h"
+#include "main/mods/profile_pack.h"
 #include "main/mods/saved_teams.h"
 #include "string.h"
 
@@ -23,10 +23,6 @@ static const Snapshot* baseline; // of the games that this card has already, or 
 static BOOL isBaselineLost;      // they shared before, but one of the cards is an old copy
 static const Profile nothing;
 static Profile ours; // a profile here, with its records in the order of the other card
-
-static u16 getCrc(Snapshot* snapshot) {
-    return mcardCrc16((u8*)&snapshot->round, sizeof(*snapshot) - OFFSET_OF(Snapshot, round));
-}
 
 static BOOL isMade(int target) {
     return profiles_isUsed(&mine[target]);
@@ -190,7 +186,7 @@ static int findTarget(int from) {
 }
 
 static int getLink(int from) {
-    int link = earlier != NULL ? ((earlier->links >> (from * SHARING_LINK_BITS)) & 7) - 1 : PROFILE_NONE;
+    int link = earlier != NULL ? earlier->links[from] - 1 : PROFILE_NONE;
 
     return link != PROFILE_NONE && link < PROFILE_COUNT && isMade(link) ? link : PROFILE_NONE;
 }
@@ -353,14 +349,14 @@ static void planTeams(u8* padding) {
     }
 }
 
-static const Snapshot* findSnapshot(SharedProfiles* shared, int round, BOOL isGiven) {
+static const Snapshot* findSnapshot(const Snapshot* snapshots, int round, BOOL isGiven) {
     int i;
 
-    for (i = 0; i < SHARED_PARTS; i++) {
-        Snapshot* snapshot = &shared->parts[i].snapshot;
+    for (i = 0; i < STORE_SNAPSHOTS; i++) {
+        const Snapshot* snapshot = &snapshots[i];
 
         if (snapshot->magic == SNAPSHOT_MAGIC && snapshot->cardID == other.cardID && snapshot->round == round &&
-            snapshot->isGiven == isGiven && snapshot->crc == getCrc(snapshot)) {
+            snapshot->isGiven == isGiven) {
             return snapshot;
         }
     }
@@ -369,17 +365,17 @@ static const Snapshot* findSnapshot(SharedProfiles* shared, int round, BOOL isGi
 
 // After sharing, both cards have the same round. If only this one has it, the other one stopped before it got the
 // totals, and this one has the games that it had when they were taken.
-static void findBaseline(SharedProfiles* shared) {
+static void findBaseline(const Snapshot* snapshots) {
     baseline = NULL;
     if (earlier == NULL) {
         isBaselineLost = other.mainCardID != 0; // this card is a copy from before they shared
         return;
     }
     if (earlier->round > other.round) {
-        baseline = findSnapshot(shared, earlier->round, FALSE);
+        baseline = findSnapshot(snapshots, earlier->round, FALSE);
     }
     if (baseline == NULL && earlier->round >= other.round) {
-        baseline = findSnapshot(shared, other.round, TRUE);
+        baseline = findSnapshot(snapshots, other.round, TRUE);
     }
     isBaselineLost = baseline == NULL;
 }
@@ -395,16 +391,12 @@ static BOOL hasGiven(const CardSharing* sharing) {
     return FALSE;
 }
 
-MERGE_CHECK profileMerge_check(u8* padding, SharedProfiles* shared) {
-    Profile* inSlotB = profiles_findIn(padding);
+MERGE_CHECK profileMerge_check(u8* padding, Profile* inSlotB, const Snapshot* snapshots) {
     CardSharing sharing;
     int i;
 
     isReversed = FALSE;
     cardSharing_read(padding, &sharing);
-    if (inSlotB == NULL) {
-        return MERGE_CHECK_NO_PROFILES;
-    }
     if (sharing.cardID != 0 && sharing.cardID == cardSharing.cardID) {
         return MERGE_CHECK_SAME_CARD;
     }
@@ -434,7 +426,7 @@ MERGE_CHECK profileMerge_check(u8* padding, SharedProfiles* shared) {
     if (earlier == NULL && findGiven(0) == NULL) {
         return MERGE_CHECK_TOO_MANY;
     }
-    findBaseline(shared);
+    findBaseline(snapshots);
     planProfiles();
     planTeams(padding);
     for (i = 0; i < PROFILE_COUNT; i++) {
@@ -468,15 +460,13 @@ static int getNextRound(void) {
     return (round > other.round ? round : other.round) + 1;
 }
 
-// Writes the profiles of the other card in the part that isn't needed if everything stops now. Returns which one.
-static int takeSnapshot(SharedProfiles* shared, const Snapshot* needed, int round, BOOL isGiven) {
-    int part = needed == &shared->parts[0].snapshot;
-    Snapshot* snapshot = &shared->parts[part].snapshot;
+// Puts the profiles of the other card in the snapshot that isn't needed if everything stops now. Returns which one.
+static int takeSnapshot(Snapshot* snapshots, const Snapshot* needed, int round, BOOL isGiven) {
+    int place = needed == &snapshots[0];
+    Snapshot* snapshot = &snapshots[place];
     int i;
 
-    memset(&shared->parts[part], 0, sizeof(shared->parts[part]));
-    strcpy(shared->parts[part].comment[0], "Mario Superstar Baseball");
-    strcpy(shared->parts[part].comment[1], "Shared profiles");
+    memset(snapshot, 0, sizeof(*snapshot));
     snapshot->magic = SNAPSHOT_MAGIC;
     snapshot->round = round;
     snapshot->cardID = other.cardID;
@@ -487,8 +477,7 @@ static int takeSnapshot(SharedProfiles* shared, const Snapshot* needed, int roun
             snapshot->saved[i] = theirs[i];
         }
     }
-    snapshot->crc = getCrc(snapshot);
-    return part;
+    return place;
 }
 
 // The card that isn't the main one keeps its own part of the save file.
@@ -498,20 +487,10 @@ static void storeOther(u8* padding) {
         profiles_noteChange();
     } else {
         cardSharing_write(padding, &other);
-        profiles_stampIn(padding);
     }
 }
 
-BOOL profileMerge_makeID(void) {
-    if (!isReversed || other.cardID != 0) {
-        return FALSE;
-    }
-    other.cardID = cardSharing_makeID();
-    storeOther(NULL);
-    return TRUE;
-}
-
-int profileMerge_stamp(u8* padding, SharedProfiles* shared) {
+int profileMerge_stamp(u8* padding, Snapshot* snapshots) {
     if (hub->cardID == 0) {
         hub->cardID = cardSharing_makeID();
     }
@@ -519,7 +498,7 @@ int profileMerge_stamp(u8* padding, SharedProfiles* shared) {
         other.cardID = cardSharing_makeID() ^ 0x5A5A5A5A;
         storeOther(padding);
     }
-    return takeSnapshot(shared, baseline, getNextRound(), FALSE);
+    return takeSnapshot(snapshots, baseline, getNextRound(), FALSE);
 }
 
 static void addProfile(int from, const Profile* before) {
@@ -575,17 +554,16 @@ void profileMerge_apply(u8* padding) {
         given->cardID = other.cardID;
     }
     given->round = round;
-    given->links = 0;
+    memset(given->links, 0, sizeof(given->links));
     for (i = 0; i < PROFILE_COUNT; i++) {
         if (mergeLines[i].name != NULL) {
-            given->links |= (mergeLines[i].target + 1) << (i * SHARING_LINK_BITS);
+            given->links[i] = mergeLines[i].target + 1;
         }
     }
     other.round = round;
     other.mainCardID = hub->cardID;
     if (isReversed) {
         cardSharing_write(padding, hub);
-        profiles_stampIn(padding);
     }
     profiles_noteChange();
 }
@@ -595,8 +573,8 @@ void profileMerge_undoGiveBack(void) {
     cardSharing = keptSharing;
 }
 
-int profileMerge_giveBack(u8* padding, SharedProfiles* shared) {
-    const Snapshot* taken = findSnapshot(shared, other.round, FALSE);
+int profileMerge_giveBack(u8* padding, Snapshot* snapshots) {
+    const Snapshot* taken = findSnapshot(snapshots, other.round, FALSE);
     int i, k;
 
     if (isReversed) {
@@ -629,5 +607,65 @@ int profileMerge_giveBack(u8* padding, SharedProfiles* shared) {
         }
     }
     storeOther(padding);
-    return takeSnapshot(shared, taken, other.round, TRUE);
+    i = takeSnapshot(snapshots, taken, other.round, TRUE);
+    snapshots[i ^ 1].magic = 0;
+    return i;
+}
+
+// ---- Snapshots on the memory card ----
+
+typedef struct PackedSnapshot {
+    u32 magic;
+    u32 cardID;
+    u16 round;
+    u16 isGiven;
+    u16 sizes[PROFILE_COUNT]; // of the profiles that follow, each at a multiple of 4
+    char names[PROFILE_COUNT][PROFILE_NAME_LENGTH + 4];
+} PackedSnapshot;
+
+int profileMerge_packSnapshot(const Snapshot* snapshot, u8* bytes, int size) {
+    PackedSnapshot* packed = (PackedSnapshot*)bytes;
+    int used = ALIGN_NEXT(sizeof(*packed), 4);
+    int i;
+
+    if (snapshot->magic == 0) {
+        return 0;
+    }
+    memset(packed, 0, sizeof(*packed));
+    packed->magic = snapshot->magic;
+    packed->cardID = snapshot->cardID;
+    packed->round = snapshot->round;
+    packed->isGiven = snapshot->isGiven;
+    memcpy(packed->names, snapshot->names, sizeof(packed->names));
+    for (i = 0; i < PROFILE_COUNT; i++) {
+        if (snapshot->names[i][0] != '\0') {
+            packed->sizes[i] = profilePack_writeCareer(&snapshot->saved[i], NULL, 0, &bytes[used], size - used);
+            used = ALIGN_NEXT(used + packed->sizes[i], 4);
+        }
+    }
+    return used;
+}
+
+void profileMerge_unpackSnapshot(Snapshot* snapshot, const u8* bytes, int size) {
+    const PackedSnapshot* packed = (PackedSnapshot*)bytes;
+    int used = ALIGN_NEXT(sizeof(*packed), 4);
+    int i;
+
+    memset(snapshot, 0, sizeof(*snapshot));
+    if (size < sizeof(*packed)) {
+        return;
+    }
+    for (i = 0; i < PROFILE_COUNT; i++) {
+        if (packed->names[i][0] != '\0') {
+            if (used + packed->sizes[i] > size || !profilePack_readCareer(&snapshot->saved[i], &bytes[used], packed->sizes[i])) {
+                return;
+            }
+            used = ALIGN_NEXT(used + packed->sizes[i], 4);
+        }
+    }
+    memcpy(snapshot->names, packed->names, sizeof(snapshot->names));
+    snapshot->cardID = packed->cardID;
+    snapshot->round = packed->round;
+    snapshot->isGiven = packed->isGiven;
+    snapshot->magic = packed->magic;
 }

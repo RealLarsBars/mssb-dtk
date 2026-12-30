@@ -15,6 +15,7 @@
 #define WRAPPER_HEIGHT 256
 #define POSTER_WIDTH 640
 #define POSTER_HEIGHT 448
+#define POSTER_COUNT 41 // the home runs
 #define SMALL_SIZE 64 // of the ball and the glow
 
 // How many bytes each picture has in the file, and then in memory
@@ -25,12 +26,14 @@
 #define GLOW_BYTES (SMALL_SIZE * SMALL_SIZE * 2)
 #define POSTER_BYTES (POSTER_WIDTH * POSTER_HEIGHT / 2)
 
-// The file: the back of the cards with the ball, the glow and the bases, the wrappers, the characters and the posters
+// The file: the back of the cards with the ball, the glow and the bases, the wrappers, the characters, the posters, and then
+// the back and the wrappers of the season
 #define BASES_START (CARD_BYTES + BALL_BYTES + GLOW_BYTES)
 #define COMMON_BYTES (BASES_START + CARD_BASE_COUNT * CARD_BYTES)
 #define WRAPPERS_START COMMON_BYTES
 #define CARDS_START (WRAPPERS_START + WRAPPER_KINDS * WRAPPER_BYTES)
 #define POSTERS_START (CARDS_START + CARD_COUNT * FIGURE_BYTES)
+#define SEASON_START (POSTERS_START + POSTER_COUNT * POSTER_BYTES)
 
 // The memory. The wrappers and the poster have the same place.
 #define SWAP_ROOM COMMON_BYTES
@@ -39,6 +42,7 @@
 // The pictures come in in this order.
 typedef enum _PICTURE {
     PICTURE_COMMON,
+    PICTURE_SEASON_BACK, // takes the place of the one before
     PICTURE_WRAPPERS,
     PICTURE_POSTER = PICTURE_WRAPPERS + WRAPPERS_SHOWN,
     PICTURE_CARDS,
@@ -61,6 +65,7 @@ typedef char OnePictureFits[CARD_BYTES + FIGURE_BYTES + GLOW_BYTES <= ONE_CARD_B
 
 static u8* memory;
 static BOOL isForOne;
+static BOOL isOfSeason;
 
 static BOOL isDiscFree(void) {
     return (s32)g_DiskLoader.loadStatus.flags[1] == DISK_LOAD_NONE_RUNNING;
@@ -84,7 +89,7 @@ static int getRoom(int picture) {
     if (isForOne) {
         return picture == PICTURE_ONE_GLOW ? 0 : picture == PICTURE_ONE_BASE ? GLOW_BYTES : GLOW_BYTES + CARD_BYTES;
     }
-    if (picture == PICTURE_COMMON) {
+    if (picture <= PICTURE_SEASON_BACK) {
         return 0;
     }
     if (picture < PICTURE_POSTER) {
@@ -96,6 +101,9 @@ static int getRoom(int picture) {
 static u32 getSize(int picture) {
     if (picture == PICTURE_COMMON) {
         return COMMON_BYTES;
+    }
+    if (picture == PICTURE_SEASON_BACK) {
+        return CARD_BYTES;
     }
     if (picture < PICTURE_POSTER) {
         return WRAPPER_BYTES;
@@ -131,6 +139,12 @@ void cardPictures_open(void* room) {
         initTexture(&textures[i], memory + getRoom(i), CARD_WIDTH, FIGURE_HEIGHT, GX_TF_C8);
     }
     load(PICTURE_COMMON, 0);
+    isOfSeason = FALSE;
+}
+
+void cardPictures_useSeason(void) {
+    isOfSeason = TRUE;
+    load(PICTURE_SEASON_BACK, SEASON_START);
 }
 
 void cardPictures_openForOne(void* room) {
@@ -190,7 +204,7 @@ void cardPictures_loadWrappers(const u8* kinds) {
 
     states[PICTURE_POSTER] = PICTURE_NONE;
     for (i = 0; i < WRAPPERS_SHOWN; i++) {
-        load(PICTURE_WRAPPERS + i, WRAPPERS_START + kinds[i] * WRAPPER_BYTES);
+        load(PICTURE_WRAPPERS + i, (isOfSeason ? SEASON_START + CARD_BYTES : WRAPPERS_START) + kinds[i] * WRAPPER_BYTES);
     }
 }
 
@@ -228,7 +242,7 @@ const SpriteTexObj* cardPictures_getPoster(void) {
 }
 
 BOOL cardPictures_isReady(void) {
-    return states[PICTURE_COMMON] == PICTURE_READY;
+    return states[PICTURE_COMMON] == PICTURE_READY && (!isOfSeason || states[PICTURE_SEASON_BACK] == PICTURE_READY);
 }
 
 const SpriteTexObj* cardPictures_getBack(void) {

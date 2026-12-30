@@ -22,8 +22,10 @@
 #include "main/mods/menu_frame.h"
 #include "menus/mods_menu/mods_menu.h"
 #include "menus/mods_menu/card_packs_menu.h"
+#include "menus/mods_menu/placement_rewards.h"
 #include "menus/mods_menu/rematch_teams.h"
 #include "menus/mods_menu/saved_teams_menu.h"
+#include "menus/mods_menu/team_owners.h"
 #include "menus/system/menu_screen.h"
 #include "menus/system/yd_step.h"
 #include "string.h"
@@ -59,18 +61,15 @@ static int row;
 static int nextGame;
 static const char* note; // below the help, in orange
 static int stadium = STADIUM_RANDOM;
+static Placement placements[TOURNAMENT_MOST_TEAMS]; // of each team, once it is over
 
 // ---- The teams to pick from: every captain with random teammates, then the saved teams ----
 
 #define CHOICE_COUNT (NUM_CAPTAINS + SAVED_TEAM_COUNT)
 
-typedef struct TeamSetup {
-    u8 player; // TOURNAMENT_PLAYER
-    u8 choice;
-} TeamSetup;
-
 // Kept for the next tournament.
-static TeamSetup setups[TOURNAMENT_MOST_TEAMS];
+static TeamOwner owners[TOURNAMENT_MOST_TEAMS];
+static u8 choices[TOURNAMENT_MOST_TEAMS];
 static BOOL hasSetups;
 
 static const SavedTeam* getSavedTeam(int choice) {
@@ -92,7 +91,7 @@ static BOOL isFree(int choice, int teamCount) {
         return FALSE;
     }
     for (i = 0; i < teamCount; i++) {
-        if (i != row && setups[i].choice == choice) {
+        if (i != row && choices[i] == choice) {
             return FALSE;
         }
     }
@@ -103,48 +102,46 @@ static BOOL isFree(int choice, int teamCount) {
 #define MOST_CARD_PLAYERS 2
 
 static int countHumans(void) {
-    int count = 0;
-    int i;
-
-    for (i = 0; i < tournament_getWantedTeams(); i++) {
-        count += setups[i].player == TOURNAMENT_PLAYER_HUMAN;
-    }
-    return count;
+    return teamOwners_countPeople(owners, tournament_getWantedTeams());
 }
 
+static void changePlayer(void) {
+    do {
+        teamOwners_change(owners, tournament_getWantedTeams(), row, 1);
+    } while (tournament_areCardPacksWanted() && countHumans() > MOST_CARD_PLAYERS);
+}
+
+// Not everything may be possible any more after another choice of teams, or without a profile.
 static void initSetups(void) {
+    int teamCount = tournament_getWantedTeams();
     int i;
 
     if (!hasSetups) {
         hasSetups = TRUE;
+        teamOwners_init(owners, TOURNAMENT_MOST_TEAMS);
         for (i = 0; i < TOURNAMENT_MOST_TEAMS; i++) {
-            setups[i].player = i == 0 ? TOURNAMENT_PLAYER_HUMAN : TOURNAMENT_PLAYER_CPU_NORMAL;
-            setups[i].choice = i;
+            choices[i] = i;
         }
     }
-    for (i = tournament_getWantedTeams() - 1; tournament_areCardPacksWanted() && countHumans() > MOST_CARD_PLAYERS; i--) {
-        if (setups[i].player == TOURNAMENT_PLAYER_HUMAN) {
-            setups[i].player = TOURNAMENT_PLAYER_CPU_NORMAL;
+    for (row = 0; row < TOURNAMENT_MOST_TEAMS; row++) {
+        if (owners[row].profile != 0 && !profiles_isMade(owners[row].profile - 1)) {
+            owners[row].profile = 0;
         }
     }
-}
-
-static void changePlayer(void) {
-    TeamSetup* setup = &setups[row];
-
-    setup->player = (setup->player + 1) % TOURNAMENT_PLAYER_COUNT;
-    if (tournament_areCardPacksWanted() && countHumans() > MOST_CARD_PLAYERS) {
-        setup->player++;
+    for (row = teamCount - 1; row > 0; row--) {
+        if (owners[row].player == TOURNAMENT_PLAYER_HUMAN && tournament_areCardPacksWanted() && countHumans() > MOST_CARD_PLAYERS) {
+            owners[row].player = TOURNAMENT_PLAYER_CPU_NORMAL;
+            owners[row].profile = 0;
+        }
     }
 }
 
 static void changeTeam(int direction) {
     int teamCount = tournament_getWantedTeams();
-    TeamSetup* setup = &setups[row];
 
     do {
-        setup->choice = (setup->choice + CHOICE_COUNT + direction) % CHOICE_COUNT;
-    } while (!isFree(setup->choice, teamCount));
+        choices[row] = (choices[row] + CHOICE_COUNT + direction) % CHOICE_COUNT;
+    } while (!isFree(choices[row], teamCount));
 }
 
 // Every captain's teammates are drafted now, two teams at a time as the game does.
@@ -155,19 +152,20 @@ static void createTournament(void) {
 
     for (i = 0; i < teamCount; i += 2) {
         for (side = 0; side < TEAMS_PER_GAME; side++) {
-            Static_Stats_Tables.captainSelectedID[side] = getCaptain(setups[i + side].choice);
+            Static_Stats_Tables.captainSelectedID[side] = getCaptain(choices[i + side]);
         }
         matchTeams_draft();
         for (side = 0; side < TEAMS_PER_GAME; side++) {
-            const TeamSetup* setup = &setups[i + side];
+            int choice = choices[i + side];
             TournamentTeam* team = &tournament.teams[i + side];
 
             memset(team, 0, sizeof(*team));
-            team->player = setup->player;
-            if (getSavedTeam(setup->choice) != NULL) {
-                team->team = *getSavedTeam(setup->choice);
+            team->player = owners[i + side].player;
+            team->owner = owners[i + side].profile;
+            if (getSavedTeam(choice) != NULL) {
+                team->team = *getSavedTeam(choice);
             } else {
-                savedTeams_copyFromLineup(&team->team, side, getChoiceName(setup->choice));
+                savedTeams_copyFromLineup(&team->team, side, getChoiceName(choice));
             }
         }
     }
@@ -184,7 +182,8 @@ static void createCardTournament(void) {
         TournamentTeam* team = &tournament.teams[i];
 
         memset(team, 0, sizeof(*team));
-        team->player = setups[i].player;
+        team->player = owners[i].player;
+        team->owner = owners[i].profile;
         if (team->player == TOURNAMENT_PLAYER_HUMAN) {
             cardPacks_getTeam(player++, &team->team, &team->kinds);
         } else {
@@ -239,6 +238,37 @@ void tournamentScreen_prepareMatch(const TournamentTeam* first, const Tournament
 
 // ---- Input ----
 
+static void getOwner(const TournamentTeam* team, TeamOwner* owner) {
+    owner->player = team->player;
+    owner->profile = team->owner;
+}
+
+// The controllers get the profiles of the first two people, who open the packs.
+static void pickForPacks(void) {
+    TeamOwner found[TEAMS_PER_GAME];
+    int count = 0;
+    int i;
+
+    for (i = 0; i < tournament_getWantedTeams() && count < MOST_CARD_PLAYERS; i++) {
+        if (owners[i].player == TOURNAMENT_PLAYER_HUMAN) {
+            found[count++] = owners[i];
+        }
+    }
+    if (count == 1) {
+        found[1].player = TOURNAMENT_PLAYER_CPU_NORMAL;
+    }
+    teamOwners_pickProfiles(&found[0], &found[1]);
+}
+
+static void pickForGame(void) {
+    TeamOwner first;
+    TeamOwner second;
+
+    getOwner(&tournament.teams[tournament_getMatchTeam(0)], &first);
+    getOwner(&tournament.teams[tournament_getMatchTeam(1)], &second);
+    teamOwners_pickProfiles(&first, &second);
+}
+
 static void leave(BOOL isStarting) {
     isStartingGame = isStarting;
     step = TOURNAMENT_STEP_LEAVE;
@@ -254,8 +284,45 @@ static void showSetup(void) {
     step = TOURNAMENT_STEP_SETUP;
 }
 
+// The champion, who lost the final, and everybody else by the round that they reached
+static int getPlace(int team) {
+    int place = 0;
+    int game;
+
+    for (game = tournament_getGameCount() - 1; game >= 0; game--) {
+        int winner = tournament.games[game].winner;
+
+        if (winner != TOURNAMENT_NOBODY && tournament_getTeam(game, winner ^ 1) == team) {
+            return tournament_getGameCount() - game;
+        }
+    }
+    return place;
+}
+
+static int countChampionGames(void) {
+    return tournament.teamCount == TOURNAMENT_MOST_TEAMS ? 3 : 2;
+}
+
+static void endTournament(void) {
+    int i;
+
+    for (i = 0; i < tournament.teamCount; i++) {
+        placements[i].owner = tournament.teams[i].owner;
+        placements[i].place = getPlace(i);
+        placements[i].bonus = 0;
+    }
+    if (!tournament.isRewarded) {
+        tournament.isRewarded = TRUE;
+        placementRewards_give(placements, tournament.teamCount, FALSE, countChampionGames());
+        tournament_noteChange();
+    }
+}
+
 static void showBracket(void) {
     nextGame = tournament_getNextGame();
+    if (nextGame == TOURNAMENT_NOBODY) {
+        endTournament();
+    }
     note = "";
     isBracketShown = TRUE;
     step = TOURNAMENT_STEP_BRACKET;
@@ -350,21 +417,19 @@ static void updateInput(void) {
 #define FACE_SIZE 25.0f
 #define TEXT_SIZE 10.0f
 
-static const char* const playerNames[TOURNAMENT_PLAYER_COUNT] = { "PLAYER", "CPU WEAK", "CPU NORMAL", "CPU STRONG" };
-
 static void drawFace(int character, f32 x, f32 y, f32 size, u32 rgba) {
     screenDraw_icon(GLYPHS, PICTURE_FACES + character, x, y, size, 0, rgba);
 }
 
 static void drawChosenTeam(void) {
-    const SavedTeam* team = getSavedTeam(setups[row].choice);
+    const SavedTeam* team = getSavedTeam(choices[row]);
 
     if (team != NULL) {
         savedTeamsMenu_drawTeam(team);
         return;
     }
-    savedTeamsMenu_drawWindow(getChoiceName(setups[row].choice));
-    drawFace(getCaptain(setups[row].choice), 453.0f, 160.0f, 96.0f, COLOR_WHITE);
+    savedTeamsMenu_drawWindow(getChoiceName(choices[row]));
+    drawFace(getCaptain(choices[row]), 453.0f, 160.0f, 96.0f, COLOR_WHITE);
     menuDraw_text(mods_isCaptainOptional() ? "9 random players" : "Captain with 8 random teammates", 453.0f, 236.0f, 11.0f,
                   &menuValueText, MENU_TEXT_CENTER, 300.0f);
     menuDraw_text("They are drafted when you start.", 453.0f, 256.0f, 11.0f, &quietText, MENU_TEXT_CENTER, 300.0f);
@@ -394,7 +459,6 @@ static void drawSetup(void) {
     menuDraw_window(SETUP_X, SETUP_Y, SETUP_WIDTH, SETUP_HEIGHT);
     menuDraw_text(teamCount == 4 ? "4 Teams" : "8 Teams", SETUP_X + 22.0f, SETUP_Y + 15.0f, 11.0f, &titleText, MENU_TEXT_LEFT, 0.0f);
     for (i = 0; i < teamCount; i++) {
-        const TeamSetup* setup = &setups[i];
         f32 y = SETUP_Y + MENU_WINDOW_TOP + (i + 0.5f) * pitch;
 
         // The first two play each other, then the next two, and so on.
@@ -404,15 +468,15 @@ static void drawSetup(void) {
         if (i == row) {
             menuDraw_orangePill(SETUP_X + MENU_WINDOW_SIDE + 3.0f, y, SETUP_WIDTH - 2.0f * MENU_WINDOW_SIDE - 6.0f, 28.0f);
         }
-        menuDraw_text(playerNames[setup->player], SETUP_X + PLAYER_X, y, 8.0f,
-                      i == row || setup->player == TOURNAMENT_PLAYER_HUMAN ? &menuValueText : &quietText, MENU_TEXT_CENTER, 78.0f);
+        menuDraw_text(teamOwners_getName(owners, i), SETUP_X + PLAYER_X, y, 8.0f,
+                      i == row || owners[i].player == TOURNAMENT_PLAYER_HUMAN ? &menuValueText : &quietText, MENU_TEXT_CENTER, 78.0f);
         if (isCards) {
-            menuDraw_text(setup->player == TOURNAMENT_PLAYER_HUMAN ? "Opens 3 packs" : "Random cards", SETUP_X + FACE_X, y, TEXT_SIZE,
+            menuDraw_text(owners[i].player == TOURNAMENT_PLAYER_HUMAN ? "Opens 3 packs" : "Random cards", SETUP_X + FACE_X, y, TEXT_SIZE,
                           &menuValueText, MENU_TEXT_LEFT, NAME_WIDTH);
             continue;
         }
-        drawFace(getCaptain(setup->choice), SETUP_X + FACE_X, y, FACE_SIZE, COLOR_WHITE);
-        menuDraw_text(getChoiceName(setup->choice), SETUP_X + NAME_X, y, TEXT_SIZE, &menuValueText, MENU_TEXT_LEFT, NAME_WIDTH);
+        drawFace(getCaptain(choices[i]), SETUP_X + FACE_X, y, FACE_SIZE, COLOR_WHITE);
+        menuDraw_text(getChoiceName(choices[i]), SETUP_X + NAME_X, y, TEXT_SIZE, &menuValueText, MENU_TEXT_LEFT, NAME_WIDTH);
     }
     if (isCards) {
         drawCards();
@@ -531,6 +595,7 @@ static void drawBox(int game, int side) {
     BOOL isLoser = isPlayed && result->winner != side;
     BOOL isWide;
     const TournamentTeam* team;
+    TeamOwner owner;
     BracketBox box;
     char score[4];
 
@@ -551,7 +616,8 @@ static void drawBox(int game, int side) {
         f32 textWidth = isPlayed ? 60.0f : 82.0f;
 
         menuDraw_text(team->team.name, box.x + 35.0f, box.y - 5.5f, 8.5f, isLoser ? &quietText : &menuValueText, MENU_TEXT_LEFT, textWidth);
-        menuDraw_text(playerNames[team->player], box.x + 35.0f, box.y + 7.0f, 6.0f, isLoser || game != nextGame ? &quietText : &menuValueText,
+        getOwner(team, &owner);
+        menuDraw_text(teamOwners_getName(&owner, 0), box.x + 35.0f, box.y + 7.0f, 6.0f, isLoser || game != nextGame ? &quietText : &menuValueText,
                       MENU_TEXT_LEFT, textWidth);
     }
     if (isPlayed) {
@@ -575,6 +641,30 @@ static void drawChampion(void) {
 
     drawFace(SAVED_TEAM_CAPTAIN(team), 320.0f, 94.0f, 74.0f, COLOR_WHITE);
     menuDraw_text(team->name, 320.0f, 140.0f, 12.0f, &menuSelectedText, MENU_TEXT_CENTER, 140.0f);
+}
+
+static void drawRewards(void) {
+    char text[160];
+    char* end = text;
+    int place;
+    int i;
+
+    if (!placementRewards_arePossible(placements, tournament.teamCount)) {
+        menuFrame_drawHelpLines("The tournament is over.", "");
+        return;
+    }
+    // The first two teams can only be one each.
+    for (place = 0; place < 2; place++) {
+        for (i = 0; i < tournament.teamCount; i++) {
+            if (placements[i].place == place && placements[i].owner != 0) {
+                end = menuFrame_append(menuFrame_append(end, profiles_getName(placements[i].owner - 1)), " wins ");
+                placementRewards_write(FALSE, countChampionGames(), &placements[i], end);
+                end = menuFrame_append(end + strlen(end), ". ");
+            }
+        }
+    }
+    menuFrame_append(end, "\nEverybody's packs are in their Ultimate Team Pack Store.");
+    menuFrame_drawHelpLines(text, "");
 }
 
 static void addPlayer(int team, char* text) {
@@ -617,7 +707,7 @@ static void drawBracket(void) {
         menuFrame_drawFooter(nextFooter, ARRAY_COUNT(nextFooter));
     } else {
         drawChampion();
-        menuFrame_drawHelpLines("The tournament is over.", "");
+        drawRewards();
         menuFrame_drawFooter(overFooter, ARRAY_COUNT(overFooter));
     }
 }
@@ -683,6 +773,7 @@ void tournamentScreen(void) {
     case TOURNAMENT_STEP_LEAVE:
         if (sceneTransition.covered) {
             if (isStartingGame) {
+                pickForGame();
                 tournamentScreen_prepareMatch(&tournament.teams[tournament_getMatchTeam(0)],
                                               &tournament.teams[tournament_getMatchTeam(1)], tournament.hasCardPacks, stadium);
                 tournament_startGame();
@@ -691,6 +782,7 @@ void tournamentScreen(void) {
             step = TOURNAMENT_STEP_ENTER;
             wasOpeningPacks = isOpeningPacks;
             if (isOpeningPacks) {
+                pickForPacks();
                 cardPacksScreen_openForTournament(countHumans());
                 changeScreenVariables(MENU_SCREEN_CARD_PACKS);
             } else {

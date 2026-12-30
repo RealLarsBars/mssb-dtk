@@ -5,6 +5,8 @@
 #include "main/mods/card_sector.h"
 #include "main/mods/menu_frame.h"
 #include "main/mods/mod_save.h"
+#include "main/mods/old_save.h"
+#include "main/mods/profile_pack.h"
 #include "main/system/controller.h"
 #include "main/system/input_types.h"
 #include "main/ui/spani_default.h"
@@ -14,10 +16,7 @@
 
 #define SLOT_A 0
 #define SLOT_B 1
-#define SHARED_FILE "MarioBaseballShared"
-#define SAVE_FILE_BYTES 0x14000
-#define FIRST_WRITTEN 0xA000 // of the save file: from here on is everything that a merge changes
-#define SHARED_FILE_BYTES (SHARED_PARTS * SHARED_PART_BYTES)
+#define WORK_BYTES 0x18000 // more than a snapshot can take
 #define PROBE_FRAMES 90
 #define WATCH_FRAMES 30 // between two looks at whether a card is in Slot B
 #define DONE_FRAMES 30  // so that a message can be read
@@ -32,6 +31,8 @@
 #define SHARE_WINDOW_HEIGHT 176.0f
 #define DONE_WINDOW_HEIGHT 190.0f
 #define MOST_PITCH 38.0f
+#define SHOWN_LINES 5
+#define MORE_X 566.0f
 #define NAME_X 86.0f
 #define NAME_WIDTH 100.0f
 #define ARROW_X 194.0f
@@ -45,31 +46,22 @@
 typedef enum PAGE_STEP {
     PAGE_STEP_WATCH, // the page isn't open, and the card may come and go
     PAGE_STEP_READ,
-    PAGE_STEP_READ_OWN, // from here on, OWN is for the card in Slot A, if the one in Slot B is the main card
+    PAGE_STEP_READ_OWN, // the snapshots in Slot A, if the card in Slot B is the main card
     PAGE_STEP_CONFIRM,
     PAGE_STEP_STAMP,
-    PAGE_STEP_STAMP_OWN,
-    PAGE_STEP_ADD, // to the main card in Slot B
+    PAGE_STEP_ADD,  // to the main card in Slot B
     PAGE_STEP_SAVE, // waits for the save file in Slot A
     PAGE_STEP_GIVE,
-    PAGE_STEP_GIVE_OWN,
     PAGE_STEP_MESSAGE,
     PAGE_STEP_DONE,
 } PAGE_STEP;
 
-// What happens on the card, one after the other. Every job starts with the first three and leaves out what isn't its
-// own.
+// What happens on the card, one after the other.
 typedef enum CARD_STEP {
     CARD_STEP_FIND,
     CARD_STEP_MOUNT,
     CARD_STEP_CHECK,
-    CARD_STEP_READ_SAVE,
-    CARD_STEP_READ_SHARED,
-    CARD_STEP_CREATE_SHARED,
-    CARD_STEP_LABEL_SHARED,
-    CARD_STEP_WRITE_SHARED,
-    CARD_STEP_WRITE_SAVE,
-    CARD_STEP_DONE,
+    CARD_STEP_STORE,
 } CARD_STEP;
 
 typedef struct Message {
@@ -88,13 +80,13 @@ static const Message noCardMessage = {
     "To share games with another memory card, put it in Slot B.\nIn Nintendont, that's a second card file ending in B."
 };
 static const Message noFileMessage = { "No Save File", "The card in Slot B has no save file of this game." };
+static const Message oldFileMessage = {
+    "Old Save File", "The save in Slot B is from an older version of the mod.\nStart the game once with that card in Slot A."
+};
 static const Message noSpaceMessage = {
-    "Card Full", "The card in Slot B needs 8 free blocks\nto remember which games it has shared."
+    "Save File Full", "The save file in Slot B has no room left\nto remember which games it has shared."
 };
-static const Message noSpaceInSlotAMessage = {
-    "Card Full", "The card in Slot A needs 8 free blocks\nto remember which games it has shared."
-};
-static const Message badCardInSlotAMessage = { "Card Error", "The card in Slot A couldn't be read or written.\nNothing has changed." };
+static const Message badCardInSlotAMessage = { "Card Error", "The card in Slot A couldn't be read.\nNothing has changed." };
 static const Message notGivenToSlotAMessage = {
     "Slot A Not Finished", "The games are safe in Slot B, but Slot A didn't get the totals.\nShare again now to finish. No game counts twice."
 };
@@ -124,6 +116,7 @@ static PAGE_STEP page;
 static const Message* message;
 static int messageFrames;
 static int row; // of the Share Games page
+static int firstLine; // that it shows
 
 static int watchFrames;
 static BOOL isCardIn;          // it was read, or couldn't be
@@ -133,18 +126,22 @@ static u16 gamesBefore[PROFILE_COUNT];
 
 static CARD_STEP cardStep;
 static int probeFrames;
-static CARDFileInfo file;
+static BOOL hasOldFile;
+static BOOL isUnreadable; // a profile of it
 static BOOL isMounted;
 static u64 serial; // of the card that was read
-static u8 saveFile[SAVE_FILE_BYTES] __attribute__((aligned(32)));
-static u8 sharedFile[SHARED_FILE_BYTES] __attribute__((aligned(32)));
-typedef char SharedProfilesHaveTheirSize[sizeof(SharedProfiles) == SHARED_FILE_BYTES ? 1 : -1];
-static int sharedPart; // the one to write
-static BOOL hasRoom;   // for the shared profiles
 static PAGE_STEP afterSave;
+static int newSnapshot;
+static BOOL isAlone; // it starts by itself
 
-#define SHARED ((SharedProfiles*)sharedFile)
-#define THEIR_PADDING (((SaveImage*)&saveFile[CARD_SECTOR_FILE_HEADER])->padding)
+static SaveStore store;
+static SaveImage theirImage ATTRIBUTE_ALIGN(32); // of the card in Slot B, like all of `their`
+static Profile theirProfiles[PROFILE_COUNT];
+static u8 theirObjects[PROFILE_COUNT][PROFILE_PACK_BYTES] ATTRIBUTE_ALIGN(32); // with their Ultimate Teams
+static int theirSizes[PROFILE_COUNT];
+static Snapshot snapshots[STORE_SNAPSHOTS]; // of the card that isn't the main card
+static u8 work[WORK_BYTES] ATTRIBUTE_ALIGN(32);
+static u8 snapshotRoom[WORK_BYTES] ATTRIBUTE_ALIGN(32);
 
 static void show(const Message* newMessage) {
     message = newMessage;
@@ -155,13 +152,9 @@ static void show(const Message* newMessage) {
 
 // ---- The card ----
 
-// The jobs of the card in Slot A only read and write its shared profiles. The game saves the rest.
-static BOOL isInSlotA(void) {
-    return page == PAGE_STEP_READ_OWN || page == PAGE_STEP_STAMP_OWN || page == PAGE_STEP_GIVE_OWN;
-}
-
+// The card in Slot A only gets read here. The game saves it.
 static int getSlot(void) {
-    return isInSlotA() ? SLOT_A : SLOT_B;
+    return page == PAGE_STEP_READ_OWN ? SLOT_A : SLOT_B;
 }
 
 static void startJob(PAGE_STEP job) {
@@ -182,7 +175,7 @@ static const Message* findMessage(s32 result) {
         case CARD_RESULT_NOCARD:
             return &noCardMessage;
         case CARD_RESULT_NOFILE:
-            return &noFileMessage;
+            return hasOldFile ? &oldFileMessage : &noFileMessage;
         case CARD_RESULT_INSSPACE:
         case CARD_RESULT_NOENT:
             return &noSpaceMessage;
@@ -191,20 +184,14 @@ static const Message* findMessage(s32 result) {
     }
 }
 
-static const Message* findMessageOfSlotA(s32 result) {
-    return result == CARD_RESULT_INSSPACE || result == CARD_RESULT_NOENT ? &noSpaceInSlotAMessage : &badCardInSlotAMessage;
-}
-
 static void fail(s32 result) {
+    if (cardStep == CARD_STEP_STORE) {
+        CARDClose(&store.file);
+    }
     endJob();
     if (page == PAGE_STEP_READ_OWN) {
-        problem = findMessageOfSlotA(result);
+        problem = &badCardInSlotAMessage;
         page = PAGE_STEP_WATCH;
-    } else if (page == PAGE_STEP_STAMP_OWN) {
-        show(findMessageOfSlotA(result));
-    } else if (page == PAGE_STEP_GIVE_OWN) {
-        profileMerge_undoGiveBack();
-        show(&notGivenToSlotAMessage);
     } else if (page == PAGE_STEP_READ) {
         problem = findMessage(result);
         isCardIn = result != CARD_RESULT_NOCARD;
@@ -216,121 +203,101 @@ static void fail(s32 result) {
 
 static s32 openSave(void) {
     CARDStat status;
-    s32 result = CARDOpen(getSlot(), (char*)saveFileName, &file);
+    s32 result = CARDOpen(getSlot(), (char*)saveFileName, &store.file);
 
-    if (result != CARD_RESULT_READY) {
-        return result;
-    }
-    result = CARDGetStatus(getSlot(), file.fileNo, &status);
-    if (result == CARD_RESULT_READY &&
-        (status.commentAddr != CARD_SECTOR_FILE_HEADER || status.length != SAVE_FILE_BYTES)) {
-        result = CARD_RESULT_NOFILE; // of the game without mods, or something else
-    }
-    return result;
-}
-
-static s32 checkRoom(void) {
-    s32 bytes, files;
-    s32 result = CARDFreeBlocks(getSlot(), &bytes, &files);
-
-    hasRoom = result == CARD_RESULT_READY && bytes >= SHARED_FILE_BYTES && files >= 1;
-    return result;
-}
-
-static s32 startWriteSave(void) {
-    s32 result = openSave();
-
-    return result == CARD_RESULT_READY
-               ? CARDWriteAsync(&file, &saveFile[FIRST_WRITTEN], SAVE_FILE_BYTES - FIRST_WRITTEN, FIRST_WRITTEN, NULL)
-               : result;
-}
-
-static s32 startLabel(void) {
-    CARDStat status;
-    s32 result = CARDGetStatus(getSlot(), file.fileNo, &status);
-
-    if (result != CARD_RESULT_READY) {
-        return result;
-    }
-    status.commentAddr = 0;
-    status.iconAddr = 0xFFFFFFFF;
-    return CARDSetStatusAsync(getSlot(), file.fileNo, &status, NULL);
-}
-
-static s32 startReadShared(void) {
-    s32 result;
-
-    memset(sharedFile, 0, sizeof(sharedFile));
-    hasRoom = TRUE;
-    result = CARDOpen(getSlot(), SHARED_FILE, &file);
+    hasOldFile = FALSE;
     if (result == CARD_RESULT_NOFILE) {
-        cardStep = CARD_STEP_DONE;
-        return checkRoom();
+        hasOldFile = CARDOpen(getSlot(), OLD_SAVE_FILE, &store.file) == CARD_RESULT_READY;
+        if (hasOldFile) {
+            CARDClose(&store.file);
+        }
+        return result;
     }
-    cardStep = CARD_STEP_READ_SHARED;
-    return result == CARD_RESULT_READY ? CARDReadAsync(&file, sharedFile, SHARED_FILE_BYTES, 0, NULL) : result;
+    if (result == CARD_RESULT_READY) {
+        cardStep = CARD_STEP_STORE; // the file is open
+        result = CARDGetStatus(getSlot(), store.file.fileNo, &status);
+        if (result == CARD_RESULT_READY && !saveStore_isWhole(&status)) {
+            result = CARD_RESULT_NOFILE;
+        }
+    }
+    return result;
 }
 
-// Starts what comes after the step that is done. Returns the result of starting it.
-static s32 startNext(void) {
-    s32 result = CARD_RESULT_READY;
-    u64 now;
-
-    switch (cardStep) {
-        case CARD_STEP_MOUNT:
-            cardStep = CARD_STEP_CHECK;
-            return CARDCheckAsync(getSlot(), NULL);
-        case CARD_STEP_CHECK:
-            result = CARDGetSerialNo(getSlot(), &now);
-            if (result != CARD_RESULT_READY) {
-                return result;
-            }
-            if (page == PAGE_STEP_READ) {
-                serial = now;
-                cardStep = CARD_STEP_READ_SAVE;
-                result = openSave();
-                return result == CARD_RESULT_READY ? CARDReadAsync(&file, saveFile, SAVE_FILE_BYTES, 0, NULL) : result;
-            }
-            if (now != (isInSlotA() ? cardSerials[SLOT_A] : serial)) {
-                return CARD_RESULT_WRONGDEVICE; // it was swapped
-            }
-            if (page == PAGE_STEP_READ_OWN) {
-                return startReadShared();
-            }
-            if (page == PAGE_STEP_ADD) {
-                cardStep = CARD_STEP_WRITE_SAVE;
-                return startWriteSave();
-            }
-            result = CARDOpen(getSlot(), SHARED_FILE, &file);
-            if (result == CARD_RESULT_NOFILE) {
-                cardStep = CARD_STEP_CREATE_SHARED;
-                return CARDCreateAsync(getSlot(), SHARED_FILE, SHARED_FILE_BYTES, &file, NULL);
-            }
-            cardStep = CARD_STEP_LABEL_SHARED;
-            return result == CARD_RESULT_READY ? startLabel() : result;
-        case CARD_STEP_READ_SAVE:
-            CARDClose(&file);
-            return startReadShared();
-        case CARD_STEP_CREATE_SHARED:
-            cardStep = CARD_STEP_LABEL_SHARED;
-            return startLabel();
-        case CARD_STEP_LABEL_SHARED:
-            cardStep = CARD_STEP_WRITE_SHARED;
-            return CARDWriteAsync(&file, &sharedFile[sharedPart * SHARED_PART_BYTES], SHARED_PART_BYTES,
-                                  sharedPart * SHARED_PART_BYTES, NULL);
-        case CARD_STEP_WRITE_SHARED:
-            CARDClose(&file);
-            if (isInSlotA()) {
-                cardStep = CARD_STEP_DONE;
-                return CARD_RESULT_READY;
-            }
-            cardStep = CARD_STEP_WRITE_SAVE;
-            return startWriteSave();
-        default:
-            CARDClose(&file);
-            cardStep = CARD_STEP_DONE;
-            return CARD_RESULT_READY;
+static void takeObject(int object, const u8* bytes, int size) {
+    if (object == STORE_SEASON) {
+        return; // it stays on its card
     }
+    if (object >= STORE_FIRST_SNAPSHOT) {
+        profileMerge_unpackSnapshot(&snapshots[object - STORE_FIRST_SNAPSHOT], bytes, size);
+    } else if (page == PAGE_STEP_READ && size != 0 && size <= PROFILE_PACK_BYTES &&
+               profilePack_readCareer(&theirProfiles[object], bytes, size)) {
+        memcpy(theirObjects[object], bytes, size);
+        theirSizes[object] = size;
+    } else if (page == PAGE_STEP_READ) {
+        isUnreadable = TRUE; // sharing would write over it
+    }
+}
+
+static int giveObject(int object, u8** bytes, int size) {
+    if (object == STORE_SEASON) {
+        return STORE_KEEP;
+    }
+    if (object >= STORE_FIRST_SNAPSHOT) {
+        if (profileMerge_isReversed()) {
+            return STORE_KEEP;
+        }
+        return profileMerge_packSnapshot(&snapshots[object - STORE_FIRST_SNAPSHOT], *bytes, size);
+    }
+    if (!profiles_isUsed(&theirProfiles[object])) {
+        return 0;
+    }
+    size = profilePack_writeCareer(&theirProfiles[object], theirObjects[object], theirSizes[object], *bytes,
+                                   PROFILE_PACK_BYTES);
+    return size != 0 ? size : STORE_KEEP;
+}
+
+static s32 startStore(void) {
+    s32 result = openSave();
+    CARDFileInfo file = store.file;
+
+    if (result != CARD_RESULT_READY) {
+        return result;
+    }
+    memset(&store, 0, sizeof(store));
+    store.chan = getSlot();
+    store.file = file;
+    store.image = &theirImage;
+    store.work = work;
+    store.workBytes = sizeof(work);
+    if (page != PAGE_STEP_READ && page != PAGE_STEP_READ_OWN) {
+        store.give = giveObject;
+        return saveStore_startWrite(&store, FALSE);
+    }
+    store.take = takeObject;
+    memset(snapshots, 0, sizeof(snapshots));
+    if (page == PAGE_STEP_READ_OWN) {
+        store.image = (SaveImage*)snapshotRoom; // the game has its main part
+    } else {
+        memset(theirProfiles, 0, sizeof(theirProfiles));
+        memset(theirSizes, 0, sizeof(theirSizes));
+        isUnreadable = FALSE;
+    }
+    return saveStore_startRead(&store);
+}
+
+static s32 checkCard(void) {
+    u64 now;
+    s32 result = CARDGetSerialNo(getSlot(), &now);
+
+    if (result != CARD_RESULT_READY) {
+        return result;
+    }
+    if (page == PAGE_STEP_READ) {
+        serial = now;
+    } else if (now != (page == PAGE_STEP_READ_OWN ? cardSerials[SLOT_A] : serial)) {
+        return CARD_RESULT_WRONGDEVICE; // it was swapped
+    }
+    return CARD_RESULT_READY;
 }
 
 // TRUE once the job is done. A failure shows a message instead.
@@ -338,7 +305,7 @@ static BOOL updateJob(void) {
     s32 result, sectorSize;
 
     if (cardStep == CARD_STEP_FIND) {
-        if (cardSector_isBusy()) {
+        if (cardSector_isWriting()) {
             return FALSE;
         }
         result = CARDProbeEx(getSlot(), NULL, &sectorSize);
@@ -358,20 +325,27 @@ static BOOL updateJob(void) {
         }
         return FALSE;
     }
-    result = CARDGetResultCode(getSlot());
-    if (result == CARD_RESULT_BUSY) {
-        return FALSE;
+    if (cardStep == CARD_STEP_STORE) {
+        result = saveStore_update(&store);
+        if (result == CARD_RESULT_READY) {
+            CARDClose(&store.file);
+            endJob();
+            return TRUE;
+        }
+    } else {
+        result = CARDGetResultCode(getSlot());
+        if (result == CARD_RESULT_READY && cardStep == CARD_STEP_MOUNT) {
+            cardStep = CARD_STEP_CHECK;
+            result = CARDCheckAsync(getSlot(), NULL);
+        } else if (result == CARD_RESULT_READY) {
+            result = checkCard();
+            if (result == CARD_RESULT_READY) {
+                result = startStore();
+            }
+        }
     }
-    if (result >= 0) {
-        result = startNext();
-    }
-    if (result < 0) {
+    if (result < 0 && result != CARD_RESULT_BUSY) {
         fail(result);
-        return FALSE;
-    }
-    if (cardStep == CARD_STEP_DONE) {
-        endJob();
-        return TRUE;
     }
     return FALSE;
 }
@@ -388,12 +362,9 @@ void cardMerge_start(void) {
 
 void cardMerge_noteChange(void) {
     if (isReady) {
-        MERGE_CHECK check = profileMerge_check(THEIR_PADDING, SHARED);
+        MERGE_CHECK check = profileMerge_check(theirImage.padding, theirProfiles, snapshots);
 
-        problem = check != MERGE_CHECK_OK ? &checkMessages[check]
-                  : hasRoom               ? NULL
-                  : profileMerge_isReversed() ? &noSpaceInSlotAMessage
-                                              : &noSpaceMessage;
+        problem = isUnreadable ? &badCardMessage : check != MERGE_CHECK_OK ? &checkMessages[check] : NULL;
     }
 }
 
@@ -403,7 +374,7 @@ static void updateRead(void) {
     }
     if (page == PAGE_STEP_READ) {
         isCardIn = TRUE;
-        profileMerge_check(THEIR_PADDING, SHARED);
+        profileMerge_check(theirImage.padding, theirProfiles, snapshots);
         if (profileMerge_isReversed()) {
             startJob(PAGE_STEP_READ_OWN);
             return;
@@ -526,16 +497,13 @@ BOOL cardMerge_open(void) {
     }
     page = PAGE_STEP_CONFIRM;
     row = SHARE_ROW;
+    firstLine = 0;
     return TRUE;
-}
-
-static void startStamp(void) {
-    sharedPart = profileMerge_stamp(THEIR_PADDING, SHARED);
-    startJob(profileMerge_isReversed() ? PAGE_STEP_STAMP_OWN : PAGE_STEP_STAMP);
 }
 
 static void showDone(void) {
     messageFrames = 0;
+    firstLine = 0;
     page = PAGE_STEP_DONE;
     playModsMenuSound(MENU_SFX_CONFIRM);
 }
@@ -546,21 +514,6 @@ static CARD_MERGE_RESULT saveSlotA(PAGE_STEP next) {
     return CARD_MERGE_SAVE;
 }
 
-void cardMerge_noteSaved(BOOL isSaved) {
-    if (isSaved) {
-        if (afterSave == PAGE_STEP_GIVE) {
-            sharedPart = profileMerge_giveBack(THEIR_PADDING, SHARED);
-            startJob(PAGE_STEP_GIVE);
-        } else if (afterSave == PAGE_STEP_STAMP_OWN) {
-            startStamp();
-        } else {
-            showDone();
-        }
-    } else {
-        show(afterSave == PAGE_STEP_DONE ? &notGivenToSlotAMessage : &notSavedMessage);
-    }
-}
-
 static void addGames(void) {
     int i;
 
@@ -569,7 +522,55 @@ static void addGames(void) {
 
         gamesBefore[i] = line->name == NULL || line->target == PROFILE_NONE || line->isNew ? 0 : profileMerge_countGames(line->target);
     }
-    profileMerge_apply(THEIR_PADDING);
+    profileMerge_apply(theirImage.padding);
+}
+
+// The snapshots of the card in Slot A go along when the game saves it.
+static void addSnapshots(void) {
+    int i;
+
+    for (i = 0; i < STORE_SNAPSHOTS; i++) {
+        modSave_addObject(STORE_FIRST_SNAPSHOT + i, NULL, snapshots[i].magic == 0 ? 0 : STORE_KEEP);
+    }
+    modSave_addObject(STORE_FIRST_SNAPSHOT + newSnapshot, snapshotRoom,
+                      profileMerge_packSnapshot(&snapshots[newSnapshot], snapshotRoom, sizeof(snapshotRoom)));
+}
+
+static void dropSnapshots(void) {
+    int i;
+
+    for (i = 0; i < STORE_SNAPSHOTS; i++) {
+        modSave_addObject(STORE_FIRST_SNAPSHOT + i, NULL, STORE_KEEP);
+    }
+}
+
+// Sharing is on its way from here on.
+static CARD_MERGE_RESULT startSharing(void) {
+    newSnapshot = profileMerge_stamp(theirImage.padding, snapshots);
+    if (profileMerge_isReversed()) {
+        addSnapshots();
+        return saveSlotA(PAGE_STEP_ADD);
+    }
+    startJob(PAGE_STEP_STAMP);
+    return CARD_MERGE_OPEN;
+}
+
+void cardMerge_noteSaved(BOOL isSaved) {
+    dropSnapshots();
+    if (!isSaved) {
+        if (afterSave == PAGE_STEP_DONE) {
+            profileMerge_undoGiveBack();
+        }
+        show(afterSave == PAGE_STEP_DONE ? &notGivenToSlotAMessage : &notSavedMessage);
+    } else if (afterSave == PAGE_STEP_GIVE) {
+        profileMerge_giveBack(theirImage.padding, snapshots);
+        startJob(PAGE_STEP_GIVE);
+    } else if (afterSave == PAGE_STEP_ADD) {
+        addGames();
+        startJob(PAGE_STEP_ADD);
+    } else {
+        showDone();
+    }
 }
 
 BOOL cardMerge_openAlone(void) {
@@ -580,7 +581,7 @@ BOOL cardMerge_openAlone(void) {
     if (!hasNews() || !profileMerge_isSure()) {
         return FALSE;
     }
-    startStamp();
+    isAlone = TRUE;
     return TRUE;
 }
 
@@ -590,6 +591,17 @@ BOOL cardMerge_isDone(void) {
 
 BOOL cardMerge_isOver(void) {
     return page == PAGE_STEP_DONE || page == PAGE_STEP_MESSAGE;
+}
+
+// The lines of the last page, with the saved teams
+static int countDone(void) {
+    int count = mergeTeams != 0;
+    int i;
+
+    for (i = 0; i < PROFILE_COUNT; i++) {
+        count += mergeLines[i].name != NULL && mergeLines[i].target != PROFILE_NONE;
+    }
+    return count;
 }
 
 static CARD_MERGE_RESULT closePage(void) {
@@ -613,15 +625,16 @@ static CARD_MERGE_RESULT updateConfirm(const controllerInputStruct* input) {
                               : MENU_SFX_DENIED);
     } else if (row == SHARE_ROW && (input->newInput & INPUT_BUTTON_A)) {
         playModsMenuSound(MENU_SFX_CONFIRM);
-        if (profileMerge_makeID()) {
-            return saveSlotA(PAGE_STEP_STAMP_OWN);
-        }
-        startStamp();
+        return startSharing();
     }
     return CARD_MERGE_OPEN;
 }
 
 CARD_MERGE_RESULT cardMerge_update(const controllerInputStruct* input) {
+    if (isAlone) {
+        isAlone = FALSE;
+        return startSharing();
+    }
     switch (page) {
         case PAGE_STEP_CONFIRM:
             if (input->newInput & INPUT_BUTTON_B) {
@@ -636,20 +649,10 @@ CARD_MERGE_RESULT cardMerge_update(const controllerInputStruct* input) {
                 return saveSlotA(PAGE_STEP_GIVE);
             }
             break;
-        case PAGE_STEP_STAMP_OWN:
-            if (updateJob()) {
-                addGames();
-                startJob(PAGE_STEP_ADD);
-            }
-            break;
         case PAGE_STEP_ADD:
             if (updateJob()) {
-                sharedPart = profileMerge_giveBack(THEIR_PADDING, SHARED);
-                startJob(PAGE_STEP_GIVE_OWN);
-            }
-            break;
-        case PAGE_STEP_GIVE_OWN:
-            if (updateJob()) {
+                newSnapshot = profileMerge_giveBack(theirImage.padding, snapshots);
+                addSnapshots();
                 return saveSlotA(PAGE_STEP_DONE);
             }
             break;
@@ -660,6 +663,12 @@ CARD_MERGE_RESULT cardMerge_update(const controllerInputStruct* input) {
             break;
         case PAGE_STEP_MESSAGE:
         case PAGE_STEP_DONE:
+            if (page == PAGE_STEP_DONE && (input->processedInput & INPUT_BUTTON_UP) && firstLine > 0) {
+                firstLine--;
+            } else if (page == PAGE_STEP_DONE && (input->processedInput & INPUT_BUTTON_DOWN) &&
+                       firstLine + SHOWN_LINES < countDone()) {
+                firstLine++;
+            }
             if (messageFrames < DONE_FRAMES) {
                 messageFrames++;
             } else if (input->newInput & (INPUT_BUTTON_A | INPUT_BUTTON_B)) {
@@ -674,24 +683,33 @@ CARD_MERGE_RESULT cardMerge_update(const controllerInputStruct* input) {
 
 // ---- Drawing ----
 
-static int countLines(void) {
+// The lines before `end`
+static int countLines(int end) {
     int count = 0;
     int i;
 
-    for (i = 0; i < PROFILE_COUNT; i++) {
+    for (i = 0; i < end; i++) {
         count += mergeLines[i].name != NULL;
     }
     return count;
 }
 
 static f32 findPitch(f32 windowHeight, int lines) {
-    f32 pitch = (windowHeight - MENU_WINDOW_TOP - MENU_WINDOW_BOTTOM) / lines;
+    f32 pitch = (windowHeight - MENU_WINDOW_TOP - MENU_WINDOW_BOTTOM) / (lines < SHOWN_LINES ? lines : SHOWN_LINES);
 
     return pitch < MOST_PITCH ? pitch : MOST_PITCH;
 }
 
 static void writeGames(char* text, int count, const char* one, const char* more) {
     menuFrame_append(menuFrame_writeNumber(text, count), count == 1 ? one : more);
+}
+
+static BOOL isShown(int line) {
+    return line >= firstLine && line < firstLine + SHOWN_LINES;
+}
+
+static void drawMore(f32 pitch, int count) {
+    menuFrame_drawMore(MORE_X, ROWS_Y + 4.0f, ROWS_Y + SHOWN_LINES * pitch, firstLine > 0, firstLine + SHOWN_LINES < count);
 }
 
 static void drawArrow(f32 y) {
@@ -704,10 +722,16 @@ static void drawArrow(f32 y) {
 }
 
 static void drawLines(void) {
-    f32 pitch = findPitch(SHARE_WINDOW_HEIGHT, countLines());
+    int count = countLines(PROFILE_COUNT);
+    f32 pitch = findPitch(SHARE_WINDOW_HEIGHT, count);
     f32 y = ROWS_Y + 2.0f + 0.5f * pitch;
     char text[24];
     int i;
+    int place = 0;
+
+    if (row != SHARE_ROW) {
+        firstLine = menuFrame_scroll(firstLine, countLines(row), SHOWN_LINES);
+    }
 
     menuDraw_window(WINDOW_X, MENU_PANEL_Y, WINDOW_WIDTH, SHARE_WINDOW_HEIGHT);
     menuDraw_text(profileMerge_isReversed() ? "CARD IN SLOT A" : "CARD IN SLOT B", TITLE_X, TITLE_Y, 11.0f, &titleText, MENU_TEXT_LEFT, 0.0f);
@@ -717,7 +741,7 @@ static void drawLines(void) {
         const MergeLine* line = &mergeLines[i];
         BOOL hasRoom = line->target != PROFILE_NONE;
 
-        if (line->name == NULL) {
+        if (line->name == NULL || !isShown(place++)) {
             continue;
         }
         if (i == row) {
@@ -748,6 +772,7 @@ static void drawLines(void) {
         menuDraw_text(text, RIGHT_X, y, 11.0f, &menuValueText, MENU_TEXT_RIGHT, RIGHT_X - PILL_X - PILL_WIDTH - 8.0f);
         y += pitch;
     }
+    drawMore(pitch, count);
 }
 
 static void drawConfirm(void) {
@@ -789,7 +814,7 @@ static void drawConfirm(void) {
         menuFrame_drawHelp(
             mergeLines[row].name,
             mergeLines[row].target == PROFILE_NONE
-                ? "The other card already has five profiles.\nLeft and right look for one that is the same person."
+                ? "The other card already has twelve profiles.\nLeft and right look for one that is the same person."
                 : "Left and right choose who this is on the other card.\nOnce they have shared, the two stay together.",
             "");
         menuFrame_drawFooter(lineFooter, ARRAY_COUNT(lineFooter));
@@ -798,9 +823,11 @@ static void drawConfirm(void) {
 
 static void drawDone(void) {
     static const FooterItem doneFooter[] = { { FOOTER_A, "OK" } };
-    f32 pitch = findPitch(DONE_WINDOW_HEIGHT, countLines() + (mergeTeams != 0));
+    int count = countDone();
+    f32 pitch = findPitch(DONE_WINDOW_HEIGHT, count);
     f32 y = ROWS_Y + 2.0f + 0.5f * pitch;
     char text[32];
+    int place = 0;
     int i;
 
     menuDraw_window(WINDOW_X, MENU_PANEL_Y, WINDOW_WIDTH, DONE_WINDOW_HEIGHT);
@@ -808,7 +835,7 @@ static void drawDone(void) {
     for (i = 0; i < PROFILE_COUNT; i++) {
         const MergeLine* line = &mergeLines[i];
 
-        if (line->name == NULL || line->target == PROFILE_NONE) {
+        if (line->name == NULL || line->target == PROFILE_NONE || !isShown(place++)) {
             continue;
         }
         menuDraw_text(profileMerge_getName(line->target), NAME_X, y, 13.0f, &menuValueText, MENU_TEXT_LEFT, 130.0f);
@@ -822,7 +849,8 @@ static void drawDone(void) {
         menuDraw_text(text, RIGHT_X, y, 13.0f, &menuSelectedText, MENU_TEXT_RIGHT, 0.0f);
         y += pitch;
     }
-    if (mergeTeams != 0) {
+    drawMore(pitch, count);
+    if (mergeTeams != 0 && isShown(place)) {
         writeGames(text, mergeTeams, " saved team added", " saved teams added");
         menuDraw_text(text, NAME_X, y, 11.0f, &menuValueText, MENU_TEXT_LEFT, 0.0f);
     }

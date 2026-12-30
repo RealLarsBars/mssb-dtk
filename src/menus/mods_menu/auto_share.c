@@ -2,6 +2,7 @@
 #include "main/mcard/mcard_scene.h"
 #include "main/mods/card_sharing.h"
 #include "main/mods/menu_draw.h"
+#include "main/mods/mod_save.h"
 #include "main/system/scene_task_list.h"
 #include "menus/mods_menu/card_merge_menu.h"
 
@@ -16,10 +17,13 @@
 
 typedef enum AUTO_SHARE_STEP {
     AUTO_SHARE_STEP_START, // the menus get loaded anew after a match, and start here again
+    AUTO_SHARE_STEP_MOVE,  // the save file of an old version (main/mods/old_save.h)
+    AUTO_SHARE_STEP_WAIT_MOVE,
     AUTO_SHARE_STEP_READ,
     AUTO_SHARE_STEP_SHARE,
     AUTO_SHARE_STEP_WAIT_SAVE,
     AUTO_SHARE_STEP_DONE,
+    AUTO_SHARE_STEP_WAIT_KEEP, // the save of what changed on the pages behind the main menu
 } AUTO_SHARE_STEP;
 
 static const MenuTextStyle whiteText = { 0xFFFFFFFF, 0xE8ECF4FF, FALSE, TRUE };
@@ -28,11 +32,21 @@ static AUTO_SHARE_STEP step;
 static int frames;       // since the start
 static int resultFrames; // that are left
 static const char* result;
+static E(u8, BOOL) isOpened; // the main menu, and nothing has been saved since
+
+static void save(void) {
+    startMemoryCardTask(0, 0, 0, 0, 1, MCARD_OPERATION_SAVE_OPTIONS, 1, 0, MCARD_DIALOG_OPTIONS);
+    currentDrawingItem->state = 0;
+}
 
 static void end(const char* newResult) {
     step = AUTO_SHARE_STEP_DONE;
     result = newResult;
     resultFrames = newResult != NULL ? RESULT_FRAMES : 0;
+}
+
+void autoShare_noteOpened(void) {
+    isOpened = TRUE;
 }
 
 BOOL autoShare_update(void) {
@@ -41,6 +55,10 @@ BOOL autoShare_update(void) {
     frames++;
     switch (step) {
     case AUTO_SHARE_STEP_START:
+        if (modSave_isMoveNeeded()) {
+            step = AUTO_SHARE_STEP_MOVE;
+            break;
+        }
         if (!cardSharing_isUsed()) {
             step = AUTO_SHARE_STEP_DONE;
             break;
@@ -48,6 +66,16 @@ BOOL autoShare_update(void) {
         frames = 0;
         cardMerge_start();
         step = AUTO_SHARE_STEP_READ;
+        break;
+    case AUTO_SHARE_STEP_MOVE:
+        save();
+        step = AUTO_SHARE_STEP_WAIT_MOVE;
+        break;
+    case AUTO_SHARE_STEP_WAIT_MOVE:
+        if (currentDrawingItem->state != 0) {
+            end(modSave_isMoveNeeded() ? "Your old save is still there. It moves with the next save."
+                                       : "Your save has moved to its new file.");
+        }
         break;
     case AUTO_SHARE_STEP_READ:
         cardMerge_watch();
@@ -62,10 +90,10 @@ BOOL autoShare_update(void) {
         break;
     case AUTO_SHARE_STEP_SHARE:
         if (cardMerge_update(&noInput) == CARD_MERGE_SAVE) {
-            startMemoryCardTask(0, 0, 0, 0, 1, MCARD_OPERATION_SAVE_OPTIONS, 1, 0, MCARD_DIALOG_OPTIONS);
-            currentDrawingItem->state = 0;
+            save();
             step = AUTO_SHARE_STEP_WAIT_SAVE;
         } else if (cardMerge_isOver()) {
+            isOpened = FALSE; // it has saved, or there was a message about the card already
             end(cardMerge_isDone() ? "The new games are on both memory cards."
                                    : "Couldn't share the new games. See Profiles.");
         }
@@ -79,6 +107,19 @@ BOOL autoShare_update(void) {
     case AUTO_SHARE_STEP_DONE:
         if (resultFrames > 0) {
             resultFrames--;
+        }
+        // Once each time, so that a card that can't be written doesn't hold up the menu.
+        if (isOpened) {
+            isOpened = FALSE;
+            if (modSave_isNeeded()) {
+                save();
+                step = AUTO_SHARE_STEP_WAIT_KEEP;
+            }
+        }
+        break;
+    case AUTO_SHARE_STEP_WAIT_KEEP:
+        if (currentDrawingItem->state != 0) {
+            step = AUTO_SHARE_STEP_DONE;
         }
         break;
     }

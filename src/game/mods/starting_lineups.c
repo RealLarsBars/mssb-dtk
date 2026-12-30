@@ -29,6 +29,8 @@
 
 #define LOGO_Y 48.0f
 #define LOGO_SCALE 0.8f
+#define LOGO_CENTER_X 77.0f // from its top left corner, which is where the game places it
+#define LOGO_CENTER_Y 28.0f
 #define VS_HEIGHT 44.0f
 #define PANEL_Y 94.0f
 #define PANEL_WIDTH 300.0f
@@ -169,12 +171,12 @@ static void drawPlayer(int side, int slot, f32 x, f32 y) {
     }
 }
 
-static void drawLogo(int side, f32 x) {
+void startingLineups_drawLogo(int side, f32 centerX, f32 centerY, f32 scale) {
     const LogoInfoStruct* logo = &g_GameLogic.logo[side];
 
     screenDraw_element(side == 0 ? MATCH_UI_TAG_LOGO_TEAM_0 : MATCH_UI_TAG_LOGO_TEAM_1,
-                       teamLogoElements[logo->captain][0], logo->variationID, x + 0.5f * PANEL_WIDTH, LOGO_Y,
-                       LOGO_SCALE, LOGO_SCALE, COLOR_WHITE);
+                       teamLogoElements[logo->captain][0], logo->variationID, centerX - LOGO_CENTER_X * scale,
+                       centerY - LOGO_CENTER_Y * scale, scale, scale, COLOR_WHITE);
 }
 
 void startingLineups_drawSide(int side, f32 x, f32 y, int chosen) {
@@ -280,8 +282,8 @@ static void drawLineups(void) {
     away = SLIDE_DISTANCE * away * away;
     screenDraw_begin(MENU_DRAW_LAYER);
     if (!matchCards_isCovering()) {
-        drawLogo(0, LINEUP_LEFT_X - away);
-        drawLogo(1, LINEUP_RIGHT_X + away);
+        startingLineups_drawLogo(0, LINEUP_LEFT_X - away + 0.5f * PANEL_WIDTH, LOGO_Y, LOGO_SCALE);
+        startingLineups_drawLogo(1, LINEUP_RIGHT_X + away + 0.5f * PANEL_WIDTH, LOGO_Y, LOGO_SCALE);
         startingLineups_drawSide(0, LINEUP_LEFT_X - away, PANEL_Y, 0);
         startingLineups_drawSide(1, LINEUP_RIGHT_X + away, PANEL_Y, 0);
     }

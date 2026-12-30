@@ -14,6 +14,7 @@
 #include "main/mcard/mcard.h"
 #include "main/mods/always_on.h"
 #include "main/mods/mod_save.h"
+#include "main/mods/save_store.h"
 #include "main/team_management/team_state.h"
 
 #define ROSTER_SLOT_EMPTY DEMO_VALUE(-1, 0x36)
@@ -231,9 +232,7 @@ BOOL validateChallengeSave(void) {
 void calcSaveFileSize(void) {
     saveIconSize = SAVE_ICON_BYTES;
     saveBannerSize = SAVE_BANNER_BYTES;
-    // The block count is worked out for an RGB banner (MCARD_BANNER_RGB, 0x1800 bytes),
-    // although the save banner is colour-indexed.
-    saveFileBlocks = mcardCalcBlocks(MCARD_BANNER_RGB, SAVE_ICON_BYTES, SAVE_IMAGE_BYTES);
+    saveFileBlocks = STORE_FILE_BLOCKS;
 }
 
 #if VERSION < VERSION_JP // only the demos have this function; mcard_message_box.c calls it there

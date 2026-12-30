@@ -4,8 +4,8 @@
 #include "main/mods/card_box.h"
 
 // Ultimate Team: each profile has cards of its own for good, and a team made of them. A game between two people earns
-// both a pack. Copies that the profile doesn't need can be turned into dust, which buys packs and makes cards better. In the
-// save file. The screens are in menus/mods_menu/card_club_menu.h.
+// both a pack, or dust if it is short. Copies that the profile doesn't need can be turned into dust, which buys packs and
+// makes cards better. It is saved with the profile. The screens are in menus/mods_menu/card_club_menu.h.
 
 #define ULTIMATE_PACK_PRICE 200 // in dust
 #define MOST_COPIES 7 // of a card in the same kind. Any more turn into dust
@@ -40,18 +40,34 @@ BOOL ultimateTeam_upgrade(int profile, int number, CARD_KIND kind);        // FA
 BOOL ultimateTeam_loadTeam(int profile, CardTeam* team);
 void ultimateTeam_keepTeam(int profile, const CardTeam* team);
 
-// Once the players of a match are in their places. It remembers which card each of them is.
-void ultimateTeam_startGame(void);
-const Card* ultimateTeam_getPlayer(int team, int player);
-
-// After a match. Both players get a pack if it was an Ultimate Team game between people.
-void ultimateTeam_endGame(void);
+// After any match between people, for all of their profiles. `innings` is how many the match was meant to have, or how many
+// it had with extra innings. From 9 on, each profile gets a pack, and otherwise dust.
+// Matches with the computer earn nothing: no `earners` and 0 innings.
+void ultimateTeam_endGame(const s8* earners, int count, int innings);
+void ultimateTeam_give(int profile, int packs, int dust); // for a place in a tournament or a season
+int ultimateTeam_getEarnedDust(void); // by each of them, or 0 if it was a pack
+BOOL ultimateTeam_takeStoredPack(void); // TRUE once after a game of another mode that earned a pack
 BOOL ultimateTeam_takeReward(void); // TRUE once after such a game, for the menus to open the packs
 
 void ultimateTeam_erase(int profile);
 
-// `padding` is the one of the SaveImage. A change is saved along with the profiles.
-void ultimateTeam_store(u8* padding);
-void ultimateTeam_load(u8* padding);
+// What a profile has apart from its cards, for the save file
+typedef struct ClubPlayer {
+    u8 number; // as in Card
+    u8 kind;
+} ClubPlayer;
+
+typedef struct ClubSave {
+    u16 dust;
+    u8 packs;
+    u8 isStarted : 1;
+    u8 hasTeam : 1;
+    s8 order[PLAYERS_PER_TEAM];     // places in `players`
+    ClubPlayer players[TEAM_CARDS]; // in the order of CardTeam.spots
+} ClubSave;
+
+void ultimateTeam_getClub(int profile, ClubSave* club);
+void ultimateTeam_setClub(int profile, const ClubSave* club);
+void ultimateTeam_setCopies(int profile, int number, CARD_KIND kind, int count);
 
 #endif // !__MODS_ULTIMATE_TEAM_H_

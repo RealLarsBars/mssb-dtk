@@ -24,11 +24,8 @@ void cardDraw_setPose(CardPose* pose, f32 x, f32 y, f32 height);
 // shows, 0 to 255; only a card that faces the players should have them. `frame` moves the shine of a foil.
 void cardDraw_card(const Card* card, int place, const CardPose* pose, int frame, int details);
 
-// All black: the character alone, or the whole card if its art is a scene. The pose is for what shows.
-void cardDraw_silhouette(const Card* card, int place, const CardPose* pose);
-
 // `torn` is how far the top is torn off, from 0 to 1. Up to 2 it flies away.
-void cardDraw_wrapper(int index, const CardPose* pose, f32 torn, u32 light);
+void cardDraw_wrapper(int index, const CardPose* pose, f32 torn, u32 light, const char* name);
 
 CARD_BASE cardDraw_getBase(const Card* card); // the picture under the character
 
@@ -48,7 +45,7 @@ const char* cardDraw_getKindName(CARD_KIND kind);
 u32 cardDraw_getKindColor(CARD_KIND kind);
 
 // What the kind of a card adds, in up to CARD_BOOST_LINES lines like "Power up 18". Returns how many.
-#define CARD_BOOST_LINES 7
+#define CARD_BOOST_LINES 8
 #define CARD_BOOST_LENGTH 40
 int cardDraw_writeBoost(const Card* card, char lines[][CARD_BOOST_LENGTH]);
 #define CARD_BONUS_LENGTH (CARD_BOOST_LINES * CARD_BOOST_LENGTH)

@@ -1,5 +1,4 @@
 #include "main/mods/profiles.h"
-#include "main/mcard/mcard.h"
 #include "main/mods/card_binder.h"
 #include "main/mods/card_sharing.h"
 #include "main/mods/card_stats.h"
@@ -8,27 +7,20 @@
 #include "main/mods/save_layout.h"
 #include "string.h"
 
-#define PROFILES_MAGIC 'PROF'
+#define PICKS_MAGIC 'PICK'
 
-typedef struct ProfilesBlock {
+typedef struct PicksBlock {
     u32 magic;
-    u16 crc; // of what follows
-    u16 spare;
     s8 picked[PAD_MAX_CONTROLLERS];
-    Profile saved[PROFILE_COUNT];
-} ProfilesBlock;
+} PicksBlock;
 
-// The tables of the versions before
-typedef struct OldTable {
-    u32 magic;
-    u16 crc; // of what follows
-    u16 characterCount;
-} OldTable;
+SAVE_CHECK_ROOM(PicksBlock, SAVE_PICKS_ROOM);
 
-SAVE_CHECK_ROOM(ProfilesBlock, SAVE_PROFILES_ROOM);
-typedef char ProfilesFitInMemory[sizeof(Profile) * PROFILE_COUNT <= sizeof(g_SaveMirror.profileRoom) ? 1 : -1];
+Profile profiles[PROFILE_COUNT];
 
-static const char* const firstNames[PROFILE_COUNT] = { "PLAYER 1", "PLAYER 2", "PLAYER 3", "PLAYER 4", "PLAYER 5" };
+static const char* const firstNames[PROFILE_COUNT] = { "PLAYER 1", "PLAYER 2", "PLAYER 3",  "PLAYER 4",
+                                                       "PLAYER 5", "PLAYER 6", "PLAYER 7",  "PLAYER 8",
+                                                       "PLAYER 9", "PLAYER 10", "PLAYER 11", "PLAYER 12" };
 static s8 picked[PAD_MAX_CONTROLLERS] = { 0, 1, 2, 3 };
 static BOOL hasChanged;
 
@@ -117,6 +109,9 @@ int profiles_getPicked(int port) {
 void profiles_pick(int port, int profile) {
     int i;
 
+    if (picked[port] == profile) {
+        return;
+    }
     for (i = 0; i < PAD_MAX_CONTROLLERS; i++) {
         if (profile != PROFILE_NONE && picked[i] == profile) {
             picked[i] = picked[port];
@@ -150,63 +145,31 @@ int profiles_getShownForTeam(int port) {
     return port >= 0 && port < PAD_MAX_CONTROLLERS && profiles_getForTeam(port, found) != 0 ? found[0] : PROFILE_NONE;
 }
 
-// ---- The part of the save file ----
+// ---- The save file ----
 
 void profiles_noteChange(void) {
     hasChanged = TRUE;
+}
+
+void profiles_noteSaved(void) {
+    hasChanged = FALSE;
 }
 
 BOOL profiles_isSaveNeeded(void) {
     return hasChanged;
 }
 
-static u16 getCrc(ProfilesBlock* block) {
-    return mcardCrc16((u8*)&block->spare, sizeof(ProfilesBlock) - OFFSET_OF(ProfilesBlock, spare));
-}
+void profiles_storePicks(u8* padding) {
+    PicksBlock* block = (PicksBlock*)&padding[SAVE_PICKS_OFFSET];
 
-void profiles_store(u8* padding) {
-    ProfilesBlock* block = (ProfilesBlock*)&padding[SAVE_PROFILES_OFFSET];
-
-    block->magic = PROFILES_MAGIC;
-    block->spare = 0;
+    block->magic = PICKS_MAGIC;
     memcpy(block->picked, picked, sizeof(picked));
-    memcpy(block->saved, profiles, sizeof(block->saved));
-    block->crc = getCrc(block);
-    hasChanged = FALSE;
 }
 
-void profiles_load(u8* padding) {
-    ProfilesBlock* block = (ProfilesBlock*)&padding[SAVE_PROFILES_OFFSET];
+void profiles_loadPicks(u8* padding) {
+    const PicksBlock* block = (PicksBlock*)&padding[SAVE_PICKS_OFFSET];
 
-    if (block->magic == PROFILES_MAGIC && block->crc == getCrc(block)) {
+    if (block->magic == PICKS_MAGIC) {
         memcpy(picked, block->picked, sizeof(picked));
-        memcpy(profiles, block->saved, sizeof(block->saved));
     }
-}
-
-Profile* profiles_findIn(u8* padding) {
-    ProfilesBlock* block = (ProfilesBlock*)&padding[SAVE_PROFILES_OFFSET];
-
-    return block->magic == PROFILES_MAGIC && block->crc == getCrc(block) ? block->saved : NULL;
-}
-
-void profiles_stampIn(u8* padding) {
-    ProfilesBlock* block = (ProfilesBlock*)&padding[SAVE_PROFILES_OFFSET];
-
-    block->crc = getCrc(block);
-}
-
-static void loadOldTable(u8* padding, u32 offset, u32 magic, void* stats, u32 size) {
-    OldTable* table = (OldTable*)&padding[offset];
-
-    if (table->magic == magic &&
-        table->crc == mcardCrc16((u8*)&table->characterCount, sizeof(table->characterCount) + size)) {
-        memcpy(stats, table + 1, size);
-        hasChanged = TRUE;
-    }
-}
-
-void profiles_loadOldTotals(u8* padding) {
-    loadOldTable(padding, OLD_SAVE_STATS_OFFSET, 'CARS', profiles[0].stats, sizeof(profiles[0].stats));
-    loadOldTable(padding, OLD_SAVE_DETAILS_OFFSET, 'CARD', profiles[0].details, sizeof(profiles[0].details));
 }

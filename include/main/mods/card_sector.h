@@ -9,17 +9,11 @@
 
 #define CARD_SECTOR_BYTES 0x2000
 
-// The save file has its icon and banner in front of g_SaveImage.
-#define CARD_SECTOR_FILE_HEADER 0x3000
-
-// `offset` is the block's place in g_SaveImage. It has to be a whole block of the file.
-void cardSector_write(u32 offset);
+// `bytes` is a whole block, aligned to 32 bytes, and `offset` its place in the file.
+void cardSector_write(const u8* bytes, s32 offset);
 
 // Whether a write is on its way. Its block mustn't change then, and the game's own card tasks wait.
 BOOL cardSector_isWriting(void);
-
-// The same, or while extra_save.h uses the card
-BOOL cardSector_isBusy(void);
 
 void cardSector_update(void); // every frame
 

@@ -47,6 +47,10 @@ void menuFrame_drawChoices(f32 y, const char* const* names, int count, int chose
 // isMarked.
 void menuFrame_drawSlider(f32 y, f32 position, f32 normal, const char* value, BOOL isMarked);
 
+// For a list that is longer than its window: the first line to show, so that `row` can be seen. `first` is the one before.
+int menuFrame_scroll(int first, int row, int visible);
+void menuFrame_drawMore(f32 x, f32 topY, f32 bottomY, BOOL hasAbove, BOOL hasBelow); // arrows where there is more
+
 void menuFrame_drawHeader(const char* title, int icon);
 void menuFrame_drawFooter(const FooterItem* items, int count);
 

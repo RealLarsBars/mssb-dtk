@@ -36,4 +36,18 @@ f32 menuDraw_text(const char* text, f32 x, f32 centerY, f32 size, const MenuText
                   f32 maxWidth);
 f32 menuDraw_textWidth(const char* text, f32 size, const MenuTextStyle* style);
 
+// ---- For letters that are drawn in another way, see big_letters.h ----
+
+#define LETTER_ROWS 29 // of a letter's picture
+#define LETTER_ABOVE 4 // the rows over the capitals
+#define LETTER_CAPITAL 17
+
+// The x, y and width of a letter in the font's picture, how much of it is margin on each side, and how far it is to the
+// next letter. NULL if the font doesn't have it.
+const u16* menuDraw_getLetter(char character, BOOL isSlanted);
+int menuDraw_getLetterLevel(int x, int y); // a pixel of that picture: 0 is clear, 5 the outline and 15 the letter
+
+// The color at a row of the letter picture. The colors of the style are those of the capitals' top and foot.
+u32 menuDraw_getRowColor(const MenuTextStyle* style, int row);
+
 #endif // !__MODS_MENU_DRAW_H_

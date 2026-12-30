@@ -73,8 +73,10 @@ typedef struct McardRequest {
     /* 0x0F */ u8 _0F;
     /* 0x10 */ u32 (*callback)(void* buffer, s32 size, u32 arg);
     /* 0x14 */ u32 callbackArg;
-    /* 0x18 */ u32 flags;
+    /* 0x18 */ u32 flags; // 1: `callback` checks the data
 } McardRequest;
+
+#define MCARD_REQUEST_RAW 2 // in the flags of mcardLoad: a file of the game, not one of the mods (main/mods/save_store.h)
 
 void mcardInit(void);
 void* mcardGetWorkArea(void); // for CARDMountAsync
@@ -86,6 +88,8 @@ void mcardLoad(McardRequest* req, u64 serialNo);
 #else
 void mcardLoad(u8 chan, u8 async, void* buffer, s32 size, const char* fileName, u64 serialNo);
 #endif
+// The next mcardLoad reads the objects too. No object can be larger than `work`.
+void mcardTakeObjects(u8* work, s32 size, void (*take)(int object, const u8* bytes, int size));
 #if VERSION >= VERSION_US
 void mcardCheckFile(u8 chan, u8 async, const char* fileName, u64 serialNo, u8 useSerialNo);
 #else

@@ -1,18 +1,16 @@
 #include "main/mods/resume_game.h"
 #include "main/mcard/mcard.h"
 #include "main/mods/card_sector.h"
-#include "main/mods/extra_save.h"
 #include "main/mods/mod_settings.h"
-#include "main/mods/save_layout.h"
+#include "main/mods/save_store.h"
 #include "string.h"
 
 #define GAME_MAGIC 'GAM1'
 
 SAVE_CHECK_ROOM(UnfinishedGame, SAVE_GAME_ROOM);
 
-// The block of the file that the game ends with
-#define SECTOR_OFFSET (OFFSET_OF(SaveImage, padding) + SAVE_GAME_OFFSET + SAVE_GAME_ROOM - CARD_SECTOR_BYTES)
-typedef char GameEndsWithABlock[(SECTOR_OFFSET + CARD_SECTOR_FILE_HEADER) % CARD_SECTOR_BYTES == 0 ? 1 : -1];
+// The last block of g_SaveImage. A save makes all of its parts again first, so between saves its memory is free.
+#define WRITE_BLOCK ((u8*)&g_SaveImage + SAVE_IMAGE_BYTES - STORE_BLOCK_BYTES)
 
 UnfinishedGame unfinishedGame;
 
@@ -66,9 +64,13 @@ static u16 getCrc(const UnfinishedGame* game) {
     return mcardCrc16((u8*)&game->size, sizeof(*game) - OFFSET_OF(UnfinishedGame, size));
 }
 
-void resumeGame_store(u8* padding) {
+static void stamp(void) {
     unfinishedGame.magic = GAME_MAGIC;
     unfinishedGame.crc = getCrc(&unfinishedGame);
+}
+
+void resumeGame_store(u8* padding) {
+    stamp();
     memcpy(&padding[SAVE_GAME_OFFSET], &unfinishedGame, sizeof(unfinishedGame));
 }
 
@@ -86,13 +88,14 @@ void resumeGame_write(void) {
 
 // The block that is being written mustn't change.
 void resumeGame_update(void) {
-    if (isWriteWaiting && !cardSector_isBusy()) {
+    if (isWriteWaiting && !cardSector_isWriting()) {
         isWriteWaiting = FALSE;
-        resumeGame_store(g_SaveImage.padding);
-        cardSector_write(SECTOR_OFFSET);
+        if (saveStore_canBuildGame()) {
+            stamp();
+            cardSector_write(WRITE_BLOCK, saveStore_buildGame(WRITE_BLOCK, (u8*)&unfinishedGame, sizeof(unfinishedGame)));
+        }
     }
     cardSector_update();
-    extraSave_update();
 }
 
 // ---- Going on with it ----

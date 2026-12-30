@@ -8,7 +8,7 @@
 #include "main/mods/series.h"
 #include "main/mods/stadium_names.h"
 #include "main/mods/start_point.h"
-#include "main/mods/season.h"
+#include "menus/mods_menu/season.h"
 #include "main/mods/tournament.h"
 #include "main/mods/variant_chemistry.h"
 #include "main/system/input_types.h"
@@ -257,16 +257,29 @@ static void prepareTeam(int team) {
     }
 }
 
+// It may have been played since, or this is another season now.
+static BOOL isSeasonGame(void) {
+    int team;
+
+    season_load();
+    if (!season_chooseGame(unfinishedGame.seriesWins[0], unfinishedGame.seriesWins[1])) {
+        return FALSE;
+    }
+    for (team = 0; team < TEAMS_PER_GAME && !season.rules.hasCards; team++) {
+        if (SAVED_TEAM_CAPTAIN(&season.teams[season_getMatchTeam(team)].u.fixed) != unfinishedGame.teams[team].captain) {
+            return FALSE;
+        }
+    }
+    season_startMatch();
+    return TRUE;
+}
+
 // Another game of the tournament may have been played since.
 static BOOL isTournamentGame(void) {
     int team;
 
     if (unfinishedGame.isTournament == 2) {
-        SEASON_PHASE phase = season_getPhase();
-
-        return phase != SEASON_PHASE_NONE && phase != SEASON_PHASE_OVER &&
-               SAVED_TEAM_CAPTAIN(&season.teams[0].team) == unfinishedGame.teams[0].captain &&
-               SAVED_TEAM_CAPTAIN(&season.teams[season_getOpponent()].team) == unfinishedGame.teams[1].captain;
+        return isSeasonGame();
     }
     if (!unfinishedGame.isTournament || tournament.teamCount == 0 || tournament_getNextGame() == TOURNAMENT_NOBODY) {
         return FALSE;
