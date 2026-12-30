@@ -99,6 +99,10 @@ const Card* cardGrid_getChosen(void) {
     return &cards[cursor].card;
 }
 
+BOOL cardGrid_isLooking(void) {
+    return isLooking;
+}
+
 static void moveCursor(int distance) {
     int page = cursor / PAGE_CARDS;
 

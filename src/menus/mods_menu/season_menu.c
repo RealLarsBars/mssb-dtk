@@ -16,6 +16,7 @@
 #include "menus/mods_menu/mods_menu.h"
 #include "menus/mods_menu/placement_rewards.h"
 #include "menus/mods_menu/season_clinch.h"
+#include "menus/mods_menu/season_keepsake.h"
 #include "menus/mods_menu/season_leaders.h"
 #include "menus/mods_menu/season_packs.h"
 #include "menus/mods_menu/season_schedule.h"
@@ -47,11 +48,13 @@ static BOOL isStartingGame;
 static BOOL isOpeningCards; // the game starts from the pages with the teams' cards
 static int packTeam = TOURNAMENT_NOBODY; // whose packs the players went to open, or who trades
 static BOOL isTrading;
+static BOOL isKeeping; // or picks a card to keep
 static BOOL isSetupShown;
 static int page;
 static int shownTeam; // on the pages for one team
 static int playerPage; // of a team's players
 static const char* note;
+static BOOL isWarned; // that a new season ends the chance to keep a card
 
 // ---- The end of the season ----
 
@@ -112,7 +115,7 @@ static void openPacks(int team) {
         return;
     }
     packTeam = team;
-    isTrading = FALSE;
+    isTrading = isKeeping = FALSE;
     isStartingGame = isOpeningCards = FALSE;
     step = STEP_LEAVE;
     playModsMenuSound(MENU_SFX_CONFIRM);
@@ -129,6 +132,11 @@ static void openTrades(void) {
     }
 }
 
+static void openKeepsakes(void) {
+    openPacks(seasonKeepsake_getNext());
+    isKeeping = TRUE;
+}
+
 static void showSetup(void) {
     seasonSetup_open();
     isSetupShown = TRUE;
@@ -138,6 +146,7 @@ static void showSetup(void) {
 static void showSeason(void) {
     page = PAGE_TABLE;
     note = "";
+    isWarned = FALSE;
     seasonLeaders_open();
     seasonClinch_open();
     if (hasNextGame()) {
@@ -155,7 +164,7 @@ static void returnFromPacks(int lastPage, int lastTeam) {
     page = lastPage;
     shownTeam = lastTeam;
     seasonSchedule_open();
-    if (!isTrading) {
+    if (!isTrading && !isKeeping) {
         seasonPacks_reopen(packTeam);
     }
     packTeam = TOURNAMENT_NOBODY;
@@ -221,6 +230,18 @@ static void move(int direction) {
     playModsMenuSound(MENU_SFX_CURSOR);
 }
 
+// The new season takes the place of this one, so nobody should forget their card.
+static void startOver(void) {
+    if (seasonKeepsake_areWaiting() && !isWarned) {
+        isWarned = TRUE;
+        note = "Somebody can still keep a card. Press Y again for a new season.";
+        playModsMenuSound(MENU_SFX_DENIED);
+        return;
+    }
+    showSetup(); // the old one stays until the new one begins
+    playModsMenuSound(MENU_SFX_OPEN);
+}
+
 static void updateSeason(u16 pressed, u16 repeated) {
     if (pressed != 0) {
         note = "";
@@ -235,8 +256,7 @@ static void updateSeason(u16 pressed, u16 repeated) {
             playModsMenuSound(MENU_SFX_OPEN);
         }
     } else if (pressed & INPUT_BUTTON_Y) {
-        showSetup(); // the old one stays until the new one begins
-        playModsMenuSound(MENU_SFX_OPEN);
+        startOver();
     } else if (pressed & (INPUT_TRIGGER_L | INPUT_TRIGGER_R)) {
         do {
             page = (page + PAGE_COUNT + ((pressed & INPUT_TRIGGER_L) ? -1 : 1)) % PAGE_COUNT;
@@ -255,7 +275,9 @@ static void updateSeason(u16 pressed, u16 repeated) {
         seasonSchedule_moveDay((repeated & INPUT_BUTTON_LEFT) ? -1 : 1);
         playModsMenuSound(MENU_SFX_CURSOR);
     } else if (!hasNextGame()) {
-        return;
+        if ((pressed & (INPUT_BUTTON_A | INPUT_BUTTON_START)) && seasonKeepsake_areWaiting()) {
+            openKeepsakes();
+        }
     } else if ((pressed & INPUT_BUTTON_START) && hasTrades()) {
         openTrades();
     } else if (pressed & (INPUT_BUTTON_A | INPUT_BUTTON_START)) {
@@ -698,6 +720,8 @@ static void drawSeasonHelp(void) {
         help = "Everybody who has played for this team before the playoffs.\nUp and down show the other teams, left and right more players.";
     } else if (page == PAGE_LEADERS) {
         help = "At the end, each leader earns their team an Ultimate Team pack.\nAverages need 2 at bats or 1 inning for each game of the team.";
+    } else if (seasonKeepsake_areWaiting()) {
+        help = "Everybody can keep one card from this season in Ultimate Team.\nPacks are for the place and one for each category led.";
     } else if (!hasNextGame()) {
         help = placementRewards_arePossible(placements, season.rules.teamCount)
                    ? "Packs are for the place and one for each category led.\nThey are in everybody's Ultimate Team Pack Shop."
@@ -732,6 +756,8 @@ static void drawFooter(void) {
             end = addButton(end, FOOTER_ARROWS, "Day");
         }
         end = addButton(end, FOOTER_A, "Play");
+    } else if (seasonKeepsake_areWaiting()) {
+        end = addButton(end, FOOTER_A, "Keep a Card");
     }
     if (seasonPacks_areWaiting()) {
         end = addButton(end, FOOTER_X, season_canTrade() ? "Packs" : "Open Packs");
@@ -887,6 +913,8 @@ void seasonScreen(void) {
                 if (packTeam != TOURNAMENT_NOBODY) {
                     if (isTrading) {
                         cardPacksScreen_openSeasonTrades(packTeam);
+                    } else if (isKeeping) {
+                        cardPacksScreen_openSeasonKeepsakes(packTeam);
                     } else {
                         cardPacksScreen_openSeasonPacks(packTeam);
                     }

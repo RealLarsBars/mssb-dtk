@@ -586,7 +586,7 @@ static void drawRuleHelp(void) {
                              " to win a round of the playoffs.");
             break;
         case ROW_SOURCE:
-            strcpy(text, rules.hasCards ? "Everyone opens packs and builds a team for each game.\nThese cards are only for this season."
+            strcpy(text, rules.hasCards ? "Everyone opens packs and builds a team for each game.\nAt the end, everybody can keep one card in Ultimate Team."
                                         : "Everyone has a captain with random teammates, or a saved\nteam, and keeps it for the whole season.");
             break;
         case ROW_FIRST_PACKS:

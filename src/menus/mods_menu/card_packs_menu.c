@@ -13,6 +13,7 @@
 #include "main/mods/rematch.h"
 #include "main/mods/saved_teams.h"
 #include "menus/mods_menu/season.h"
+#include "menus/mods_menu/season_keepsake.h"
 #include "main/mods/series.h"
 #include "main/mods/stadium_names.h"
 #include "main/mods/ultimate_team.h"
@@ -65,6 +66,7 @@ typedef enum _CARD_PACKS_STEP {
     CARD_PACKS_STEP_RESULT, // look at all five
     CARD_PACKS_STEP_HAUL, // the cards of all packs at once
     CARD_PACKS_STEP_TRADE,
+    CARD_PACKS_STEP_KEEPSAKE,
     CARD_PACKS_STEP_DRAFT,
     CARD_PACKS_STEP_CLUB, // of a team that keeps its cards
     CARD_PACKS_STEP_CLUB_CARDS,
@@ -164,8 +166,8 @@ static BOOL isSeason; // or with those of the season
 static BOOL hasClubs; // either of them
 static BOOL isSeasonWanted;
 static int wantedPackTeam = TOURNAMENT_NOBODY;
-static BOOL areTradesWanted;
-static BOOL isOnlyTrades;
+static CARD_PACKS_STEP wantedPage; // with that team: its trades or its keepsake, or 0 for its packs
+static BOOL isOnlyPage;
 static BOOL isOnlyPacks; // of one team of the season, without a game
 static BOOL isReward; // after such a game, only to open the packs that it earned
 static BOOL isHomeWanted;
@@ -272,7 +274,7 @@ static void initTeam(int team) {
 
 // What a team's controllers press. For the CPU, and for one that was unplugged, everybody else can.
 static void getInput(int team, u16* pressed, u16* repeated, u16* held) {
-    BOOL isAnyone = isHome || isOnlyPacks || isOnlyTrades || !cardTeams[team].isHuman || g_PadInput[team].err == PAD_ERR_NO_CONTROLLER;
+    BOOL isAnyone = isHome || isOnlyPacks || isOnlyPage || !cardTeams[team].isHuman || g_PadInput[team].err == PAD_ERR_NO_CONTROLLER;
     int port;
 
     *pressed = *repeated = *held = 0;
@@ -1239,11 +1241,16 @@ static void update(void) {
         break;
     case CARD_PACKS_STEP_TRADE:
         if (cardTradeMenu_update(pressed, repeated)) {
-            if (isOnlyTrades) {
+            if (isOnlyPage) {
                 leave(FALSE);
             } else {
                 openClub();
             }
+        }
+        break;
+    case CARD_PACKS_STEP_KEEPSAKE:
+        if (seasonKeepsake_update(pressed, repeated)) {
+            leave(FALSE);
         }
         break;
     case CARD_PACKS_STEP_INVENTORY:
@@ -2196,6 +2203,9 @@ static void drawTask(void) {
     case CARD_PACKS_STEP_TRADE:
         cardTradeMenu_draw(frame);
         break;
+    case CARD_PACKS_STEP_KEEPSAKE:
+        seasonKeepsake_draw(frame);
+        break;
     case CARD_PACKS_STEP_CLUB:
         cardClubMenu_draw(frame);
         break;
@@ -2331,9 +2341,8 @@ void cardPacksScreen(void) {
         isHomeWanted = isPlayWanted = FALSE;
         isUltimate = !isSeason && (isHome || isReward || (isNextGame ? cardBox_isUltimate() : tournamentPlayers == 0 && sideSelect_isUltimateTeam()));
         hasClubs = isUltimate || isSeason;
-        isOnlyTrades = areTradesWanted;
-        isOnlyPacks = wantedPackTeam != TOURNAMENT_NOBODY && !isOnlyTrades;
-        areTradesWanted = FALSE;
+        isOnlyPage = wantedPage != CARD_PACKS_STEP_ENTER;
+        isOnlyPacks = wantedPackTeam != TOURNAMENT_NOBODY && !isOnlyPage;
         cardClub_setSeason(isSeason);
         cardClub_setSeasonTeam(wantedPackTeam);
         wantedPackTeam = TOURNAMENT_NOBODY;
@@ -2342,11 +2351,16 @@ void cardPacksScreen(void) {
             openHome();
         } else if (isSeason) {
             cardPictures_useSeason();
-            if (isOnlyTrades) {
+            if (isOnlyPage) {
                 current = 0;
                 initTeam(0);
-                cardTradeMenu_openForSeason(cardClub_getSeasonTeam(0));
-                setStep(CARD_PACKS_STEP_TRADE);
+                if (wantedPage == CARD_PACKS_STEP_TRADE) {
+                    cardTradeMenu_openForSeason(cardClub_getSeasonTeam(0));
+                } else {
+                    seasonKeepsake_open();
+                }
+                setStep(wantedPage);
+                wantedPage = CARD_PACKS_STEP_ENTER;
             } else if (isOnlyPacks) {
                 startSeasonPacks();
             } else {
@@ -2426,7 +2440,12 @@ void cardPacksScreen_openSeasonPacks(int seasonTeam) {
 
 void cardPacksScreen_openSeasonTrades(int seasonTeam) {
     cardPacksScreen_openSeasonPacks(seasonTeam);
-    areTradesWanted = TRUE;
+    wantedPage = CARD_PACKS_STEP_TRADE;
+}
+
+void cardPacksScreen_openSeasonKeepsakes(int seasonTeam) {
+    cardPacksScreen_openSeasonPacks(seasonTeam);
+    wantedPage = CARD_PACKS_STEP_KEEPSAKE;
 }
 
 BOOL cardPacksScreen_hasTournamentTeams(void) {

@@ -106,7 +106,8 @@ typedef struct SeasonTeam {
     u8 owner;    // the profile plus 1, or 0 for a guest
     u8 packs;    // that it has opened
     u8 newPacks; // that wait to be opened
-    u8 spare[3];
+    u8 hasKeepsake; // its owner has kept a card of it for good
+    u8 spare[2];
     union {
         SavedTeam fixed;
         SeasonCards cards;

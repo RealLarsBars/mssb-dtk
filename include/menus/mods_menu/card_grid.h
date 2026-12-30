@@ -18,6 +18,7 @@ void cardGrid_open(void); // after that
 int cardGrid_getCount(void);
 const Card* cardGrid_getCard(int index);
 const Card* cardGrid_getChosen(void);
+BOOL cardGrid_isLooking(void); // at one card
 
 CARD_GRID_ACTION cardGrid_update(u16 pressed, u16 repeated);
 void cardGrid_draw(int frame); // without the header and the footer
