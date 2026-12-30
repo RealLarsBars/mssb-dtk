@@ -4,7 +4,7 @@
 #include "string.h"
 
 #define SLOT_A 0
-#define MAIN_MAGIC 'MSB2'
+#define MAIN_MAGIC 'MSB3'
 #define GAME_MAGIC 'MSBG'
 #define NO_ADDRESS 0xFFFFFFFF
 #define FREE 0
