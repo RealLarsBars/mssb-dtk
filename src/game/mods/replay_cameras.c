@@ -493,10 +493,11 @@ static void takePitchShot(SHOT shot, f32 side) {
     switch (shot) {
         case SHOT_HOME_LOW:
             // On the batter's own side, because the catcher would hide them from the other one. A big batter would hide the
-            // pitcher, so it's farther out and higher for them.
+            // pitcher, so it's farther back for them, and high enough to look over them.
             bigger = getBodyHeight(g_Runners[RUNNER_SLOT_BATTER].charID) - 2.0f;
             bigger = bigger < 0.0f ? 0.0f : bigger > 1.0f ? 1.0f : bigger;
-            setVec(&wantedEye, -open * (3.2f + 2.0f * bigger - 0.2f * closer), 1.9f + 0.5f * bigger, -6.4f + 0.6f * closer);
+            setVec(&wantedEye, -open * (3.2f - 0.8f * bigger - 0.2f * closer), 1.9f + 3.2f * bigger,
+                   -6.4f - 3.1f * bigger + 0.6f * closer);
             setVec(&wantedAim, 0.0f, 1.1f, 9.0f);
             break;
         case SHOT_CENTER_FIELD:
