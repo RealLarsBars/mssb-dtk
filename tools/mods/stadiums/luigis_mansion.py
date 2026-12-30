@@ -1,5 +1,5 @@
 """Luigi's Mansion: Coors Field's walls at 85% of their distance, in the garden of the haunted house at night. The front of the
-mansion is the tall wall in right field, and the Game Boy Horror is the scoreboard."""
+mansion is the tall wall in right field, and the scoreboard hangs in two dead trees."""
 
 import math
 import os
@@ -208,7 +208,7 @@ def stand(b, path, rows, low, rise, run, setback, size, seed, dark=1.0, aisles=(
 def textures(game):
     out = own_textures()
     out.update(crowd_textures(game))
-    out.update(horror_pictures(game.art))
+    out["haunted_screen"] = haunted_screen(game.art)
     out["crest"] = grass_crest(game.art)
     for name, (stadium, number) in {"grass": ("mario_stadium", 12), "plate": ("mario_stadium", 21), "base": ("mario_stadium", 22), "chalk": ("mario_stadium", 20)}.items():
         out[name] = game(stadium, number)
@@ -245,7 +245,7 @@ def grass_crest(folder):
 # The field
 
 SOFT = {"grass": (0.42, 0.6, 1.0), "grass_edge": (0.42, 0.7, 0.98), "dirt": (0.7, 0.7, 1.0), "base_stone": (0.8, 0.85, 1.0)}
-GRASS_COLOR = (178, 246, 214)
+GRASS_COLOR = (138, 194, 172)
 
 
 def field_areas():
@@ -296,7 +296,7 @@ def build_field(b):
                            (u, 0.04, u2, 0.95), GRASS_COLOR, wrap=(1, 0), normal=(0, 1, 0))
                     u = u2
     light = b.light((0, 1, 0))
-    for (x, z), r in zip(BASES, (HOME_RADIUS, *(CORNER_RADIUS,) * 3)):
+    for (x, z), r in ((base, CORNER_RADIUS) for base in BASES[1:]):  # around home plate is only clay
         c = tuple(np.array((236, 240, 244)) * light)
         for k in range(4):
             t = [math.pi * (0.25 + 0.5 * (k + j)) for j in (0, 1)]
@@ -563,7 +563,7 @@ def build_garden(b):
     """The hill behind center field, with the fountain, the graves and the stairs up to the Rockpile."""
     b.part("garden")
     for (d0, y0), (d1, y1) in zip(HILL, HILL[1:]):
-        b.band("grass", offset(GARDEN, d0), offset(GARDEN, d1), y0, y1, 6.0, (112, 168, 168))
+        b.band("grass", offset(GARDEN, d0), offset(GARDEN, d1), y0, y1, 6.0, (80, 118, 124))
     end = offset(GARDEN, HILL[-1][0])
     b.strip("stones", end[::-1], 0, HILL[-1][1], 6)
     for i in (0, -1):
@@ -717,68 +717,109 @@ def build_dugouts(b):
             b.beam("bone", (p[0], 0, p[1]), (p[0], 2.3, p[1]), 0.2, color=(280, 285, 270))
 
 
-# The Game Boy Horror
+# The scoreboard
 
-BOARD = np.array((-47.5, 114.5))
-BOARD_WIDTH, BOARD_TOP = 24.0, 35.0  # it is sunk into the ground like a gravestone
-FACE = (512, 800)  # the size of its front in the picture that horror_pictures() cuts out
-SCREEN = (70, 50, 440, 336)
-ROLL = math.radians(-3)
+BOARD = np.array((-47.0, 113.5))
+BOARD_WIDTH, BOARD_BASE = 27.0, 14.5
+STRIP, PANEL = BOARD_WIDTH / 4, 7.6  # how high the score is, and the picture over it
+ROLL = math.radians(-2.5)
 
 
 def build_scoreboard(b):
-    """A giant Game Boy Horror stands behind left center like a crooked gravestone. Its screen shows the score."""
+    """A crooked piece of the mansion on two dead trees, with an old screen in it that glows."""
     b.part("scoreboard")
     f = -BOARD / np.linalg.norm(BOARD)
     right = np.array((-f[1], f[0]))  # as seen from home
-    k = BOARD_WIDTH / FACE[0]
+    front = np.array((f[0], 0, f[1]))
 
-    def at(px, py, back):
-        x, y = (px - FACE[0] / 2) * k, -py * k
+    def at(x, y, back=0.0):
         x, y = x * math.cos(ROLL) - y * math.sin(ROLL), x * math.sin(ROLL) + y * math.cos(ROLL)
         p = BOARD + right * x - f * back
-        return (p[0], BOARD_TOP + y, p[1])
+        return (p[0], BOARD_BASE + y, p[1])
 
-    def picture(name, box, back, color, uv=(0, 0, 1, 1)):
-        x0, y0, x1, y1 = box
-        b.quad(name, at(x0, y1, back), at(x1, y1, back), at(x1, y0, back), at(x0, y0, back), uv, color, lit=False, wrap=(0, 0), normal=(f[0], 0, f[1]))
-    low = FACE[1] - 60
-    picture("horror", (0, 0, FACE[0], low), 0, (238, 238, 250), (0, 0, 1, low / FACE[1]))
-    x0, y0, x1, y1 = SCREEN
-    split = y1 - (x1 - x0) / 4
-    picture("horror_screen", (x0, y0, x1, split), -0.07, (270, 270, 270))
-    picture("scoreboard", (x0, split, x1, y1), -0.07, (270, 270, 270), (0, 0, 1, SCOREBOARD[1] / (SCOREBOARD[1] + DIGIT_HEIGHT)))
-    shell = (206, 200, 216)
-    corners = [(0, low), (0, 0), (FACE[0], 0), (FACE[0], low)]
-    for (p, q), way in zip(zip(corners, corners[1:]), (-right, None, right)):
-        n = (0, 1, 0) if way is None else (way[0], 0, way[1])
-        b.quad("plastic", at(*p, 0), at(*q, 0), at(*q, 3.4), at(*p, 3.4), (0, 0, 4, 0.5), shell, normal=n)
-    b.quad("plastic", at(0, low, 3.4), at(FACE[0], low, 3.4), at(FACE[0], 0, 3.4), at(0, 0, 3.4), (0, 0, 3, 4), (120, 118, 132), normal=(-f[0], 0, -f[1]))
+    def way(x, y):
+        return (right[0] * x, y, right[1] * x)
+
+    def picture(name, x0, y0, x1, y1, back, color, uv=(0, 0, 1, 1), wrap=(0, 0), lit=False):
+        b.quad(name, at(x0, y0, back), at(x1, y0, back), at(x1, y1, back), at(x0, y1, back), uv, color, lit=lit, wrap=wrap, normal=front)
+    half, top = BOARD_WIDTH / 2, STRIP + PANEL
+    picture("scoreboard", -half, 0, half, STRIP, 0, (270, 270, 270), (0, 0, 1, SCOREBOARD[1] / (SCOREBOARD[1] + DIGIT_HEIGHT)))
+    picture("haunted_screen", -half, STRIP, half, top, 0, (270, 270, 270))
+    # The carved frame: thick below, and swollen at its sides.
+    edge = 1.5
+    for x0, y0, x1, y1 in ((-half - edge, -edge, half + edge, 0), (-half - edge, top, half + edge, top + 0.5)):
+        picture("trim", x0, y0, x1, y1, -0.35, (300, 305, 290), (0, 0, 7, 1), (1, 0), True)
+    b.quad("bone", at(-half, 0, 0), at(half, 0, 0), at(half, 0, -0.35), at(-half, 0, -0.35), (0, 0, 8, 0.2), PALE, normal=(0, 1, 0))
+    for s in (-1, 1):
+        steps = [(0.0, 1.5), (0.18, 2.3), (0.4, 1.4), (0.62, 1.2), (0.82, 2.0), (1.0, 1.7)]
+        for (t0, w0), (t1, w1) in zip(steps, steps[1:]):
+            y0, y1 = -edge + t0 * (top + edge + 0.5), -edge + t1 * (top + edge + 0.5)
+            corners = [(s * half, y0), (s * (half + w0), y0), (s * (half + w1), y1), (s * half, y1)]
+            b.quad("pillar", *(at(x, y, -0.4) for x, y in corners), (0, t0 * 3, 0.6, t1 * 3), (300, 305, 288), normal=front, wrap=(1, 1))
+            b.quad("pillar", at(s * (half + w0), y0, -0.4), at(s * (half + w0), y0, 2.4), at(s * (half + w1), y1, 2.4), at(s * (half + w1), y1, -0.4), (0, t0 * 3, 0.8, t1 * 3), (230, 235, 222), normal=way(s, 0))
+    # The gable: a wave of shingles as on the mansion, with a window that looks like an eye on each side of a dormer.
+    wave = [(-half - 3.2, top - 0.9), (-half - 0.8, top + 0.4), (-8.2, top + 1.0), (-5.4, top + 1.8), (-3.6, top + 4.6), (-2.0, top + 6.6), (-0.5, top + 7.4), (0.9, top + 7.3), (2.4, top + 6.3), (3.9, top + 4.3),
+            (5.6, top + 1.8), (8.4, top + 1.0), (half + 0.8, top + 0.4), (half + 3.2, top - 0.9)]
+    c = tuple(np.array((235, 242, 240)) * b.light(front))
+    inside = Polygon([(-half - 0.8, top + 0.3)] + wave[1:-1] + [(half + 0.8, top + 0.3)])
+    for t in shapely.constrained_delaunay_triangles(inside).geoms:
+        pts = list(t.exterior.coords)[:3]
+        b.triangle("siding", [at(x, y, -0.1) for x, y in pts], [(x / 6, -y / 6) for x, y in pts], (c, c, c), normal=front)
+    picture("dormer", -2.5, top + 0.7, 2.7, top + 6.6, -0.25, (240, 248, 244), lit=True)
+    u = 0.0
+    for (x0, y0), (x1, y1) in zip(wave, wave[1:]):
+        length = math.dist((x0, y0), (x1, y1))
+        n = way(-(y1 - y0), x1 - x0)
+        b.quad("shingles", at(x0, y0, -1.1), at(x1, y1, -1.1), at(x1, y1 + 0.5, 3.0), at(x0, y0 + 0.5, 3.0), (u / 6, 1, (u + length) / 6, 0), PALE, normal=np.array(n) / np.linalg.norm(n))
+        b.quad("bone", at(x0, y0 - 0.45, -1.15), at(x1, y1 - 0.45, -1.15), at(x1, y1 + 0.2, -1.15), at(x0, y0 + 0.2, -1.15), (u / 2.5, 0, (u + length) / 2.5, 0.25), (320, 325, 305), normal=front)
+        b.quad("siding", at(x0, y0 - 0.45, -1.1), at(x1, y1 - 0.45, -1.1), at(x1, y1 - 0.45, 0), at(x0, y0 - 0.45, 0), (0, 0, 0.4, 0.3), (110, 120, 130), normal=-np.array(n))
+        u += length
+    x0, x1 = -half - 1.4, half + 1.4
+    b.quad("siding", at(x0, -edge, 2.4), at(x1, -edge, 2.4), at(x1, top + 0.5, 2.4), at(x0, top + 0.5, 2.4), (0, 0, 5, 3), (150, 160, 170), normal=-front)
+    b.quad("siding", at(x0, -edge, -0.35), at(x1, -edge, -0.35), at(x1, -edge, 2.4), at(x0, -edge, 2.4), (0, 0, 5, 0.5), (90, 100, 110), normal=(0, -1, 0))
+    # It hangs in two dead trees, whose arms hold on to it.
+    for s, seed in ((-1, 3), (1, 8)):
+        rng = random.Random(seed)
+        foot = half - 2.5
+        trunk = [(s * (foot + 1.5), -BOARD_BASE - 0.5, 1.6), (s * foot, -BOARD_BASE + 5, 1.4), (s * (foot + 1.2), -5.0, 1.8), (s * (half + 0.6), -1.0, 2.6), (s * (half + 1.6), 6.0, 3.0), (s * (half + 0.8), 13.0, 3.2), (s * (half + 3.0), 19.0, 3.0), (s * (half + 2.4), 23.5, 2.6)]
+        tube(b, "bark", [at(*p) for p in trunk], [2.3, 1.5, 1.25, 1.2, 1.0, 0.8, 0.45, 0.0], 7, (190, 196, 206), 4)
+        for y, reach, drop in ((-1.6, 5.0, 0.6), (3.6, 3.2, -1.6), (9.8, 3.8, -1.2)):
+            x = s * (half + 1.7)
+            claw = [at(x, y - 0.8, 2.2), at(s * (half + 2.6), y, 0.4), at(s * (half + 1.0), y + 0.3, -1.0), at(s * (half - reach * 0.5), y + 0.2 + drop * 0.4, -0.9), at(s * (half - reach), y + drop, -0.5)]
+            tube(b, "bark", claw, [0.5, 0.42, 0.32, 0.2, 0.0], 5, (200, 206, 216), 3)
+        for y, out, up in ((15.0, 5.5, 4.0), (17.5, -4.0, 5.0), (12.0, 6.5, 1.5)):
+            base = np.array(at(s * (half + 1.2), y, 3.0))
+            tip = np.array(at(s * (half + 1.2 + out), y + up, 3.0))
+            bend = np.array(at(s * (half + 1.2 + out * 0.6), y + up * 0.25 + rng.uniform(-0.5, 0.5), 3.4))
+            tube(b, "bark", [base, bend, tip], [0.5, 0.3, 0.0], 5, (150, 156, 170), 3)
+    for s in (-1, 1):
+        x, y, z = at(s * (half + 0.4), top + 0.9, -0.6)
+        b.lathe("iron", (x, y, z), [(0.1, 0), (0.65, 0.3), (0.75, 0.55)], 7, color=(230, 240, 240), cap="iron")
+        FLAMES.append((x, y + 0.4, z, 1.7))
 
 
-def horror_pictures(folder):
-    """The front of the Game Boy Horror, out of its official picture, and what the upper part of its screen shows."""
-    art = Image.open(os.path.join(folder, "LM_Art_Game_Boy_Horror.png")).convert("RGBA").rotate(-3.6, Image.BICUBIC, expand=True)
-    corners = [(37.5, 5), (3.75, 256.25), (156.25, 278), (187, 23.75)]
-    face = art.transform(FACE, Image.QUAD, [v for p in corners for v in p], Image.BICUBIC)
-    under = Image.new("RGBA", FACE, (196, 190, 200, 255))
-    under.alpha_composite(face)
-
-    # The logo and a Boo in the four shades of a Game Boy.
-    wide, tall = 256, 128
-    k = 2
-    shades = np.array((LCD_LIGHT, LCD, tuple((np.array(LCD) + LCD_DARK) // 2), LCD_DARK))
-    picture = Image.new("RGBA", (wide, tall), (255, 255, 255, 255))
-    for name, size, x, y in (("Luigis_Mansion_logo.png", 158, 6, 0), ("Boo_2D_shaded.png", 84, 168, 0)):
+def haunted_screen(folder):
+    """What the upper half of the screen shows: the logo of the game and a Boo, in the four shades of an old handheld."""
+    wide, tall, k = 256, 72, 1
+    shades = np.array((LCD, (30, 72, 66), (62, 146, 100), LCD_DARK))
+    index = np.zeros((tall, wide), int)
+    y, x = np.mgrid[0:tall, 0:wide]
+    for cx, cy, r in ((12, 12, 1), (150, 9, 1), (246, 16, 1), (166, 58, 1), (9, 52, 1), (238, 62, 1)):
+        index[(abs(x - cx) + abs(y - cy)) <= r] = 2
+    for name, size, left, up in (("Luigis_Mansion_logo.png", 136, 14, 0), ("Boo_2D_shaded.png", 78, 166, 0)):
         img = Image.open(os.path.join(folder, name)).convert("RGBA")
         img = img.crop(img.getchannel("A").getbbox())
-        img = img.resize((size, round(img.height * size / img.width)), Image.LANCZOS)
-        picture.alpha_composite(img, (x, max(0, (tall - img.height) // 2 + y)))
-    gray = np.asarray(picture.resize((wide // k, tall // k), Image.LANCZOS).convert("L")).astype(float)
-    gray = gray / 255 * 3
-    index = np.where(gray > 2.7, 0, np.where(gray > 1.7, 2, 3))
-    screen = Image.fromarray(shades[index].astype(np.uint8)).resize((wide, tall), Image.NEAREST)
-    return {"horror": under.resize((256, 512), Image.LANCZOS), "horror_screen": screen.convert("RGBA"), "plastic": Image.new("RGBA", (8, 8), (228, 222, 236, 255))}
+        img = img.resize((size, round(img.height * size / img.width)), Image.BOX)
+        a = np.asarray(img).astype(float)
+        gray = a[..., :3] @ (0.3, 0.59, 0.11)
+        shade = np.where(gray > 150, 1, np.where(gray > 70, 2, 3)) if "Boo" in name else np.where(gray > 120, 3, np.where(gray > 50, 2, 1))
+        top = (tall - img.height) // 2 + up
+        for v in range(img.height):
+            for h in range(img.width):
+                if a[v, h, 3] > 128 and 0 <= top + v < tall:
+                    index[top + v, left + h] = shade[v, h]
+    lines = np.where(y % 2 == 0, 1.0, 0.9)[..., None]
+    return Image.fromarray((shades[index] * lines).astype(np.uint8)).resize((2 * wide * k, 2 * tall), Image.NEAREST).resize((512, 128), Image.LANCZOS).convert("RGBA")
 
 
 # Around the park
@@ -793,10 +834,10 @@ def flame_shape(b, base=(0, 0, 0), size=1.0):
 def build_surroundings(b):
     b.part("ground")
     area = Point(0, 45).buffer(190, 12).difference(FIELD)
-    b.ground([(area, "grass", 16.0, (84, 128, 124), -0.15)], shapely.Polygon())
+    b.ground([(area, "grass", 16.0, (34, 48, 58), -0.15)], shapely.Polygon())
     b.part("trees")
     for x, z, height, seed in ((74, 40, 13, 31), (-76, 46, 14, 32), (-72, 84, 15, 33), (84, 92, 15, 34), (-24, 148, 14, 35), (30, 150, 15, 36), (60, 108, 13, 37), (-60, -20, 14, 38), (60, -20, 13, 39)):
-        dead_tree(b, x, -0.2, z, height, seed, (170, 190, 200))
+        dead_tree(b, x, -0.2, z, 1.5 * height, seed, (58, 66, 88))
     b.part("poles")
     for x, z, low in ((RIGHT_POLE[0] + 0.15, RIGHT_POLE[1] + 0.15, 0), (LEFT_POLE[0] - 0.15, LEFT_POLE[1] + 0.15, 0)):
         b.lathe("white", (x, low, z), [(0.2, 0), (0.17, 20)], 7, color=(255, 214, 96))
@@ -809,7 +850,7 @@ def build_surroundings(b):
 def build_sky(b):
     b.part("sky", sky=True)
     n = 20
-    rings = [(330, -40, 0.0), (330, 60, 0.45), (300, 170, 1.0), (190, 260, 1.7), (0, 310, 2.6)]
+    rings = [(330, -40, 0.0), (330, 60, 0.3), (300, 170, 0.6), (190, 260, 0.85), (0, 310, 0.99)]
     for (r0, y0, v0), (r1, y1, v1) in zip(rings, rings[1:]):
         for k in range(n):
             t0, t1 = 2 * math.pi * k / n, 2 * math.pi * (k + 1) / n
@@ -821,10 +862,11 @@ def build_sky(b):
     b.part("moon", sky=True)
     b.card("moon", (-62, 78, 300), 52, 52, (0.2, -1), color=(262, 262, 262))
     b.part("forest", sky=True)
-    for k in range(16):
-        t0, t1 = 2 * math.pi * k / 16, 2 * math.pi * (k + 1) / 16
-        b.quad("forest", (260 * math.sin(t0), -14, 260 * math.cos(t0)), (260 * math.sin(t1), -14, 260 * math.cos(t1)), (260 * math.sin(t1), 40, 260 * math.cos(t1)), (260 * math.sin(t0), 40, 260 * math.cos(t0)),
-               (k * 0.5, 0.01, (k + 1) * 0.5, 0.99), lit=False, wrap=(1, 0), both_sides=True)
+    n, r = 16, 215
+    for k in range(n):
+        t0, t1 = 2 * math.pi * k / n, 2 * math.pi * (k + 1) / n
+        b.quad("forest", (r * math.sin(t0), -4, r * math.cos(t0)), (r * math.sin(t1), -4, r * math.cos(t1)), (r * math.sin(t1), 66, r * math.cos(t1)), (r * math.sin(t0), 66, r * math.cos(t0)),
+               (k * 0.625, 0.01, (k + 1) * 0.625, 0.995), lit=False, wrap=(1, 0), both_sides=True)
 
 
 def build_collision():
@@ -884,9 +926,9 @@ def build_collision():
     slope(offset(LEFT, 0.7), offset(LEFT, 0.7 + 1.6 * BLEACHER_ROWS), first, last, STRUCTURE)
     wall(offset(LEFT, 0.7 + 1.6 * BLEACHER_ROWS), last, last + 4.0, STRUCTURE)
     f = -BOARD / np.linalg.norm(BOARD)
-    side = np.array((-f[1], f[0])) * BOARD_WIDTH / 2
+    side = np.array((-f[1], f[0])) * (BOARD_WIDTH / 2 + 2)
     ends = [tuple(BOARD - side), tuple(BOARD + side)]
-    wall(ends if (ends[0][0] - ends[1][0]) > 0 else ends[::-1], 0, BOARD_TOP, STRUCTURE)
+    wall(ends if (ends[0][0] - ends[1][0]) > 0 else ends[::-1], 0, BOARD_BASE + STRIP + PANEL + 3, STRUCTURE)
     x, z = FOUNTAIN
     ring = [(x + 3.0 * math.sin(k * math.pi / 3), z + 3.0 * math.cos(k * math.pi / 3)) for k in range(7)]
     wall(ring, FOUNTAIN_TOP - 2, FOUNTAIN_TOP + 3.5, STRUCTURE)
@@ -914,7 +956,7 @@ def build_collision():
 
 
 # Where the furniture floats at first, in the order of haunted_furniture.PIECES. src/game/mods/luigis_mansion.c has the same places.
-FURNITURE = [(27.0, 11.0, 76.0), (-24.0, 9.5, 74.0), (0.0, 12.5, 88.0), (12.0, 8.0, 60.0), (-12.0, 8.0, 60.0), (-43.0, 10.5, 66.0), (44.0, 10.0, 62.0)]
+FURNITURE = [(27.0, 16.5, 76.0), (34.0, 15.0, 62.0), (0.0, 18.0, 88.0), (11.0, 14.0, 60.0), (-14.0, 14.5, 62.0), (-40.0, 15.5, 62.0), (47.0, 16.5, 57.0)]
 
 
 FORMATS = {name: (CI8, False) for name in ("scoreboard", "crowd0", "crowd1", "crowd2", "fans", "grass_edge", "chalk", "plate", "ghost_flame", "window", "window_lit", "eye", "fence", "haunt_eyes", "haunt_shadow", "mirror")}

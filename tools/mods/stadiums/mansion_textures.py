@@ -1,7 +1,7 @@
 """The textures of Luigi's Mansion, drawn in code. Nothing here comes from the game.
 
 The park is a haunted house at night: teal boards, carved wood as pale as bone, and navy sky. Only what is alive is warm or
-bright: lit windows, the ghost fire of the torches, and the green screen of the Game Boy Horror."""
+bright: lit windows, the ghost fire of the torches, and the green pixels of the scoreboard."""
 
 import math
 
@@ -16,7 +16,8 @@ BONE, PALE_BONE, DARK_BONE = (142, 168, 140), (188, 206, 170), (70, 96, 86)
 STONE, MOSS = (116, 128, 126), (72, 104, 72)
 GLOW, PALE_GLOW = (255, 168, 66), (255, 226, 140)
 GHOST_FIRE, PALE_FIRE = (60, 206, 236), (206, 252, 255)
-LCD, LCD_DARK, LCD_LIGHT = (112, 158, 62), (30, 62, 34), (158, 200, 88)
+LCD, LCD_DARK, LCD_LIGHT = (13, 24, 34), (112, 236, 142), (22, 46, 50)  # the screen of the scoreboard, its light and its slates
+AMBER, EMBER = (255, 196, 84), (255, 104, 52)
 
 
 def carved(s, mask, seed, color=BONE, high=5.0, edge=2.0):
@@ -289,36 +290,82 @@ def fence():
 
 
 def forest():
-    """Bare trees far away, against the sky."""
-    w, h = 512, 128
-    s = Sheet(w, h, (24, 36, 48))
+    """The wood around the garden: black trees with crooked arms, close together. Some have faces, and something looks out between them."""
+    w, h = 512, 256
+    s = Sheet(w, h, (5, 7, 16))
+    y = np.mgrid[0:s.size[0], 0:s.size[1]][0] / OVER
     rng = np.random.default_rng(111)
+    total = np.zeros(s.size)
 
-    def limb(d, k, x, y, a, length, wide):
-        steps = 4
-        for _ in range(steps):
-            nx, ny = x + length / steps * math.cos(a), y - length / steps * math.sin(a)
-            for shift in (-w, 0, w):
-                d.line([((x + shift) * k, y * k), ((nx + shift) * k, ny * k)], fill=255, width=max(1, round(wide * k)))
-            x, y = nx, ny
-            a += rng.uniform(-0.28, 0.28)
-            wide *= 0.86
-        if wide > 1.0:
-            for turn in (rng.uniform(0.3, 0.8), -rng.uniform(0.3, 0.8)):
-                limb(d, k, x, y, a + turn, length * rng.uniform(0.55, 0.75), wide * 0.72)
-    y, x = np.mgrid[0:s.size[0], 0:s.size[1]] / OVER
-    alpha = np.zeros(s.size)
-    for count, tone, high, wide in ((20, (50, 72, 92), 50, 5), (13, (26, 40, 54), 64, 7.5)):
-        def draw(d, k):
-            for i in range(count):
-                limb(d, k, (i + rng.uniform(0.2, 0.8)) * w / count, h + 2, math.pi / 2 + rng.uniform(-0.2, 0.2), rng.uniform(0.6, 1.0) * high, wide)
-        m = s.mask(draw)
-        ground = h - 16 - 5 * np.sin(2 * math.pi * x / w * 3) - 4 * np.sin(2 * math.pi * x / w * 7 + 1) + (6 if high == 64 else 0)
-        m = np.maximum(m, (y > ground).astype(float))
-        s.put(m, tone)
-        alpha = np.maximum(alpha, m)
-    s.alpha = alpha
-    return solid(s.done(0, 0, wrap=False), (40, 58, 76))
+    def around(points, width):
+        m = np.zeros(s.size)
+        for shift in (-w, 0, w):
+            m = np.maximum(m, s.mask(line([(x + shift, v) for x, v in points], width)))
+        return m
+
+    def arm(x, y0, angle, length, width, deep, out):
+        """A branch that bends upward and splits, with fingers at its end."""
+        points = [(x, y0)]
+        for _ in range(5):
+            angle += rng.uniform(-0.55, 0.55) - 0.1 * math.cos(angle)
+            x, y0 = x + math.cos(angle) * length / 5, y0 + math.sin(angle) * length / 5
+            points.append((x, y0))
+        out.append((points, width))
+        if deep:
+            for k in (2, 3, 5):
+                arm(*points[k], angle + rng.choice((-1, 1)) * rng.uniform(0.5, 1.1), length * rng.uniform(0.4, 0.62), max(1.2, width * 0.55), deep - 1, out)
+
+    def tree(x, top, width, color):
+        nonlocal total
+        parts = []
+        lean = rng.uniform(-16, 16)
+        trunk = [(x + lean * t * t + 5 * math.sin(5 * t + x), h - (h - top) * t) for t in np.linspace(0, 1, 7)]
+        m = np.zeros(s.size)
+        for k, (p, q) in enumerate(zip(trunk, trunk[1:])):
+            m = np.maximum(m, around([p, q], width * (1.25 - 0.13 * k)))
+        for k in range(2, 7):
+            for way in (-1, 1):
+                if rng.random() < 0.85:
+                    arm(*trunk[k], -math.pi / 2 + way * rng.uniform(0.6, 1.35), rng.uniform(42, 74) * (1.15 - 0.08 * k), width * 0.36, 1, parts)
+        for way in (-1, 1):
+            parts.append(([(x, h - 26), (x + way * width * 0.9, h - 9), (x + way * width * 1.9, h)], width * 0.5))
+        for points, wide in parts:
+            m = np.maximum(m, around(points, wide))
+        s.put(m, color)
+        total = np.maximum(total, m)
+        return trunk
+
+    # Far trees, then a wall of brush, then the near ones.
+    for k in range(13):
+        tree((k + rng.uniform(0.2, 0.8)) * w / 13, rng.uniform(58, 104), 7, (25, 31, 58))
+    brush = np.zeros(s.size)
+    x = np.mgrid[0:s.size[0], 0:s.size[1]][1] / OVER
+    edge = 172 + 12 * np.sin(2 * math.pi * x * 3 / w) + 7 * np.sin(2 * math.pi * x * 11 / w + 1) + 5 * np.sin(2 * math.pi * x * 29 / w)
+    brush = np.clip((y - edge) * 2, 0, 1)
+    s.put(brush, (13, 17, 34))
+    total = np.maximum(total, brush)
+    near = [tree((k + rng.uniform(0.35, 0.65)) * w / 7, rng.uniform(20, 58), 19, (7, 9, 19)) for k in range(7)]
+
+    def dot(points, color):
+        for shift in (-w, 0, w):
+            s.put(s.mask(shape([(px + shift, py) for px, py in points])), color)
+    # Three of the near trees have faces.
+    for k, glow in ((1, (232, 120, 40)), (3, (150, 214, 70)), (6, (232, 120, 40))):
+        cx, cy = near[k][3]
+        for way in (-1, 1):
+            dot([(cx + way * 1.5, cy - 1), (cx + way * 8, cy - 7), (cx + way * 8.5, cy - 1), (cx + way * 4, cy + 2)], glow)
+        teeth = [(cx - 8, cy + 8), (cx - 4, cy + 11), (cx - 1.5, cy + 8.5), (cx + 1.5, cy + 11), (cx + 4.5, cy + 8.5), (cx + 8, cy + 8), (cx + 5, cy + 16), (cx + 2, cy + 13.5), (cx - 1, cy + 17), (cx - 5, cy + 14)]
+        dot(teeth, glow)
+    # Eyes in the dark between them.
+    for k in range(9):
+        cx, cy = (k + rng.uniform(0.1, 0.9)) * w / 9, rng.uniform(190, 236)
+        color, r = ((240, 214, 90), (226, 70, 50), (170, 226, 255))[k % 3], rng.uniform(1.5, 2.5)
+        if min(abs((cx - t[1][0] + w / 2) % w - w / 2) for t in near) < 15:
+            continue
+        for way in (-1, 1):
+            dot([(cx + way * 1.6 * r + r * math.cos(t), cy + 1.25 * r * math.sin(t)) for t in np.linspace(0, 2 * math.pi, 12)], color)
+    s.alpha = total
+    return solid(s.done(0, 0), (12, 15, 30))
 
 
 def night():
@@ -329,8 +376,8 @@ def night():
     a = s.noise(3, 5, 121) * 0.5 + s.noise(7, 11, 122) * 0.3 + s.noise(16, 22, 123) * 0.2
     cloud = np.clip((a - 0.42) * 3.4, 0, 1)[..., None]
     up = (1 - y)[..., None]
-    behind = np.array((62, 82, 146)) * (1 - up) + np.array((26, 34, 88)) * up
-    s.color = behind * (1 - 0.72 * cloud) + np.array((74, 84, 132)) * 0.72 * cloud
+    behind = np.array((40, 54, 112)) * (1 - up) + np.array((18, 24, 70)) * up
+    s.color = behind * (1 - 0.72 * cloud) + np.array((54, 62, 108)) * 0.72 * cloud
     rng = np.random.default_rng(124)
     for _ in range(26):
         cx, cy, r = rng.uniform(0, w), rng.uniform(0, h * 0.8), rng.uniform(0.6, 1.3)
@@ -414,7 +461,7 @@ def plain(color, seed=1, spread=0.22):
     return s.done(0)
 
 
-# The letters of the Game Boy Horror, one row of five pixels after the other.
+# The letters of the scoreboard, one row of five pixels after the other.
 PIXELS = {
     "0": "0E11131519110E", "1": "040C040404040E", "2": "0E11010204081F", "3": "1F02040201110E", "4": "02060A121F0202", "5": "1F101E0101110E",
     "6": "0608101E11110E", "7": "1F010204080808", "8": "0E11110E11110E", "9": "0E11110F01020C",
@@ -438,7 +485,7 @@ def pixel_text(pen, text, x, y, size, color, spacing=6, wide=None):
 
 
 def scoreboard():
-    """The screen of the Game Boy Horror, with the digits and lamps for the game under it. All places are those of the Pinthouse's,
+    """The screen of the scoreboard in 8 bits, with the digits and lamps for the game under it. All places are those of the Pinthouse's,
     so that the game writes on both the same way."""
     width, height = SCOREBOARD
     k = 4
@@ -465,13 +512,13 @@ def scoreboard():
     out.paste(big.resize((width, height), Image.LANCZOS), (0, 0))
     x = 0
     for size in (DIGIT, NARROW_DIGIT):
-        for ink, paper in ((LCD_DARK, LCD_LIGHT), ((20, 44, 26), LCD_LIGHT)):
+        for ink, paper in ((LCD_DARK, LCD_LIGHT), (AMBER, LCD_LIGHT)):
             for digit in "0123456789":
                 cell = Image.new("RGBA", (size * k, DIGIT_HEIGHT * k), (*paper, 255))
                 pixel_text(ImageDraw.Draw(cell), digit, size * k / 2, DIGIT_HEIGHT * k / 2, 2.6 * k, (*ink, 255), wide=(2.2 if size == DIGIT else 1.6) * k)
                 out.paste(cell.resize((size, DIGIT_HEIGHT), Image.LANCZOS), (x, height))
                 x += size
-    for n, color in enumerate((LCD_LIGHT, LCD_DARK, LCD_DARK, (16, 34, 20))):
+    for n, color in enumerate((LCD_LIGHT, LCD_DARK, AMBER, EMBER)):
         cell = Image.new("RGBA", (LAMP * k, LAMP * k), (*LCD, 255))
         pen = ImageDraw.Draw(cell)
         pen.rectangle([1 * k, 1 * k, 11 * k - 1, 11 * k - 1], fill=(*LCD_DARK, 255))
