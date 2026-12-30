@@ -198,8 +198,11 @@ static int countHomeRuns(int team) {
     return count;
 }
 
-// The mercy rule and Start Mid-Game can end a match before it had an inning.
+// The mercy rule and Start Mid-Game can end a match before it had an inning. A win of the home team in the bottom of the
+// last inning leaves outs over.
 static BOOL hadWholeInning(void) {
+    BOOL isHomeWin = g_Scores.Inning >= g_Scores.inningLimit && g_Scores.halfInning != 0 &&
+                     g_Scores.scores[1].total > g_Scores.scores[0].total;
     int outs = 0;
     int team;
     int i;
@@ -209,7 +212,7 @@ static BOOL hadWholeInning(void) {
             outs += PitcherStats_P1_P2[team][i].outsAsPitcher;
         }
     }
-    return outs >= TEAMS_PER_GAME * OUTS_PER_HALF_INNING;
+    return outs >= (isHomeWin ? 1 : TEAMS_PER_GAME) * OUTS_PER_HALF_INNING;
 }
 
 // Only games between people count for the stats. Teammates in Doubles each get the whole team's game.

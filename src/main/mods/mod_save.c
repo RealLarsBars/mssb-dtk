@@ -269,6 +269,10 @@ void modSave_allowCard(void) {
     }
 }
 
+BOOL modSave_isCardAllowed(void) {
+    return allowedSerial != 0 && allowedSerial == cardSerials[SLOT_A];
+}
+
 void modSave_declineCard(void) {
     declinedSerial = cardSerials[SLOT_A];
 }

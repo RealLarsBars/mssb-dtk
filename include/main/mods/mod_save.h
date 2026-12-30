@@ -43,6 +43,7 @@ typedef enum SAVE_OWNER {
 
 SAVE_OWNER modSave_findOwner(BOOL hasFile);
 void modSave_allowCard(void); // the one that is in slot A
+BOOL modSave_isCardAllowed(void);
 void modSave_declineCard(void);
 BOOL modSave_isCardDeclined(void);
 void modSave_beQuiet(void); // the next save doesn't ask again about a card that was declined

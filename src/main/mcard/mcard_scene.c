@@ -1739,6 +1739,11 @@ void memoryCardTask(void) {
             task->step = CARD_TASK_BACK_UP_IMAGE;
             return;
         }
+        if (task->chan == 0) { // the game's message has no way out
+            task->result = FALSE;
+            task->step = modSave_isCardAllowed() ? CARD_TASK_BACK_UP_IMAGE : CARD_TASK_ASK_WHOSE_CARD;
+            return;
+        }
         mcardShowMessage(&cardCheck, task->slot, MCARD_MESSAGE_NO_SAVE_FILE, 0, 0);
         task->step++;
         return;

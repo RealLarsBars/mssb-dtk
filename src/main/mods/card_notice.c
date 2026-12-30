@@ -61,6 +61,11 @@ static const CardNotice emptyNotice = {
       { CARD_NOTICE_SAVE_HERE, "Save a Copy Here" },
       { CARD_NOTICE_LEAVE, "Go On Without Saving" } },
 };
+static const CardNotice firstNotice = {
+    "New Save File",
+    "The card in Slot A has no save of this game yet.\nA new one takes 39 blocks.",
+    { { CARD_NOTICE_SAVE_HERE, "Make the Save File" }, { CARD_NOTICE_LEAVE, "Go On Without Saving" } },
+};
 static const CardNotice fullNotice = {
     "Memory Card Full",
     "Your save needs 39 free blocks and 1 free file,\nand the card in Slot A doesn't have that.\n"
@@ -192,7 +197,7 @@ void cardNotice_open(const CardNotice* newNotice) {
 }
 
 void cardNotice_openForOwner(SAVE_OWNER owner) {
-    static const CardNotice* const notices[] = { NULL, &otherNotice, &damagedNotice, &emptyNotice, &fullNotice };
+    static const CardNotice* const notices[] = { &firstNotice, &otherNotice, &damagedNotice, &emptyNotice, &fullNotice };
 
     cardNotice_open(notices[owner]);
 }
