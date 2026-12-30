@@ -1,32 +1,71 @@
 #include "main/mods/card_stats.h"
-#include "main/mcard/mcard.h"
-#include "main/mods/card_sharing.h"
-#include "main/mods/extra_save.h"
-#include "main/mods/save_layout.h"
+#include "Dolphin/ar.h"
+#include "Dolphin/os.h"
+#include "main/file/aram_stack.h"
 #include "string.h"
 
-#define CARD_STATS_MAGIC 'CDST'
-#define CARD_STATS_VERSION 1 // 0 ends with the stats
-#define RECENT_CARDS 40      // for each profile
+#define ROOM_BYTES ALIGN_NEXT(sizeof(CardStats) * ALL_CARDS, 32) // of one profile
+#define PLACES 2
 
-typedef struct CardStatsBlock {
-    u32 magic;
-    u16 crc; // of the stats
-    u16 version;
-    CardStats stats[PROFILE_COUNT][RECENT_CARDS];
-    u32 saveID; // the same as in the ExtraSave
-    u8 resets[PROFILE_COUNT];
-    u8 spare[3];
-} CardStatsBlock;
+typedef struct StatsPlace {
+    union {
+        CardStats stats[ALL_CARDS];
+        u8 bytes[ROOM_BYTES];
+    } room;
+    int profile; // plus 1, or 0
+    BOOL isChanged;
+    u8 spare[24];
+} StatsPlace;
 
-SAVE_CHECK_ROOM(CardStatsBlock, SAVE_CARD_STATS_ROOM);
+typedef char CardStatsFitInAram[ROOM_BYTES * PROFILE_COUNT <= ARAM_CARD_STATS_BYTES ? 1 : -1];
 
-#define allStats extraSave.save.cardStats
+static StatsPlace places[PLACES] ATTRIBUTE_ALIGN(32);
+static int newestPlace;
+static u8 isInAram[PROFILE_COUNT]; // FALSE: it has none yet, and the audio memory has something else there
+static ARQRequest request;
+static volatile BOOL isBusy;
 
-// Copies of the cards that played last, with the newest one first
-static CardStats recent[PROFILE_COUNT][RECENT_CARDS];
-static u32 saveID;
-static u8 resets[PROFILE_COUNT];
+static void noteDone(u32 task) {
+    isBusy = FALSE;
+}
+
+static void copy(u32 type, u32 from, u32 to) {
+    isBusy = TRUE;
+    ARQPostRequest(&request, 0, type, ARQ_PRIORITY_HIGH, from, to, ROOM_BYTES, noteDone);
+    while (isBusy) {}
+}
+
+static u32 getAddress(int profile) {
+    return ARAM_CARD_STATS + profile * ROOM_BYTES;
+}
+
+static StatsPlace* load(int profile) {
+    StatsPlace* place;
+    int i;
+
+    for (i = 0; i < PLACES; i++) {
+        if (places[i].profile == profile + 1) {
+            newestPlace = i;
+            return &places[i];
+        }
+    }
+    newestPlace ^= 1;
+    place = &places[newestPlace];
+    if (place->isChanged) {
+        DCFlushRange(&place->room, ROOM_BYTES);
+        copy(ARQ_TYPE_MRAM_TO_ARAM, (u32)&place->room, getAddress(place->profile - 1));
+        isInAram[place->profile - 1] = TRUE;
+    }
+    if (isInAram[profile]) {
+        DCInvalidateRange(&place->room, ROOM_BYTES);
+        copy(ARQ_TYPE_ARAM_TO_MRAM, getAddress(profile), (u32)&place->room);
+    } else {
+        memset(&place->room, 0, ROOM_BYTES);
+    }
+    place->profile = profile + 1;
+    place->isChanged = FALSE;
+    return place;
+}
 
 // The name is `card` of the CardStats.
 static u32 getName(const Card* card) {
@@ -34,18 +73,16 @@ static u32 getName(const Card* card) {
 }
 
 const CardStats* cardStats_find(int profile, const Card* card) {
-    const CardStats* found = &allStats[profile][getName(card) - 1];
+    const CardStats* found = &load(profile)->room.stats[getName(card) - 1];
 
     return found->card != 0 ? found : NULL;
 }
 
-static void addToRecent(int profile, const CardStats* card) {
-    CardStats* first = recent[profile];
-    int i;
+CardStats* cardStats_getAll(int profile) {
+    StatsPlace* place = load(profile);
 
-    for (i = 0; i < RECENT_CARDS - 1 && first[i].card != card->card; i++) {}
-    memmove(&first[1], first, i * sizeof(*first));
-    *first = *card;
+    place->isChanged = TRUE;
+    return place->room.stats;
 }
 
 static u32 add(u32 total, u32 amount, int bits) {
@@ -55,10 +92,9 @@ static u32 add(u32 total, u32 amount, int bits) {
 }
 
 void cardStats_add(int profile, const Card* card, const CardStats* game) {
-    u32 name = getName(card);
-    CardStats* total = &allStats[profile][name - 1];
+    CardStats* total = &cardStats_getAll(profile)[getName(card) - 1];
 
-    total->card = name;
+    total->card = getName(card);
     total->games = add(total->games, game->games, 10);
     total->homeRuns = add(total->homeRuns, game->homeRuns, 10);
     total->atBats = add(total->atBats, game->atBats, 11);
@@ -67,64 +103,17 @@ void cardStats_add(int profile, const Card* card, const CardStats* game) {
     total->outsPitched = add(total->outsPitched, game->outsPitched, 12);
     total->strikeouts = add(total->strikeouts, game->strikeouts, 10);
     total->earnedRuns = add(total->earnedRuns, game->earnedRuns, 10);
-    addToRecent(profile, total);
     profiles_noteChange();
 }
 
 void cardStats_erase(int profile) {
-    memset(allStats[profile], 0, sizeof(allStats[profile]));
-    memset(recent[profile], 0, sizeof(recent[profile]));
-    resets[profile]++;
-}
-
-void cardStats_store(u8* padding) {
-    CardStatsBlock* block = (CardStatsBlock*)&padding[SAVE_CARD_STATS_OFFSET];
-
-    if (saveID == 0) {
-        saveID = cardSharing_makeID();
-    }
-    memset(block, 0, sizeof(*block));
-    block->magic = CARD_STATS_MAGIC;
-    block->version = CARD_STATS_VERSION;
-    memcpy(block->stats, recent, sizeof(block->stats));
-    block->crc = mcardCrc16((u8*)block->stats, sizeof(block->stats));
-    block->saveID = saveID;
-    memcpy(block->resets, resets, sizeof(block->resets));
-}
-
-void cardStats_load(u8* padding) {
-    const CardStatsBlock* block = (CardStatsBlock*)&padding[SAVE_CARD_STATS_OFFSET];
-
-    if (block->magic == CARD_STATS_MAGIC && block->crc == mcardCrc16((u8*)block->stats, sizeof(block->stats))) {
-        memcpy(recent, block->stats, sizeof(recent));
-        if (block->version >= CARD_STATS_VERSION) {
-            saveID = block->saveID;
-            memcpy(resets, block->resets, sizeof(resets));
-        }
-    }
-}
-
-// The save file is written first, so it can be a step ahead of the ExtraSave.
-void cardStats_finishLoad(BOOL isRead) {
-    const ExtraSave* save = &extraSave.save;
     int i;
-    int j;
 
-    for (i = 0; i < PROFILE_COUNT; i++) {
-        if (!isRead || save->saveID != saveID || save->resets[i] != resets[i]) {
-            memset(allStats[i], 0, sizeof(allStats[i]));
-        }
-        for (j = 0; j < RECENT_CARDS; j++) {
-            const CardStats* card = &recent[i][j];
-
-            if (card->card != 0 && card->card <= ALL_CARDS && card->games >= allStats[i][card->card - 1].games) {
-                allStats[i][card->card - 1] = *card;
-            }
+    isInAram[profile] = FALSE;
+    for (i = 0; i < PLACES; i++) {
+        if (places[i].profile == profile + 1) {
+            memset(&places[i].room, 0, ROOM_BYTES);
+            places[i].isChanged = FALSE;
         }
     }
-}
-
-void cardStats_stampExtra(ExtraSave* save) {
-    save->saveID = saveID;
-    memcpy(save->resets, resets, sizeof(save->resets));
 }

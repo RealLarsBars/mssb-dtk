@@ -1,8 +1,7 @@
 #include "main/mods/card_sector.h"
 #include "main/mcard/mcard.h"
 #include "main/mcard/mcard_message_box.h"
-#include "main/mcard/save.h"
-#include "main/mods/extra_save.h"
+#include "main/mods/save_store.h"
 
 #define SLOT_A 0
 
@@ -18,11 +17,13 @@ extern const char saveFileName[];
 extern u64 cardSerials[4];
 
 static CARD_SECTOR_STEP step;
-static u32 sectorOffset;
+static const u8* sectorBytes;
+static s32 sectorOffset;
 static CARDFileInfo file;
 
-void cardSector_write(u32 offset) {
+void cardSector_write(const u8* bytes, s32 offset) {
     if (step == CARD_SECTOR_STEP_NONE && !cardCheck.cardDeclined) {
+        sectorBytes = bytes;
         sectorOffset = offset;
         step = CARD_SECTOR_STEP_FIND_CARD;
     }
@@ -30,10 +31,6 @@ void cardSector_write(u32 offset) {
 
 BOOL cardSector_isWriting(void) {
     return step != CARD_SECTOR_STEP_NONE;
-}
-
-BOOL cardSector_isBusy(void) {
-    return cardSector_isWriting() || extraSave_isBusy();
 }
 
 // The card that the save file came from or went to
@@ -49,9 +46,8 @@ static BOOL startWrite(void) {
     if (!isSameCard() || CARDOpen(SLOT_A, (char*)saveFileName, &file) != CARD_RESULT_READY) {
         return FALSE;
     }
-    if (CARDGetStatus(SLOT_A, file.fileNo, &status) == CARD_RESULT_READY && status.commentAddr == CARD_SECTOR_FILE_HEADER &&
-        CARDWriteAsync(&file, (u8*)&g_SaveImage + sectorOffset, CARD_SECTOR_BYTES, CARD_SECTOR_FILE_HEADER + sectorOffset,
-                       NULL) >= 0) {
+    if (CARDGetStatus(SLOT_A, file.fileNo, &status) == CARD_RESULT_READY && saveStore_isWhole(&status) &&
+        CARDWriteAsync(&file, (u8*)sectorBytes, CARD_SECTOR_BYTES, sectorOffset, NULL) >= 0) {
         return TRUE;
     }
     CARDClose(&file);

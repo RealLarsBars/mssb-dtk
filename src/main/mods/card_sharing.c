@@ -4,7 +4,7 @@
 #include "main/mods/save_layout.h"
 #include "string.h"
 
-#define SHARING_MAGIC 'SHAR'
+#define SHARING_MAGIC 'SHR2'
 
 SAVE_CHECK_ROOM(CardSharing, SAVE_SHARING_ROOM);
 
@@ -33,14 +33,12 @@ BOOL cardSharing_isUsed(void) {
 
 void cardSharing_forget(int profile) {
     int i;
-    int bit;
+    int k;
 
     for (i = 0; i < SHARING_MOST_CARDS; i++) {
-        u16* links = &cardSharing.given[i].links;
-
-        for (bit = 0; bit + SHARING_LINK_BITS <= 16; bit += SHARING_LINK_BITS) {
-            if (((*links >> bit) & 7) == profile + 1) {
-                *links &= ~(7 << bit);
+        for (k = 0; k < PROFILE_COUNT; k++) {
+            if (cardSharing.given[i].links[k] == profile + 1) {
+                cardSharing.given[i].links[k] = 0;
             }
         }
     }

@@ -2401,9 +2401,9 @@ mvpChosen: // goto: skips the found path into the shared tail
             if (g_Scores.inningLimit >= 5 && StatsScreenScores.mvpKind == MVP_KIND_WON) {
                 if (g_d_GameSettings.exhibitionMatchInd != 0) {
 #if VERSION >= VERSION_JP // the demos index this by character, not by the character's place in the records
-                    g_SaveMirror[0xCF18 + characterStaticIndexes[StatsScreenScores.mvpCharID].trackerIdx] = 1;
+                    g_SaveMirror[0x4508 + characterStaticIndexes[StatsScreenScores.mvpCharID].trackerIdx] = 1;
 #else
-                    g_SaveMirror[0xCF18 + StatsScreenScores.mvpCharID] = 1;
+                    g_SaveMirror[0x4508 + StatsScreenScores.mvpCharID] = 1;
 #endif
                 }
                 g_GameLogic.humanMvpInd = 1;

@@ -3,6 +3,10 @@
 
 #include "types.h"
 
+// The end of the audio memory is for the stats of the cards (main/mods/card_stats.h).
+#define ARAM_CARD_STATS_BYTES 0x12000
+#define ARAM_CARD_STATS (0x01000000 - ARAM_CARD_STATS_BYTES)
+
 typedef struct
 {
     u32 addr; // 00

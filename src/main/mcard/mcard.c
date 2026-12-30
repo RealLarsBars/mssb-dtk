@@ -1,5 +1,8 @@
 #include "main/mcard/mcard.h"
 #include "main/mods/card_sector.h"
+#include "main/mods/mod_save.h"
+#include "main/mods/old_save.h"
+#include "main/mods/save_store.h"
 #include "main/system/scene_task_list.h"
 #include "Dolphin/os.h"
 #include "Dolphin/card.h"
@@ -148,6 +151,7 @@ enum {
     READ_WAIT,
     READ_CHECK_CRC,
     READ_DONE,
+    READ_STORE, // instead of the ones after READ_OPEN, for the file of the mods
 };
 
 /* Steps of mcardWriteTask. */
@@ -163,6 +167,9 @@ enum {
     WRITE_WAIT_ATTRIBUTES,
     WRITE_DONE,
     WRITE_FAILED,
+    WRITE_CHECK, // before the file of an old version goes
+    WRITE_DELETE_OLD,
+    WRITE_DELETE_NEW, // it isn't as it should be, so the old one stays
 };
 
 /* A child task's end, written to its parent's state. The top tasks always write OK and leave
@@ -223,6 +230,13 @@ static void* mcardDataBuffer;
 static u32 mcardRequestFlags;
 static McardCallbackFn mcardCallback;
 static u32 mcardCallbackArg;
+static SaveStore saveStore;
+static u8* mcardObjectWork; // for the next mcardLoad
+static s32 mcardObjectWorkBytes;
+static StoreTaker mcardObjectTaker;
+static BOOL mcardIsNewFile;
+static s32 mcardOldFile; // of oldSave_getFile
+static BOOL mcardAreObjectsWhole;
 
 static const u16 crcTable[256] = {
     0x0000, 0x1021, 0x2042, 0x3063, 0x4084, 0x50A5, 0x60C6, 0x70E7,
@@ -286,7 +300,7 @@ static inline McardChannel* mcardChannelAt(s32 offset) {
 }
 
 static inline int mcardProbe(s32 chan) {
-    if (cardSector_isBusy()) {
+    if (cardSector_isWriting()) {
         return MCARD_CHECK_BUSY;
     }
     mcardSetResult(CARDUnmount(chan));
@@ -357,6 +371,7 @@ static inline BOOL mcardDoFormat(s32 chan, s32 async) {
 
 static inline int mcardFileExists(s32 chan, char* fileName) {
     CARDFileInfo fileInfo;
+    CARDStat status;
     char name[CARD_FILENAME_MAX + 1];
     s32 result;
     int found;
@@ -369,6 +384,12 @@ static inline int mcardFileExists(s32 chan, char* fileName) {
     result = CARDOpen(chan, fileName, &fileInfo);
     switch (result) {
     case CARD_RESULT_READY:
+        if (CARDGetStatus(chan, fileInfo.fileNo, &status) == CARD_RESULT_READY && !saveStore_isWhole(&status)) {
+            CARDClose(&fileInfo);
+            CARDDelete(chan, fileName); // nothing was ever saved in it
+            found = MCARD_FIND_MISSING;
+            break;
+        }
         mcardState.status = MCARD_STATUS_FILE_EXISTS;
         found = MCARD_FIND_FOUND;
         CARDClose(&fileInfo);
@@ -912,6 +933,12 @@ void mcardLoad(u8 chan, u8 async, void* buffer, s32 size, const char* fileName, 
     currentDrawingItem->state = 0;
 }
 #endif
+
+void mcardTakeObjects(u8* work, s32 size, void (*take)(int object, const u8* bytes, int size)) {
+    mcardObjectWork = work;
+    mcardObjectWorkBytes = size;
+    mcardObjectTaker = take;
+}
 
 void mcardLoadTask(void) {
     McardLoadTask* task = (McardLoadTask*)currentDrawingItem;
@@ -1496,6 +1523,32 @@ void mcardReadTask(void) {
             break;
         }
         task->step++;
+        if (!(mcardRequestFlags & MCARD_REQUEST_RAW)) {
+            memset(&saveStore, 0, sizeof(saveStore));
+            saveStore.chan = parent->chan;
+            saveStore.file = parent->fileInfo;
+            saveStore.image = parent->buffer;
+            saveStore.work = mcardObjectWork;
+            saveStore.workBytes = mcardObjectWorkBytes;
+            saveStore.take = mcardObjectTaker;
+            saveStore.hasGame = mcardObjectWork != NULL;
+            mcardObjectWork = NULL;
+            mcardObjectTaker = NULL;
+            mcardSetResult(saveStore_startRead(&saveStore));
+            task->step = READ_STORE;
+        }
+        break;
+    case READ_STORE:
+        result = mcardState.status == MCARD_STATUS_BUSY ? saveStore_update(&saveStore) : mcardState.result;
+        if (result == CARD_RESULT_BUSY) {
+            break;
+        }
+        CARDClose(&parent->fileInfo);
+        mcardSetResult(result);
+        if (result == CARD_RESULT_BROKEN) {
+            mcardState.status = MCARD_STATUS_BAD_DATA; // only the file is broken, not the card
+        }
+        mcardEndTask(result == CARD_RESULT_READY ? MCARD_TASK_OK : MCARD_TASK_FAILED);
         break;
     case READ_START:
         mcardXferStart = CARDGetXferredBytes(parent->chan);
@@ -1565,11 +1618,32 @@ void mcardReadTask(void) {
     }
 }
 
+static void mcardCheckObject(int object, const u8* bytes, int size) {
+    if (size == 0) {
+        mcardAreObjectsWhole = FALSE;
+    }
+}
+
+// Reads the new file again. The image and the header aren't needed any more, so their place is free.
+static BOOL mcardStartCheck(McardSaveTask* parent) {
+    if (CARDOpen(parent->chan, mcardStat.fileName, &parent->fileInfo) != CARD_RESULT_READY) {
+        return FALSE;
+    }
+    mcardAreObjectsWhole = TRUE;
+    memset(&saveStore, 0, sizeof(saveStore));
+    saveStore.chan = parent->chan;
+    saveStore.file = parent->fileInfo;
+    saveStore.image = (SaveImage*)((u8*)mcardSaveImage + STORE_HEADER_BYTES);
+    saveStore.work = mcardSaveImage;
+    saveStore.workBytes = STORE_HEADER_BYTES;
+    saveStore.take = mcardCheckObject;
+    return saveStore_startRead(&saveStore) >= 0;
+}
+
 void mcardWriteTask(void) {
     McardTask* task = (McardTask*)currentDrawingItem;
     McardSaveTask* parent = (McardSaveTask*)task->hdr.parent;
     CARDStat* stat = &mcardStat;
-    u8* buffer;
     char name[CARD_FILENAME_MAX + 1];
     s32 result;
 
@@ -1580,19 +1654,8 @@ void mcardWriteTask(void) {
 #endif
     switch (task->step) {
     case WRITE_OPEN:
-        buffer = parent->buffer;
-        memcpy(buffer, mcardComment, sizeof(mcardComment));
-#if VERSION >= VERSION_JP // the demos always check
-        if (!(mcardRequestFlags & 1)) {
-#else
-        {
-#endif
-            *(u16*)(buffer + 0x40) = mcardChecksum(parent->size - 0x44, (u8*)parent->buffer + 0x44);
-        }
-        memcpy(mcardDataBuffer, parent->buffer, parent->size);
-        if (stat->commentAddr + parent->size > stat->length) {
-            OSPanic("mcard.c", DEMO_VALUE(0x395, 0x3A4), "MemoryCard SizeOver Error!!");
-        }
+        memcpy(mcardDataBuffer, mcardComment, sizeof(mcardComment));
+        mcardIsNewFile = FALSE;
         strncpy(name, stat->fileName, CARD_FILENAME_MAX);
         name[CARD_FILENAME_MAX] = '\0';
         if (strlen(name) >= CARD_FILENAME_MAX) {
@@ -1601,6 +1664,7 @@ void mcardWriteTask(void) {
         result = CARDOpen(parent->chan, stat->fileName, &parent->fileInfo);
         switch (result) {
         case CARD_RESULT_NOFILE:
+            mcardIsNewFile = TRUE;
             task->step++;
             break;
         case CARD_RESULT_READY:
@@ -1649,43 +1713,35 @@ void mcardWriteTask(void) {
         }
         break;
     case WRITE_START:
-        mcardXferStart = CARDGetXferredBytes(parent->chan);
         parent->fileNo = parent->fileInfo.fileNo;
-        if (parent->async == TRUE) {
-            result = CARDWriteAsync(&parent->fileInfo, mcardSaveImage, stat->length, 0, NULL);
-            if (result < 0) {
-                mcardSetResult(result);
-                CARDClose(&parent->fileInfo);
-                task->step = WRITE_FAILED;
-            } else {
-                task->step++;
-            }
-        } else {
-            result = CARDWrite(&parent->fileInfo, mcardSaveImage, stat->length, 0);
+        memset(&saveStore, 0, sizeof(saveStore));
+        saveStore.chan = parent->chan;
+        saveStore.file = parent->fileInfo;
+        saveStore.image = parent->buffer;
+        saveStore.header = mcardSaveImage;
+        saveStore.work = (u8*)mcardSaveImage + STORE_HEADER_BYTES;
+        saveStore.workBytes = STORE_WORK_BYTES;
+        saveStore.give = modSave_giveObject;
+        result = saveStore_startWrite(&saveStore, mcardIsNewFile);
+        if (result < 0) {
+            mcardSetResult(result);
             CARDClose(&parent->fileInfo);
-            if (result < 0) {
-                mcardSetResult(result);
-                task->step = WRITE_FAILED;
-            } else {
-                task->step += 2;
-            }
+            task->step = WRITE_FAILED;
+        } else {
+            task->step++;
         }
         break;
     case WRITE_WAIT:
-        mcardUpdateProgress(parent->chan, stat->length);
-        mcardSetResult(CARDGetResultCode(parent->chan));
-        switch (mcardState.status) {
-        case MCARD_STATUS_BUSY:
+        result = saveStore_update(&saveStore);
+        if (result == CARD_RESULT_BUSY) {
             break;
-        case MCARD_STATUS_READY:
-            CARDClose(&parent->fileInfo);
+        }
+        CARDClose(&parent->fileInfo);
+        mcardSetResult(result);
+        if (result == CARD_RESULT_READY) {
             task->step++;
-            break;
-        case MCARD_STATUS_OTHER_CARD:
-        default:
-            CARDClose(&parent->fileInfo);
+        } else {
             task->step = WRITE_FAILED;
-            break;
         }
         break;
     case WRITE_SET_STATUS:
@@ -1733,6 +1789,9 @@ void mcardWriteTask(void) {
             break;
         case MCARD_STATUS_READY:
             task->step = WRITE_DONE;
+            if (mcardIsNewFile && oldSave_isOn(mcardState.chan[parent->chan].serialNo)) {
+                task->step = mcardStartCheck(parent) ? WRITE_CHECK : WRITE_FAILED;
+            }
             break;
         case MCARD_STATUS_OTHER_CARD:
         default:
@@ -1740,7 +1799,36 @@ void mcardWriteTask(void) {
             break;
         }
         break;
+    case WRITE_CHECK:
+        result = saveStore_update(&saveStore);
+        if (result == CARD_RESULT_BUSY) {
+            break;
+        }
+        CARDClose(&parent->fileInfo);
+        mcardOldFile = 0;
+        task->step = result == CARD_RESULT_READY && mcardAreObjectsWhole ? WRITE_DELETE_OLD : WRITE_DELETE_NEW;
+        break;
+    case WRITE_DELETE_OLD:
+        if (CARDGetResultCode(parent->chan) == CARD_RESULT_BUSY) {
+            break;
+        }
+        // One that isn't there, or can't be deleted, doesn't matter.
+        if (oldSave_getFile(mcardOldFile) != NULL) {
+            CARDDeleteAsync(parent->chan, (char*)oldSave_getFile(mcardOldFile++), NULL);
+        } else {
+            oldSave_noteMoved();
+            task->step = WRITE_DONE;
+        }
+        break;
+    case WRITE_DELETE_NEW:
+        CARDDelete(parent->chan, stat->fileName);
+        mcardState.status = MCARD_STATUS_IO_ERROR;
+        task->step = WRITE_FAILED;
+        break;
     case WRITE_DONE:
+        if (parent->chan == 0) {
+            modSave_noteSaved();
+        }
 #if VERSION < VERSION_JP // the demos free the image here, not in the task that asked
         freeMemoryBlock(mcardSaveImage);
 #endif
@@ -1770,8 +1858,8 @@ void mcardBuildHeader(const char* fileName, void* banner, s32 bannerSize, void* 
     memset(&mcardStat, 0, 0x6C);
     stat = &mcardStat;
     stat->length = blocks * 0x2000;
-    mcardSaveImage = _OSAllocFromHeap(0x20, stat->length);
-    memset(mcardSaveImage, 0, stat->length);
+    mcardSaveImage = _OSAllocFromHeap(0x20, STORE_HEADER_BYTES + STORE_WORK_BYTES);
+    memset(mcardSaveImage, 0, STORE_HEADER_BYTES + STORE_WORK_BYTES);
     strncpy(mcardStat.fileName, fileName, CARD_FILENAME_MAX);
     if ((banner == NULL && bannerSize == 0) || title == NULL) {
         openingBnr = _OSAllocFromHeap(0x20, sizeof(OpeningBnr));

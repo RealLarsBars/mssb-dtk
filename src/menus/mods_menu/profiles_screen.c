@@ -49,8 +49,9 @@ enum {
 #define SHARE_Y 234.0f
 #define SHARE_HEIGHT 76.0f
 #define SHARE_ROW_Y 277.0f
-#define SHARE_ROW PROFILE_COUNT // the last row
-#define LIST_ROWS (PROFILE_COUNT + 1)
+#define SHARE_ROW PROFILE_COUNT // in `profile`: the row below the others
+#define SHOWN_ROWS 5
+#define MORE_X 564.0f
 
 // The window with what to do with a profile
 #define CHOICES_WIDTH 240.0f
@@ -60,6 +61,7 @@ enum {
 
 #define RECORDS_FIRST_X 238.0f
 #define RECORDS_PITCH 88.0f
+#define SHOWN_RECORDS 5
 
 #define ACHIEVEMENT_ROWS 8
 #define ACHIEVEMENT_PITCH ((PANEL_HEIGHT - MENU_WINDOW_TOP - MENU_WINDOW_BOTTOM) / ACHIEVEMENT_ROWS)
@@ -108,7 +110,9 @@ static const MenuTextStyle quietText = { 0x9DB6CCFF, 0x86A0B8FF, FALSE, TRUE };
 
 static PROFILES_STEP step;
 static BOOL isClosing; // tells the drawing tasks to end
-static int profile;    // the chosen row of the list
+static int profile;    // the chosen one, or SHARE_ROW
+static int firstRow;   // that the list shows
+static int firstRecord;
 static int choice;     // of the window that is open
 static int page;
 static int achievement;
@@ -118,6 +122,39 @@ static BOOL isPluggedIn(int port) {
 }
 
 // ---- The list ----
+
+// The profiles, then a place for a new one, then the card in Slot B. Returns how many rows there are.
+static int listRows(s8* rows) {
+    int count = 0;
+    int i;
+
+    for (i = 0; i < PROFILE_COUNT; i++) {
+        if (profiles_isMade(i)) {
+            rows[count++] = i;
+        }
+    }
+    if (profiles_getFree() != PROFILE_NONE) {
+        rows[count++] = profiles_getFree();
+    }
+    rows[count++] = SHARE_ROW;
+    return count;
+}
+
+static int findRow(const s8* rows) {
+    int row = 0;
+
+    while (rows[row] != profile && rows[row] != SHARE_ROW) {
+        row++;
+    }
+    return row;
+}
+
+static void moveInList(int direction) {
+    s8 rows[PROFILE_COUNT + 2];
+    int count = listRows(rows);
+
+    profile = rows[(findRow(rows) + count + direction) % count];
+}
 
 static void leaveScreen(void) {
     changeScene(SCENE_TRANSITION_FADE_OUT, MENU_SCENE_DURATION);
@@ -141,6 +178,7 @@ static BOOL pickForControllers(void) {
 static void openPage(int newPage) {
     page = newPage;
     achievement = 0;
+    firstRecord = 0;
     if (page >= PROFILE_PAGE_STATS) {
         lifetimeStats_open(profile, page - PROFILE_PAGE_STATS);
     }
@@ -172,7 +210,7 @@ static void updateList(const controllerInputStruct* input) {
             openName();
         }
     } else if (input->processedInput & (INPUT_BUTTON_UP | INPUT_BUTTON_DOWN)) {
-        profile = (profile + ((input->processedInput & INPUT_BUTTON_UP) ? LIST_ROWS - 1 : 1)) % LIST_ROWS;
+        moveInList((input->processedInput & INPUT_BUTTON_UP) ? -1 : 1);
         playModsMenuSound(MENU_SFX_CURSOR);
     }
 }
@@ -229,6 +267,7 @@ static void updateErase(const controllerInputStruct* input) {
         if (choice != 0) {
             profiles_erase(profile);
             cardMerge_noteChange();
+            profile = profiles_getFree();
         }
         playModsMenuSound(MENU_SFX_CONFIRM);
         step = PROFILES_STEP_LIST;
@@ -252,6 +291,17 @@ static void updateName(void) {
 
 // ---- The pages ----
 
+// The other profiles, and the guests
+static int countRecords(void) {
+    int count = 0;
+    int i;
+
+    for (i = 0; i < PROFILE_COUNT; i++) {
+        count += profiles_isMade(i);
+    }
+    return count;
+}
+
 static void updatePages(const controllerInputStruct* input) {
     int pageCount = PROFILE_PAGE_STATS + lifetimeStats_getPageCount();
 
@@ -263,6 +313,16 @@ static void updatePages(const controllerInputStruct* input) {
         playModsMenuSound(MENU_SFX_CURSOR);
     } else if (page >= PROFILE_PAGE_STATS) {
         lifetimeStats_update(input->processedInput);
+    } else if (page == PROFILE_PAGE_RECORDS) {
+        int more = countRecords() - SHOWN_RECORDS;
+
+        if ((input->processedInput & INPUT_BUTTON_UP) && firstRecord > 0) {
+            firstRecord--;
+            playModsMenuSound(MENU_SFX_CURSOR);
+        } else if ((input->processedInput & INPUT_BUTTON_DOWN) && firstRecord < more) {
+            firstRecord++;
+            playModsMenuSound(MENU_SFX_CURSOR);
+        }
     } else if (page == PROFILE_PAGE_ACHIEVEMENTS) {
         int moved = 0;
 
@@ -315,16 +375,26 @@ static void drawSelection(f32 y) {
 }
 
 static void drawList(void) {
+    s8 rows[PROFILE_COUNT + 2];
     char text[TEXT_LENGTH];
-    int i;
+    int count;
+    int row;
 
     menuDraw_window(WINDOW_X, LIST_Y, WINDOW_WIDTH, LIST_HEIGHT);
     menuDraw_text("CARD IN SLOT A", WINDOW_X + 22.0f, LIST_Y + 15.0f, 11.0f, &titleText, MENU_TEXT_LEFT, 0.0f);
     menuDraw_text("PLAYED BY", PLAYERS_X, LIST_Y + 15.0f, 9.0f, &titleText, MENU_TEXT_CENTER, 0.0f);
     menuDraw_text("WON-LOST", RECORD_X, LIST_Y + 15.0f, 9.0f, &titleText, MENU_TEXT_CENTER, 0.0f);
-    for (i = 0; i < PROFILE_COUNT; i++) {
+    count = listRows(rows) - 1;
+    if (profile != SHARE_ROW) {
+        firstRow = menuFrame_scroll(firstRow, findRow(rows), SHOWN_ROWS);
+    }
+    if (firstRow + SHOWN_ROWS > count) {
+        firstRow = count > SHOWN_ROWS ? count - SHOWN_ROWS : 0;
+    }
+    for (row = firstRow; row < count && row < firstRow + SHOWN_ROWS; row++) {
+        int i = rows[row];
         BOOL isMade = profiles_isMade(i);
-        f32 y = LIST_FIRST_ROW_Y + LIST_ROW_PITCH * i;
+        f32 y = LIST_FIRST_ROW_Y + LIST_ROW_PITCH * (row - firstRow);
 
         if (i == profile) {
             drawSelection(y);
@@ -340,6 +410,8 @@ static void drawList(void) {
             menuDraw_text(text, RECORD_X, y, 12.0f, &menuValueText, MENU_TEXT_CENTER, 0.0f);
         }
     }
+    menuFrame_drawMore(MORE_X, LIST_FIRST_ROW_Y - 4.0f, LIST_FIRST_ROW_Y + LIST_ROW_PITCH * (SHOWN_ROWS - 1) + 4.0f, firstRow > 0,
+                       firstRow + SHOWN_ROWS < count);
 
     menuDraw_window(WINDOW_X, SHARE_Y, WINDOW_WIDTH, SHARE_HEIGHT);
     menuDraw_text("CARD IN SLOT B", WINDOW_X + 22.0f, SHARE_Y + 15.0f, 11.0f, &titleText, MENU_TEXT_LEFT, 0.0f);
@@ -445,13 +517,17 @@ static void drawRecords(void) {
         // The other profiles first, then the place that isn't theirs
         int opponent = i == PROFILE_COUNT ? profile : i;
         const ProfileRecord* record = &profiles[profile].records[opponent];
-        f32 y = FIRST_ROW_Y + ROW_PITCH * row;
+        f32 y = FIRST_ROW_Y + ROW_PITCH * (row - firstRecord);
         u16 numbers[ARRAY_COUNT(titles)];
 
         if (i == profile || !profiles_isMade(opponent)) {
             continue;
         }
-        drawRowLine(row, FIRST_ROW_Y, ROW_PITCH);
+        if (row < firstRecord || row >= firstRecord + SHOWN_RECORDS) {
+            row++;
+            continue;
+        }
+        drawRowLine(row - firstRecord, FIRST_ROW_Y, ROW_PITCH);
         menuDraw_text(i == PROFILE_COUNT ? "Guests" : profiles_getName(i), NAME_X, y, 12.0f, &menuValueText,
                       MENU_TEXT_LEFT, NAME_WIDTH);
         numbers[0] = record->wins;
@@ -466,6 +542,8 @@ static void drawRecords(void) {
         }
         row++;
     }
+    menuFrame_drawMore(MORE_X, FIRST_ROW_Y - 14.0f, FIRST_ROW_Y + ROW_PITCH * (SHOWN_RECORDS - 1) + 14.0f, firstRecord > 0,
+                       firstRecord + SHOWN_RECORDS < row);
     menuFrame_drawHelp(
         "Head to Head",
         "All finished games against each of the other profiles.\nGames against the computer don't count.", "");
@@ -599,7 +677,10 @@ void profilesScreen(void) {
             break;
         case PROFILES_STEP_OPEN:
             isClosing = FALSE;
-            profile = profiles_getPicked(0) != PROFILE_NONE ? profiles_getPicked(0) : 0;
+            profile = profiles_getPicked(0);
+            if (profile == PROFILE_NONE || !profiles_isMade(profile)) {
+                profile = profiles_isMade(0) ? 0 : profiles_getFree();
+            }
             cardMerge_start();
             menuDraw_init();
             insertSceneTask(openBackgroundTask, 0x3000);

@@ -214,3 +214,25 @@ void menuFrame_drawHelp(const char* title, const char* help, const char* note) {
     menuDraw_text(title, 320.0f, 331.0f, 12.0f, &helpTitleText, MENU_TEXT_CENTER, 230.0f);
     menuFrame_drawHelpLines(help, note);
 }
+
+// ---- Long lists ----
+
+int menuFrame_scroll(int first, int row, int visible) {
+    if (row < first) {
+        return row;
+    }
+    return row >= first + visible ? row - visible + 1 : first;
+}
+
+void menuFrame_drawMore(f32 x, f32 topY, f32 bottomY, BOOL hasAbove, BOOL hasBelow) {
+    int i;
+
+    for (i = 0; i < 6; i++) {
+        if (hasAbove) {
+            screenDraw_rect(x - 1.0f - i, topY + i, 2.0f + 2 * i, 1.3f, 0xFFFFFFFF);
+        }
+        if (hasBelow) {
+            screenDraw_rect(x - 1.0f - i, bottomY - i, 2.0f + 2 * i, 1.3f, 0xFFFFFFFF);
+        }
+    }
+}

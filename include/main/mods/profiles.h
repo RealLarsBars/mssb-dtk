@@ -7,9 +7,9 @@
 #include "main/system/controller.h"
 
 // Player profiles: each has a name, its own lifetime stats of every character, and its record against the others. They
-// are in the save file, and every controller plays as one of them.
+// are in the save file (save_store.h), and every controller plays as one of them.
 
-#define PROFILE_COUNT 5
+#define PROFILE_COUNT 12
 #define PROFILE_NONE (-1) // a guest: nothing is kept
 #define PROFILE_NAME_LENGTH MODS_PRESET_NAME_LENGTH
 
@@ -31,8 +31,7 @@ typedef struct Profile {
     CareerDetails details[NUM_CHOOSABLE_CHARACTERS];
 } Profile;
 
-// They take the memory of the Challenge files that the mods left out.
-#define profiles ((Profile*)g_SaveMirror.profileRoom)
+extern Profile profiles[PROFILE_COUNT];
 
 const char* profiles_getName(int profile); // of PROFILE_NONE too
 void profiles_rename(int profile, const char* name); // makes a new one too. It gets a name even if this is empty
@@ -57,11 +56,10 @@ int profiles_getShownForTeam(int port);
 void profiles_noteChange(void);
 BOOL profiles_isSaveNeeded(void);
 
-// `padding` is the one of the SaveImage.
-void profiles_store(u8* padding);
-void profiles_load(u8* padding);
-Profile* profiles_findIn(u8* padding); // the profiles in another save file, or NULL
-void profiles_stampIn(u8* padding);     // call it after changing them
-void profiles_loadOldTotals(u8* padding); // of the versions that had no profiles
+void profiles_noteSaved(void); // the save file with all of it is on the memory card
+
+// Which controller has which profile. `padding` is the one of the SaveImage.
+void profiles_storePicks(u8* padding);
+void profiles_loadPicks(u8* padding);
 
 #endif // !__MODS_PROFILES_H_

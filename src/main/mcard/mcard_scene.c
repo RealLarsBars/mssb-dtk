@@ -5,7 +5,6 @@
 #include "main/mcard/mcard.h"
 #include "main/sound/sound_setup.h"
 #include "main/mcard/save.h"
-#include "main/mods/extra_save.h"
 #include "main/team_management/character_tables.h"
 #include "Dolphin/ar.h"
 #include "Dolphin/os.h"
@@ -310,7 +309,7 @@ u16 unused_cardTaskMessageIds[4] = {'$', '$', '$', 0};
 u32 saveBackupAram;
 s32 saveBackupBusy;
 #endif
-const char saveFileName[] = "MarioBaseball";
+const char saveFileName[] = "MSSBModded";
 
 #if VERSION <= VERSION_JP
 static const char sCardTitle[] = {
@@ -749,7 +748,6 @@ void writeSaveTask(void) {
         if (((SceneNode*)currentDrawingItem)->state != 0) {
             switch (mcardState.status) {
             case MCARD_STATUS_READY:
-                extraSave_write();
                 if (task->operation == MCARD_OPERATION_STARTUP) {
                     task->step = WRITE_SAVE_FINISH;
                     task->result = MCARD_RESULT_OK;
