@@ -494,7 +494,12 @@ def build_bleachers(b):
         turn, pole = (well[1], well[0]) if path is RIGHT_SIDE else (well[0], well[1])
         near = tuple(np.array(turn) + (np.array(pole) - turn) * 1.6 / math.dist(pole, turn))
         gap = [near, turn] if path is RIGHT_SIDE else [turn, near]
-        b.band("limestone", offset(gap, 0.3), offset(gap, setback), WALL_TOP, WALL_TOP, 4)
+        area = Polygon([*offset(gap, 0.0), *offset(gap, setback)[::-1]]).difference(FIELD.buffer(CAP - 0.05))
+        b.ground([(area, "limestone", 4.0, WHITE, WALL_TOP + 0.35)], shapely.Polygon())
+        under = Polygon([*offset(gap, 0.0), *offset(gap, setback)[::-1]]).buffer(0.9).difference(FIELD.buffer(CAP - 0.05))
+        past = tuple(np.array(turn) + (np.array(turn) - pole) * 1.2 / math.dist(pole, turn))
+        b.strip("bricks", offset([near, past] if path is RIGHT_SIDE else [past, near], setback - 0.01), WALL_TOP - 0.3, low - 0.02, 4.0, uv_v=(0, 0.6))
+        b.ground([(under, "limestone", 4.0, WHITE, WALL_TOP - 0.25)], shapely.Polygon())
         b.strip("bricks", top, y, y + 1.1, 4.0, uv_v=(0, 0.28))
         b.band("limestone", offset(top, -0.1), offset(top, 0.5), y + 1.1, y + 1.1, 4)
         b.strip("rail", offset(top, 0.2), y + 1.1, y + 2.1, 2.0, wrap=(1, 0), both_sides=True, lit=False)
