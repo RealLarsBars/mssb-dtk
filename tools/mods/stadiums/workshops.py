@@ -66,7 +66,6 @@ LINE, ALLEY, SHED_ALLEY, SHED_CENTER, SHED_LEFT, FOUNDRY_ALLEY, FOUNDRY_LINE = S
 
 # The foundry's columns: a furnace or an open bay.
 FOUNDRY_COLUMNS = ((FOUNDRY_ALLEY, "FBFBF"), (FOUNDRY_LINE, "BFB"))
-FURNACE_HALF, FURNACE_LOW, FURNACE_HIGH = 1.4, 0.3, 2.05
 FOUNDRY_ROOF = (3.7, 5.8)  # how deep the upper floor goes, and how high its back wall is
 SILL, HEAD, RECESS = 0.85, 2.0, 0.9
 CHIMNEY_DEPTH, CHIMNEY_TOP = 2.2, 8.2
@@ -190,10 +189,8 @@ def build_foundry(b):
             s0, s1, m = k * w, (k + 1) * w, (k + 0.5) * w
             if kind == "F":
                 face(b, "furnace_front", side, s0, s1, 0, LEFT_TOP, wrap=(0, 0), dark=(0.92, 1.06))
-                face(b, "fire_bed", side, m - 2.0, m + 2.0, 0.1, 2.2, 0.7, lit=False, wrap=(0, 0), color=(255, 255, 255))
-                shelf(b, "steel_plate", side, m - 1.7, m + 1.7, FURNACE_LOW, FURNACE_LOW, 0, 0.7, 2.0, (255, 176, 104), lit=False)
-                # The hearth before it, and the hood over it.
-                b.box("paving", side.at(m, -0.04, 0), (3.5, FURNACE_LOW - 0.04, 0.3), side.yaw, 3.0, (255, 220, 184))
+                face(b, "fire_bed", side, m - 2.0, m + 2.0, -0.08, 2.2, 0.7, lit=False, wrap=(0, 0), color=(255, 255, 255))
+                shelf(b, "steel_plate", side, m - 1.7, m + 1.7, 0.012, 0.012, -0.06, 0.72, 2.0, (255, 176, 104), lit=False)  # level with the ground, so that the ball rolls in
             else:
                 face(b, "foundry_bay", side, s0, s1, 0, LEFT_TOP, wrap=(0, 0), dark=(0.92, 1.06))
                 face(b, "glass_shelf", side, s0 - 1.6, s1 + 1.6, 0.1, 2.45, 2.5, lit=False, wrap=(0, 0), color=(255, 246, 232))

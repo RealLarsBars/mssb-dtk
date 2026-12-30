@@ -7,7 +7,12 @@
 
 // Left field, the Fire Bros' foundry: a hit into a furnace comes out of its chimney.
 #define FURNACE_TOUCH 0.3f          // this far from the mouth it is drawn in
-#define FURNACE_SLOWEST 0.02f       // a ball that comes closer more slowly than this stays outside
+#define FURNACE_SLOWEST 0.001f      // a ball that comes closer more slowly than this stays outside
+#define FURNACE_DRAW 0.004f         // how much faster a slow ball before it gets in each frame
+#define FURNACE_DRAW_SPEED 0.1f     // up to this
+#define FURNACE_DRAW_REACH 1.5f     // from the mouth
+#define FURNACE_DRAW_HEIGHT 0.6f
+#define FURNACE_DRAW_LEAVES 0.02f   // one that rolls away faster than this is let go
 #define FURNACE_CAPTURE_DELAY 40    // it swirls in the mouth
 #define FURNACE_CHIMNEY_DELAY 14    // on its way up the chimney
 #define FURNACE_ARC_HEIGHT 7.0f     // over the straight way from the chimney to the hands

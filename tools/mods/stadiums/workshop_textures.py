@@ -56,7 +56,8 @@ def pilasters(s, wide, seed):
 
 
 def furnace_front():
-    """A furnace in the brick wall: a wide arch of cut stones with an iron band and a hook on both sides. The mouth is open."""
+    """A furnace in the brick wall: a wide arch of cut stones with an iron band and a hook on both sides. The mouth is open
+    down to the ground, so that a ball can roll in."""
     w, h = 256, 128  # 5.9 by 2.44 meters
     s = bricks_wide(w, h, 401)
     pilasters(s, 13, 402)
@@ -88,7 +89,7 @@ def furnace_front():
         for dx in (-2, 2):
             m = s.mask(line([(x, 42), (x + dx * 1.9, 58), (x + dx * 0.5, 72), (x + dx * 2.2, 90)], 2.4))
             s.put(m, np.array(BRIGHT_IRON) * 1.1), setattr(s, "high", s.high + 4 * m)
-    hole = np.maximum(s.mask(shape([arc(k, 32, 0) for k in range(33)])), s.mask(rect(cx - half, spring - 1, cx + half, h - 0.3 * py)))
+    hole = np.maximum(s.mask(shape([arc(k, 32, 0) for k in range(33)])), s.mask(rect(cx - half, spring - 1, cx + half, h + 4)))
     s.alpha = 1 - (hole > 0.5)
     return clear(s.done(1.1, wrap=False), (150, 74, 34))
 
