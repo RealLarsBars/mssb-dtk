@@ -318,7 +318,13 @@ def build_field(b):
         b.quad("chalk", (x0 - nx, y, z0 - nz), (x1 - nx, y, z1 - nz), (x1 + nx, y, z1 + nz), (x0 + nx, y, z0 + nz), (0, 0.1, length / 2, 0.9), chalk, wrap=(1, 0), normal=(0, 1, 0))
     for s in (1, -1):
         pole = RIGHT_POLE if s > 0 else LEFT_POLE
-        line(s * 1.55, 1.55, pole[0], pole[1], 0.26)
+        # The foul line is a braid of roots. It only looks like one: the ball rolls on as over chalk.
+        start, end = np.array((s * 1.55, 1.55)), np.array(pole)
+        length = math.dist(start, end)
+        side = np.array((-(end - start)[1], (end - start)[0])) / length * 0.5
+        near, far = start - side, start + side
+        p = [(near[0], y, near[1]), (end[0] - side[0], y, end[1] - side[1]), (end[0] + side[0], y, end[1] + side[1]), (far[0], y, far[1])]
+        b.quad("root_line", *p, (0, 0, round(length / 4), 1), (262, 262, 262), wrap=(1, 0), normal=(0, 1, 0))
         for x in (0.84, 2.69):
             line(s * x, -1.51, s * x, 1.51, 0.17)
         for z in (-1.42, 1.42):
@@ -536,8 +542,8 @@ def dead_tree(b, x, y, z, height, seed, color=PALE):
         tube(b, "bark", branch, [height * v for v in (0.034, 0.024, 0.014, 0.0)], 4, color, height / 4)
 
 
-def wood_tree(b, x, z, height, seed, face=None, thick=0.07):
-    """A black tree of the haunted wood: a thick twisted trunk on claws of roots, arms that reach forward, and on some a face."""
+def wood_tree(b, x, z, height, seed, thick=0.07):
+    """A black tree of the haunted wood: a thick twisted trunk on claws of roots, and arms that reach forward."""
     rng = random.Random(seed)
     y = garden_height(LineString(GARDEN).distance(Point(x, z))) if -40 < x < 45 and z > 85 else 0.0
     color = (236, 240, 290)
@@ -560,10 +566,6 @@ def wood_tree(b, x, z, height, seed, face=None, thick=0.07):
         tube(b, "bark", at, [w, w * 0.7, w * 0.42, 0.0], 5, color, 4)
         for up in (0.55, -0.1):  # claws
             tube(b, "bark", [at[2], at[2] + out * length * 0.16 + (0, length * up * 0.6, 0), at[2] + out * length * 0.22 + (0, length * up, 0)], [w * 0.4, w * 0.24, 0.0], 4, color, 4)
-    if face:
-        wide = 2.5 * radii[2]
-        c = (spine[2] + spine[3]) / 2 + home * radii[2] * 1.12
-        b.card(face, (c[0], c[1] - wide / 2, c[2]), wide, wide, (home[0], home[2]), color=(300, 300, 300))
 
 
 def torch(b, x, y, z, height=3.0):
@@ -662,8 +664,8 @@ def build_garden(b):
         grave(b, x, garden_height(d), z, 1.45 * size, turn, tilt)
 
     b.part("wood")
-    for x, z, height, seed, face in WOOD:
-        wood_tree(b, x, z, height, seed, face)
+    for x, z, height, seed in WOOD:
+        wood_tree(b, x, z, height, seed)
 
 
 def build_far_wood(b):
@@ -674,13 +676,13 @@ def build_far_wood(b):
         b.strip("forest", path, -0.3, tall, tall * 2.0, uv_v=(0.01, 0.995), color=color, start=start, lit=False, wrap=(1, 0))
 
 
-# x, z, height and face. Those in front of the scoreboard, further left, are low.
-WOOD = [(-15.0, 113.0, 17.0, 1, "face_green"), (-0.5, 112.6, 18.5, 2, "face_orange"), (-22.5, 111.5, 13.0, 3, None), (6.2, 111.0, 13.5, 4, None),
-        (20.0, 112.0, 17.5, 5, "face_orange"), (27.5, 108.0, 14.5, 6, None), (33.0, 106.5, 18.0, 7, "face_green"), (39.0, 98.5, 13.0, 8, None),
-        (-19.5, 119.0, 20.0, 9, None), (-10.5, 121.0, 19.0, 10, None), (3.0, 121.0, 21.0, 11, None), (13.5, 124.0, 20.0, 12, None), (25.0, 118.5, 21.0, 13, None), (40.0, 108.5, 20.0, 14, None),
-        (-29.5, 107.0, 10.0, 15, "face_orange"), (-36.5, 102.0, 9.0, 16, None), (-28.0, 121.0, 18.0, 17, None),
-        (-68.0, 98.0, 16.0, 18, None), (-79.0, 87.0, 18.0, 19, "face_green"), (-86.0, 72.0, 16.0, 20, None), (-84.0, 52.0, 17.0, 21, "face_orange"),
-        (90.0, 84.0, 18.0, 22, "face_orange"), (92.0, 64.0, 16.0, 23, "face_green"), (84.0, 48.0, 17.0, 24, None), (72.0, 98.0, 19.0, 25, None)]
+# x, z, height and seed. Those in front of the scoreboard, further left, are low.
+WOOD = [(-15.0, 113.0, 17.0, 1), (-0.5, 112.6, 18.5, 2), (-22.5, 111.5, 13.0, 3), (6.2, 111.0, 13.5, 4),
+        (20.0, 112.0, 17.5, 5), (27.5, 108.0, 14.5, 6), (33.0, 106.5, 18.0, 7), (39.0, 98.5, 13.0, 8),
+        (-19.5, 119.0, 20.0, 9), (-10.5, 121.0, 19.0, 10), (3.0, 121.0, 21.0, 11), (13.5, 124.0, 20.0, 12), (25.0, 118.5, 21.0, 13), (40.0, 108.5, 20.0, 14),
+        (-29.5, 107.0, 10.0, 15), (-36.5, 102.0, 9.0, 16), (-28.0, 121.0, 18.0, 17),
+        (-68.0, 98.0, 16.0, 18), (-79.0, 87.0, 18.0, 19), (-86.0, 72.0, 16.0, 20), (-84.0, 52.0, 17.0, 21),
+        (90.0, 84.0, 18.0, 22), (92.0, 64.0, 16.0, 23), (84.0, 48.0, 17.0, 24), (72.0, 98.0, 19.0, 25)]
 
 
 def back_of_stand(b, top, y, high=2.0):
@@ -835,7 +837,7 @@ ROLL = math.radians(-2.5)
 
 
 def build_scoreboard(b):
-    """A crooked piece of the mansion on a gatehouse, with an old screen in it that glows."""
+    """A gravestone as high as a house, held by the roots of the wood, with an old screen in it that glows."""
     b.part("scoreboard")
     f = -BOARD / np.linalg.norm(BOARD)
     right = np.array((-f[1], f[0]))  # as seen from home
@@ -846,76 +848,99 @@ def build_scoreboard(b):
         p = BOARD + right * x - f * back
         return (p[0], BOARD_BASE + y, p[1])
 
-    def way(x, y):
-        return (right[0] * x, y, right[1] * x)
+    def way(x, y, out=0.0):
+        n = np.array((right[0] * x, y, right[1] * x)) + front * out
+        return n / np.linalg.norm(n)
 
-    def picture(name, x0, y0, x1, y1, back, color, uv=(0, 0, 1, 1), wrap=(0, 0), lit=False):
-        b.quad(name, at(x0, y0, back), at(x1, y0, back), at(x1, y1, back), at(x0, y1, back), uv, color, lit=lit, wrap=wrap, normal=front)
-    half, top = BOARD_WIDTH / 2, STRIP + PANEL
-    picture("scoreboard", -half, 0, half, STRIP, 0, (270, 270, 270), (0, 0, 1, SCOREBOARD[1] / (SCOREBOARD[1] + DIGIT_HEIGHT)))
-    picture("haunted_screen", -half, STRIP, half, top, 0, (270, 270, 270))
-    # The carved frame: thick below, and swollen at its sides.
-    edge = 1.5
-    for x0, y0, x1, y1 in ((-half - edge, -edge, half + edge, 0), (-half - edge, top, half + edge, top + 0.5)):
-        picture("trim", x0, y0, x1, y1, -0.35, (300, 305, 290), (0, 0, 7, 1), (1, 0), True)
-    b.quad("bone", at(-half, 0, 0), at(half, 0, 0), at(half, 0, -0.35), at(-half, 0, -0.35), (0, 0, 8, 0.2), PALE, normal=(0, 1, 0))
-    for s in (-1, 1):
-        steps = [(0.0, 1.5), (0.18, 2.3), (0.4, 1.4), (0.62, 1.2), (0.82, 2.0), (1.0, 1.7)]
-        for (t0, w0), (t1, w1) in zip(steps, steps[1:]):
-            y0, y1 = -edge + t0 * (top + edge + 0.5), -edge + t1 * (top + edge + 0.5)
-            corners = [(s * half, y0), (s * (half + w0), y0), (s * (half + w1), y1), (s * half, y1)]
-            b.quad("pillar", *(at(x, y, -0.4) for x, y in corners), (0, t0 * 3, 0.6, t1 * 3), (300, 305, 288), normal=front, wrap=(1, 1))
-            b.quad("pillar", at(s * (half + w0), y0, -0.4), at(s * (half + w0), y0, 2.4), at(s * (half + w1), y1, 2.4), at(s * (half + w1), y1, -0.4), (0, t0 * 3, 0.8, t1 * 3), (230, 235, 222), normal=way(s, 0))
-    # The gable: a wave of shingles as on the mansion, with a window that looks like an eye on each side of a dormer.
-    wave = [(-half - 3.2, top - 0.9), (-half - 0.8, top + 0.4), (-8.2, top + 1.0), (-5.4, top + 1.8), (-3.6, top + 4.6), (-2.0, top + 6.6), (-0.5, top + 7.4), (0.9, top + 7.3), (2.4, top + 6.3), (3.9, top + 4.3),
-            (5.6, top + 1.8), (8.4, top + 1.0), (half + 0.8, top + 0.4), (half + 3.2, top - 0.9)]
-    c = tuple(np.array((235, 242, 240)) * b.light(front))
-    inside = Polygon([(-half - 0.8, top + 0.3)] + wave[1:-1] + [(half + 0.8, top + 0.3)])
-    for t in shapely.constrained_delaunay_triangles(inside).geoms:
+    def picture(name, x0, y0, x1, y1, uv=(0, 0, 1, 1)):
+        b.quad(name, at(x0, y0), at(x1, y0), at(x1, y1), at(x0, y1), uv, (270, 270, 270), lit=False, wrap=(0, 0), normal=front)
+    half, top, low = BOARD_WIDTH / 2, STRIP + PANEL, -BOARD_BASE - 0.5
+    picture("scoreboard", -half, 0, half, STRIP, (0, 0, 1, SCOREBOARD[1] / (SCOREBOARD[1] + DIGIT_HEIGHT)))
+    picture("haunted_screen", -half, STRIP, half, top)
+    # The stone: shoulders, and a round head between them. A piece of its right shoulder broke off.
+    wide, shoulder, arch, head = half + 3.0, top + 1.2, half - 2.2, 6.6
+    round_head = [(arch * math.cos(t), shoulder + 0.8 + head * math.sin(t)) for t in np.linspace(0, math.pi, 11)]
+    outline = [(-wide, low), (wide, low), (wide, shoulder - 3.4), (wide - 1.3, shoulder - 2.6), (wide - 1.7, shoulder - 1.0), (wide - 3.2, shoulder)] + round_head + [(-wide, shoulder)]
+    stone = Polygon(outline)
+    face = stone.buffer(-0.7, join_style="mitre")
+    screen = [(-half, 0), (half, 0), (half, top), (-half, top)]
+    hole = [(x * (half + 0.5) / half, -0.5 if y == 0 else top + 0.5) for x, y in screen]
+
+    def shade(points, n):
+        light = b.light(n)
+        return [tuple(np.array((250, 250, 250)) * light * (0.62 + 0.38 * min(1, max(0, (y - low) / 16)))) for _, y in points]
+    front_stone = face.difference(Polygon(hole))
+    for t in shapely.constrained_delaunay_triangles(front_stone).geoms:
         pts = list(t.exterior.coords)[:3]
-        b.triangle("siding", [at(x, y, -0.1) for x, y in pts], [(x / 6, -y / 6) for x, y in pts], (c, c, c), normal=front)
-    picture("dormer", -2.5, top + 0.7, 2.7, top + 6.6, -0.25, (240, 248, 244), lit=True)
-    u = 0.0
-    for (x0, y0), (x1, y1) in zip(wave, wave[1:]):
-        length = math.dist((x0, y0), (x1, y1))
-        n = way(-(y1 - y0), x1 - x0)
-        b.quad("shingles", at(x0, y0, -1.1), at(x1, y1, -1.1), at(x1, y1 + 0.5, 3.0), at(x0, y0 + 0.5, 3.0), (u / 6, 1, (u + length) / 6, 0), PALE, normal=np.array(n) / np.linalg.norm(n))
-        b.quad("bone", at(x0, y0 - 0.45, -1.15), at(x1, y1 - 0.45, -1.15), at(x1, y1 + 0.2, -1.15), at(x0, y0 + 0.2, -1.15), (u / 2.5, 0, (u + length) / 2.5, 0.25), (320, 325, 305), normal=front)
-        b.quad("siding", at(x0, y0 - 0.45, -1.1), at(x1, y1 - 0.45, -1.1), at(x1, y1 - 0.45, 0), at(x0, y0 - 0.45, 0), (0, 0, 0.4, 0.3), (110, 120, 130), normal=-np.array(n))
-        u += length
-    x0, x1 = -half - 1.4, half + 1.4
-    b.quad("siding", at(x0, -edge, 2.4), at(x1, -edge, 2.4), at(x1, top + 0.5, 2.4), at(x0, top + 0.5, 2.4), (0, 0, 5, 3), (150, 160, 170), normal=-front)
-    b.quad("siding", at(x0, -edge, -0.35), at(x1, -edge, -0.35), at(x1, -edge, 2.4), at(x0, -edge, 2.4), (0, 0, 5, 0.5), (90, 100, 110), normal=(0, -1, 0))
-    # It stands on an old gatehouse of stone, between two dead trees that hold on to it.
-    low = -BOARD_BASE - 0.5
-    for x0, x1, front_at in ((-half - 0.6, half + 0.6, 0.5),):
-        b.quad("stones", at(x0, low, front_at), at(x1, low, front_at), at(x1, -edge, front_at), at(x0, -edge, front_at), (0, 0, 7, 3.4), (235, 245, 245), normal=front, wrap=(1, 1))
+        b.triangle("slab", [at(x, y, -0.9) for x, y in pts], [(x / 9, -y / 9) for x, y in pts], shade(pts, front), normal=front)
+
+    # A groove along its edge, and cracks that run in from it.
+    def groove(points, widths, color):
+        for (p, q), w0, w1 in zip(zip(points, points[1:]), widths, widths[1:]):
+            d = np.subtract(q, p) / math.dist(p, q)
+            n = np.array((-d[1], d[0])) / 2
+            b.quad("slab", *(at(*v, -0.95) for v in (p - n * w0, q - n * w1, q + n * w1, p + n * w0)), (0, 0, 0.3, 0.05), color, normal=front)
+    inset = list(stone.buffer(-1.45, join_style="mitre").exterior.coords)
+    inset = [np.array(p) for p in inset if p[1] > top + 0.6]
+    inset.sort(key=lambda p: math.atan2(p[1] - top, p[0]))
+    groove(inset, [0.34] * len(inset), (96, 92, 112))
+    for crack in ([(5.5, top + 7.6), (4.6, top + 5.6), (5.4, top + 4.4), (4.1, top + 3.0), (4.5, top + 1.9)], [(-9.5, top + 5.0), (-8.0, top + 4.3), (-7.6, top + 3.1), (-6.0, top + 2.6)],
+                  [(-2.0, -1.4), (-1.2, -3.4), (-2.4, -4.6), (-1.6, -7.0), (-2.3, -8.6)], [(4.6, top + 5.6), (3.0, top + 5.2), (2.2, top + 4.2)]):
+        groove([np.array(p) for p in crack], np.linspace(0.42, 0.0, len(crack)), (84, 80, 100))
+
+    def ring(inner, outer, back_in, back_out, out, sign=1):
+        """The stone between two outlines with the same points."""
+        u = 0.0
+        for i in range(len(inner)):
+            j = (i + 1) % len(inner)
+            (ax, ay), (bx, by), (cx, cy), (dx, dy) = outer[i], outer[j], inner[j], inner[i]
+            length = math.dist((ax, ay), (bx, by))
+            if length < 0.01:
+                continue
+            n = way(sign * (by - ay) / length, -sign * (bx - ax) / length, out)
+            c = shade(((ax, ay), (bx, by), (cx, cy), (dx, dy)), n)
+            p = [at(ax, ay, back_out), at(bx, by, back_out), at(cx, cy, back_in), at(dx, dy, back_in)]
+            uv = [(u / 9, 0.2), ((u + length) / 9, 0.2), ((u + length) / 9, 0), (u / 9, 0)]
+            for tri in ((0, 1, 2), (0, 2, 3)):
+                b.triangle("slab", [p[k] for k in tri], [uv[k] for k in tri], [c[k] for k in tri], normal=n)
+            u += length
+    inside = [face.exterior.interpolate(face.exterior.project(Point(p))) for p in outline]
+    inside = [(p.x, p.y) for p in inside]
+    ring(inside, outline, -0.9, -0.2, 1.2)
+    ring(outline, outline, -0.2, 3.2, 0.0)
+    ring(screen, hole, 0.0, -0.9, 0.7, -1)
+    back = [at(-wide, low, 3.2), at(wide, low, 3.2), at(wide - 3, shoulder, 3.2), at(-wide, shoulder, 3.2)]
+    b.quad("slab", *back, (0, 0, 3, 3), (130, 130, 140), normal=-front)
+    # The steps it stands on.
+    for w, h, out in ((wide + 2.6, 1.6, 2.6), (wide + 1.2, 3.2, 1.5)):
+        y = low + 0.5 + h
+        b.quad("slab", at(-w, low, -out), at(w, low, -out), at(w, y, -out), at(-w, y, -out), (0, 0, 4, 0.4), (190, 190, 196), normal=front)
+        b.quad("slab", at(-w, y, -out), at(w, y, -out), at(w, y, 3.4), at(-w, y, 3.4), (0, 0, 4, 0.5), (235, 235, 240), normal=(0, 1, 0))
         for s in (-1, 1):
-            b.quad("stones", at(s * x1, low, front_at), at(s * x1, low, 7.0), at(s * x1, -edge, 7.0), at(s * x1, -edge, front_at), (0, 0, 1.8, 3.4), (200, 210, 212), normal=way(s, 0), wrap=(1, 1))
-    b.quad("bone", at(-half - 1.2, -edge - 0.7, -0.2), at(half + 1.2, -edge - 0.7, -0.2), at(half + 1.2, -edge, -0.2), at(-half - 1.2, -edge, -0.2), (0, 0, 9, 0.3), (300, 305, 290), normal=front)
-    for x in (-half - 0.2, -4.6, 4.6, half + 0.2):
-        px, _, pz = at(x, 0, 0.1)
-        b.lathe("pillar", (px, 0, pz), [(1.5, 0), (1.3, 3.4), (0.85, 5.0), (0.8, 9.5), (1.25, BOARD_BASE - 1.8)], 8, (3, 4), (265, 272, 258))
-    for x in (-9.2, 9.2):
-        picture("window_lit", x - 1.9, -8.6, x + 1.9, -3.2, 0.4, (300, 290, 270))
-    picture("window_lit", -2.2, -7.6, 2.2, -2.6, 0.4, (300, 290, 270))
-    for s, seed in ((-1, 3), (1, 8)):
-        rng = random.Random(seed)
-        trunk = [(s * (half - 0.4), -4.5, 4.0), (s * (half + 0.6), -1.0, 3.2), (s * (half + 1.6), 6.0, 3.0), (s * (half + 0.8), 13.0, 3.2), (s * (half + 3.0), 19.0, 3.0), (s * (half + 2.4), 23.5, 2.6)]
-        tube(b, "bark", [at(*p) for p in trunk], [1.3, 1.15, 1.0, 0.8, 0.45, 0.0], 7, (190, 196, 206), 4)
-        for y, reach, drop in ((-1.6, 5.0, 0.6), (3.6, 3.2, -1.6), (9.8, 3.8, -1.2)):
-            x = s * (half + 1.7)
-            claw = [at(x, y - 0.8, 2.2), at(s * (half + 2.6), y, 0.4), at(s * (half + 1.0), y + 0.3, -1.0), at(s * (half - reach * 0.5), y + 0.2 + drop * 0.4, -0.9), at(s * (half - reach), y + drop, -0.5)]
-            tube(b, "bark", claw, [0.5, 0.42, 0.32, 0.2, 0.0], 5, (200, 206, 216), 3)
-        for y, out, up in ((15.0, 5.5, 4.0), (17.5, -4.0, 5.0), (12.0, 6.5, 1.5)):
-            base = np.array(at(s * (half + 1.2), y, 3.0))
-            tip = np.array(at(s * (half + 1.2 + out), y + up, 3.0))
-            bend = np.array(at(s * (half + 1.2 + out * 0.6), y + up * 0.25 + rng.uniform(-0.5, 0.5), 3.4))
-            tube(b, "bark", [base, bend, tip], [0.5, 0.3, 0.0], 5, (150, 156, 170), 3)
-    for s in (-1, 1):
-        x, y, z = at(s * (half + 0.4), top + 0.9, -0.6)
-        b.lathe("iron", (x, y, z), [(0.1, 0), (0.65, 0.3), (0.75, 0.55)], 7, color=(230, 240, 240), cap="iron")
-        FLAMES.append((x, y + 0.4, z, 1.7))
+            b.quad("slab", at(s * w, low, -out), at(s * w, low, 3.4), at(s * w, y, 3.4), at(s * w, y, -out), (0, 0, 0.6, 0.4), (180, 180, 190), normal=way(s, 0))
+
+    # The roots: up from the ground, around the sides and over the shoulders.
+    def root(points, thick, color=(236, 236, 236)):
+        points = [np.array(p, float) for p in points]
+        smooth = []
+        for i in range(len(points) - 1):
+            p0, p1, p2, p3 = (points[min(max(i + k, 0), len(points) - 1)] for k in (-1, 0, 1, 2))
+            for t in (0, 0.5):
+                smooth.append(0.5 * (2 * p1 + (p2 - p0) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (3 * p1 - p0 - 3 * p2 + p3) * t ** 3))
+        smooth.append(points[-1])
+        n = len(smooth) - 1
+        tube(b, "root", [at(*p) for p in smooth], [thick * (1 - (i / n) ** 1.6) for i in range(n + 1)], 6, color, 3)
+    e, g = -1.1, low
+    root([(-21, g, -4), (-17.6, g + 2.4, -2.6), (-16.0, -8.0, e), (-14.9, -2.0, e), (-15.6, 4.0, e), (-14.7, 10.0, e), (-15.4, 14.0, e), (-13.6, shoulder + 0.3, 0.2), (-11.4, shoulder + 1.6, -0.9)], 1.15)
+    root([(-13, g, -5), (-12.4, g + 3.0, -2.0), (-10.0, -9.0, e), (-11.6, -5.0, e), (-8.0, -2.4, e), (-3.6, -1.6, e), (-1.0, -2.2, e)], 0.95)
+    root([(-19, g, 3), (-17.6, -7.0, 2.0), (-17.2, 0.0, 1.0), (-16.0, 3.0, -1.0), (-14.8, 6.4, -1.5), (-14.6, 8.6, e)], 0.75, (206, 206, 210))
+    root([(21, g, -4), (18.4, g + 2.6, -2.6), (15.6, -7.4, e), (15.2, -3.0, e), (15.8, 2.0, e), (14.7, 6.4, e), (15.2, 10.4, e), (14.4, 12.6, -0.8)], 1.1)
+    root([(9, g, -5), (10.4, g + 3.0, -2.0), (12.4, -8.6, e), (9.6, -5.6, e), (6.0, -3.6, e), (4.2, -1.7, e), (7.4, -1.2, e)], 0.9)
+    root([(19, g, 3), (17.6, -2.0, 2.0), (17.0, 8.0, 1.6), (15.6, shoulder - 1.4, 2.6), (11.6, shoulder + 2.6, 0.6), (8.8, shoulder + 5.2, -0.6), (6.6, shoulder + 4.0, -1.2), (5.4, shoulder + 2.6, e)], 0.95, (218, 218, 220))
+    for x, up in ((-half - 0.6, 0.0), (half + 0.4, 0.2)):
+        x, y, z = at(x, shoulder + up, 0.6)
+        b.lathe("iron", (x, y, z), [(0.1, 0), (0.75, 0.4), (0.9, 0.8)], 7, color=(230, 240, 240), cap="iron")
+        FLAMES.append((x, y + 0.6, z, 1.9))
 
 
 def haunted_screen(folder):
@@ -963,11 +988,22 @@ def build_surroundings(b):
     b.part("trees")
     for x, z, height, seed in ((-60, -20, 14, 38), (60, -20, 13, 39)):
         dead_tree(b, x, -0.2, z, 1.5 * height, seed, (150, 156, 190))
+    # The foul poles: thin trees that wind around themselves, as pale as the roots of the foul lines.
     b.part("poles")
-    for x, z, low in ((RIGHT_POLE[0] + 0.15, RIGHT_POLE[1] + 0.15, 0), (LEFT_POLE[0] - 0.15, LEFT_POLE[1] + 0.15, 0)):
-        b.lathe("white", (x, low, z), [(0.2, 0), (0.17, 20)], 7, color=(255, 214, 96))
-        b.lathe("iron", (x, 20, z), [(0.1, 0), (0.9, 0.4), (1.0, 0.8)], 8, cap="iron", color=(240, 250, 250))
-        FLAMES.append((x, 20.7, z, 2.2))
+    for s in (-1, 1):
+        x, z = (RIGHT_POLE if s > 0 else LEFT_POLE) + np.array((0.15 * s, 0.15))
+        for k in range(3):
+            heights = np.linspace(0, 20, 21)
+            turns = [s * (2 * math.pi * (k / 3 + 2.6 * h / 20)) for h in heights]
+            away = [0.27 - 0.005 * h + 0.9 * math.exp(-h * 1.1) for h in heights]
+            tube(b, "root", [(x + a * math.cos(t), h - 0.1, z + a * math.sin(t)) for h, t, a in zip(heights, turns, away)], [0.3 - 0.007 * h for h in heights], 5, (262, 256, 236), 2)
+            t = turns[-1] + 0.5  # a finger under the fire
+            c, d = math.cos(t), math.sin(t)
+            tube(b, "root", [(x + 0.1 * c, 19.7, z + 0.1 * d), (x + 0.95 * c, 20.5, z + 0.95 * d), (x + 1.05 * c, 21.4, z + 1.05 * d), (x + 0.7 * c, 22.2, z + 0.7 * d)], [0.17, 0.14, 0.09, 0.0], 4, (290, 284, 262), 2)
+        for h, turn, long in ((6.4, 0.5, 1.5), (11.2, 2.4, 1.3), (15.6, 4.4, 1.2)):  # bare twigs
+            c, d = math.cos(turn), math.sin(turn)
+            tube(b, "root", [(x, h, z), (x + 0.6 * long * c, h + 0.35, z + 0.6 * long * d), (x + long * c, h + 1.1, z + long * d)], [0.16, 0.1, 0.0], 4, (270, 264, 244), 2)
+        FLAMES.append((x, 20.4, z, 2.2))
     b.part("flame", origin=(0, 0, 0), copies=[(x, y, z, size) for x, y, z, size in FLAMES])
     flame_shape(b)
 
@@ -1081,8 +1117,8 @@ def build_collision():
 FURNITURE = [(27.0, 16.5, 76.0), (34.0, 15.0, 62.0), (0.0, 18.0, 88.0), (11.0, 14.0, 60.0), (-14.0, 14.5, 62.0), (-40.0, 15.5, 62.0), (47.0, 16.5, 57.0)]
 
 
-FORMATS = {name: (CI8, False) for name in ("scoreboard", "crowd0", "crowd1", "crowd2", "fans", "grass_edge", "chalk", "plate", "ghost_flame", "window", "window_lit", "eye", "fence", "haunt_eyes", "haunt_shadow", "mirror", "face_orange", "face_green")}
-MIPMAPS = ("grass", "dirt", "siding", "shingles", "trim", "stones", "seat", "purple", "bone", "pillar", "bark", "crest", "walnut", "dark_walnut", "velvet", "quilt")
+FORMATS = {name: (CI8, False) for name in ("scoreboard", "crowd0", "crowd1", "crowd2", "fans", "grass_edge", "chalk", "plate", "ghost_flame", "window", "window_lit", "eye", "fence", "haunt_eyes", "haunt_shadow", "mirror", "root_line")}
+MIPMAPS = ("grass", "dirt", "siding", "shingles", "trim", "stones", "seat", "purple", "bone", "pillar", "bark", "root", "slab", "crest", "walnut", "dark_walnut", "velvet", "quilt")
 
 # The pictures that the game changes come first in the file (src/game/mods/park_show.c).
 CROWD = ("crowd0", "crowd1", "crowd2", "fans")

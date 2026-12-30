@@ -17,6 +17,7 @@ STONE, MOSS = (116, 128, 126), (72, 104, 72)
 GLOW, PALE_GLOW = (255, 168, 66), (255, 226, 140)
 GHOST_FIRE, PALE_FIRE = (60, 206, 236), (206, 252, 255)
 LCD, LCD_DARK, LCD_LIGHT = (13, 24, 34), (112, 236, 142), (22, 46, 50)  # the screen of the scoreboard, its light and its slates
+ROOT = (226, 216, 182)
 AMBER, EMBER = (255, 196, 84), (255, 104, 52)
 
 
@@ -361,21 +362,59 @@ def forest():
     return solid(s.done(0, 0), (30, 35, 60))
 
 
-def tree_face(glow):
-    """A grin that is carved into a tree, with fire behind it."""
-    s = Sheet(64, 64, glow)
-    parts = []
-    for way in (-1, 1):
-        parts.append([(32 + way * x, y) for x, y in ((4, 25), (12, 15), (26, 6), (27, 18), (20, 27), (11, 29))])
-    parts.append([(5, 36), (15, 42), (20, 38), (26, 44), (32, 39), (38, 44), (44, 38), (49, 42), (59, 36), (54, 50), (47, 57), (42, 50), (36, 60), (30, 52), (24, 60), (19, 51), (12, 54)])
-    parts.append([(29, 35), (32, 29), (35, 35)])
+def root_bark():
+    """Old roots that never saw the sun: pale, with long wrinkles."""
+    s = Sheet(64, 64)
+    y, x = np.mgrid[0:s.size[0], 0:s.size[1]] / OVER
+    n = s.noise(4, 3, 121)
+    ridge = 0.5 + 0.5 * np.sin(2 * math.pi * (4 * x / 64 + 0.9 * n))
+    fine = s.noise(18, 6, 122)
+    s.color = np.array(ROOT) * (0.62 + 0.3 * ridge + 0.16 * fine)[..., None]
+    s.high = 4 * ridge + fine
+    return s.done(0.7)
+
+
+def root_line():
+    """A foul line of roots, from left to right: two of them wind around each other, and thin ones reach out."""
+    w, h = 256, 64
+    s = Sheet(w, h, ROOT)
     total = np.zeros(s.size)
-    for points in parts:
-        total = np.maximum(total, s.mask(shape(points)))
-    y = np.mgrid[0:s.size[0], 0:s.size[1]][0] / s.size[0]
-    s.color = np.array(glow) * (1.0 + 0.35 * np.sin(y * 9 + 0.6))[..., None]
+    rng = np.random.default_rng(131)
+
+    def root(points, widths, tone):
+        nonlocal total
+        m = np.zeros(s.size)
+        for shift in (-w, 0, w):
+            for (p, q), wide in zip(zip(points, points[1:]), widths):
+                m = np.maximum(m, s.mask(line([(p[0] + shift, p[1]), (q[0] + shift, q[1])], wide)))
+        dark = np.clip(blur(m, 1.2 * OVER) * 1.6, 0, 1) * total  # its shadow on the roots under it
+        s.tint(1 - 0.5 * dark * (1 - m))
+        round_edge = np.clip(blur(m, 2.0 * OVER) * 2 - 0.9, 0, 1) * m
+        s.put(m, np.array(ROOT) * tone * (0.6 + 0.46 * round_edge)[..., None])
+        s.high = s.high * (1 - m) + 5 * round_edge
+        total = np.maximum(total, m)
+    for k in range(9):  # the thin ones
+        x, way, ahead = k * w / 9 + rng.uniform(-6, 6), (-1) ** k, rng.choice((-1, 1))
+        reach, long = rng.uniform(17, 25), rng.uniform(16, 34)
+        steps = [(x + ahead * long * t, 32 + way * reach * math.sin(t * 1.7) + 1.6 * math.sin(9 * t + k)) for t in np.linspace(0, 1, 9)]
+        root(steps, np.linspace(6.0, 1.6, 8), 0.86)
+    xs = np.linspace(0, w, 65)
+    for turn, tone in ((0.0, 0.97), (math.pi, 1.06)):
+        root([(x, 32 + 5.2 * math.sin(2 * math.pi * 3 * x / w + turn) + 1.2 * math.sin(2 * math.pi * 5 * x / w + 2 * turn)) for x in xs], [12.0 + 1.6 * math.sin(2 * math.pi * 2 * x / w + turn) for x in xs[1:]], tone)
     s.alpha = total
-    return solid(s.done(0, 0, wrap=False), glow)
+    return solid(s.done(0.6, 0), tuple(int(0.6 * c) for c in ROOT))
+
+
+def slab():
+    """The stone of the great grave under the scoreboard: worn gray with stains."""
+    w, h = 128, 128
+    s = Sheet(w, h)
+    n = s.noise(5, 5, 141) * 0.3 + s.noise(20, 20, 142) * 0.3 + s.noise(48, 48, 145) * 0.4
+    s.color = np.array((134, 130, 140)) * (0.8 + 0.34 * n)[..., None]
+    s.high = 2.6 * n
+    stain = np.clip(s.noise(4, 4, 144) * 2.4 - 1.5, 0, 1) * 0.35
+    s.put(stain, np.array((104, 108, 112)) * (0.8 + 0.4 * n)[..., None])
+    return s.done(0.8, 0.2)
 
 
 def night():
@@ -556,7 +595,7 @@ def own_textures():
     return {
         "siding": siding(), "shingles": shingles(), "trim": trim(), "window": window(False), "window_lit": window(True), "eye": window(True, evil=True),
         "dormer": dormer(), "door": door(), "pillar": pillar(), "bone": bone_wood(), "seat": seat(), "purple": purple(), "stones": stones(), "tomb": tomb(),
-        "bark": bark(), "fence": fence(), "forest": forest(), "night": night(), "face_orange": tree_face((236, 124, 40)), "face_green": tree_face((150, 214, 70)), "moon": moon(), "ghost_flame": ghost_flame(), "water": water(), "falls": falls(),
+        "bark": bark(), "fence": fence(), "forest": forest(), "night": night(), "root": root_bark(), "root_line": root_line(), "slab": slab(), "moon": moon(), "ghost_flame": ghost_flame(), "water": water(), "falls": falls(),
         "dirt": dirt(), "base_stone": base_stone(), "scoreboard": scoreboard(), "dugout": dugout(), "grass_edge": grass_edge(),
         "tombstone": plain((128, 142, 124), 3), "iron": plain((66, 78, 84), 4), "white": Image.new("RGBA", (8, 8), (255, 255, 255, 255)),
     }
