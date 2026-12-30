@@ -173,12 +173,12 @@ static void drawInning(void) {
 
 static void drawAtBat(void) {
     int side = match.scores.halfInning;
-    char text[32];
+    char text[16];
     char* end = menuFrame_writeNumber(text, match.balls);
 
     drawPlayer(getCharacter(side, match.lineups[side][match.batters[side]][0]), ROW_AT_BAT);
-    end = menuFrame_append(end, match.balls == 1 ? " ball, " : " balls, ");
-    menuFrame_append(menuFrame_writeNumber(end, match.strikes), match.strikes == 1 ? " strike" : " strikes");
+    // Short, because the longest names need the room.
+    menuFrame_append(menuFrame_writeNumber(menuFrame_append(end, "-"), match.strikes), " count");
     menuDraw_text(text, VALUE_END, getRowY(ROW_AT_BAT), 10.0f, &menuValueText, MENU_TEXT_RIGHT, 0.0f);
 }
 
