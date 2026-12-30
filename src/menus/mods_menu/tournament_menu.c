@@ -646,6 +646,7 @@ static void drawChampion(void) {
 static void drawRewards(void) {
     char text[160];
     char* end = text;
+    int shown = 0;
     int place;
     int i;
 
@@ -653,10 +654,11 @@ static void drawRewards(void) {
         menuFrame_drawHelpLines("The tournament is over.", "");
         return;
     }
-    // The first two teams can only be one each.
-    for (place = 0; place < 2; place++) {
-        for (i = 0; i < tournament.teamCount; i++) {
+    // There is room for the best two people.
+    for (place = 0; place < TOURNAMENT_MOST_TEAMS; place++) {
+        for (i = 0; i < tournament.teamCount && shown < 2; i++) {
             if (placements[i].place == place && placements[i].owner != 0) {
+                shown++;
                 end = menuFrame_append(menuFrame_append(end, profiles_getName(placements[i].owner - 1)), " wins ");
                 placementRewards_write(FALSE, countChampionGames(), &placements[i], end);
                 end = menuFrame_append(end + strlen(end), ". ");

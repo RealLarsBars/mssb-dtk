@@ -119,6 +119,7 @@ static void addSeasonStats(int team) {
         const StatisticsPitcher* pitching = &PitcherStats_P1_P2[team][i];
         int player = inMemRoster[team][i].stats.CharID;
         SeasonStats game;
+        int k;
 
         if (seasonMatch.hasCards) {
             const Card* card = cardBox_getPlayer(team, i);
@@ -128,6 +129,11 @@ static void addSeasonStats(int team) {
         }
         game.player = player + 1;
         game.games = 1;
+        for (k = 0; k < i; k++) {
+            if (seasonMatch.stats[team][k].player == game.player) {
+                game.games = 0; // copies share their stats, and it is one game for them
+            }
+        }
         game.pitchingWins = pitching->wins;
         game.steals = batting->BasesStolen;
         game.atBats = batting->AtBats;
