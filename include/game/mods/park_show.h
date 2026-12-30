@@ -57,6 +57,30 @@ void parkShow_aimTestHit(f32 x, f32 y, f32 z, int frames);
 // Part of what the load function of a stadium does. moveModels: called every frame.
 void parkShow_start(void (*moveModels)(StadiumObject* object));
 
+// Who is in the crowd: three wide fans and four narrow ones, which each park has its own pictures of.
+typedef enum _FAN_KIND {
+    FAN_KIND_WIDE_1,
+    FAN_KIND_WIDE_2,
+    FAN_KIND_WIDE_3,
+    FAN_KIND_NARROW_1,
+    FAN_KIND_NARROW_2,
+    FAN_KIND_NARROW_3,
+    FAN_KIND_NARROW_4,
+    FAN_KIND_COUNT
+} FAN_KIND;
+
+typedef struct _CrowdFan {
+    s16 x; // in the picture of the row, 256 wide
+    u8 kind;
+    u8 phase; // so that they don't all move at once
+} CrowdFan;
+
+#define CROWD_ROW_COUNT 3
+
+// After parkShow_start: other places for the fans than the usual ones, which are the same in all three rows. rows: all of
+// the first row, then the others.
+void parkShow_setCrowd(const CrowdFan* rows, int perRow);
+
 // Goes on by one a frame, and faster while the crowd is excited.
 extern int parkShow_crowdTime;
 

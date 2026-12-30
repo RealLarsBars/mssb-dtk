@@ -17,7 +17,6 @@
 // The crowd: three pictures with four places for fans, put together again and again from a sheet with four pictures of each fan.
 // The parks' files begin with these four textures (CROWD in
 // tools/mods/stadiums/pinthouse.py and toolshed.py).
-#define CROWD_ROW_COUNT 3
 #define CROWD_SHEET 3 // the texture after the rows
 #define FANS_PER_ROW 5
 #define CROWD_WIDTH 256
@@ -29,18 +28,6 @@
 // A picture with 256 colors is stored in blocks of 8 by 4.
 #define BLOCK_ROW(y, width) (((y) & ~3) * (width) + ((y) & 3) * 8)
 #define BLOCK_COLUMN(x) (((x) & ~7) * 4 + ((x) & 7))
-
-// Who they are is up to the park.
-typedef enum _FAN_KIND {
-    FAN_KIND_WIDE_1,
-    FAN_KIND_WIDE_2,
-    FAN_KIND_WIDE_3,
-    FAN_KIND_NARROW_1,
-    FAN_KIND_NARROW_2,
-    FAN_KIND_NARROW_3,
-    FAN_KIND_NARROW_4,
-    FAN_KIND_COUNT
-} FAN_KIND;
 
 // The fans are upright shapes that face the camera: four points each, the two on the left first.
 typedef struct _CrowdModel {
@@ -57,17 +44,11 @@ typedef struct _FanSprite {
     s16 width; // of one of its four pictures, which are side by side
 } FanSprite;
 
-typedef struct _Fan {
-    s16 x;
-    u8 kind;
-    u8 phase; // so that they don't all move at once
-} Fan;
-
 static const FanSprite fanSprites[FAN_KIND_COUNT] = {
     { 0, 0, 64 }, { 0, 64, 64 }, { 0, 128, 64 }, { 0, 192, 32 }, { 128, 192, 32 }, { 0, 256, 32 }, { 128, 256, 32 },
 };
 
-static const Fan crowdRows[CROWD_ROW_COUNT][FANS_PER_ROW] = {
+static const CrowdFan usualRows[CROWD_ROW_COUNT][FANS_PER_ROW] = {
     { { 0, FAN_KIND_WIDE_1, 0 },
       { 64, FAN_KIND_WIDE_2, 21 },
       { 128, FAN_KIND_WIDE_3, 52 },
@@ -84,6 +65,9 @@ static const Fan crowdRows[CROWD_ROW_COUNT][FANS_PER_ROW] = {
       { 192, FAN_KIND_NARROW_2, 33 },
       { 224, FAN_KIND_NARROW_1, 9 } },
 };
+
+static const CrowdFan* crowdRows; // the rows one after the other
+static int fansPerRow;
 
 // A park can leave some of these out.
 static const CrowdModel crowdModels[CROWD_MODELS] = { { "crowd_2.3", 2.3f }, { "crowd_3.9", 3.9f } };
@@ -564,8 +548,8 @@ static void updateTextures(void) {
     sheet = textures[CROWD_SHEET].pixels;
     row = textures[crowdRow].pixels;
     memset(row, 0, CROWD_WIDTH * FAN_HEIGHT);
-    for (i = 0; i < FANS_PER_ROW; i++) {
-        const Fan* fan = &crowdRows[crowdRow][i];
+    for (i = 0; i < fansPerRow; i++) {
+        const CrowdFan* fan = &crowdRows[crowdRow * fansPerRow + i];
         const FanSprite* sprite = &fanSprites[fan->kind];
         int time = parkShow_crowdTime + fan->phase;
         int hop = time & (2 * HOP_LENGTH - 1);
@@ -600,6 +584,11 @@ static void findCrowd(void) {
     }
 }
 
+void parkShow_setCrowd(const CrowdFan* rows, int perRow) {
+    crowdRows = rows;
+    fansPerRow = perRow;
+}
+
 void parkShow_start(void (*moveModels)(StadiumObject* object)) {
     StadiumObject* object;
 
@@ -617,6 +606,7 @@ void parkShow_start(void (*moveModels)(StadiumObject* object)) {
     marioStadium_startSounds();
 
     findCrowd();
+    parkShow_setCrowd(&usualRows[0][0], FANS_PER_ROW);
     waveTime = -WAVE_REST / 3;
     parkShow_crowdTime = 0;
     crowdRow = 0;

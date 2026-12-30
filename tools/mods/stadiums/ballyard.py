@@ -30,11 +30,14 @@ def feet(angle, distance):
     return (distance * FT * math.sin(t), distance * FT * math.cos(t))
 
 
-# The outfield wall of Wrigley Field, from the right field pole to the left field pole. Its marks are 353, 368, 400, 368 and 355.
-# The bleachers bulge into the field, so between them and each pole lies a well, where the wall is further away. It is one curve.
+# The outfield wall of Wrigley Field, from the right field pole to the left field pole. Its signs say 353, 368, 400, 368 and 355,
+# and the two notches beside the bleachers are known as 363 and 357. What is between them follows the outline of the park in the
+# pybaseball package, checked against a photo by way of the bases. From a pole the wall runs straight across to the notch. There
+# it turns toward the field, and turns again where the bleachers begin.
 RIGHT_POLE, LEFT_POLE = feet(45, 353), feet(-45, 355)
-WALL_MARKS = [RIGHT_POLE, feet(41.5, 366), feet(38, 373), feet(33.5, 366), feet(28, 362), feet(21, 370), feet(14, 383), feet(6, 400), feet(0, 398), feet(-8, 388),
-              feet(-14.5, 378), feet(-21, 368), feet(-28, 361), feet(-33.5, 363), feet(-38, 370), feet(-41.5, 363), LEFT_POLE]
+RIGHT_NOTCH, LEFT_NOTCH = feet(33.4, 363), feet(-30.6, 357)
+WALL_MARKS = [feet(*m) for m in ((32.2, 354), (27.9, 360), (23.6, 368), (19.6, 380), (15.7, 391), (11.7, 397.5), (7.7, 400), (3.6, 400), (-0.4, 396), (-4.4, 388),
+                                 (-8.3, 378.5), (-12.6, 368), (-16.7, 361), (-21.2, 355), (-25.8, 351), (-30.0, 350))]
 EYE_SIDES = (6.5, -8.0)  # degrees; between them a bank of clipped hedges keeps the batter's view calm
 
 
@@ -42,29 +45,55 @@ def get_angle(p):
     return math.degrees(math.atan2(p[0], p[1]))
 
 
+def round_corner(before, corner, after, cut, steps=7):
+    """A soft turn that begins and ends so far from the corner."""
+    a, c, d = (np.array(p, float) for p in (before, corner, after))
+    a, d = c + (a - c) * cut / np.linalg.norm(a - c), c + (d - c) * cut / np.linalg.norm(d - c)
+    return [tuple(map(float, a * (1 - t) ** 2 + 2 * c * t * (1 - t) + d * t * t)) for t in np.linspace(0, 1, steps)]
+
+
 def curve_wall():
-    """The wall in three parts: to the right of the hedges, in front of them and to the left."""
+    """The wall in three parts: to the right of the hedges, in front of them and to the left. Also the front of the bleachers
+    in the same order, without the turns: beside a pole it is in front of the wall."""
     p = np.array(WALL_MARKS)
     way = np.r_[0, np.cumsum(np.hypot(*np.diff(p, axis=0).T) ** 0.5)]
     line = CubicSpline(way, p)(np.linspace(0, way[-1], 1500))
     first, last = (int(np.argmin([abs(get_angle(q) - a) for q in line])) for a in EYE_SIDES)
-    return [[tuple(map(float, q)) for q in LineString(part).simplify(0.045).coords] for part in (line[:first + 1], line[first:last + 1], line[last:])]
+    parts = [[tuple(map(float, q)) for q in LineString(part).simplify(0.045).coords] for part in (line[:first + 1], line[first:last + 1], line[last:])]
+    fronts, deep = [], []
+    for k, pole, notch in ((0, RIGHT_POLE, RIGHT_NOTCH), (2, LEFT_POLE, LEFT_NOTCH)):
+        part = parts[k][:: 1 if k == 0 else -1]
+        turn = np.array(part[0])
+        jog = math.dist(notch, turn)
+        side = [pole] + round_corner(pole, notch, turn, 0.46 * jog) + round_corner(notch, turn, part[1], 0.46 * jog) + [q for q in part[1:] if math.dist(q, turn) > 0.6 * jog]
+        parts[k] = side[:: 1 if k == 0 else -1]
+        across = (np.array(pole) - notch) / math.dist(pole, notch)
+        out = np.array((-across[1], across[0]))
+        far = np.dot(out, np.array(notch) - turn)
+        fronts.append(([tuple(map(float, np.array(pole) - out * far))] + part)[:: 1 if k == 0 else -1])
+        deep.append(abs(far))
+    return parts, fronts, deep
 
 
-RIGHT_SIDE, MIDDLE, LEFT_SIDE = curve_wall()
+(RIGHT_SIDE, MIDDLE, LEFT_SIDE), (RIGHT_FRONT, LEFT_FRONT), WELLS_DEEP = curve_wall()
 WALL_PATH = RIGHT_SIDE + MIDDLE[1:] + LEFT_SIDE[1:]
+WALL_LINE = LineString(WALL_PATH)
 # The heights are the real ones: 11 feet 6 inches in front of the bleachers, 15 feet in the corners. The basket is 42 inches wide.
 WALL_TOP = 11.5 * 0.3048
 CORNER_TOP = 15 * 0.3048
+CAP = 0.4  # how far back the stone on top of it goes; the first row sits right behind that
+TURNS = [(WALL_LINE.project(Point(side[k])), WALL_LINE.project(Point(side[j]))) for side, k, j in ((RIGHT_SIDE, 4, 10), (LEFT_SIDE, -5, -11))]
 
 
 def get_top(p):
-    """The height of the wall, which rises in the wells."""
-    t = min(1.0, max(0.0, (abs(get_angle(p)) - 34.5) / 5))
+    """The height of the wall, which rises where it turns."""
+    way = WALL_LINE.project(Point(p))
+    (r0, r1), (l0, l1) = TURNS
+    t = max(0.0, min(1.0, (r1 - way) / (r1 - r0)), min(1.0, (way - l1) / (l0 - l1)))
     return WALL_TOP + (CORNER_TOP - WALL_TOP) * t * t * (3 - 2 * t)
 
 
-BASKET_PATH = [p for p in WALL_PATH if get_top(p) == WALL_TOP]
+BASKET_PATH = [p for p in WALL_PATH if get_top(p) < WALL_TOP + 0.01]
 BASKET_WIDTH, BASKET_LOW, BASKET_HIGH = 42 * 0.0254, WALL_TOP - 2 * 0.3048, WALL_TOP + 0.25
 FOUL_TOP = 1.5
 
@@ -159,8 +188,8 @@ def add_fans(b, path, y, size, bright, rng, spacing=FAN_SPACING, empty=None, emp
     b.current = before_part
 
 
-def stand(b, path, rows, low, rise, run, setback, size, seed, dark=1.0, aisles=(), empty=None, empty_top=3.2):
-    """Rows of green benches with a crowd, and stone stairs between them. Returns the path and height of the top row's back."""
+def stand(b, path, rows, low, rise, run, setback, size, seed, dark=1.0, aisles=(), empty=None, empty_top=3.2, first=0.55):
+    """first: how far back in it the first row of fans sits. Rows of green benches with a crowd, and stone stairs between them. Returns the path and height of the top row's back."""
     rng = random.Random(seed)
     y, d = low, setback
     for row in range(rows):
@@ -169,7 +198,7 @@ def stand(b, path, rows, low, rise, run, setback, size, seed, dark=1.0, aisles=(
         tint = (int(255 * level),) * 3
         b.strip("seat", front, y - rise, y, 2.4, color=tint, dark=(0.6, 0.95))
         b.band("green", front, back, y, y, 4.0, tint)
-        for piece in split_at_aisles(offset(path, d + run * 0.55), aisles, 0.9):
+        for piece in split_at_aisles(offset(path, d + run * (0.55 if row else first)), aisles, 0.9):
             add_fans(b, piece, y - 0.05, size, int(252 * level), rng, empty=empty, empty_top=empty_top)
         y += rise
         d += run
@@ -350,6 +379,7 @@ def build_field(b):
 # The outfield wall
 
 IVY_WIDTH = 6.3  # of one place for it
+LEAVES = 10
 
 
 def ivy_places():
@@ -390,7 +420,7 @@ def build_walls(b):
     along("molding", 0.14, -0.42, EDGE, 1.0, (0, 1))
     along("vines", 0.05, -3.3, -0.1, 7.0, (0, 1), wrap=(1, 0), dark=(0.9, 1.05), start=0.3)  # some runners grow everywhere
     u = 0.0
-    for p, q, c, d, t0, t1 in zip(offset(WALL_PATH, -0.14), offset(WALL_PATH, -0.14)[1:], offset(WALL_PATH, 0.7), offset(WALL_PATH, 0.7)[1:], tops, tops[1:]):
+    for p, q, c, d, t0, t1 in zip(offset(WALL_PATH, -0.14), offset(WALL_PATH, -0.14)[1:], offset(WALL_PATH, CAP), offset(WALL_PATH, CAP)[1:], tops, tops[1:]):
         u2 = u + math.dist(p, q) / 4
         b.quad("limestone", (p[0], t0, p[1]), (q[0], t1, q[1]), (d[0], t1, d[1]), (c[0], t0, c[1]), (u, 0, u2, 0.21), normal=(0, 1, 0))
         u = u2
@@ -422,6 +452,10 @@ def build_walls(b):
             b.quad("ivy", (p[0], 0.1, p[1]), (q[0], 0.1, q[1]), (q[0], t1, q[1]), (p[0], t0, p[1]), (u, 0.0, u + 0.2, 0.97), (238, 238, 228), (0.8, 1.12), wrap=(0, 0), normal=way)
 
 
+    b.part("leaf", origin=(0, 0, 0), copies=[(0, -60, 0, 1.0, 0.0)] * LEAVES)  # these fly when a ball hits the ivy
+    b.quad("ivy", (-0.2, -0.16, 0), (0.2, -0.16, 0), (0.2, 0.16, 0), (-0.2, 0.16, 0), (0.4, 0.45, 0.47, 0.55), lit=False, wrap=(0, 0), both_sides=True)
+
+
 # The bleachers in front of the board
 
 def bleacher_parts():
@@ -438,10 +472,29 @@ def topiary(b, x, y, z, size):
     b.lathe("hedge", (x, y + 1.1 * size, z), [(0.3 * size, 0.04 * size), (1.12 * size, 0.0), (1.3 * size, 0.3 * size), (1.16 * size, 0.78 * size), (0.72 * size, 1.16 * size), (0.0, 1.32 * size)], 12, (5, 1.4), (255, 262, 240))
 
 
+SETBACK = 0.3  # of the first row
+LOW_ROWS = 2  # these end where the wall turns; the others go on to the pole
+
+
 def build_bleachers(b):
     b.part("bleachers")
-    for path, seed in bleacher_parts():
-        top, y = stand(b, path, BLEACHER_ROWS, BLEACHER_LOW, BLEACHER_RISE, BLEACHER_RUN, 0.7, 2.3, seed, aisles=(0.17, 0.34, 0.51, 0.68, 0.85), empty_top=99)
+    for (path, seed), front, deep in zip(bleacher_parts(), (RIGHT_FRONT, LEFT_FRONT), WELLS_DEEP):
+        short = front[1:] if path is RIGHT_SIDE else front[:-1]
+        whole, part = LineString(front).length, LineString(short).length
+        aisles = (0.2, 0.4, 0.6, 0.8)
+        stand(b, short, LOW_ROWS, BLEACHER_LOW, BLEACHER_RISE, BLEACHER_RUN, SETBACK, 2.3, seed + 10, aisles=aisles, empty_top=99, first=0.3)
+        ways = [1 - (1 - t) * part / whole if path is RIGHT_SIDE else t * part / whole for t in (*aisles, 0.0 if path is RIGHT_SIDE else 1.0)]
+        low = BLEACHER_LOW + BLEACHER_RISE * LOW_ROWS
+        setback = SETBACK + BLEACHER_RUN * LOW_ROWS
+        top, y = stand(b, front, BLEACHER_ROWS - LOW_ROWS, low, BLEACHER_RISE, BLEACHER_RUN, setback, 2.3, seed, aisles=sorted(ways), empty_top=99)
+        # What is between the wall and the first of these rows beside the pole.
+        well = front[:2] if path is RIGHT_SIDE else front[-2:]
+        b.band("limestone", offset(well, deep + CAP - 0.05), offset(well, setback), CORNER_TOP - 0.02, CORNER_TOP - 0.02, 4)
+        b.strip("bricks", offset(well, setback - 0.02), CORNER_TOP - 0.4, low, 4.0, uv_v=(0, 0.28))
+        turn, pole = (well[1], well[0]) if path is RIGHT_SIDE else (well[0], well[1])
+        near = tuple(np.array(turn) + (np.array(pole) - turn) * 1.6 / math.dist(pole, turn))
+        gap = [near, turn] if path is RIGHT_SIDE else [turn, near]
+        b.band("limestone", offset(gap, 0.3), offset(gap, setback), WALL_TOP, WALL_TOP, 4)
         b.strip("bricks", top, y, y + 1.1, 4.0, uv_v=(0, 0.28))
         b.band("limestone", offset(top, -0.1), offset(top, 0.5), y + 1.1, y + 1.1, 4)
         b.strip("rail", offset(top, 0.2), y + 1.1, y + 2.1, 2.0, wrap=(1, 0), both_sides=True, lit=False)
@@ -624,6 +677,10 @@ def build_scoreboard(b):
         b.lathe("cream", (x0, base, z0), [(0.14, 0), (0.08, high)], 6, color=(245, 240, 225))
         b.lathe("brass", (x0, base + high, z0), [(0.03, 0), (0.24, 0.2), (0.24, 0.32), (0.0, 0.5)], 7)
         flags.append((x0, base + high - 1.1, z0, 1.0, 0.0))
+    # The Toad who changes the slates stands on the lower edge. The game takes him to the right one and hides him after that.
+    x0, _, z0 = at(0, 0, 0.32)
+    b.part("keeper", origin=(0, 0, 0), copies=[(x0, low, z0, 1.0, 0.0)])
+    b.quad("fans", (-0.9, 0, 0), (0.9, 0, 0), (0.9, 3.6, 0), (-0.9, 3.6, 0), (0.5, 0.6, 0.625, 0.8), lit=False, wrap=(0, 0), normal=(0, 0, -1), both_sides=True)
     b.part("flag", origin=(0, 0, 0), copies=flags)
     for k in range(3):  # it hangs in a wave
         x0, x1 = 0.08 + 1.35 * k, 0.08 + 1.35 * (k + 1)
@@ -926,9 +983,13 @@ def build_collision():
         c.quad((p[0], 0, p[1]), (q[0], 0, q[1]), (q[0], t1, q[1]), (p[0], t0, p[1]), WALL, (-(q[1] - p[1]), 0, q[0] - p[0]))
         c.quad((p[0], t0, p[1]), (q[0], t1, q[1]), (e[0], t1, e[1]), (d[0], t0, d[1]), STRUCTURE, up)
     slope(offset(BASKET_PATH, -BASKET_WIDTH), BASKET_PATH, BASKET_HIGH, BASKET_LOW, STRUCTURE)
-    for path, _ in bleacher_parts():
-        last, back = BLEACHER_LOW + BLEACHER_RISE * (BLEACHER_ROWS - 1), offset(path, 0.7 + BLEACHER_RUN * BLEACHER_ROWS)
-        slope(offset(path, 0.7), back, BLEACHER_LOW, last, STRUCTURE)
+    for path in (RIGHT_FRONT, LEFT_FRONT):
+        # Beside the poles its front end lies under the field, behind the wall.
+        last, back = BLEACHER_LOW + BLEACHER_RISE * (BLEACHER_ROWS - 1), offset(path, SETBACK + BLEACHER_RUN * BLEACHER_ROWS)
+        middle = SETBACK + BLEACHER_RUN * LOW_ROWS
+        main = path[1:] if path is RIGHT_FRONT else path[:-1]
+        slope(offset(main, 0.7), offset(main, middle), BLEACHER_LOW + 0.3, BLEACHER_LOW + BLEACHER_RISE * LOW_ROWS, STRUCTURE)
+        slope(offset(path, middle), back, BLEACHER_LOW + BLEACHER_RISE * LOW_ROWS, last, STRUCTURE)
         wall(back, last, last + 2.1, STRUCTURE)
     slope(offset(MIDDLE, 0.7), middle_path(HEDGE_DEEP), WALL_TOP + 0.6, UPPER_LOW, STRUCTURE)
     path = middle_path(HEDGE_DEEP)
@@ -998,3 +1059,16 @@ def build(game):
     for name, amounts in SOFT.items():
         images[name] = soften(images[name], *amounts)
     return b, {name: (img, *FORMATS.get(name, (CMPR, name in MIPMAPS))) for name, img in images.items()}
+
+
+if __name__ == "__main__":
+    # The tables of src/game/mods/ballyard.c.
+    print("static const VecXZ wallCorners[] = {")
+    corners = [f"{{ {x:.2f}f, {z:.2f}f }}" for x, z in WALL_PATH]
+    for k in range(0, len(corners), 6):
+        print("    " + ", ".join(corners[k : k + 6]) + ",")
+    print("};")
+    print("static const u8 ivyPlaces[] = { " + ", ".join(str(int(has_ivy(k))) for k in range(len(ivy_places()))) + " };")
+    f = -BOARD / np.linalg.norm(BOARD)
+    print("fan:", headphones_place(), "foul wall:", FOUL[0], FOUL[1])
+    print("board:", BOARD, "right:", (-f[1], f[0]), "width, low, strip:", BOARD_WIDTH, BOARD_LOW, STRIP)
