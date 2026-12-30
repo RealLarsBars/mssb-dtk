@@ -1,7 +1,7 @@
 #include "main/mods/character_names.h"
 
 const char* const characterNames[NUM_CHOOSABLE_CHARACTERS] = {
-    "Mario",          "Luigi",          "DK",             "Diddy",        "Peach",         "Daisy",
+    "Mario",          "Luigi",          "Donkey Kong",    "Diddy",        "Peach",         "Daisy",
     "Yoshi",          "Baby Mario",     "Baby Luigi",     "Bowser",       "Wario",         "Waluigi",
     "Green Koopa",    "Red Toad",       "Boo",            "Toadette",     "Red Shy Guy",   "Birdo",
     "Monty Mole",     "Bowser Jr.",     "Red Paratroopa", "Blue Pianta",  "Red Pianta",    "Yellow Pianta",

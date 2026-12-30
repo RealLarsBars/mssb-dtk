@@ -17,7 +17,6 @@ typedef enum _CARD_RATING {
 
 typedef struct CardRatings {
     u8 values[CARD_RATING_COUNT];
-    u8 overall;
 } CardRatings;
 
 extern const char* const cardRatingNames[CARD_RATING_COUNT]; // three letters each

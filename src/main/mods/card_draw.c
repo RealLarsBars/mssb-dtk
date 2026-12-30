@@ -23,8 +23,7 @@
 #define FIGURE_RIGHT 290.0f
 #define FIGURE_BOTTOM 270.0f
 
-#define SMALL_CARD 140.0f // up to this height it only has its overall rating and its mark
-#define BASE_COLOR 0xFFD257FF
+#define SMALL_CARD 140.0f // up to this height it only has its overall rating
 #define OUTLINE_COLOR 0x14161EFF
 #define SHADE_COLOR 0x04060CD0
 
@@ -44,10 +43,10 @@
 
 #define OVERALL_X 56.0f // the middle of the big number
 
-// The rating that a normal card needs for its metal
+// The rating that a normal card needs for its metal: A- of the tier list is gold, B- silver and C- bronze
 #define FEWEST_FOR_GOLD 80
-#define FEWEST_FOR_SILVER 70
-#define FEWEST_FOR_BRONZE 65
+#define FEWEST_FOR_SILVER 73
+#define FEWEST_FOR_BRONZE 62
 
 #define MOST_POSITIONS_SHOWN 3
 #define PITCHING_GAIN 0.5f // a better card lifts every pitching stat at once, which would make nearly everybody a pitcher
@@ -63,14 +62,8 @@ void cardDraw_setPose(CardPose* pose, f32 x, f32 y, f32 height) {
     pose->turn = pose->tilt = 0.0f;
 }
 
-const char* cardDraw_getRarityName(CARD_RARITY rarity) {
-    static const char* const names[] = { "Single", "Double", "Triple", "Home Run", "Grand Slam" };
-
-    return names[rarity - CARD_SINGLE];
-}
-
 const char* cardDraw_getKindName(CARD_KIND kind) {
-    static const char* const names[CARD_KIND_COUNT] = { "Normal", "Foil", "In-Form", "All-Star", "Legend" };
+    static const char* const names[CARD_KIND_COUNT] = { "Base", "Foil", "In-Form", "All-Star", "Legend" };
 
     return names[kind];
 }
@@ -374,47 +367,6 @@ void cardDraw_sheen(const CardPose* pose, f32 progress, int alpha) {
 
 // ---- What is on a card ----
 
-// A square that stands on its corner. reach is half of its height.
-static void drawBase(const CardPose* pose, f32 u, f32 v, f32 reach, u32 rgba) {
-    Vec points[4];
-    u32 colors[4];
-
-    place(pose, CARD_HEIGHT, u - reach, v, &points[0]);
-    place(pose, CARD_HEIGHT, u, v + reach, &points[1]);
-    place(pose, CARD_HEIGHT, u + reach, v, &points[2]);
-    place(pose, CARD_HEIGHT, u, v - reach, &points[3]);
-    setColors(colors, rgba);
-    screenDraw_shape(points, colors, NULL);
-}
-
-// First base, second, third and home, each `size` from the middle
-static void drawBases(const CardPose* pose, f32 u, f32 v, f32 size, int bases) {
-    static const s8 sides[4][2] = { { 1, 0 }, { 0, -1 }, { -1, 0 }, { 0, 1 } };
-    int i;
-
-    for (i = 0; i < 4; i++) {
-        f32 baseU = u + sides[i][0] * size;
-        f32 baseV = v + sides[i][1] * size;
-
-        drawBase(pose, baseU, baseV, 0.78f * size, OUTLINE_COLOR);
-        drawBase(pose, baseU, baseV, 0.62f * size, i < bases ? BASE_COLOR : 0x3C4250FF);
-    }
-}
-
-void cardDraw_mark(f32 x, f32 y, f32 size, int bases) {
-    CardPose pose;
-
-    // One unit is one pixel.
-    cardDraw_setPose(&pose, x, y, CARD_HEIGHT);
-    drawBases(&pose, 0.5f * CARD_WIDTH, 0.5f * CARD_HEIGHT, size, bases);
-}
-
-static int getBases(const Card* card) {
-    CARD_RARITY rarity = cardBox_getRarity(card->number);
-
-    return rarity == CARD_GRAND_SLAM ? 4 : rarity;
-}
-
 #define NEAR_BEST 3 // how far below its best position a character may be to play another one without any upgrades
 
 static int findBest(const u8* ratings) {
@@ -566,31 +518,42 @@ static void drawDetails(const Card* card, const CardPose* pose, const CardRating
     cardDraw_writePositions(card, positions);
     menuDraw_text(positions, left + OVERALL_X * scale, top + 97.0f * scale, 13.0f * scale,
                   cardDraw_hasNewPositions(card) ? &cardBetterText : &outlinedText, MENU_TEXT_CENTER, 62.0f * scale);
+    menuDraw_text(cardDraw_getTierName(card), pose->x, top + 382.0f * scale, 12.0f * scale, &positionText, MENU_TEXT_CENTER, 0.0f);
     if (card->kind != CARD_NORMAL) {
         const char* style = cardDraw_getStyleName(card);
         f32 width = menuDraw_textWidth(style, 11.0f * scale, &positionText) + 18.0f * scale;
 
-        menuDraw_text(cardDraw_getKindName((CARD_KIND)card->kind), pose->x, top + 382.0f * scale, 12.0f * scale, &positionText,
-                      MENU_TEXT_CENTER, 0.0f);
         screenDraw_rect(left + 20.0f * scale, top + 240.0f * scale, width, 21.0f * scale, SHADE_COLOR);
         menuDraw_text(style, left + 20.0f * scale + 0.5f * width, top + 250.5f * scale, 11.0f * scale, &menuValueText, MENU_TEXT_CENTER, 0.0f);
     }
     screenDraw_setAlpha(255);
 }
 
-CARD_BASE cardDraw_getBase(const Card* card) {
-    StatTable stats;
+CARD_BASE cardDraw_getMetal(int number) {
+    Card card;
     int rating;
 
-    if (card->kind != CARD_NORMAL) {
-        return (CARD_BASE)(CARD_BASE_FOIL + card->kind - CARD_FOIL);
-    }
-    cardDraw_getStats(card, &stats);
-    rating = cardBox_rate(card, &stats);
+    card.number = number;
+    card.kind = CARD_NORMAL;
+    rating = cardBox_rate(&card);
     return rating >= FEWEST_FOR_GOLD     ? CARD_BASE_GOLD
            : rating >= FEWEST_FOR_SILVER ? CARD_BASE_SILVER
            : rating >= FEWEST_FOR_BRONZE ? CARD_BASE_BRONZE
                                          : CARD_BASE_WOOD;
+}
+
+CARD_BASE cardDraw_getBase(const Card* card) {
+    return card->kind != CARD_NORMAL ? (CARD_BASE)(CARD_BASE_FOIL + card->kind - CARD_FOIL) : cardDraw_getMetal(card->number);
+}
+
+const char* cardDraw_getBaseName(CARD_BASE base) {
+    static const char* const metals[] = { "Wood", "Bronze", "Silver", "Gold" };
+
+    return base < CARD_BASE_FOIL ? metals[base] : cardDraw_getKindName((CARD_KIND)(CARD_FOIL + base - CARD_BASE_FOIL));
+}
+
+const char* cardDraw_getTierName(const Card* card) {
+    return cardDraw_getBaseName(cardDraw_getBase(card));
 }
 
 u32 cardDraw_getColor(const Card* card) {
@@ -632,11 +595,6 @@ void cardDraw_card(const Card* card, int cardPlace, const CardPose* pose, int fr
         drawLights(pose, (CARD_KIND)card->kind, frame);
         drawTwinkles(pose, (CARD_KIND)card->kind, frame);
     }
-    if (isSmall) {
-        drawBases(pose, 62.0f, 72.0f, 16.0f, getBases(card));
-    } else {
-        drawBases(pose, OVERALL_X, 130.0f, 11.0f, getBases(card));
-    }
     // Letters can't turn, so they are only there while the card faces the players.
     if (details > 0 || (isSmall && pose->turn == 0.0f && pose->tilt == 0.0f)) {
         StatTable stats;
@@ -645,7 +603,7 @@ void cardDraw_card(const Card* card, int cardPlace, const CardPose* pose, int fr
         cardDraw_getStats(card, &stats);
         cardRatings_get(&stats, &ratings);
         screenDraw_setAlpha(isSmall ? 255 : details);
-        drawOverall(card, pose, cardBox_rate(card, &stats));
+        drawOverall(card, pose, cardBox_rate(card));
         if (details > 0) {
             drawDetails(card, pose, &ratings, details);
         }

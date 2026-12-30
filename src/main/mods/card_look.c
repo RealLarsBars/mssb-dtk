@@ -132,7 +132,7 @@ static void drawOverview(const Card* card, int profile) {
     char text[40];
     int i;
 
-    menuFrame_append(menuFrame_append(text, cardDraw_getKindName((CARD_KIND)card->kind)), " card");
+    menuFrame_append(menuFrame_append(text, cardDraw_getTierName(card)), " card");
     openWindow(text, cardDraw_getStyleName(card),
                count + 2 + cardDraw_hasNewPositions(card) + (card->kind == CARD_NORMAL) + (profile != PROFILE_NONE ? CARD_FACTS + 1 : 0));
     for (i = 0; i < count; i++) {

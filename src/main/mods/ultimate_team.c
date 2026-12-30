@@ -1,4 +1,5 @@
 #include "main/mods/ultimate_team.h"
+#include "main/mods/card_draw.h"
 #include "main/team_management/team_management.h"
 #include "string.h"
 
@@ -95,10 +96,10 @@ int ultimateTeam_countForTeam(int profile) {
 // ---- Dust and packs ----
 
 int ultimateTeam_getCardDust(int number, CARD_KIND kind) {
-    static const u8 rarityDust[] = { 10, 15, 20, 40, 100 }; // from CARD_SINGLE on
+    static const u8 metalDust[] = { 10, 15, 20, 40 }; // by CARD_BASE
     static const u8 kindTimes[CARD_KIND_COUNT] = { 1, 2, 5, 10, 25 };
 
-    return rarityDust[cardBox_getRarity(number) - CARD_SINGLE] * kindTimes[kind];
+    return metalDust[cardDraw_getMetal(number)] * kindTimes[kind];
 }
 
 int ultimateTeam_getDust(int profile) {

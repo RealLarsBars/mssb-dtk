@@ -33,7 +33,7 @@
 // What the player has to confirm
 typedef enum _QUESTION { QUESTION_NONE, QUESTION_UPGRADE, QUESTION_GIVE_UP } QUESTION;
 
-typedef enum _CARD_SORTING { SORTING_RARITY, SORTING_RATING, SORTING_POSITION, SORTING_NAME, SORTING_COUNT } CARD_SORTING;
+typedef enum _CARD_SORTING { SORTING_TIER, SORTING_RATING, SORTING_POSITION, SORTING_NAME, SORTING_COUNT } CARD_SORTING;
 
 // The line above the cards. Up from the first row leads there.
 typedef enum _BINDER_OPTION { OPTION_NONE, OPTION_SORTING, OPTION_OWNED } BINDER_OPTION;
@@ -57,6 +57,7 @@ static BOOL isEveryCard; // also those that the profile hasn't pulled
 typedef struct ShownCard {
     Card card;
     u8 rating;
+    u8 tier; // CARD_BASE
     s8 position; // where it plays best
 } ShownCard;
 
@@ -71,8 +72,8 @@ static int countCopies(const Card* card) {
 static BOOL isBefore(const ShownCard* card, const ShownCard* other) {
     int order = 0;
 
-    if (sorting == SORTING_RARITY) {
-        return FALSE;
+    if (sorting == SORTING_TIER) {
+        return card->tier != other->tier ? card->tier > other->tier : card->rating > other->rating;
     }
     if ((countCopies(&card->card) != 0) != (countCopies(&other->card) != 0)) {
         return countCopies(&card->card) != 0;
@@ -102,13 +103,12 @@ static int findPosition(const Card* card) {
 
 static void addShown(int number, CARD_KIND cardKind) {
     ShownCard added;
-    StatTable stats;
     int i;
 
     added.card.number = number;
     added.card.kind = cardKind;
-    cardDraw_getStats(&added.card, &stats);
-    added.rating = cardBox_rate(&added.card, &stats);
+    added.rating = cardBox_rate(&added.card);
+    added.tier = cardDraw_getBase(&added.card);
     added.position = findPosition(&added.card);
     for (i = shownCount++; i > 0 && isBefore(&added, &shown[i - 1]); i--) {
         shown[i] = shown[i - 1];
@@ -116,7 +116,7 @@ static void addShown(int number, CARD_KIND cardKind) {
     shown[i] = added;
 }
 
-// The rarest cards first, unless the player wants them in another order. In the season the better kinds come before that.
+// The best tiers first, unless the player wants them in another order
 static void listCards(void) {
     int i;
     int k;
@@ -405,7 +405,7 @@ static void drawOption(BINDER_OPTION number, const char* name, const char* value
 }
 
 static void drawOptions(void) {
-    static const char* const sortings[SORTING_COUNT] = { "Rarity", "Rating", "Position", "Character" };
+    static const char* const sortings[SORTING_COUNT] = { "Tier", "Rating", "Position", "Character" };
 
     if (cardClub_isSeason()) {
         drawOption(OPTION_SORTING, "Sort by", sortings[sorting], 320.0f);
@@ -442,7 +442,7 @@ static void drawPage(void) {
 
 static const char* getOptionHelp(void) {
     static const char* const help[SORTING_COUNT] = {
-        "The rarest cards come first.",
+        "The best tiers come first.",
         "The highest ratings come first.",
         "Pitchers come first, outfielders last.",
         "The characters go from A to Z.",
@@ -472,12 +472,8 @@ static void drawHelp(void) {
     }
     card = shown[cursor].card;
     end = menuFrame_append(menuFrame_append(text, isFaceUp(cursor) ? characterNames[cardBox_getCharacter(card.number)] : "Not pulled yet"), " - ");
-    end = menuFrame_append(end, cardDraw_getRarityName(cardBox_getRarity(card.number)));
-    if (cardClub_isSeason()) {
-        if (card.kind != CARD_NORMAL) {
-            menuFrame_append(menuFrame_append(end, " - "), cardDraw_getKindName((CARD_KIND)card.kind));
-        }
-    } else if (hasCard(cursor)) {
+    end = menuFrame_append(end, cardDraw_getTierName(&card));
+    if (!cardClub_isSeason() && hasCard(cursor)) {
         price = ultimateTeam_getUpgradePrice(profile, card.number, kind);
         if (question == QUESTION_GIVE_UP) {
             end = menuFrame_append(text, "Press START again to turn a copy into ");

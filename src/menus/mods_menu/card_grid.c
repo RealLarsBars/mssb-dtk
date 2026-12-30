@@ -57,7 +57,7 @@ void cardGrid_add(const Card* card, int copies, BOOL isNew) {
 }
 
 static int getRank(const Card* card) {
-    return (card->kind * 8 + cardBox_getRarity(card->number)) * CARD_COUNT - card->number;
+    return (cardDraw_getBase(card) * 100 + cardBox_rate(card)) * CARD_COUNT - card->number;
 }
 
 void cardGrid_sort(void) {
@@ -177,10 +177,7 @@ static void drawText(void) {
     char* end;
 
     end = menuFrame_append(menuFrame_append(text, characterNames[cardBox_getCharacter(card->number)]), " - ");
-    end = menuFrame_append(end, cardDraw_getRarityName(cardBox_getRarity(card->number)));
-    if (card->kind != CARD_NORMAL) {
-        menuFrame_append(menuFrame_append(end, " - "), cardDraw_getKindName((CARD_KIND)card->kind));
-    }
+    menuFrame_append(end, cardDraw_getTierName(card));
     menuDraw_text(text, 290.0f, TEXT_Y, 11.0f, &menuValueText, MENU_TEXT_CENTER, 440.0f);
     end = menuFrame_append(menuFrame_writeNumber(menuFrame_append(text, "Page "), cursor / PAGE_CARDS + 1), " of ");
     menuFrame_writeNumber(end, (count + PAGE_CARDS - 1) / PAGE_CARDS);

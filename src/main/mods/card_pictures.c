@@ -15,7 +15,7 @@
 #define WRAPPER_HEIGHT 256
 #define POSTER_WIDTH 640
 #define POSTER_HEIGHT 448
-#define POSTER_COUNT 41 // the home runs
+#define POSTER_COUNT 41 // the gold cards
 #define SMALL_SIZE 64 // of the ball and the glow
 
 // How many bytes each picture has in the file, and then in memory
@@ -212,7 +212,7 @@ void cardPictures_loadCard(int place, int number) {
     load(PICTURE_CARDS + place, CARDS_START + number * FIGURE_BYTES);
 }
 
-// The home runs are the first cards.
+// The gold cards are the first ones.
 void cardPictures_loadPoster(int number) {
     int i;
 

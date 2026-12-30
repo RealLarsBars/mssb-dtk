@@ -68,16 +68,9 @@ static BOOL isOnSeasonTeam(const SeasonTeam* team, int index) {
     return FALSE;
 }
 
-static int rateSeasonCard(const Card* card) {
-    StatTable stats;
-
-    cardDraw_getStats(card, &stats);
-    return cardBox_rate(card, &stats);
-}
-
 // Where a new card goes when the team has no more room, or NO_CARD if all cards there are better
 static int findWeakest(const SeasonTeam* team, const Card* card) {
-    int lowest = rateSeasonCard(card);
+    int lowest = cardBox_rate(card);
     int found = NO_CARD;
     int i;
 
@@ -85,8 +78,8 @@ static int findWeakest(const SeasonTeam* team, const Card* card) {
         Card other;
 
         readCard(team, i, &other);
-        if (!isOnSeasonTeam(team, i) && rateSeasonCard(&other) < lowest) {
-            lowest = rateSeasonCard(&other);
+        if (!isOnSeasonTeam(team, i) && cardBox_rate(&other) < lowest) {
+            lowest = cardBox_rate(&other);
             found = i;
         }
     }

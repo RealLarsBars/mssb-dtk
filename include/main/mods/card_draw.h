@@ -27,19 +27,18 @@ void cardDraw_card(const Card* card, int place, const CardPose* pose, int frame,
 // `torn` is how far the top is torn off, from 0 to 1. Up to 2 it flies away.
 void cardDraw_wrapper(int index, const CardPose* pose, f32 torn, const char* name);
 
+// The tiers: a normal card is wood, bronze, silver or gold, after the rating of its character.
 CARD_BASE cardDraw_getBase(const Card* card); // the picture under the character
+CARD_BASE cardDraw_getMetal(int number); // of the normal card
 
 // A light that runs over a card once while progress goes from 0 to 1.
 void cardDraw_sheen(const CardPose* pose, f32 progress, int alpha);
 
 void cardDraw_glow(f32 x, f32 y, f32 radius, u32 rgba);
 
-// The four bases, of which some are lit
-void cardDraw_mark(f32 x, f32 y, f32 size, int bases);
-
-const char* cardDraw_getRarityName(CARD_RARITY rarity);
-
 const char* cardDraw_getKindName(CARD_KIND kind);
+const char* cardDraw_getBaseName(CARD_BASE base);
+const char* cardDraw_getTierName(const Card* card); // its metal, or the kind if it is a better one
 u32 cardDraw_getKindColor(CARD_KIND kind);
 u32 cardDraw_getColor(const Card* card); // that of its kind, or of its metal
 

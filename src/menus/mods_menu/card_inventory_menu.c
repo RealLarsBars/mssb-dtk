@@ -42,9 +42,7 @@ static int seasonPacks;
 
 // ---- Trading duplicates for dust ----
 
-// The normal cards by their rarity, then the better kinds
-#define FIRST_KIND_TYPE 5
-#define CARD_TYPES (FIRST_KIND_TYPE + CARD_KIND_COUNT - 1)
+#define CARD_TYPES (CARD_BASE_LEGEND + 1) // by CARD_BASE
 
 typedef struct Spares {
     int copies;
@@ -57,12 +55,11 @@ static BOOL isAsking; // whether to do it with the ones at the cursor
 static int typeCursor;
 
 static int getType(int number, CARD_KIND kind) {
-    return kind == CARD_NORMAL ? cardBox_getRarity(number) - CARD_SINGLE : FIRST_KIND_TYPE + kind - CARD_FOIL;
-}
+    Card card;
 
-static const char* getTypeName(int type) {
-    return type < FIRST_KIND_TYPE ? cardDraw_getRarityName((CARD_RARITY)(CARD_SINGLE + type))
-                                  : cardDraw_getKindName((CARD_KIND)(CARD_FOIL + type - FIRST_KIND_TYPE));
+    card.number = number;
+    card.kind = kind;
+    return cardDraw_getBase(&card);
 }
 
 static void countSpares(void) {
@@ -151,7 +148,7 @@ static void drawTrade(void) {
         if (i == typeCursor) {
             menuDraw_orangePill(TRADE_X + 16.0f, y, TRADE_WIDTH - 32.0f, TRADE_PITCH - 4.0f);
         }
-        menuDraw_text(getTypeName(i), TRADE_X + 36.0f, y, 13.0f, &menuValueText, MENU_TEXT_LEFT, 0.0f);
+        menuDraw_text(cardDraw_getBaseName((CARD_BASE)i), TRADE_X + 36.0f, y, 13.0f, &menuValueText, MENU_TEXT_LEFT, 0.0f);
         if (spares[i].copies == 0) {
             menuDraw_text("None", TRADE_X + TRADE_WIDTH - 36.0f, y, 11.0f, &titleText, MENU_TEXT_RIGHT, 0.0f);
             continue;
@@ -173,12 +170,9 @@ static void drawTrade(void) {
 }
 
 static void addToBest(const Card* card, int* ratings) {
-    StatTable stats;
-    int rating;
+    int rating = cardBox_rate(card);
     int place;
 
-    cardDraw_getStats(card, &stats);
-    rating = cardBox_rate(card, &stats);
     if (bestCount < BEST_CARDS) {
         place = bestCount++;
     } else if (rating > ratings[BEST_CARDS - 1]) {

@@ -54,24 +54,10 @@ int cardRatings_getRoom(const StatTable* stats, CARD_RATING rating) {
     return room > 0.0f ? (int)room + 1 : 0;
 }
 
-// Everybody bats, so that counts most. After it comes the job that suits the player best, and a bit of the rest.
-static int rateOverall(const StatTable* stats, const CardRatings* ratings) {
-    int batting = toRating(statBars_rateBatting(stats), 0.3f, 1.45f);
-    int pitching = ratings->values[RATING_PITCHING];
-    int fielding = ratings->values[RATING_FIELDING];
-    int best = pitching > fielding ? pitching : fielding;
-    int other = pitching + fielding - best;
-
-    return (int)(0.4f * batting + 0.4f * best + 0.12f * ratings->values[RATING_SPEED] + 0.08f * other + 6.5f);
-}
-
 void cardRatings_get(const StatTable* stats, CardRatings* ratings) {
-    int overall;
     int i;
 
     for (i = 0; i < CARD_RATING_COUNT; i++) {
         ratings->values[i] = toRating(getScore(stats, (CARD_RATING)i), scales[i].worst, scales[i].best);
     }
-    overall = rateOverall(stats, ratings);
-    ratings->overall = overall > HIGHEST ? HIGHEST : overall;
 }

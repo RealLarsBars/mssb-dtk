@@ -28,7 +28,7 @@
 #define FIREWORK_SPARKS 22
 
 #define DARKNESS 0x02030800
-#define FIRST_COLOR 0xFFCF6000 // of a home run, where every climb starts
+#define FIRST_COLOR 0xFFCF6000 // where every climb starts
 #define RING_PARTS 28
 #define RING_FRAMES 30
 #define BOLT_PARTS 7

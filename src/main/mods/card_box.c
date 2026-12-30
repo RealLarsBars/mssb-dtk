@@ -2,62 +2,65 @@
 #include "main/frontend/mb_subfunc.h"
 #include "main/mods/card_ratings.h"
 
-#define HOME_RUN_PERCENT 70 // of the packs end with a home run
-#define UPGRADE_PERCENT 20  // have one in the place before
-#define PERFECT_PERCENT 1   // only have home runs
+#define GOLD_PERCENT 70    // of the packs have a gold card
+#define UPGRADE_PERCENT 20 // have another one
+#define PERFECT_PERCENT 1  // only have gold ones
+
+#define MOST_GOLD_BEHIND 8 // how many points the last gold card is behind Bowser
 
 #define MOST_BATTING 100 // the match goes no higher for power and contact
 
 typedef struct CardGroup {
     u8 character; // CHAR_ID
     u8 copies;
-    u8 rarity; // CARD_RARITY
+    u8 rating; // of the normal card
 } CardGroup;
 
+// The ratings follow the tier list of the community (the third Superstars Off list), which doesn't tell colors apart.
 static const CardGroup groups[] = {
-    { CHAR_ID_BOWSER, 2, CARD_GRAND_SLAM },
-    { CHAR_ID_DK, 2, CARD_HOME_RUN },
-    { CHAR_ID_PETEY, 2, CARD_HOME_RUN },
-    { CHAR_ID_BIRDO, 3, CARD_HOME_RUN },
-    { CHAR_ID_YOSHI, 3, CARD_HOME_RUN },
-    { CHAR_ID_KINGBOO, 4, CARD_HOME_RUN },
-    { CHAR_ID_BOO, 4, CARD_HOME_RUN },
-    { CHAR_ID_BRO_HAMMER, 3, CARD_HOME_RUN },
-    { CHAR_ID_BRO_FIRE, 3, CARD_HOME_RUN },
-    { CHAR_ID_BRO_BOOMERANG, 3, CARD_HOME_RUN },
-    { CHAR_ID_MAGIKOOPA_BLUE, 3, CARD_HOME_RUN },
-    { CHAR_ID_MAGIKOOPA_RED, 3, CARD_HOME_RUN },
-    { CHAR_ID_MAGIKOOPA_YELLOW, 3, CARD_HOME_RUN },
-    { CHAR_ID_MAGIKOOPA_GREEN, 3, CARD_HOME_RUN },
-    { CHAR_ID_MARIO, 3, CARD_TRIPLE },
-    { CHAR_ID_LUIGI, 3, CARD_TRIPLE },
-    { CHAR_ID_WALUIGI, 3, CARD_TRIPLE },
-    { CHAR_ID_WARIO, 3, CARD_TRIPLE },
-    { CHAR_ID_TOADSWORTH, 3, CARD_TRIPLE },
-    { CHAR_ID_PIANTA_RED, 3, CARD_TRIPLE },
-    { CHAR_ID_DRYBONES_GREEN, 4, CARD_TRIPLE },
-    { CHAR_ID_NOKI_GREEN, 4, CARD_TRIPLE },
-    { CHAR_ID_PARATROOPA_GREEN, 4, CARD_TRIPLE },
-    { CHAR_ID_TOADETTE, 1, CARD_DOUBLE },
-    { CHAR_ID_DAISY, 2, CARD_DOUBLE },
-    { CHAR_ID_BOWSERJR, 2, CARD_DOUBLE },
-    { CHAR_ID_DIDDY, 2, CARD_DOUBLE },
-    { CHAR_ID_DIXIE, 2, CARD_DOUBLE },
-    { CHAR_ID_PIANTA_BLUE, 1, CARD_DOUBLE },
-    { CHAR_ID_NOKI_BLUE, 1, CARD_DOUBLE },
-    { CHAR_ID_DRYBONES_BLUE, 1, CARD_DOUBLE },
-    { CHAR_ID_DRYBONES_RED, 1, CARD_DOUBLE },
-    { CHAR_ID_PIANTA_YELLOW, 1, CARD_DOUBLE },
-    { CHAR_ID_MONTY, 3, CARD_SINGLE },
-    { CHAR_ID_BABYLUIGI, 1, CARD_SINGLE },
-    { CHAR_ID_BABYMARIO, 1, CARD_SINGLE },
-    { CHAR_ID_GOOMBA, 1, CARD_SINGLE },
-    { CHAR_ID_PARAGOOMBA, 1, CARD_SINGLE },
-    { CHAR_ID_TOAD_RED, 1, CARD_SINGLE },
-    { CHAR_ID_KOOPA_GREEN, 1, CARD_SINGLE },
-    { CHAR_ID_PARATROOPA_RED, 1, CARD_SINGLE },
-    { CHAR_ID_PEACH, 2, CARD_SINGLE },
-    { CHAR_ID_SHYGUY_BLACK, 1, CARD_SINGLE },
+    { CHAR_ID_BOWSER, 2, 88 },
+    { CHAR_ID_DK, 2, 85 },
+    { CHAR_ID_PETEY, 2, 87 },
+    { CHAR_ID_BIRDO, 3, 81 },
+    { CHAR_ID_YOSHI, 3, 84 },
+    { CHAR_ID_KINGBOO, 4, 83 },
+    { CHAR_ID_BOO, 4, 80 },
+    { CHAR_ID_BRO_HAMMER, 3, 86 },
+    { CHAR_ID_BRO_FIRE, 3, 86 },
+    { CHAR_ID_BRO_BOOMERANG, 3, 86 },
+    { CHAR_ID_MAGIKOOPA_BLUE, 3, 82 },
+    { CHAR_ID_MAGIKOOPA_RED, 3, 82 },
+    { CHAR_ID_MAGIKOOPA_YELLOW, 3, 82 },
+    { CHAR_ID_MAGIKOOPA_GREEN, 3, 82 },
+    { CHAR_ID_MARIO, 3, 79 },
+    { CHAR_ID_LUIGI, 3, 75 },
+    { CHAR_ID_WALUIGI, 3, 78 },
+    { CHAR_ID_WARIO, 3, 77 },
+    { CHAR_ID_TOADSWORTH, 3, 73 },
+    { CHAR_ID_PIANTA_RED, 3, 71 },
+    { CHAR_ID_DRYBONES_GREEN, 4, 69 },
+    { CHAR_ID_NOKI_GREEN, 4, 74 },
+    { CHAR_ID_PARATROOPA_GREEN, 4, 60 },
+    { CHAR_ID_TOADETTE, 1, 62 },
+    { CHAR_ID_DAISY, 2, 63 },
+    { CHAR_ID_BOWSERJR, 2, 64 },
+    { CHAR_ID_DIDDY, 2, 65 },
+    { CHAR_ID_DIXIE, 2, 70 },
+    { CHAR_ID_PIANTA_BLUE, 1, 71 },
+    { CHAR_ID_NOKI_BLUE, 1, 74 },
+    { CHAR_ID_DRYBONES_BLUE, 1, 69 },
+    { CHAR_ID_DRYBONES_RED, 1, 69 },
+    { CHAR_ID_PIANTA_YELLOW, 1, 71 },
+    { CHAR_ID_MONTY, 3, 56 },
+    { CHAR_ID_BABYLUIGI, 1, 54 },
+    { CHAR_ID_BABYMARIO, 1, 55 },
+    { CHAR_ID_GOOMBA, 1, 53 },
+    { CHAR_ID_PARAGOOMBA, 1, 52 },
+    { CHAR_ID_TOAD_RED, 1, 67 },
+    { CHAR_ID_KOOPA_GREEN, 1, 57 },
+    { CHAR_ID_PARATROOPA_RED, 1, 60 },
+    { CHAR_ID_PEACH, 2, 66 },
+    { CHAR_ID_SHYGUY_BLACK, 1, 59 },
 };
 
 // Every card of a character gets better in its own way, for a position that goes with its picture.
@@ -169,7 +172,7 @@ static const CardBuild builds[CARD_COUNT] = {
 };
 
 // The cards of a pack come from three piles.
-typedef enum _PILE { PILE_HOME_RUNS, PILE_TRIPLES, PILE_OTHERS, PILE_COUNT } PILE;
+typedef enum _PILE { PILE_GOLD, PILE_GOOD, PILE_OTHERS, PILE_COUNT } PILE;
 
 static const u8 pileStarts[PILE_COUNT + 1] = { 0, 41, 71, CARD_COUNT };
 
@@ -193,10 +196,6 @@ static const CardGroup* getGroup(int number) {
 
 int cardBox_getCharacter(int number) {
     return getGroup(number)->character;
-}
-
-CARD_RARITY cardBox_getRarity(int number) {
-    return (CARD_RARITY)getGroup(number)->rarity;
 }
 
 int cardBox_getFirst(int character) {
@@ -290,24 +289,24 @@ static CARD_KIND pickKind(void) {
 
 // Which card of a pack comes last: one of the very rare kinds, or else the best player.
 static int rateCard(const Card* card) {
-    return (card->kind >= CARD_IN_FORM ? 10 * card->kind : 0) + cardBox_getRarity(card->number);
+    return (card->kind >= CARD_IN_FORM ? 100 * card->kind : 0) + getGroup(card->number)->rating;
 }
 
 void cardBox_openPack(Card* cards) {
-    u8 piles[PACK_SIZE] = { PILE_OTHERS, PILE_OTHERS, PILE_TRIPLES, PILE_TRIPLES, PILE_TRIPLES };
+    u8 piles[PACK_SIZE] = { PILE_OTHERS, PILE_OTHERS, PILE_GOOD, PILE_GOOD, PILE_GOOD };
     BOOL isPerfect = happens(PERFECT_PERCENT);
     Card last;
     int i;
 
     shuffle();
-    if (happens(HOME_RUN_PERCENT)) {
-        piles[PACK_SIZE - 1] = PILE_HOME_RUNS;
+    if (happens(GOLD_PERCENT)) {
+        piles[PACK_SIZE - 1] = PILE_GOLD;
     }
     if (happens(UPGRADE_PERCENT)) {
-        piles[PACK_SIZE - 2] = PILE_HOME_RUNS;
+        piles[PACK_SIZE - 2] = PILE_GOLD;
     }
     for (i = 0; i < PACK_SIZE; i++) {
-        PILE pile = isPerfect ? PILE_HOME_RUNS : (PILE)piles[i];
+        PILE pile = isPerfect ? PILE_GOLD : (PILE)piles[i];
 
         cards[i].number = box[pileStarts[pile] + taken[pile]++];
         cards[i].kind = pickKind();
@@ -322,7 +321,7 @@ void cardBox_openPack(Card* cards) {
 }
 
 int cardBox_getOdds(const Card* card) {
-    int homeRuns = HOME_RUN_PERCENT + UPGRADE_PERCENT; // in 100 packs
+    int goldCards = GOLD_PERCENT + UPGRADE_PERCENT; // in 100 packs
     int kindChance = chances[card->kind];
     int pile;
     int odds;
@@ -335,11 +334,11 @@ int cardBox_getOdds(const Card* card) {
             kindChance -= chances[i];
         }
     }
-    for (pile = PILE_HOME_RUNS; card->number >= pileStarts[pile + 1]; pile++) {
+    for (pile = PILE_GOLD; card->number >= pileStarts[pile + 1]; pile++) {
     }
     // How many cards of the pile are in 10000 packs
-    cards = (100 - PERFECT_PERCENT) * (pile == PILE_HOME_RUNS ? homeRuns : pile == PILE_TRIPLES ? 300 - homeRuns : 200);
-    if (pile == PILE_HOME_RUNS) {
+    cards = (100 - PERFECT_PERCENT) * (pile == PILE_GOLD ? goldCards : pile == PILE_GOOD ? 300 - goldCards : 200);
+    if (pile == PILE_GOLD) {
         cards += 100 * PERFECT_PERCENT * PACK_SIZE;
     }
     odds = (int)(10000.0f * 1000.0f * (pileStarts[pile + 1] - pileStarts[pile]) / ((f32)cards * kindChance) + 0.5f);
@@ -524,28 +523,21 @@ void cardBox_addBoost(StatTable* stats, const Card* card) {
     }
 }
 
-int cardBox_rate(const Card* card, const StatTable* stats) {
-    // The stars of the game, best first. Each is a point behind the one before, and nobody else reaches them.
-    static const u8 stars[] = {
-        CHAR_ID_BOWSER, CHAR_ID_DK, CHAR_ID_PETEY, CHAR_ID_KINGBOO, CHAR_ID_YOSHI, CHAR_ID_BIRDO, CHAR_ID_BOO, CHAR_ID_BRO_HAMMER,
-    };
+int cardBox_rate(const Card* card) {
     static const u8 highest[CARD_KIND_COUNT] = { 88, 90, 92, 95, 99 };
-    static const u8 montyLegends[] = { 93, 94, 95 }; // better than all others who aren't stars
-    int character = cardBox_getCharacter(card->number);
-    CardRatings ratings;
-    int i;
+    // How much of the distance behind the gold cards stays, in percent. As Legends, all others are the same.
+    static const u8 distances[CARD_KIND_COUNT] = { 100, 90, 65, 35, 0 };
+    static const u8 montyLegends[] = { 93, 94, 95 };
+    const CardGroup* group = getGroup(card->number);
+    int behind = highest[CARD_NORMAL] - group->rating;
 
-    for (i = 0; i < ARRAY_COUNT(stars); i++) {
-        if (stars[i] == character) {
-            return highest[card->kind] - i - isFielderBowser(card);
-        }
-    }
-    if (character == CHAR_ID_MONTY && card->kind == CARD_LEGEND) {
+    if (group->character == CHAR_ID_MONTY && card->kind == CARD_LEGEND) {
         return montyLegends[card->number - cardBox_getFirst(CHAR_ID_MONTY)];
     }
-    cardRatings_get(stats, &ratings);
-    i = highest[card->kind] - ARRAY_COUNT(stars);
-    return ratings.overall < i ? ratings.overall : i;
+    if (behind > MOST_GOLD_BEHIND) {
+        behind = MOST_GOLD_BEHIND + 1 + (behind - MOST_GOLD_BEHIND - 1) * distances[card->kind] / 100;
+    }
+    return highest[card->kind] - behind - isFielderBowser(card);
 }
 
 void cardBox_startGame(void) {

@@ -89,10 +89,9 @@ typedef enum _TOP_CARD {
     TOP_CARD_MOVE, // to its place in the row
 } TOP_CARD;
 
-// The ways to build up to a home run. The same one never comes twice in a row.
+// The ways to build up to a big card. The same one never comes twice in a row.
 typedef enum _CHARGE {
     CHARGE_HEARTBEAT, // the card throbs, faster and faster
-    CHARGE_BASES,     // a ball runs around the bases. With Bowser they are loaded
     CHARGE_PITCH,     // a ball flies in and knocks the card into a spin
     CHARGE_PEEK,      // the card starts to turn, and goes back
     CHARGE_COUNT
@@ -117,8 +116,7 @@ typedef enum _SPARKS { SPARKS_EMBERS, SPARKS_CONFETTI, SPARKS_CAMERAS, SPARKS_CO
 #define CLUES 3 // before the art of a big card
 #define DIM_FRAMES 18
 #define REVEAL_FRAMES 34
-#define SLAM_REVEAL_FRAMES 64
-#define PERFECT_AWAY_FRAMES 130 // the top of a pack with nothing but home runs
+#define PERFECT_AWAY_FRAMES 130 // the top of a pack with nothing but gold cards
 #define FLASH_FRAMES 20
 #define POSTER_FRAMES 165
 #define POSTER_SKIP_FRAMES 30
@@ -133,7 +131,7 @@ typedef enum _SPARKS { SPARKS_EMBERS, SPARKS_CONFETTI, SPARKS_CAMERAS, SPARKS_CO
 #define CARD_X 320.0f
 #define CARD_Y 166.0f
 #define CARD_HEIGHT 230.0f
-#define HERO_Y 196.0f // of a home run
+#define HERO_Y 196.0f // of a big card
 #define HERO_HEIGHT 262.0f
 #define ROW_X 95.0f
 #define ROW_PITCH 112.5f
@@ -427,8 +425,9 @@ static BOOL isPackLoaded(void) {
     return TRUE;
 }
 
-static BOOL isHomeRun(int index) {
-    return cardBox_getRarity(pack[index].number) >= CARD_HOME_RUN;
+// Also the better kinds of a gold card
+static BOOL isGold(int index) {
+    return cardDraw_getMetal(pack[index].number) == CARD_BASE_GOLD;
 }
 
 static BOOL isSpecial(int index) {
@@ -437,14 +436,14 @@ static BOOL isSpecial(int index) {
 
 // What gets the long reveal
 static BOOL isBig(int index) {
-    return isHomeRun(index) || isSpecial(index);
+    return isGold(index) || isSpecial(index);
 }
 
 static BOOL isPerfect(void) {
     int i;
 
     for (i = 0; i < PACK_SIZE; i++) {
-        if (!isHomeRun(i)) {
+        if (!isGold(i)) {
             return FALSE;
         }
     }
@@ -455,7 +454,7 @@ static int getRevealFrames(void) {
     if (isSpecial(topIndex)) {
         return cardFanfare_getTurnFrames((CARD_KIND)pack[topIndex].kind);
     }
-    return cardBox_getRarity(pack[topIndex].number) == CARD_GRAND_SLAM ? SLAM_REVEAL_FRAMES : REVEAL_FRAMES;
+    return REVEAL_FRAMES;
 }
 
 static BOOL isWrapperReady(void) {
@@ -835,7 +834,7 @@ static void startClues(void) {
             }
         }
     }
-    if (isHomeRun(topIndex)) {
+    if (isGold(topIndex)) {
         cardPictures_loadPoster(card->number);
     }
     setTop(TOP_CARD_CLUES);
@@ -845,15 +844,11 @@ static void startClues(void) {
 static void startCharge(void) {
     CHARGE last = charge;
 
-    if (cardBox_getRarity(pack[topIndex].number) == CARD_GRAND_SLAM) {
-        charge = CHARGE_BASES;
-    } else {
-        do {
-            charge = (CHARGE)randRangeInclusive(0, CHARGE_COUNT - 1);
-        } while (charge == last);
-    }
+    do {
+        charge = (CHARGE)randRangeInclusive(0, CHARGE_COUNT - 1);
+    } while (charge == last);
     hadClues = top == TOP_CARD_CLUES;
-    if (isHomeRun(topIndex) && !hadClues) {
+    if (isGold(topIndex) && !hadClues) {
         cardPictures_loadPoster(pack[topIndex].number);
     }
     setTop(TOP_CARD_CHARGE);
@@ -861,10 +856,8 @@ static void startCharge(void) {
 }
 
 static const u8 heartbeats[] = { 26, 62, 92, 116, 134, 148 };
-static const u8 chargeFrames[CHARGE_COUNT] = { 162, 176, 146, 170 };
+static const u8 chargeFrames[CHARGE_COUNT] = { 162, 146, 170 };
 
-#define LAP_START 24 // of CHARGE_BASES
-#define LAP_FRAMES 140
 #define PITCH_START 46
 #define PITCH_HIT 74
 
@@ -898,12 +891,6 @@ static void updateCharge(void) {
             }
         }
         break;
-    case CHARGE_BASES:
-        if (topTimer > LAP_START && topTimer <= LAP_START + LAP_FRAMES && (topTimer - LAP_START) % (LAP_FRAMES / 4) == 0) {
-            rumble(3 + 5 * (topTimer - LAP_START) / LAP_FRAMES);
-            playModsMenuSound(MENU_SFX_SCORE_UPDATE);
-        }
-        break;
     case CHARGE_PITCH:
         if (topTimer == PITCH_HIT) {
             rumble(20);
@@ -917,7 +904,7 @@ static void updateCharge(void) {
         }
         break;
     }
-    if (topTimer >= chargeFrames[charge] && (!isHomeRun(topIndex) || cardPictures_getPoster() != NULL)) {
+    if (topTimer >= chargeFrames[charge] && (!isGold(topIndex) || cardPictures_getPoster() != NULL)) {
         if (isSpecial(topIndex)) {
             setTop(TOP_CARD_CLIMB);
         } else {
@@ -930,7 +917,7 @@ static int getShowFrames(void) {
     if (isSpecial(topIndex)) {
         return SPECIAL_SHOW_FRAMES;
     }
-    if (isHomeRun(topIndex)) {
+    if (isGold(topIndex)) {
         return LAND_FRAMES;
     }
     if (pack[topIndex].kind == CARD_FOIL) {
@@ -967,7 +954,7 @@ static void updateCards(u16 pressed) {
     case TOP_CARD_TURN:
         if (topTimer >= TURN_FRAMES) {
             setTop(TOP_CARD_SHOW);
-            if (cardBox_getRarity(pack[topIndex].number) == CARD_TRIPLE || pack[topIndex].kind != CARD_NORMAL) {
+            if (cardDraw_getMetal(pack[topIndex].number) == CARD_BASE_SILVER || pack[topIndex].kind != CARD_NORMAL) {
                 rumble(6);
                 playModsMenuSound(MENU_SFX_SCORE_UPDATE);
             }
@@ -998,7 +985,7 @@ static void updateCards(u16 pressed) {
             if (isSpecial(topIndex)) {
                 playModsMenuSound(MENU_SFX_SCORE_UPDATE);
             }
-            setTop(isHomeRun(topIndex) ? TOP_CARD_POSTER : TOP_CARD_SHOW);
+            setTop(isGold(topIndex) ? TOP_CARD_POSTER : TOP_CARD_SHOW);
         }
         break;
     case TOP_CARD_POSTER:
@@ -1441,18 +1428,18 @@ static void drawTitle(const char* title) {
 
 // The light in the pack tells a little about what is in it.
 static u32 getPackLight(void) {
-    int homeRuns = 0;
+    int goldCards = 0;
     int i;
 
     for (i = 0; i < PACK_SIZE; i++) {
-        homeRuns += isHomeRun(i);
+        goldCards += isGold(i);
     }
     if (isPerfect()) {
         static const u32 colors[] = { 0xFF6E96FF, 0xFFE078FF, 0x78FFA0FF, 0x6EE6FFFF };
 
         return colors[frame / 5 % ARRAY_COUNT(colors)];
     }
-    return homeRuns > 1 ? 0xFF7A2CFF : 0xFFCC58FF;
+    return goldCards > 1 ? 0xFF7A2CFF : 0xFFCC58FF;
 }
 
 static void drawFlash(f32 amount) {
@@ -1612,7 +1599,7 @@ static void drawPick(void) {
     }
 }
 
-// Nothing but home runs: the light of the pack fills the screen while the top flies away.
+// Nothing but gold cards: the light of the pack fills the screen while the top flies away.
 static void drawPerfectPack(void) {
     f32 word = (torn - 1.1f) * 9.0f;
 
@@ -1621,23 +1608,11 @@ static void drawPerfectPack(void) {
     }
     cardFanfare_drawShine(320.0f, 214.0f, 2 * frame, getPackLight(), 1.0f);
     if (word > 0.0f) {
-        bigLetters_draw("All Home Runs", 320.0f, 224.0f, 40.0f * blend(2.6f, 1.0f, easeOut(word)), &goldText);
+        bigLetters_draw("All Gold", 320.0f, 224.0f, 40.0f * blend(2.6f, 1.0f, easeOut(word)), &goldText);
     }
 }
 
-// ---- Drawing a home run ----
-
-static void drawDiamond(f32 x, f32 y, f32 reach, u32 rgba) {
-    Vec2f points[4];
-
-    points[0].x = x - reach;
-    points[1].x = points[3].x = x;
-    points[2].x = x + reach;
-    points[0].y = points[2].y = y;
-    points[1].y = y + reach;
-    points[3].y = y - reach;
-    screenDraw_quad(points, rgba);
-}
+// ---- Drawing a big card ----
 
 static void drawBall(f32 x, f32 y, f32 radius, f32 angle) {
     static const u32 colors[4] = { COLOR_WHITE, COLOR_WHITE, COLOR_WHITE, COLOR_WHITE };
@@ -1651,56 +1626,6 @@ static void drawBall(f32 x, f32 y, f32 radius, f32 angle) {
         points[i].z = 0.0f;
     }
     screenDraw_shape(points, colors, cardPictures_getBall());
-}
-
-#define DIAMOND_X 196.0f // from the card to first and third base
-#define DIAMOND_Y 158.0f
-
-// Home plate is 0, first base 1, and so on.
-static void getBasePlace(int base, f32* x, f32* y) {
-    static const s8 sides[4][2] = { { 0, 1 }, { 1, 0 }, { 0, -1 }, { -1, 0 } };
-
-    *x = 320.0f + sides[base % 4][0] * DIAMOND_X;
-    *y = 206.0f + sides[base % 4][1] * DIAMOND_Y;
-}
-
-static void drawRunner(int base, f32 way) {
-    f32 fromX;
-    f32 fromY;
-    f32 toX;
-    f32 toY;
-
-    base += (int)way;
-    way -= (int)way;
-    getBasePlace(base, &fromX, &fromY);
-    getBasePlace(base + 1, &toX, &toY);
-    drawLight(blend(fromX, toX, way), blend(fromY, toY, way), 46.0f, 0xFFC850C0);
-    drawBall(blend(fromX, toX, way), blend(fromY, toY, way) - 12.0f * __fabs(sin(4.0f * PI * way)), 11.0f, 0.25f * topTimer);
-}
-
-static void drawBasesLap(void) {
-    f32 way = 4.0f * clamp((f32)(topTimer - LAP_START) / LAP_FRAMES);
-    int runners = cardBox_getRarity(pack[topIndex].number) == CARD_GRAND_SLAM ? 4 : 1;
-    int i;
-
-    for (i = 0; i < 4; i++) {
-        BOOL isLit = way >= (i == 0 ? 4.0f : i);
-        f32 x;
-        f32 y;
-
-        getBasePlace(i, &x, &y);
-        if (isLit) {
-            drawLight(x, y, 76.0f, 0xFFB030C0);
-        }
-        drawDiamond(x, y, 19.0f, 0x14161EFF);
-        drawDiamond(x, y, 15.0f, isLit ? 0xFFD257FF : 0x3C4250FF);
-    }
-    // The bases are loaded for a grand slam, and everybody comes home.
-    for (i = 0; i < runners; i++) {
-        if (way < 4 - i) {
-            drawRunner(i, way);
-        }
-    }
 }
 
 // How the card on top moves until it turns around. Returns how bright the light behind it is.
@@ -1723,10 +1648,6 @@ static f32 poseCharge(CardPose* pose) {
                 pose->height *= 1.0f + 0.09f * pulse;
             }
         }
-        break;
-    case CHARGE_BASES:
-        pose->height *= 0.82f;
-        pose->x += 3.0f * build * sin(1.1f * topTimer);
         break;
     case CHARGE_PITCH:
         if (topTimer < PITCH_HIT) {
@@ -1811,6 +1732,7 @@ static void drawSparks(int since, int count) {
 static void drawPoster(void) {
     const Card* card = &pack[topIndex];
     const SpriteTexObj* poster = cardPictures_getPoster();
+    const char* character = characterNames[cardBox_getCharacter(card->number)];
     f32 way = (f32)topTimer / POSTER_FRAMES;
     f32 zoom = scatter(4) < 0.5f ? blend(1.2f, 1.03f, easeOut(way)) : blend(1.03f, 1.16f, way);
     f32 panX = 26.0f * (scatter(5) - 0.5f) * way;
@@ -1840,8 +1762,9 @@ static void drawPoster(void) {
     colors[0] = colors[3] = 0x04060C00;
     colors[1] = colors[2] = 0x04060CFF;
     screenDraw_shape(points, colors, NULL);
-    if (word > 0.0f) {
-        const char* name = cardDraw_getRarityName(cardBox_getRarity(card->number));
+    // The very rare kinds show their name after the poster.
+    if (word > 0.0f && !isSpecial(topIndex)) {
+        const char* name = cardDraw_getTierName(card);
         f32 shake = word > 1.0f && word < 3.0f ? 4.0f * (3.0f - word) * sin(1.6f * topTimer) : 0.0f;
         f32 x = 320.0f + shake;
         f32 size = 34.0f;
@@ -1856,7 +1779,7 @@ static void drawPoster(void) {
     }
     if (word > 2.0f) {
         screenDraw_setAlpha((int)(255.0f * clamp(0.5f * (word - 2.0f))));
-        menuDraw_text(characterNames[cardBox_getCharacter(card->number)], 320.0f, 385.0f, 16.0f, &menuValueText, MENU_TEXT_CENTER, 0.0f);
+        menuDraw_text(character, 320.0f, 385.0f, 16.0f, &menuValueText, MENU_TEXT_CENTER, 0.0f);
         screenDraw_setAlpha(255);
     }
 }
@@ -1888,7 +1811,7 @@ static void drawDeck(int first, f32 y) {
     }
 }
 
-// While a card spins, both of its sides look like the back, so that nobody sees it too early. A home run shows in its last
+// While a card spins, both of its sides look like the back, so that nobody sees it too early. A gold card shows in its last
 // half turn, and the very rare kinds only after the flash.
 static void hideFront(CardPose* pose) {
     BOOL isHidden = top == TOP_CARD_CLUES || top == TOP_CARD_CHARGE || (top == TOP_CARD_REVEAL && isSpecial(topIndex));
@@ -1966,7 +1889,7 @@ static void drawClues(int time, f32 alpha) {
 
 static void drawTopCard(void) {
     const Card* card = &pack[topIndex];
-    CARD_RARITY rarity = cardBox_getRarity(card->number);
+    CARD_BASE metal = cardDraw_getMetal(card->number);
     CARD_KIND kind = (CARD_KIND)card->kind;
     BOOL isHero = isBig(topIndex);
     // The light of its kind, which nobody sees before the climb
@@ -2019,7 +1942,7 @@ static void drawTopCard(void) {
             // It lands on the page from the front.
             pose.height *= 1.0f + 0.25f * (1.0f - easeOut(topTimer / 9.0f)) - 0.035f * sin(PI * clamp((topTimer - 6) / 12.0f));
         }
-        light = isHero ? 0.8f : rarity == CARD_TRIPLE || kind == CARD_FOIL ? 0.6f * (1.0f - clamp(topTimer / 40.0f)) : 0.0f;
+        light = isHero ? 0.8f : metal == CARD_BASE_SILVER || kind == CARD_FOIL ? 0.6f * (1.0f - clamp(topTimer / 40.0f)) : 0.0f;
         break;
     case TOP_CARD_MOVE:
         details = 255.0f * clamp(1.0f - topTimer / 5.0f);
@@ -2036,18 +1959,14 @@ static void drawTopCard(void) {
     if (hasFanfare) {
         cardFanfare_drawBehind(card, &pose, since, frame, clamp(light));
     } else if (light > 0.0f) {
-        // Before a home run turns around, its light doesn't tell whether it is Bowser.
         if (isHero) {
             cardFanfare_drawShine(pose.x, pose.y, frame, 0xFFB84000, clamp(light));
         }
         drawLight(pose.x, pose.y, 160.0f + 130.0f * light,
                   COLOR_ALPHA(isHero ? 0xFFA02800 : cardDraw_getColor(card), (int)(170.0f * clamp(light))));
     }
-    if (top == TOP_CARD_CHARGE && charge == CHARGE_BASES) {
-        drawBasesLap();
-    }
-    if (top == TOP_CARD_SHOW && !isHero && rarity >= CARD_DOUBLE) {
-        cardFanfare_drawPop(pose.x, pose.y, topTimer, rarity == CARD_TRIPLE ? 14 : 0, cardDraw_getColor(card));
+    if (top == TOP_CARD_SHOW && !isHero && metal >= CARD_BASE_BRONZE) {
+        cardFanfare_drawPop(pose.x, pose.y, topTimer, metal == CARD_BASE_SILVER ? 14 : 0, cardDraw_getColor(card));
     }
     cardDraw_card(card, getPackPlace(topIndex), &pose, frame, details);
     if (top == TOP_CARD_CLUES) {
@@ -2055,7 +1974,7 @@ static void drawTopCard(void) {
     } else if (top == TOP_CARD_CHARGE && hadClues && topTimer < CLUES_FADE) {
         drawClues(CLUES_FRAMES, 1.0f - topTimer / (f32)CLUES_FADE);
     }
-    if (top == TOP_CARD_SHOW && (rarity >= CARD_TRIPLE || card->kind != CARD_NORMAL)) {
+    if (top == TOP_CARD_SHOW && (metal >= CARD_BASE_SILVER || card->kind != CARD_NORMAL)) {
         cardDraw_sheen(&pose, (topTimer - 6) / 26.0f, 190);
     }
     if (hasFanfare) {
@@ -2094,9 +2013,9 @@ static void drawCards(void) {
     drawTopCard();
     if (top == TOP_CARD_REVEAL) {
         drawFlash((topTimer - getRevealFrames() + 9) / 8.0f);
-    } else if (top == TOP_CARD_SHOW && isBig(topIndex) && !isHomeRun(topIndex)) {
+    } else if (top == TOP_CARD_SHOW && isBig(topIndex) && !isGold(topIndex)) {
         drawFlash(1.0f - (f32)topTimer / FLASH_FRAMES);
-    } else if (top == TOP_CARD_SHOW && isHomeRun(topIndex)) {
+    } else if (top == TOP_CARD_SHOW && isGold(topIndex)) {
         screenDraw_rect(0.0f, 0.0f, 640.0f, 448.0f, COLOR_ALPHA(DARKNESS, (int)(255.0f * clamp(1.0f - topTimer / 8.0f))));
     }
 }
@@ -2108,7 +2027,7 @@ static void drawResult(void) {
     };
     const Card* card = &pack[cursor];
     int place = findPlace(cursor);
-    CARD_RARITY rarity = cardBox_getRarity(card->number);
+    CARD_BASE base = cardDraw_getBase(card);
     CardPose pose;
     char text[48];
     int i;
@@ -2122,11 +2041,11 @@ static void drawResult(void) {
     cardDraw_glow(CARD_X, CARD_Y, 190.0f, COLOR_ALPHA(cardDraw_getColor(card), 90));
     cardDraw_setPose(&pose, CARD_X, CARD_Y, CARD_HEIGHT);
     cardDraw_card(card, getPackPlace(cursor), &pose, frame, 255);
-    if (rarity >= CARD_TRIPLE || card->kind != CARD_NORMAL) {
+    if (base >= CARD_BASE_SILVER) {
         cardDraw_sheen(&pose, (frame % 150) / 40.0f, 150);
     }
 
-    menuDraw_text(cardDraw_getRarityName(rarity), 126.0f, 130.0f, 17.0f, rarity >= CARD_HOME_RUN ? &goldText : &menuValueText, MENU_TEXT_CENTER, 200.0f);
+    menuDraw_text(cardDraw_getTierName(card), 126.0f, 130.0f, 17.0f, base >= CARD_BASE_GOLD ? &goldText : &menuValueText, MENU_TEXT_CENTER, 200.0f);
     cardDraw_writeOdds(card, text);
     menuDraw_text(text, 126.0f, 158.0f, 9.5f, &menuValueText, MENU_TEXT_CENTER, 200.0f);
     if (card->kind != CARD_NORMAL) {

@@ -361,7 +361,7 @@ static void drawSide(int side, int frame) {
         }
         cardDraw_setPose(&pose, x, CARD_Y, CARD_SIZE);
         cardDraw_card(card, CARD_PLACE(0, slot), &pose, frame, 0);
-        menuDraw_text(cardDraw_getKindName((CARD_KIND)card->kind), x, CARD_Y + 76.0f, 9.5f, &menuValueText, MENU_TEXT_CENTER, 84.0f);
+        menuDraw_text(cardDraw_getTierName(card), x, CARD_Y + 76.0f, 9.5f, &menuValueText, MENU_TEXT_CENTER, 84.0f);
     }
 }
 
@@ -382,8 +382,7 @@ static void writeChosen(char* text) {
         return;
     }
     text = menuFrame_append(menuFrame_append(text, characterNames[cardBox_getCharacter(card->number)]), " - ");
-    text = menuFrame_append(menuFrame_append(text, cardDraw_getRarityName(cardBox_getRarity(card->number))), " - ");
-    menuFrame_append(text, cardDraw_getKindName((CARD_KIND)card->kind));
+    menuFrame_append(text, cardDraw_getTierName(card));
 }
 
 void cardTradeMenu_draw(int frame) {

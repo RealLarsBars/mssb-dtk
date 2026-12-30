@@ -122,15 +122,13 @@ static const Card* getCard(int side, int slot) {
 // The kind of the card under the name, and its rating on the right
 static void drawCard(const Card* card, f32 x, f32 y) {
     MenuTextStyle style = numberText;
-    StatTable stats;
     char text[8];
 
     if (card->kind != CARD_NORMAL) {
         style.top = style.bottom = cardDraw_getKindColor((CARD_KIND)card->kind);
         menuDraw_text(cardDraw_getKindName((CARD_KIND)card->kind), x + NAME_X, y + 7.0f, SMALL_TEXT_SIZE, &style, MENU_TEXT_LEFT, 0.0f);
     }
-    cardDraw_getStats(card, &stats);
-    menuFrame_writeNumber(text, cardBox_rate(card, &stats));
+    menuFrame_writeNumber(text, cardBox_rate(card));
     menuDraw_text(text, x + AVERAGE_X, y, TEXT_SIZE + 1.0f, card->kind != CARD_NORMAL ? &style : &nameText, MENU_TEXT_RIGHT, 0.0f);
 }
 

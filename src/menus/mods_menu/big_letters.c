@@ -3,7 +3,7 @@
 #include "Dolphin/os.h"
 #include "string.h"
 
-#define BIG_LETTERS "-AFGHILRSadeglmnortuPCB0123456789" // of the names of rarities and kinds, the positions and numbers
+#define BIG_LETTERS "-AFGHILRSadeglmnortuPCB0123456789" // of the names of the tiers, the positions and numbers
 
 #define DETAIL 3 // big pixels for each pixel of the font
 #define SHEET_WIDTH 512

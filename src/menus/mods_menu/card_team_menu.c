@@ -106,7 +106,7 @@ static int rateAnywhere(const Card* card) {
     StatTable stats;
 
     cardDraw_getStats(card, &stats);
-    return (int)(RATING_SCALE * (BATTING_WEIGHT * statBars_rateBatting(&stats) + OVERALL_WEIGHT * cardBox_rate(card, &stats)));
+    return (int)(RATING_SCALE * (BATTING_WEIGHT * statBars_rateBatting(&stats) + OVERALL_WEIGHT * cardBox_rate(card)));
 }
 
 // The strongest batting order
@@ -430,11 +430,8 @@ static void addOther(const OtherCard* card) {
 // How good a card is at the cursor's position. The bench takes the highest ratings.
 static int rateOther(const Card* card) {
     u8 ratings[PLAYERS_PER_TEAM];
-    StatTable stats;
-    int overall;
+    int overall = cardBox_rate(card);
 
-    cardDraw_getStats(card, &stats);
-    overall = cardBox_rate(card, &stats);
     if (cursor >= PLAYERS_PER_TEAM) {
         return overall;
     }
@@ -789,8 +786,7 @@ static void drawOrder(int frame) {
     menuDraw_text(text, 140.0f, BIG_CARD_Y + 18.0f, 12.0f, &menuValueText, MENU_TEXT_CENTER, 210.0f);
     menuDraw_text(characterNames[cardBox_getCharacter(card->number)], 500.0f, BIG_CARD_Y - 14.0f, 14.0f, &menuValueText,
                   MENU_TEXT_CENTER, 210.0f);
-    menuDraw_text(cardDraw_getRarityName(cardBox_getRarity(card->number)), 500.0f, BIG_CARD_Y + 12.0f, 11.0f, &positionText,
-                  MENU_TEXT_CENTER, 210.0f);
+    menuDraw_text(cardDraw_getTierName(card), 500.0f, BIG_CARD_Y + 12.0f, 11.0f, &positionText, MENU_TEXT_CENTER, 210.0f);
 }
 
 // A line of the matchup: the position, the face and the name

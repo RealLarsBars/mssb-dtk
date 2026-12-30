@@ -12,15 +12,6 @@
 #define PACKS_PER_TEAM 3
 #define TEAM_CARDS (PACK_SIZE * PACKS_PER_TEAM)
 
-// How many bases the mark of the card has.
-typedef enum _CARD_RARITY {
-    CARD_SINGLE = 1,
-    CARD_DOUBLE,
-    CARD_TRIPLE,
-    CARD_HOME_RUN,
-    CARD_GRAND_SLAM, // only Bowser. Its mark is that of a home run
-} CARD_RARITY;
-
 // What a card adds to its player's stats. The better kinds are very rare.
 typedef enum _CARD_KIND { CARD_NORMAL, CARD_FOIL, CARD_IN_FORM, CARD_ALL_STAR, CARD_LEGEND, CARD_KIND_COUNT } CARD_KIND;
 
@@ -76,7 +67,6 @@ extern CardTeam cardTeams[TEAMS_PER_GAME];
 #define CARD_PLACE(team, card) ((team) * TEAM_CARDS + (card))
 
 int cardBox_getCharacter(int number); // CHAR_ID
-CARD_RARITY cardBox_getRarity(int number);
 int cardBox_getFirst(int character); // the number of its first card. The others follow
 int cardBox_getCopies(int number); // how many cards the box has of the same character
 int cardBox_findNewNumber(int oldNumber); // of a card from version 1.0.0, which had 90
@@ -96,8 +86,8 @@ int cardBox_getOdds(const Card* card);
 void cardBox_readBoost(const StatTable* stats, const Card* card, CardBoost* read);
 void cardBox_addBoost(StatTable* stats, const Card* card);
 
-// The overall rating of a card, from its stats with the boost in them. The eight stars of the game have fixed ones.
-int cardBox_rate(const Card* card, const StatTable* stats);
+// The overall rating of a card. In every kind, the characters are in the order of the community's tier list.
+int cardBox_rate(const Card* card);
 
 // From the start of a match until the players are back in the menus. Copies of a character are allowed for that long.
 void cardBox_startGame(void);

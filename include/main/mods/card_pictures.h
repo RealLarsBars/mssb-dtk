@@ -37,7 +37,7 @@ void cardPictures_openForOne(void* room);
 void cardPictures_update(void); // every frame
 BOOL cardPictures_close(void); // FALSE while the last picture is still coming in: call it again
 
-// Each asks for a picture. The poster is a card's art for the whole screen, which only home runs have. It takes the memory
+// Each asks for a picture. The poster is a card's art for the whole screen, which only gold cards have. It takes the memory
 // of the wrappers.
 void cardPictures_loadWrappers(const u8* kinds); // of WRAPPER_KINDS, or of SEASON_WRAPPER_KINDS
 void cardPictures_loadCard(int place, int number);

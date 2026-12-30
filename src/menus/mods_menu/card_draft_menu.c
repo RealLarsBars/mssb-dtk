@@ -220,9 +220,8 @@ static void drawHelp(const char* note) {
     char* end;
 
     end = menuFrame_append(menuFrame_append(text, characterNames[character]), " - ");
-    end = menuFrame_append(end, cardDraw_getRarityName(cardBox_getRarity(card->number)));
+    end = menuFrame_append(end, cardDraw_getTierName(card));
     if (card->kind != CARD_NORMAL) {
-        end = menuFrame_append(menuFrame_append(end, " - "), cardDraw_getKindName((CARD_KIND)card->kind));
         cardDraw_writeBonus(card, menuFrame_append(end, " - "));
     }
     menuDraw_text(text, 320.0f, 350.0f, 13.0f, &menuValueText, MENU_TEXT_CENTER, 580.0f);
