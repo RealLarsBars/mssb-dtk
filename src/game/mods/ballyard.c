@@ -108,6 +108,7 @@ static int sweepTime;    // for how far the heads have turned
 static int sweepAtHit;   // so that a replay has the same wind
 static BOOL areFansAway; // without hazards, nothing stands in the field
 static s16 blownTime;    // frames since a fan first moved the ball, or -1
+static BOOL isTestOfWall; // a test hit that has to reach its goal, whatever the fans do
 static BOOL isSwatted;   // the ball got into the blades, and flies as they sent it
 
 #define GUST_COUNT 9 // as GUSTS in ballyard.py
@@ -325,7 +326,7 @@ static void blowBall(void) {
     for (i = 0; i < YARD_FAN_COUNT; i++) {
         f32 x = ball->x - yardFans[i].x;
         f32 z = ball->z - yardFans[i].z;
-        f32 along, across, toward, share, missing;
+        f32 along, across, toward, share, pull, missing;
         VecXZ way;
 
         getFacing(i, &way);
@@ -347,14 +348,15 @@ static void blowBall(void) {
             }
         }
         share = 1.0f - along / YARD_FAN_REACH;
+        pull = isOnGround ? YARD_FAN_PULL_GROUND : speed->y > 0.0f ? YARD_FAN_PULL_RISING : YARD_FAN_PULL;
         missing = YARD_FAN_WIND * (0.3f + 0.7f * share) * (isOnGround ? YARD_FAN_ON_GROUND : 1.0f) - speed->x * way.x - speed->z * way.z;
         // A fair fly stays fair: near a line, nothing pushes it over.
         if (missing > 0.0f && ball->z - absolute(ball->x) < YARD_FAN_LINE_ROOM && way.z + (ball->x > 0.0f ? -way.x : way.x) < 0.0f) {
             missing = 0.0f;
         }
         if (missing > 0.0f) {
-            speed->x += YARD_FAN_PULL * missing * way.x;
-            speed->z += YARD_FAN_PULL * missing * way.z;
+            speed->x += pull * missing * way.x;
+            speed->z += pull * missing * way.z;
             if (blownTime < 0) {
                 blownTime = 0;
             }
@@ -706,7 +708,7 @@ void ballyard_updateBall(void) {
     if (!mods_areHazardsOff()) {
         sweepTime = sweepAtHit + g_Ball.framesSinceHit;
         if (isLiveHit()) {
-            if (!isSwatted && g_Ball.currentStarSwing == CAPTAIN_STAR_TYPE_NONE) {
+            if (!isSwatted && !isTestOfWall && g_Ball.currentStarSwing == CAPTAIN_STAR_TYPE_NONE) {
                 blowBall();
             }
             hitYardFans();
@@ -916,6 +918,7 @@ void ballyard_aimTestHit(void) {
     static int next;
     static int target;
 
+    isTestOfWall = FALSE;
     if (!isHere() || !parkShow_isTestHit()) {
         return;
     }
@@ -923,6 +926,7 @@ void ballyard_aimTestHit(void) {
     if (g_Stats.replayInd == 0) {
         target = next++ % TEST_HITS;
     }
+    isTestOfWall = target >= 3; // after the fans
     parkShow_aimTestHit(goals[target][0], goals[target][1], goals[target][2], (int)goals[target][3]);
 }
 #else

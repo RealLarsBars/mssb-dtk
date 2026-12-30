@@ -26,10 +26,12 @@
 #define YARD_FAN_WIDTH 3.0f        // to both sides, right in front of it
 #define YARD_FAN_TOP 9.0f
 #define YARD_FAN_SPREAD 0.25f      // so much wider and higher with every meter
-#define YARD_FAN_WIND 0.18f        // speed of the air
+#define YARD_FAN_WIND 0.20f        // speed of the air
 #define YARD_FAN_LINE_ROOM 26.0f   // this close to a foul line, it doesn't blow toward it
-#define YARD_FAN_PULL 0.07f        // share of the difference that the ball takes on in a frame
-#define YARD_FAN_ON_GROUND 0.42f    // once it has landed: slower than the players run, so that it can't get away from them
+#define YARD_FAN_PULL 0.13f        // share of the difference that the ball takes on in a frame
+#define YARD_FAN_PULL_RISING 0.0f  // while a hit still climbs, so that a good one gets through
+#define YARD_FAN_PULL_GROUND 0.04f
+#define YARD_FAN_ON_GROUND 0.38f    // once it has landed: slower than the players run, so that it can't get away from them
 #define YARD_FAN_BUSY_FRAMES 40
 #define YARD_FAN_LOOK_FRAMES 30    // how often the computer's fielders look again where a blown ball is going
 #define YARD_FAN_DIZZY_FRAMES 200
