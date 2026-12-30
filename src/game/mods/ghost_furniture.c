@@ -12,41 +12,51 @@
 #define PIECES_MOST 8
 #define PARTS_MOST 3
 
+typedef struct _GhostModel {
+    ActorBone* bone;
+    struct DODisplayObj* object;
+} GhostModel;
+
 typedef struct _GhostPiece {
-    ActorBone* parts[PARTS_MOST];
+    GhostModel parts[PARTS_MOST];
     Vec place;
     u8 partCount;
     u8 opacity; // that it is drawn with
 } GhostPiece;
 
 static GhostPiece ghosts[PIECES_MOST];
-static ActorBone* eyes;
+static GhostModel eyes;
 static u8 ghostCount;
 
-static struct DODisplayObj* getObject(const ActorBone* bone) {
+// This has to be looked up when the park is loaded: on the way back to the menus, the game forgets the file while it still draws it.
+static BOOL findModel(const char* name, GhostModel* out) {
     u8* file = (u8*)hugeAnimStruct.stadiumFileHeader;
     ActorLayoutFile* layout = (ActorLayoutFile*)(file + *(u32*)file);
     DODisplayDataPtr models = (DODisplayDataPtr)layout->header.geoPaletteName;
 
-    return (struct DODisplayObj*)models->descriptorArray[bone->geoFileID].layout;
+    out->bone = parkShow_findBone(name, 0);
+    if (out->bone == NULL) {
+        return FALSE;
+    }
+    out->object = (struct DODisplayObj*)models->descriptorArray[out->bone->geoFileID].layout;
+    return TRUE;
 }
 
 void ghostFurniture_clear(void) {
     ghostCount = 0;
-    eyes = NULL;
+    eyes.bone = NULL;
 }
 
 void ghostFurniture_addPart(int piece, const char* name) {
     GhostPiece* ghost = &ghosts[piece];
-    ActorBone* bone = parkShow_findBone(name, 0);
 
-    if (bone != NULL && ghost->partCount < PARTS_MOST) {
-        ghost->parts[ghost->partCount++] = bone;
+    if (ghost->partCount < PARTS_MOST && findModel(name, &ghost->parts[ghost->partCount])) {
+        ghost->partCount++;
     }
 }
 
 void ghostFurniture_setEyes(const char* name) {
-    eyes = parkShow_findBone(name, 0);
+    findModel(name, &eyes);
 }
 
 void ghostFurniture_load(const char* const* names, int count) {
@@ -62,8 +72,8 @@ void ghostFurniture_load(const char* const* names, int count) {
 }
 
 // All colors of a model have the same opacity.
-static void setOpacity(const ActorBone* bone, u8 opacity) {
-    ColorData* colors = getObject(bone)->colorData;
+static void setOpacity(const GhostModel* model, u8 opacity) {
+    ColorData* colors = model->object->colorData;
     u8* color = (u8*)colors->colorArray;
     int i;
 
@@ -85,7 +95,7 @@ void ghostFurniture_show(int piece, const Vec* place, f32 opacity) {
     if (value != ghost->opacity) {
         ghost->opacity = value;
         for (i = 0; i < ghost->partCount && value != 0; i++) {
-            setOpacity(ghost->parts[i], value);
+            setOpacity(&ghost->parts[i], value);
         }
     }
 }
@@ -95,19 +105,17 @@ BOOL ghostFurniture_has(const ActorBone* bone) {
 
     for (i = 0; i < ghostCount; i++) {
         for (k = 0; k < ghosts[i].partCount; k++) {
-            if (ghosts[i].parts[k] == bone) {
+            if (ghosts[i].parts[k].bone == bone) {
                 return TRUE;
             }
         }
     }
-    return ghostCount != 0 && bone == eyes;
+    return ghostCount != 0 && bone == eyes.bone;
 }
 
-static void drawModel(const ActorBone* bone, Mtx view) {
-    struct DODisplayObj* object = getObject(bone);
-
-    CTRLBuildMatrix(bone->orientationCtrl, object->worldMatrix);
-    DOVARender(object, view, 0, 0);
+static void drawModel(const GhostModel* model, Mtx view) {
+    CTRLBuildMatrix(model->bone->orientationCtrl, model->object->worldMatrix);
+    DOVARender(model->object, view, 0, 0);
 }
 
 static void drawGhosts(Mtx view, int flag, u32 pass) {
@@ -145,16 +153,16 @@ static void drawGhosts(Mtx view, int flag, u32 pass) {
         GXSetColorUpdate(GX_FALSE);
         GXSetZMode(GX_TRUE, GX_LEQUAL, GX_TRUE);
         for (k = 0; k < ghost->partCount; k++) {
-            drawModel(ghost->parts[k], view);
+            drawModel(&ghost->parts[k], view);
         }
         GXSetColorUpdate(GX_TRUE);
         GXSetZMode(GX_TRUE, GX_LEQUAL, GX_FALSE);
         for (k = 0; k < ghost->partCount; k++) {
-            drawModel(ghost->parts[k], view);
+            drawModel(&ghost->parts[k], view);
         }
     }
-    if (eyes != NULL) {
-        drawModel(eyes, view);
+    if (eyes.bone != NULL) {
+        drawModel(&eyes, view);
     }
     GXSetZMode(GX_TRUE, GX_LEQUAL, GX_TRUE);
 }
