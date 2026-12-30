@@ -1241,6 +1241,7 @@ void workshops_load(void) {
 #if PARK_TEST
 #define TEST_FRAMES 80
 #define TEST_HIGH_FRAMES 135
+#define TEST_ROLL 14.0f
 
 // A furnace, the floor over it, a tarp, a panel, a stud and a tape, one after the other.
 void workshops_aimTestHit(int number) {
@@ -1254,6 +1255,10 @@ void workshops_aimTestHit(int number) {
     Vec place;
 
     getPlace(target->side, target->along, isFloor ? 1.5f : 0.0f, isFloor ? FLOOR_HEIGHT + 0.5f : 1.2f, &place);
+    if (index == 0) {
+        // Comes down in the grass and rolls in.
+        getPlace(target->side, target->along, -TEST_ROLL, 0.0f, &place);
+    }
     // The furnace near the pole gets a high ball, which the third baseman can't catch.
     parkShow_aimTestHit(place.x, place.y, place.z,
                          isFloor || target->side == WALL_SIDE_FOUNDRY_LINE ? TEST_HIGH_FRAMES : TEST_FRAMES);
