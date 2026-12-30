@@ -145,11 +145,11 @@ static void addSeasonStats(int team) {
 // Whether a player before this one is a copy of the same card. All copies share their stats, but it is one game for
 // them.
 static BOOL playsAlready(int team, int player) {
-    const Card* card = ultimateTeam_getPlayer(team, player);
+    const Card* card = cardBox_getPlayer(team, player);
     int i;
 
     for (i = 0; i < player; i++) {
-        const Card* other = ultimateTeam_getPlayer(team, i);
+        const Card* other = cardBox_getPlayer(team, i);
 
         if (other->number == card->number && other->kind == card->kind) {
             return TRUE;
@@ -158,9 +158,10 @@ static BOOL playsAlready(int team, int player) {
     return FALSE;
 }
 
-// Each card keeps its own stats for the profile that has it.
-static void addCardStats(int team) {
+// Each card keeps its own stats for everybody who plays with it, also a card that they only had for this game.
+static void addCardStats(int team, const s8* found, int count) {
     int i;
+    int k;
 
     for (i = 0; i < PLAYERS_PER_TEAM; i++) {
         const StatisticsBatter* batting = &BatterStats_P1_P2[team][i];
@@ -175,7 +176,9 @@ static void addCardStats(int team) {
         game.outsPitched = pitching->outsAsPitcher;
         game.strikeouts = pitching->strikeouts;
         game.earnedRuns = pitching->earnedRunsAllowed;
-        cardStats_add(cardTeams[team].profile, ultimateTeam_getPlayer(team, i), &game);
+        for (k = 0; k < count; k++) {
+            cardStats_add(found[k], cardBox_getPlayer(team, i), &game);
+        }
     }
 }
 
@@ -193,14 +196,11 @@ void mods_addGameToCareers(void) {
         return;
     }
     achievementGame_reset();
-    for (team = 0; team < TEAMS_PER_GAME; team++) {
-        if (isBetweenPeople && cardBox_isUltimate() && cardTeams[team].isHuman &&
-            cardTeams[team].profile != PROFILE_NONE) {
-            addCardStats(team);
-        }
-    }
     counts[0] = getProfiles(0, found[0]);
     counts[1] = getProfiles(1, found[1]);
+    for (team = 0; team < TEAMS_PER_GAME && isBetweenPeople && cardBox_isPlaying(); team++) {
+        addCardStats(team, found[team], counts[team]);
+    }
     if (isBetweenPeople) {
         innings = g_Scores.Inning > g_Scores.inningLimit ? g_Scores.Inning : g_Scores.inningLimit;
     }

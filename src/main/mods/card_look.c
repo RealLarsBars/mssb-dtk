@@ -147,7 +147,7 @@ static void drawOverview(const Card* card, int profile) {
     cardDraw_writeOdds(card, text);
     drawRow("Odds", text, &menuValueText);
     if (profile != PROFILE_NONE) {
-        drawNumber("Copies you have", ultimateTeam_getCopies(profile, card->number, (CARD_KIND)card->kind));
+        drawNumber("Ultimate Team copies", ultimateTeam_getCopies(profile, card->number, (CARD_KIND)card->kind));
         drawCardStats(card, profile);
     }
 }

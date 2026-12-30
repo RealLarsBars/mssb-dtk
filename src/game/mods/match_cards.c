@@ -9,6 +9,7 @@
 #include "main/mods/card_look.h"
 #include "main/mods/card_pictures.h"
 #include "main/mods/menu_frame.h"
+#include "main/mods/profiles.h"
 #include "main/sound/sound_ids.h"
 #include "main/sound/sound_setup.h"
 #include "main/system/input_types.h"
@@ -146,7 +147,7 @@ void matchCards_draw(void) {
     if (state == CARDS_LOOK) {
         int team = getTeam();
 
-        cardLook_draw(getCard(), 0, cardBox_isUltimate() && cardTeams[team].isHuman ? cardTeams[team].profile : PROFILE_NONE, frame);
+        cardLook_draw(getCard(), 0, g_GameLogic.teamIsCPU[team] ? PROFILE_NONE : profiles_getShownForTeam(g_GameLogic.teamPort[team]), frame);
         return;
     }
     menuFrame_drawHeader("Cards", ICON_FIELDING);

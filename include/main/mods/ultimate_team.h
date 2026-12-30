@@ -40,10 +40,6 @@ BOOL ultimateTeam_upgrade(int profile, int number, CARD_KIND kind);        // FA
 BOOL ultimateTeam_loadTeam(int profile, CardTeam* team);
 void ultimateTeam_keepTeam(int profile, const CardTeam* team);
 
-// Once the players of a match are in their places. It remembers which card each of them is.
-void ultimateTeam_startGame(void);
-const Card* ultimateTeam_getPlayer(int team, int player);
-
 // After any match between people, for all of their profiles. `innings` is how many the match was meant to have, or how many
 // it had with extra innings. From 9 on, each profile gets a pack, and otherwise dust.
 // Matches with the computer earn nothing: no `earners` and 0 innings.

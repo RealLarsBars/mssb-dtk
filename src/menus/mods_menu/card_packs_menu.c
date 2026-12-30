@@ -965,7 +965,7 @@ static void prepareMatch(void) {
         cardPacks_addBonuses(team, &teams[team], kinds[team]);
     }
     if (isUltimate) {
-        ultimateTeam_startGame();
+        cardBox_startUltimateGame();
     }
     setCaptainLocInRoster();
     g_d_GameSettings.p2_CPU_match_code = isTwoPlayers ? P2_CPU_CODE_2_PLAYER_GAME : P2_CPU_CODE_1_PLAYER_GAME;

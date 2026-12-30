@@ -9,7 +9,7 @@
 void cardLook_open(void);
 BOOL cardLook_update(u16 pressed, u16 repeated); // TRUE when the player goes back
 
-// `profile` has the card in Ultimate Team, so it has stats of its own. Otherwise PROFILE_NONE.
+// `profile` is whose stats with the card to show, or PROFILE_NONE.
 void cardLook_draw(const Card* card, int place, int profile, int frame);
 
 #endif // !__MODS_CARD_LOOK_H_

@@ -21,7 +21,6 @@ static ClubCopies copies[PROFILE_COUNT];
 static BOOL hasReward;
 static BOOL hasStoredPack;
 static u8 earnedDust; // from the last match
-static Card players[TEAMS_PER_GAME][PLAYERS_PER_TEAM]; // of the match, by their place in the roster
 
 // ---- Cards ----
 
@@ -248,24 +247,6 @@ void ultimateTeam_keepTeam(int profile, const CardTeam* team) {
 }
 
 // ---- A match ----
-
-void ultimateTeam_startGame(void) {
-    int team;
-    int i;
-
-    cardBox_startUltimateGame();
-    for (team = 0; team < TEAMS_PER_GAME; team++) {
-        for (i = 0; i < PLAYERS_PER_TEAM; i++) {
-            const CardTeam* cards = &cardTeams[team];
-
-            players[team][i] = cards->cards[cards->spots[lineUpInfoStruct[team][i].fieldingPosition]];
-        }
-    }
-}
-
-const Card* ultimateTeam_getPlayer(int team, int player) {
-    return &players[team][player];
-}
 
 void ultimateTeam_endGame(const s8* earners, int count, int innings) {
     int i;

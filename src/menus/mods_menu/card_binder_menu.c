@@ -8,6 +8,7 @@
 #include "main/mods/card_draw.h"
 #include "main/mods/card_look.h"
 #include "main/mods/card_pictures.h"
+#include "main/mods/card_stats.h"
 #include "menus/mods_menu/card_club.h"
 #include "menus/mods_menu/card_team_menu.h"
 #include "menus/mods_menu/mods_menu.h"
@@ -89,6 +90,21 @@ static BOOL hasCard(int index) {
     return getCopies(index) != 0;
 }
 
+// A card that the profile only had for a game or a season keeps its stats, so there is something to look at.
+static BOOL hasPlayed(int index) {
+    Card card;
+
+    if (index >= countShown() || profile == PROFILE_NONE) {
+        return FALSE;
+    }
+    getCard(index, &card);
+    return cardStats_find(profile, &card) != NULL;
+}
+
+static BOOL isFaceUp(int index) {
+    return hasCard(index) || hasPlayed(index);
+}
+
 // How many copies of a card are on the team
 static int countOnTeam(int index) {
     Card card;
@@ -107,7 +123,7 @@ static void loadPage(void) {
     int i;
 
     for (i = 0; i < PAGE_CARDS; i++) {
-        if (hasCard(first + i)) {
+        if (isFaceUp(first + i)) {
             Card card;
 
             getCard(first + i, &card);
@@ -237,7 +253,7 @@ BOOL cardBinderMenu_update(u16 pressed, u16 repeated) {
         giveUp();
     } else if ((pressed & INPUT_BUTTON_A) && hasCard(cursor)) {
         putOnTeam();
-    } else if ((pressed & INPUT_BUTTON_Y) && hasCard(cursor)) {
+    } else if ((pressed & INPUT_BUTTON_Y) && isFaceUp(cursor)) {
         isLooking = TRUE;
         cardLook_open();
     } else if (cardClub_isSeason() && (pressed & (INPUT_TRIGGER_L | INPUT_TRIGGER_R))) {
@@ -298,7 +314,7 @@ static void drawHelp(void) {
     int price;
 
     getCard(cursor, &card);
-    end = menuFrame_append(menuFrame_append(text, hasCard(cursor) ? characterNames[cardBox_getCharacter(card.number)] : "Not pulled yet"), " - ");
+    end = menuFrame_append(menuFrame_append(text, isFaceUp(cursor) ? characterNames[cardBox_getCharacter(card.number)] : "Not pulled yet"), " - ");
     end = menuFrame_append(end, cardDraw_getRarityName(cardBox_getRarity(card.number)));
     if (cardClub_isSeason()) {
         if (card.kind != CARD_NORMAL) {
@@ -316,7 +332,9 @@ static void drawHelp(void) {
             menuFrame_append(menuFrame_writeNumber(menuFrame_append(end, " for "), price), " dust");
         }
     }
-    if (!hasCard(cursor)) {
+    if (!hasCard(cursor) && isFaceUp(cursor)) {
+        menuFrame_append(end, " - Not in your collection");
+    } else if (!hasCard(cursor)) {
         cardDraw_writeOdds(&card, menuFrame_append(end, " - "));
     }
     menuDraw_text(warning != NULL ? warning : text, 290.0f, 396.0f, 11.0f, warning != NULL || question != QUESTION_NONE ? &menuSelectedText : &menuValueText,
@@ -371,7 +389,7 @@ void cardBinderMenu_draw(int frame) {
         }
         cardDraw_setPose(&pose, x, y, CARD_SIZE);
         getCard(first + i, &card);
-        if (!hasCard(first + i)) {
+        if (!isFaceUp(first + i)) {
             pose.turn = PI;
         }
         cardDraw_card(&card, CARD_PLACE(teamNumber, i), &pose, frame, 0);
@@ -389,6 +407,6 @@ void cardBinderMenu_draw(int frame) {
     }
     if (isLooking) {
         getCard(cursor, &card);
-        cardLook_draw(&card, CARD_PLACE(teamNumber, cursor % PAGE_CARDS), cardClub_isSeason() ? PROFILE_NONE : profile, frame);
+        cardLook_draw(&card, CARD_PLACE(teamNumber, cursor % PAGE_CARDS), profile, frame);
     }
 }

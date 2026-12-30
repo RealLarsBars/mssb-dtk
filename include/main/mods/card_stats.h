@@ -3,8 +3,8 @@
 
 #include "main/mods/card_box.h"
 
-// What each card of a profile has done in its Ultimate Team games. Every kind of a card has its own stats. They are
-// saved with the profile.
+// What each card has done for a profile, in all games with cards. The profile doesn't need to own the card. Every kind
+// of a card has its own stats. They are saved with the profile.
 
 typedef struct CardStats {
     u32 card : 9; // its number and kind plus 1, or 0 if it hasn't played yet

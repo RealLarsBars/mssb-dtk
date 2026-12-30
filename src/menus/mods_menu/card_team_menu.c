@@ -635,7 +635,7 @@ void cardTeamMenu_draw(int frame, const char* note) {
     }
     drawHelp(note);
     if (isLooking) {
-        cardLook_draw(&team->cards[getShownCard()], team->places[getShownCard()], isClub ? team->profile : PROFILE_NONE, frame);
+        cardLook_draw(&team->cards[getShownCard()], team->places[getShownCard()], team->profile, frame);
     }
 }
 
