@@ -1,4 +1,5 @@
 #include "game/mods/box_score.h"
+#include "game/mods/starting_lineups.h"
 #include "game/hud/hud_scoreboard.h"
 #include "game/hud/match_hud_state.h"
 #include "game/match_setup/game_logic_types.h"
@@ -379,11 +380,9 @@ static void drawPanel(void) {
 }
 
 static void drawHeader(void) {
-    const LogoInfoStruct* logo = &g_GameLogic.logo[shownTeam];
     int i;
 
-    screenDraw_element(shownTeam == 0 ? MATCH_UI_TAG_LOGO_TEAM_0 : MATCH_UI_TAG_LOGO_TEAM_1,
-                       teamLogoElements[logo->captain][0], logo->variationID, 146.0f, HEADER_Y - 4.0f, 0.65f, 0.65f, COLOR_WHITE);
+    startingLineups_drawLogo(shownTeam, 146.0f, HEADER_Y, 0.65f);
     bookDraw_port(getRosterTeam(), 236.0f, HEADER_Y, 20.0f);
     for (i = 0; i < ARRAY_COUNT(pages); i++) {
         f32 x = TABS_X + TAB_WIDTH * i;

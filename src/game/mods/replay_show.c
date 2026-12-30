@@ -1,4 +1,5 @@
 #include "game/mods/replay_show.h"
+#include "game/mods/starting_lineups.h"
 #include "game/camera/camera.h"
 #include "game/hud/hud_scoreboard.h"
 #include "game/hud/match_hud_state.h"
@@ -83,7 +84,6 @@ BOOL replayShow_startsSecondAngle(void) {
 // ---- Logo and numbers ----
 
 static void drawLogo(void) {
-    const LogoInfoStruct* logo = &g_GameLogic.logo[shownTeam];
     f32 size = LOGO_SIZE;
     int alpha = 255;
 
@@ -97,8 +97,7 @@ static void drawLogo(void) {
         alpha = 255 * (LOGO_GONE - shownFrames) / (LOGO_GONE - LOGO_OUT);
     }
     screenDraw_setAlpha(alpha);
-    screenDraw_element(shownTeam == 0 ? MATCH_UI_TAG_LOGO_TEAM_0 : MATCH_UI_TAG_LOGO_TEAM_1,
-                       teamLogoElements[logo->captain][0], logo->variationID, LOGO_X, LOGO_Y, size, size, COLOR_WHITE);
+    startingLineups_drawLogo(shownTeam, LOGO_X, LOGO_Y, size);
 }
 
 static char* appendNumber(char* end, int number) {

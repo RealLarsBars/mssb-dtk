@@ -16,4 +16,6 @@ BOOL startingLineups_updateTour(void);
 #define LINEUP_RIGHT_X 326.0f
 void startingLineups_drawSide(int side, f32 x, f32 y, int chosen);
 
+void startingLineups_drawLogo(int side, f32 centerX, f32 centerY, f32 scale);
+
 #endif // !__GAME_MODS_STARTING_LINEUPS_H_
