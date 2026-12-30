@@ -13,6 +13,8 @@ void stadiumOrgan_update(void);
 // TRUE while the organist has this at bat, so that the stadium's music stays off.
 BOOL stadiumOrgan_hasAtBat(void);
 
+BOOL stadiumOrgan_isPlaying(void);
+
 // TRUE if the organist plays now or is about to, so that the stadium's music doesn't fade in first.
 BOOL stadiumOrgan_isNext(void);
 

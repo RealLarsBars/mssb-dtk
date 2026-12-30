@@ -1425,6 +1425,7 @@ common: // goto from the practice branch: skips the minigame branches
 
         if (sound_crowd_EffectsStruct.musicFadeState == MUSIC_FADE_IN && stadiumOrgan_isNext()) {
             sound_crowd_EffectsStruct.musicFadeState = MUSIC_FADE_NONE;
+            sound_crowd_EffectsStruct.stadiumMusicResumeFrames = 0;
         }
         if (sound_crowd_EffectsStruct.musicFadeState == MUSIC_FADE_IN) {
 #if VERSION >= VERSION_JP // the demos never count down to the stadium music

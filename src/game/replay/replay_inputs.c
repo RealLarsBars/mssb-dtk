@@ -4,6 +4,7 @@
 #include "game/hud/match_hud_state.h"
 #define REP_HEADER_DATA_FN getRepHeaderData_replayInputs
 #include "header_rep_data.h"
+#include "game/mods/stadium_organ.h"
 #include "game/replay/replay_state.h"
 #include "game/stats/stat_tracking.h"
 #include "game/ball/ball_types.h"
@@ -201,10 +202,12 @@ void replaceGameStructs_postReplay(int resetCameraInd) {
     }
     setScissorMode(1);
 #if VERSION >= VERSION_JP // the demos queue the stadium's music at once, silent, and leave the ball's trail
-    sound_crowd_EffectsStruct.musicFadeState = 1;
-    sound_crowd_EffectsStruct.musicFadeFrames = 1;
-    stopStreamedMusic();
-    sound_crowd_EffectsStruct.stadiumMusicResumeFrames = 2;
+    if (!stadiumOrgan_isPlaying()) {
+        sound_crowd_EffectsStruct.musicFadeState = 1;
+        sound_crowd_EffectsStruct.musicFadeFrames = 1;
+        stopStreamedMusic();
+        sound_crowd_EffectsStruct.stadiumMusicResumeFrames = 2;
+    }
     ballTrail_startFade(0);
 #else
     sound_crowd_EffectsStruct.currentTrack = MUSIC_TRACK_STADIUM;

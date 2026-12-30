@@ -179,6 +179,10 @@ BOOL stadiumOrgan_hasAtBat(void) {
     return plan != ORGAN_PLAN_NONE || isPlaying();
 }
 
+BOOL stadiumOrgan_isPlaying(void) {
+    return isUsed() && isPlaying();
+}
+
 BOOL stadiumOrgan_isNext(void) {
     return isUsed() && (isPlaying() || plan == ORGAN_PLAN_TUNE || plan == ORGAN_PLAN_RALLY);
 }
@@ -204,6 +208,9 @@ BOOL stadiumOrgan_takeJingle(int track) {
     case MUSIC_TRACK_INNING_CHANGE:
     case MUSIC_TRACK_VS_SCREEN:
     case MUSIC_TRACK_BATTER_CELEBRATION:
+        if (isPlaying() && fadeFrames == 0) {
+            return TRUE; // the last one isn't over
+        }
         play(takeNext(batterTunes, ARRAY_COUNT(batterTunes), &nextBatterTune));
         return TRUE;
     case MUSIC_TRACK_CUTSCENE: // in the middle of a play: whatever plays goes on
@@ -217,7 +224,7 @@ BOOL stadiumOrgan_endAtBat(void) {
     plannedBatter = -1;
     if (!isUsed() || g_GameLogic.EventTriggers_EndOfGame != 0 || g_Pitcher.strikeOutOrWalk != AT_BAT_END_STRIKEOUT ||
         (strikeouts++ & 1) != 0) {
-        return isUsed() && isPlaying(); // no jingle over the tune
+        return stadiumOrgan_isPlaying(); // no jingle over the tune
     }
     play(takeNext(strikeoutTunes, ARRAY_COUNT(strikeoutTunes), &nextStrikeout));
     return TRUE;
