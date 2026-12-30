@@ -19,71 +19,127 @@
 #define PAGE_CARDS TEAM_CARDS
 #define COLUMNS 5
 #define COLUMN_PITCH 100.0f
-#define ROW_PITCH 102.0f
+#define ROW_PITCH 95.0f
 #define FIRST_X (320.0f - 0.5f * COLUMN_PITCH * (COLUMNS - 1))
-#define FIRST_Y 125.0f
-#define CARD_SIZE 94.0f
-#define TITLES_Y 43.0f
-#define KINDS_Y 64.0f
+#define FIRST_Y 142.0f
+#define CARD_SIZE 87.0f
+#define TITLES_Y 44.0f
+#define KINDS_Y 63.0f
+#define OPTIONS_Y 83.0f
+#define OPTION_WIDTH 190.0f
+#define OPTION_PITCH 200.0f
 #define KIND_PITCH 118.0f
 
 // What the player has to confirm
 typedef enum _QUESTION { QUESTION_NONE, QUESTION_UPGRADE, QUESTION_GIVE_UP } QUESTION;
 
+typedef enum _CARD_SORTING { SORTING_RARITY, SORTING_RATING, SORTING_POSITION, SORTING_NAME, SORTING_COUNT } CARD_SORTING;
+
+// The line above the cards. Up from the first row leads there.
+typedef enum _BINDER_OPTION { OPTION_NONE, OPTION_SORTING, OPTION_OWNED } BINDER_OPTION;
+
 static CardTeam* team;
 static int teamNumber;
 static int profile;
-static int cursor; // the number of a card, or its place in `owned`
+static int cursor; // the place of a card in `shown`
 static CARD_KIND kind; // the cards on the page. In Ultimate Team every kind has its own pages
 static BOOL isLooking;
 static QUESTION question; // the same button again is the yes
 static const char* warning;
 
-// The season only shows the cards that the team has, the better kinds first.
-#define MOST_OWNED (SEASON_MOST_PACKS * SEASON_PACK_CARDS)
-static Card owned[MOST_OWNED];
-static int ownedCount;
+static BINDER_OPTION option; // at the cursor
+static CARD_SORTING sorting; // both stay for the next time
+static BOOL isOwnedOnly;
 
-static void listOwned(void) {
+// The cards on the pages, in their order. The season only has those of the team.
+#define MOST_SHOWN MAX(SEASON_MOST_PACKS * SEASON_PACK_CARDS, CARD_COUNT)
+
+typedef struct ShownCard {
+    Card card;
+    u8 rating;
+    s8 position; // where it plays best
+} ShownCard;
+
+static ShownCard shown[MOST_SHOWN];
+static int shownCount;
+
+static int countCopies(const Card* card) {
+    return cardClub_getCopies(teamNumber, card->number, (CARD_KIND)card->kind);
+}
+
+// Whether a card comes before another one, which was in front of it so far
+static BOOL isBefore(const ShownCard* card, const ShownCard* other) {
+    int order = 0;
+
+    if (sorting == SORTING_RARITY) {
+        return FALSE;
+    }
+    if ((countCopies(&card->card) != 0) != (countCopies(&other->card) != 0)) {
+        return countCopies(&card->card) != 0;
+    }
+    if (sorting == SORTING_POSITION) {
+        order = other->position - card->position;
+    } else if (sorting == SORTING_NAME) {
+        order = strcmp(characterNames[cardBox_getCharacter(other->card.number)], characterNames[cardBox_getCharacter(card->card.number)]);
+    }
+    return order != 0 ? order > 0 : card->rating > other->rating;
+}
+
+// The first one that the card names
+static int findPosition(const Card* card) {
+    char text[CARD_POSITIONS_LENGTH];
+    char* end;
+    int i;
+
+    cardDraw_writePositions(card, text);
+    for (end = text; *end != ' ' && *end != '\0'; end++) {
+    }
+    *end = '\0';
+    for (i = 0; i < PLAYERS_PER_TEAM - 1 && strcmp(text, positionNames[i]) != 0; i++) {
+    }
+    return i;
+}
+
+static void addShown(int number, CARD_KIND cardKind) {
+    ShownCard added;
+    StatTable stats;
+    int i;
+
+    added.card.number = number;
+    added.card.kind = cardKind;
+    cardDraw_getStats(&added.card, &stats);
+    added.rating = cardBox_rate(&added.card, &stats);
+    added.position = findPosition(&added.card);
+    for (i = shownCount++; i > 0 && isBefore(&added, &shown[i - 1]); i--) {
+        shown[i] = shown[i - 1];
+    }
+    shown[i] = added;
+}
+
+// The rarest cards first, unless the player wants them in another order. In the season the better kinds come before that.
+static void listCards(void) {
     int i;
     int k;
 
-    ownedCount = 0;
+    shownCount = 0;
     for (k = CARD_KIND_COUNT - 1; k >= 0; k--) {
-        for (i = 0; i < CARD_COUNT && ownedCount < MOST_OWNED; i++) {
-            if (cardClub_getCopies(teamNumber, i, (CARD_KIND)k) != 0) {
-                owned[ownedCount].number = i;
-                owned[ownedCount++].kind = k;
+        if (!cardClub_isSeason() && k != kind) {
+            continue;
+        }
+        for (i = 0; i < CARD_COUNT && shownCount < MOST_SHOWN; i++) {
+            if ((!cardClub_isSeason() && !isOwnedOnly) || cardClub_getCopies(teamNumber, i, (CARD_KIND)k) != 0) {
+                addShown(i, (CARD_KIND)k);
             }
         }
     }
 }
 
-static int countShown(void) {
-    return cardClub_isSeason() ? ownedCount : CARD_COUNT;
-}
-
 static int countPages(void) {
-    return (countShown() + PAGE_CARDS - 1) / PAGE_CARDS; // the last one isn't full
-}
-
-static void getCard(int index, Card* card) {
-    if (cardClub_isSeason()) {
-        *card = owned[index];
-    } else {
-        card->number = index;
-        card->kind = kind;
-    }
+    return shownCount == 0 ? 1 : (shownCount + PAGE_CARDS - 1) / PAGE_CARDS; // the last one isn't full
 }
 
 static int getCopies(int index) {
-    Card card;
-
-    if (index >= countShown()) {
-        return 0;
-    }
-    getCard(index, &card);
-    return cardClub_getCopies(teamNumber, card.number, (CARD_KIND)card.kind);
+    return index < shownCount ? countCopies(&shown[index].card) : 0;
 }
 
 static BOOL hasCard(int index) {
@@ -92,13 +148,7 @@ static BOOL hasCard(int index) {
 
 // A card that the profile only had for a game or a season keeps its stats, so there is something to look at.
 static BOOL hasPlayed(int index) {
-    Card card;
-
-    if (index >= countShown() || profile == PROFILE_NONE) {
-        return FALSE;
-    }
-    getCard(index, &card);
-    return cardStats_find(profile, &card) != NULL;
+    return index < shownCount && profile != PROFILE_NONE && cardStats_find(profile, &shown[index].card) != NULL;
 }
 
 static BOOL isFaceUp(int index) {
@@ -107,13 +157,12 @@ static BOOL isFaceUp(int index) {
 
 // How many copies of a card are on the team
 static int countOnTeam(int index) {
-    Card card;
+    const Card* card = &shown[index].card;
     int count = 0;
     int i;
 
-    getCard(index, &card);
     for (i = 0; i < TEAM_CARDS; i++) {
-        count += team->cards[i].number == card.number && team->cards[i].kind == card.kind;
+        count += team->cards[i].number == card->number && team->cards[i].kind == card->kind;
     }
     return count;
 }
@@ -124,10 +173,7 @@ static void loadPage(void) {
 
     for (i = 0; i < PAGE_CARDS; i++) {
         if (isFaceUp(first + i)) {
-            Card card;
-
-            getCard(first + i, &card);
-            cardPictures_loadCard(CARD_PLACE(teamNumber, i), card.number);
+            cardPictures_loadCard(CARD_PLACE(teamNumber, i), shown[first + i].card.number);
         }
     }
 }
@@ -138,17 +184,46 @@ void cardBinderMenu_open(int number) {
     profile = team->profile;
     cursor = 0;
     kind = CARD_NORMAL;
+    option = OPTION_NONE;
     isLooking = FALSE;
     question = QUESTION_NONE;
     warning = NULL;
-    listOwned();
+    listCards();
     loadPage();
     playModsMenuSound(MENU_SFX_OPEN);
 }
 
-static void setKind(CARD_KIND shown) {
-    kind = shown;
+// Lists the cards again, with the cursor on the same one if it is still there
+static void updateCards(int number) {
+    int i;
+
+    listCards();
+    cursor = 0;
+    for (i = 0; i < shownCount; i++) {
+        if (shown[i].card.number == number) {
+            cursor = i;
+        }
+    }
     loadPage();
+}
+
+static void setKind(CARD_KIND newKind) {
+    int number = shownCount == 0 ? 0 : shown[cursor].card.number;
+
+    kind = newKind;
+    updateCards(number);
+}
+
+static void changeOption(void) {
+    if (option == OPTION_SORTING) {
+        sorting = (CARD_SORTING)((sorting + 1) % SORTING_COUNT);
+    } else {
+        isOwnedOnly = !isOwnedOnly;
+    }
+    listCards();
+    cursor = 0; // the first ones are what the player wants to see
+    loadPage();
+    playModsMenuSound(MENU_SFX_CURSOR);
 }
 
 // ---- Changing the team and its cards ----
@@ -164,7 +239,7 @@ static void putOnTeam(void) {
         playModsMenuSound(MENU_SFX_DENIED);
         return;
     }
-    getCard(cursor, &team->cards[slot]);
+    team->cards[slot] = shown[cursor].card;
     for (i = TEAM_CARDS - 1; i > PLAYERS_PER_TEAM; i--) {
         team->spots[i] = team->spots[i - 1];
     }
@@ -187,7 +262,7 @@ static void giveUp(void) {
         playModsMenuSound(MENU_SFX_OPEN);
         return;
     } else {
-        ultimateTeam_giveUp(profile, cursor, kind);
+        ultimateTeam_giveUp(profile, shown[cursor].card.number, kind);
         question = QUESTION_NONE;
         warning = "One copy is dust now.";
         playModsMenuSound(MENU_SFX_SCORE_UPDATE);
@@ -197,7 +272,8 @@ static void giveUp(void) {
 }
 
 static void upgrade(void) {
-    int price = ultimateTeam_getUpgradePrice(profile, cursor, kind);
+    int number = shown[cursor].card.number;
+    int price = ultimateTeam_getUpgradePrice(profile, number, kind);
 
     if (price == 0) {
         warning = kind == CARD_LEGEND ? "This card can not get any better." : "You have enough copies of its next kind.";
@@ -208,7 +284,7 @@ static void upgrade(void) {
         playModsMenuSound(MENU_SFX_OPEN);
         return;
     } else {
-        ultimateTeam_upgrade(profile, cursor, kind);
+        ultimateTeam_upgrade(profile, number, kind);
         question = QUESTION_NONE;
         setKind((CARD_KIND)(kind + 1));
         warning = "New card. You keep the old one too.";
@@ -223,14 +299,29 @@ static void moveCursor(int distance) {
 
     cursor += distance;
     if (cursor < 0) {
-        cursor = countShown() - 1;
-    } else if (cursor >= countShown()) {
+        cursor = shownCount - 1;
+    } else if (cursor >= shownCount) {
         cursor = 0;
     }
     if (cursor / PAGE_CARDS != page) {
         loadPage();
     }
     playModsMenuSound(MENU_SFX_CURSOR);
+}
+
+// The options are above the first row, so Up from them leads to the last one.
+static void updateOptions(u16 pressed, u16 repeated) {
+    if (pressed & INPUT_BUTTON_A) {
+        changeOption();
+    } else if ((repeated & (INPUT_BUTTON_LEFT | INPUT_BUTTON_RIGHT)) && !cardClub_isSeason()) {
+        option = option == OPTION_SORTING ? OPTION_OWNED : OPTION_SORTING;
+        playModsMenuSound(MENU_SFX_CURSOR);
+    } else if ((repeated & (INPUT_BUTTON_UP | INPUT_BUTTON_DOWN)) && shownCount > 0) {
+        option = OPTION_NONE;
+        cursor = (repeated & INPUT_BUTTON_UP) ? shownCount - 1 : 0;
+        loadPage();
+        playModsMenuSound(MENU_SFX_CURSOR);
+    }
 }
 
 BOOL cardBinderMenu_isLooking(void) {
@@ -251,6 +342,13 @@ BOOL cardBinderMenu_update(u16 pressed, u16 repeated) {
     } else if (pressed & INPUT_BUTTON_B) {
         playModsMenuSound(MENU_SFX_CANCEL);
         return TRUE;
+    } else if (cardClub_isSeason() && shownCount > 0 && (pressed & (INPUT_TRIGGER_L | INPUT_TRIGGER_R))) {
+        moveCursor((pressed & INPUT_TRIGGER_L) ? -PAGE_CARDS : PAGE_CARDS);
+    } else if (!cardClub_isSeason() && (pressed & (INPUT_TRIGGER_L | INPUT_TRIGGER_R))) {
+        setKind((CARD_KIND)((kind + CARD_KIND_COUNT + ((pressed & INPUT_TRIGGER_L) ? -1 : 1)) % CARD_KIND_COUNT));
+        playModsMenuSound(MENU_SFX_CURSOR);
+    } else if (option != OPTION_NONE || shownCount == 0) {
+        updateOptions(pressed, repeated);
     } else if ((pressed & INPUT_BUTTON_X) && !cardClub_isSeason() && hasCard(cursor)) {
         upgrade();
     } else if ((pressed & INPUT_BUTTON_START) && !cardClub_isSeason() && hasCard(cursor)) {
@@ -260,17 +358,17 @@ BOOL cardBinderMenu_update(u16 pressed, u16 repeated) {
     } else if ((pressed & INPUT_BUTTON_Y) && isFaceUp(cursor)) {
         isLooking = TRUE;
         cardLook_open();
-    } else if (cardClub_isSeason() && (pressed & (INPUT_TRIGGER_L | INPUT_TRIGGER_R))) {
-        moveCursor((pressed & INPUT_TRIGGER_L) ? -PAGE_CARDS : PAGE_CARDS);
-    } else if (pressed & (INPUT_TRIGGER_L | INPUT_TRIGGER_R)) {
-        setKind((CARD_KIND)((kind + CARD_KIND_COUNT + ((pressed & INPUT_TRIGGER_L) ? -1 : 1)) % CARD_KIND_COUNT));
-        playModsMenuSound(MENU_SFX_CURSOR);
     } else if (repeated & INPUT_BUTTON_LEFT) {
         moveCursor(-1);
     } else if (repeated & INPUT_BUTTON_RIGHT) {
         moveCursor(1);
     } else if (repeated & INPUT_BUTTON_UP) {
-        moveCursor(-COLUMNS);
+        if (cursor < COLUMNS) {
+            option = OPTION_SORTING;
+            playModsMenuSound(MENU_SFX_CURSOR);
+        } else {
+            moveCursor(-COLUMNS);
+        }
     } else if (repeated & INPUT_BUTTON_DOWN) {
         moveCursor(COLUMNS);
     }
@@ -293,6 +391,30 @@ static void drawKinds(void) {
     }
 }
 
+static void drawOption(BINDER_OPTION number, const char* name, const char* value, f32 x) {
+    f32 width = menuDraw_textWidth(name, 10.0f, &menuValueText);
+
+    if (option == number) {
+        menuDraw_orangePill(x - 0.5f * OPTION_WIDTH, OPTIONS_Y, OPTION_WIDTH, 17.0f);
+    } else {
+        menuDraw_pill(x - 0.5f * OPTION_WIDTH, OPTIONS_Y, OPTION_WIDTH, 17.0f, 0x1C2434FF);
+    }
+    menuDraw_text(name, x - 0.5f * OPTION_WIDTH + 14.0f, OPTIONS_Y, 10.0f, &menuValueText, MENU_TEXT_LEFT, 0.0f);
+    menuDraw_text(value, x + 0.5f * OPTION_WIDTH - 14.0f, OPTIONS_Y, 10.0f, option == number ? &menuValueText : &menuSelectedText, MENU_TEXT_RIGHT,
+                  OPTION_WIDTH - 40.0f - width);
+}
+
+static void drawOptions(void) {
+    static const char* const sortings[SORTING_COUNT] = { "Rarity", "Rating", "Position", "Character" };
+
+    if (cardClub_isSeason()) {
+        drawOption(OPTION_SORTING, "Sort by", sortings[sorting], 320.0f);
+        return;
+    }
+    drawOption(OPTION_SORTING, "Sort by", sortings[sorting], 320.0f - 0.5f * OPTION_PITCH);
+    drawOption(OPTION_OWNED, "Show", isOwnedOnly ? "My cards only" : "All cards", 320.0f + 0.5f * OPTION_PITCH);
+}
+
 static void drawTitles(void) {
     char text[48];
     char* end;
@@ -310,6 +432,28 @@ static void drawTitles(void) {
     drawKinds();
 }
 
+static void drawPage(void) {
+    char text[32];
+    char* end = menuFrame_append(menuFrame_writeNumber(menuFrame_append(text, "Page "), cursor / PAGE_CARDS + 1), " of ");
+
+    menuFrame_writeNumber(end, countPages());
+    menuDraw_text(text, 610.0f, 396.0f, 10.0f, &menuValueText, MENU_TEXT_RIGHT, 0.0f);
+}
+
+static const char* getOptionHelp(void) {
+    static const char* const help[SORTING_COUNT] = {
+        "The rarest cards come first.",
+        "The highest ratings come first.",
+        "Pitchers come first, outfielders last.",
+        "The characters go from A to Z.",
+    };
+
+    if (option == OPTION_SORTING) {
+        return help[sorting];
+    }
+    return isOwnedOnly ? "Only the cards that you have." : "Every card there is, also those you haven't pulled yet.";
+}
+
 // What the card of the cursor is, and what its next kind costs
 static void drawHelp(void) {
     char text[96];
@@ -317,7 +461,16 @@ static void drawHelp(void) {
     Card card;
     int price;
 
-    getCard(cursor, &card);
+    if (shownCount == 0) {
+        menuDraw_text("You have none of these yet.", 320.0f, FIRST_Y + ROW_PITCH, 12.0f, &menuValueText, MENU_TEXT_CENTER, 0.0f);
+        return;
+    }
+    if (option != OPTION_NONE) {
+        menuDraw_text(getOptionHelp(), 290.0f, 396.0f, 11.0f, &menuValueText, MENU_TEXT_CENTER, 500.0f);
+        drawPage();
+        return;
+    }
+    card = shown[cursor].card;
     end = menuFrame_append(menuFrame_append(text, isFaceUp(cursor) ? characterNames[cardBox_getCharacter(card.number)] : "Not pulled yet"), " - ");
     end = menuFrame_append(end, cardDraw_getRarityName(cardBox_getRarity(card.number)));
     if (cardClub_isSeason()) {
@@ -325,10 +478,10 @@ static void drawHelp(void) {
             menuFrame_append(menuFrame_append(end, " - "), cardDraw_getKindName((CARD_KIND)card.kind));
         }
     } else if (hasCard(cursor)) {
-        price = ultimateTeam_getUpgradePrice(profile, cursor, kind);
+        price = ultimateTeam_getUpgradePrice(profile, card.number, kind);
         if (question == QUESTION_GIVE_UP) {
             end = menuFrame_append(text, "Press START again to turn a copy into ");
-            menuFrame_append(menuFrame_writeNumber(end, ultimateTeam_getCardDust(cursor, kind)), " dust.");
+            menuFrame_append(menuFrame_writeNumber(end, ultimateTeam_getCardDust(card.number, kind)), " dust.");
         } else if (question == QUESTION_UPGRADE) {
             menuFrame_append(menuFrame_writeNumber(menuFrame_append(text, "Press X again to spend "), price), " dust on this card.");
         } else if (price != 0) {
@@ -343,9 +496,7 @@ static void drawHelp(void) {
     }
     menuDraw_text(warning != NULL ? warning : text, 290.0f, 396.0f, 11.0f, warning != NULL || question != QUESTION_NONE ? &menuSelectedText : &menuValueText,
                   MENU_TEXT_CENTER, 500.0f);
-    end = menuFrame_append(menuFrame_writeNumber(menuFrame_append(text, "Page "), cursor / PAGE_CARDS + 1), " of ");
-    menuFrame_writeNumber(end, countPages());
-    menuDraw_text(text, 610.0f, 396.0f, 10.0f, &menuValueText, MENU_TEXT_RIGHT, 0.0f);
+    drawPage();
 }
 
 // How many copies there are, and how many of them are on the team
@@ -355,17 +506,17 @@ static void drawCopies(int index, f32 x, f32 y) {
     char text[16];
 
     if (copies > 1) {
-        menuDraw_pill(x + 13.0f, y - 41.0f, 26.0f, 15.0f, 0x1C2434FF);
+        menuDraw_pill(x + 13.0f, y - 38.0f, 26.0f, 15.0f, 0x1C2434FF);
         menuFrame_writeNumber(menuFrame_append(text, "x"), copies);
-        menuDraw_text(text, x + 26.0f, y - 41.0f, 9.0f, &menuValueText, MENU_TEXT_CENTER, 0.0f);
+        menuDraw_text(text, x + 26.0f, y - 38.0f, 9.0f, &menuValueText, MENU_TEXT_CENTER, 0.0f);
     }
     if (onTeam > 0) {
         strcpy(text, "TEAM");
         if (onTeam > 1) {
             menuFrame_writeNumber(menuFrame_append(text, "TEAM "), onTeam);
         }
-        menuDraw_orangePill(x - 23.0f, y + 41.0f, 46.0f, 15.0f);
-        menuDraw_text(text, x, y + 41.0f, 9.0f, &menuValueText, MENU_TEXT_CENTER, 40.0f);
+        menuDraw_orangePill(x - 23.0f, y + 38.0f, 46.0f, 15.0f);
+        menuDraw_text(text, x, y + 38.0f, 9.0f, &menuValueText, MENU_TEXT_CENTER, 40.0f);
     }
 }
 
@@ -376,35 +527,37 @@ void cardBinderMenu_draw(int frame) {
     static const FooterItem footer[] = {
         { FOOTER_A, "Use" }, { FOOTER_Y, "Look" }, { FOOTER_X, "Upgrade" }, { FOOTER_START, "Dust" }, { FOOTER_B, "Back" },
     };
+    static const FooterItem optionFooter[] = { { FOOTER_ARROWS, "Move" }, { FOOTER_A, "Change" }, { FOOTER_B, "Back" } };
     int first = cursor / PAGE_CARDS * PAGE_CARDS;
-    Card card;
     int i;
 
     menuFrame_drawHeader("My Cards", ICON_TEAMS);
     menuFrame_drawPageArrows();
     drawTitles();
-    for (i = 0; i < PAGE_CARDS && first + i < countShown(); i++) {
+    drawOptions();
+    for (i = 0; i < PAGE_CARDS && first + i < shownCount; i++) {
         f32 x = FIRST_X + COLUMN_PITCH * (i % COLUMNS);
         f32 y = FIRST_Y + ROW_PITCH * (i / COLUMNS);
         CardPose pose;
 
-        if (first + i == cursor) {
-            screenDraw_rect(x - 36.5f, y - 50.0f, 73.0f, 100.0f, 0xFF9A20FF);
+        if (first + i == cursor && option == OPTION_NONE) {
+            screenDraw_rect(x - 34.0f, y - 46.5f, 68.0f, 93.0f, 0xFF9A20FF);
         }
         cardDraw_setPose(&pose, x, y, CARD_SIZE);
-        getCard(first + i, &card);
         if (!isFaceUp(first + i)) {
             pose.turn = PI;
         }
-        cardDraw_card(&card, CARD_PLACE(teamNumber, i), &pose, frame, 0);
+        cardDraw_card(&shown[first + i].card, CARD_PLACE(teamNumber, i), &pose, frame, 0);
         if (!hasCard(first + i)) {
-            screenDraw_rect(x - 33.6f, y - 47.0f, 67.2f, 94.0f, 0x02040CB4);
+            screenDraw_rect(x - 31.1f, y - 43.5f, 62.2f, 87.0f, 0x02040CB4);
         } else {
             drawCopies(first + i, x, y);
         }
     }
     drawHelp();
-    if (cardClub_isSeason()) {
+    if (option != OPTION_NONE || shownCount == 0) {
+        menuFrame_drawFooter(optionFooter, ARRAY_COUNT(optionFooter));
+    } else if (cardClub_isSeason()) {
         BOOL hasNoPacks = cardClub_getPacks(teamNumber) == 0;
 
         menuFrame_drawFooter(&seasonFooter[hasNoPacks], ARRAY_COUNT(seasonFooter) - hasNoPacks);
@@ -412,7 +565,6 @@ void cardBinderMenu_draw(int frame) {
         menuFrame_drawFooter(footer, ARRAY_COUNT(footer));
     }
     if (isLooking) {
-        getCard(cursor, &card);
-        cardLook_draw(&card, CARD_PLACE(teamNumber, cursor % PAGE_CARDS), profile, frame);
+        cardLook_draw(&shown[cursor].card, CARD_PLACE(teamNumber, cursor % PAGE_CARDS), profile, frame);
     }
 }
