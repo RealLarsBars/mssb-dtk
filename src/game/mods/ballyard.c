@@ -474,7 +474,7 @@ static void moveYardFans(void) {
         VecXZ way;
         f32 facing = getFacing(i, &way);
         f32 tilt = -4.0f; // up a little
-        f32 speed = show->busy > 0 ? 31.0f : 19.0f;
+        f32 speed = show->busy > 0 ? YARD_FAN_SPIN_BUSY : YARD_FAN_SPIN;
         Quaternion turn;
 
         if (show->busy > 0) {
@@ -486,7 +486,7 @@ static void moveYardFans(void) {
 
             facing += 1080.0f * left * left * left;
             tilt += 22.0f * left * parkShow_sway(show->dizzy, 34);
-            speed = 5.0f + 14.0f * (1.0f - left) + 5.0f * parkShow_sway(show->dizzy, 13);
+            speed = YARD_FAN_SPIN * (1.0f + parkShow_sway(show->dizzy, 26));
         }
         show->spin += speed;
         if (show->spin >= 360.0f) {

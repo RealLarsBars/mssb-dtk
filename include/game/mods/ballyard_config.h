@@ -33,6 +33,8 @@
 #define YARD_FAN_PULL_GROUND 0.04f
 #define YARD_FAN_ON_GROUND 0.38f    // once it has landed: slower than the players run, so that it can't get away from them
 #define YARD_FAN_BUSY_FRAMES 40
+#define YARD_FAN_SPIN 3.0f         // degrees that the blades turn in a frame: slow, so that they don't distract the batter
+#define YARD_FAN_SPIN_BUSY 6.0f    // while they blow at a ball
 #define YARD_FAN_LOOK_FRAMES 30    // how often the computer's fielders look again where a blown ball is going
 #define YARD_FAN_DIZZY_FRAMES 200
 #define SWAT_LEAST_SPEED 0.045f    // of the ball after it has hit the cage
