@@ -66,6 +66,7 @@
 #include "game/mods/doubles_turns.h"
 #include "game/mods/lab_game.h"
 #include "game/mods/match_mods.h"
+#include "game/mods/replay_cameras.h"
 
 CutsceneState cutsceneStateStorage;
 CutsceneState* g_pCutsceneState;
@@ -91,7 +92,8 @@ void gameSimulationFunction(void) {
     }
     if (g_GameLogic.PauseSimulationFrameCount != 0) {
         g_GameLogic.PauseSimulationFrameCount--;
-        if (g_GameLogic.PauseSimulationFrameCount != 0) {
+        // The game's own stop at contact may end while a replay still stands still.
+        if (g_GameLogic.PauseSimulationFrameCount != 0 || replayCameras_isFrozen()) {
             g_System.animationsFrozen = 1;
         } else {
             g_System.animationsFrozen = 0;

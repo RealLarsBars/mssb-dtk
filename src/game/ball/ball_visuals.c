@@ -39,6 +39,7 @@
 #include "main/system/main.h"
 #include "main/mods/mod_settings.h"
 #include "game/mods/luigis_mansion.h"
+#include "game/mods/replay_contact.h"
 #include "game/mods/toolshed.h"
 
 
@@ -221,6 +222,7 @@ void ballAnimations(void) {
     s32 index;
     f32 scale;
     Vec avg;
+    VecXYZ ball;
 
     garlicModel = NULL;
     BALL_MODELS[0].visible = FALSE;
@@ -296,12 +298,13 @@ void ballAnimations(void) {
         BOMB_MODELS[1].visible = FALSE;
     }
     ballSpinSetting();
-    model->pos.x = g_Ball.ballPosition.x;
-    model->pos.y = -g_Ball.ballPosition.y + toolshed_getSinkDepth();
+    replayContact_getBall(&ball);
+    model->pos.x = ball.x;
+    model->pos.y = -ball.y + toolshed_getSinkDepth();
     if (mansion_isBallHidden()) {
         model->pos.y = 100.0f; // far under the ground
     }
-    model->pos.z = g_Ball.ballPosition.z;
+    model->pos.z = ball.z;
     model->rot.x = shortAngleToRad_Capped(BALL_SPIN.yaw);
     model->rot.y = shortAngleToRad_Capped(BALL_SPIN.pitch);
     model->rot.z = shortAngleToRad_Capped(BALL_SPIN.roll);
@@ -433,12 +436,14 @@ void ballAnimations(void) {
 // .text:0x000695F8 size:0x1D4 mapped:0x806A868C
 void ballShadow_update(BOOL visible) {
     BallModel* models = BALL_MODELS;
+    VecXYZ ball;
     s32 type;
 
+    replayContact_getBall(&ball);
     models[BALL_SLOT_SHADOW].visible = FALSE;
-    models[BALL_SLOT_SHADOW].pos.x = g_Ball.ballPosition.x;
+    models[BALL_SLOT_SHADOW].pos.x = ball.x;
     models[BALL_SLOT_SHADOW].pos.y = -g_Ball.physicsSubstruct.twoFrameLookback[1] - 0.04f;
-    models[BALL_SLOT_SHADOW].pos.z = g_Ball.ballPosition.z;
+    models[BALL_SLOT_SHADOW].pos.z = ball.z;
     if (g_Ball.warioWaluGarlicIsActive) {
         if (g_Ball.framesSinceHit & 1) {
             models[BALL_SLOT_SHADOW].pos.x = g_Ball.warioStarHitCoords[2].x;
@@ -1046,9 +1051,12 @@ void ballTrail_recordAndQueueDraw(void) {
                 cur.y = -g_Ball.fielderActionCatchCoords.y;
                 cur.z = g_Ball.fielderActionCatchCoords.z;
             } else {
-                cur.x = g_Ball.ballPosition.x;
-                cur.y = -g_Ball.ballPosition.y;
-                cur.z = g_Ball.ballPosition.z;
+                VecXYZ ball;
+
+                replayContact_getBall(&ball);
+                cur.x = ball.x;
+                cur.y = -ball.y;
+                cur.z = ball.z;
             }
             if (ballTrailPositions.count != 0) {
                 vecRingPeekTail(&ballTrailPositions, &last);
