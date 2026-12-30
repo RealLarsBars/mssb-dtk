@@ -53,6 +53,14 @@ int season_getPlayoffWinner(int game);         // a side, or TOURNAMENT_NOBODY
 // than one win, each game has another one. `day` doesn't matter there.
 int season_getStadium(BOOL isPlayoff, int day, int game);
 
+// ---- Trades ----
+
+SEASON_TRADES season_getTrades(const SeasonRules* rules);
+int season_getTradeDays(const SeasonRules* rules); // how many days come before the deadline, or 0 if nobody can trade
+
+// The teams play in any order, so the deadline has passed once all games up to it are over, or anybody plays a later one.
+BOOL season_canTrade(void);
+
 // ---- The table ----
 
 void season_getSeeds(u8* teams); // all teams, as they would go to the playoffs now

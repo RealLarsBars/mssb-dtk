@@ -201,6 +201,10 @@ static void drawRow(int i, BOOL isFirst, f32 y) {
             winner = season.games[row->day][row->game].runs[1] > season.games[row->day][row->game].runs[0];
         }
     }
+    // The trade deadline comes right before this game.
+    if (season_canTrade() && !isFirst && row->day == season_getTradeDays(&season.rules) && rows[i - 1].day != row->day) {
+        screenDraw_rect(WINDOW_X + MENU_WINDOW_SIDE, y - 0.5f * PITCH - 1.0f, WINDOW_WIDTH - 2.0f * MENU_WINDOW_SIDE, 2.0f, 0xFF9A20FF);
+    }
     drawSide(row, 0, winner, y);
     // In a longer round, they take turns at home.
     menuDraw_text(row->day == PLAYOFFS && season.rules.winsNeeded > 1 ? "vs" : "at", AT_X, y, SMALL_SIZE, &quietText, MENU_TEXT_CENTER, 0.0f);

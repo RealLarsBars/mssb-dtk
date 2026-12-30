@@ -45,7 +45,8 @@ static STEP step;
 static BOOL isClosing; // tells the drawing tasks to end
 static BOOL isStartingGame;
 static BOOL isOpeningCards; // the game starts from the pages with the teams' cards
-static int packTeam = TOURNAMENT_NOBODY; // whose packs the players went to open
+static int packTeam = TOURNAMENT_NOBODY; // whose packs the players went to open, or who trades
+static BOOL isTrading;
 static BOOL isSetupShown;
 static int page;
 static int shownTeam; // on the pages for one team
@@ -111,10 +112,21 @@ static void openPacks(int team) {
         return;
     }
     packTeam = team;
+    isTrading = FALSE;
     isStartingGame = isOpeningCards = FALSE;
     step = STEP_LEAVE;
     playModsMenuSound(MENU_SFX_CONFIRM);
     changeScene(SCENE_TRANSITION_FADE_OUT, MENU_SCENE_DURATION);
+}
+
+static void openTrades(void) {
+    if (season_canTrade()) {
+        openPacks(season_getMatchTeam(0));
+        isTrading = TRUE;
+    } else {
+        note = "The trade deadline has passed.";
+        playModsMenuSound(MENU_SFX_DENIED);
+    }
 }
 
 static void showSetup(void) {
@@ -143,7 +155,9 @@ static void returnFromPacks(int lastPage, int lastTeam) {
     page = lastPage;
     shownTeam = lastTeam;
     seasonSchedule_open();
-    seasonPacks_reopen(packTeam);
+    if (!isTrading) {
+        seasonPacks_reopen(packTeam);
+    }
     packTeam = TOURNAMENT_NOBODY;
 }
 
@@ -163,6 +177,16 @@ static void updateSetup(u16 pressed, u16 repeated) {
             playModsMenuSound(MENU_SFX_CONFIRM);
             break;
     }
+}
+
+static BOOL hasTrades(void) {
+    int people = 0;
+    int i;
+
+    for (i = 0; i < season.rules.teamCount; i++) {
+        people += isHuman(i);
+    }
+    return people > 1 && season_getTrades(&season.rules) != SEASON_TRADES_NONE;
 }
 
 static BOOL hasPage(int which) {
@@ -232,6 +256,8 @@ static void updateSeason(u16 pressed, u16 repeated) {
         playModsMenuSound(MENU_SFX_CURSOR);
     } else if (!hasNextGame()) {
         return;
+    } else if ((pressed & INPUT_BUTTON_START) && hasTrades()) {
+        openTrades();
     } else if (pressed & (INPUT_BUTTON_A | INPUT_BUTTON_START)) {
         play();
     }
@@ -661,7 +687,8 @@ static void drawSeasonHelp(void) {
 
     text[0] = '\0';
     if (page == PAGE_SCHEDULE) {
-        help = "Every game has its own stadium, and the second team bats last.\nThe letters are the games of the playoffs.";
+        help = season_canTrade() ? "Every game has its own stadium, and the second team bats last.\nThe orange line is the trade deadline."
+                                 : "Every game has its own stadium, and the second team bats last.\nThe letters are the games of the playoffs.";
     } else if (page == PAGE_PLAYOFFS) {
         help = season.isInPlayoffs ? "The letters tell where the next teams come from."
                                    : "The best teams of the season play here.\nThe letters tell where the next teams come from.";
@@ -696,16 +723,21 @@ static void drawFooter(void) {
     FooterItem* end = items;
 
     if (hasNextGame()) {
-        if (page == PAGE_TABLE || page == PAGE_SCHEDULE) {
+        BOOL hasRoom = !seasonPacks_areWaiting() && !season_canTrade();
+
+        if ((page == PAGE_TABLE || page == PAGE_SCHEDULE) && !(seasonPacks_areWaiting() && season_canTrade())) {
             end = addButton(end, FOOTER_UP_DOWN, "Game");
         }
-        if (page == PAGE_SCHEDULE && !seasonPacks_areWaiting()) { // no room for both
+        if (page == PAGE_SCHEDULE && hasRoom) {
             end = addButton(end, FOOTER_ARROWS, "Day");
         }
         end = addButton(end, FOOTER_A, "Play");
     }
     if (seasonPacks_areWaiting()) {
-        end = addButton(end, FOOTER_X, "Open Packs");
+        end = addButton(end, FOOTER_X, season_canTrade() ? "Packs" : "Open Packs");
+    }
+    if (season_canTrade()) {
+        end = addButton(end, FOOTER_START, "Trade");
     }
     end = addButton(end, FOOTER_Y, "New Season");
     end = addButton(end, FOOTER_B, "Back");
@@ -853,7 +885,11 @@ void seasonScreen(void) {
                 isClosing = TRUE;
                 step = STEP_ENTER;
                 if (packTeam != TOURNAMENT_NOBODY) {
-                    cardPacksScreen_openSeasonPacks(packTeam);
+                    if (isTrading) {
+                        cardPacksScreen_openSeasonTrades(packTeam);
+                    } else {
+                        cardPacksScreen_openSeasonPacks(packTeam);
+                    }
                     changeScreenVariables(MENU_SCREEN_CARD_PACKS);
                 } else if (isOpeningCards) {
                     cardPacksScreen_openForSeason();

@@ -362,6 +362,54 @@ int season_getMatchStadium(void) {
     return season_getStadium(season.isInPlayoffs, season.day, season.game);
 }
 
+// ---- Trades ----
+
+SEASON_TRADES season_getTrades(const SeasonRules* rules) {
+    if (!rules->hasCards) {
+        return SEASON_TRADES_NONE;
+    }
+    return rules->trades == 0 ? SEASON_TRADES_LATE : (SEASON_TRADES)(rules->trades - 1);
+}
+
+int season_getTradeDays(const SeasonRules* rules) {
+    int days = season_getDays(rules);
+
+    switch (season_getTrades(rules)) {
+        case SEASON_TRADES_NONE:
+            return 0;
+        case SEASON_TRADES_HALF:
+            return (days + 1) / 2;
+        case SEASON_TRADES_LATE:
+            return (2 * days + 2) / 3;
+    }
+    return days;
+}
+
+BOOL season_canTrade(void) {
+    int last = season_getTradeDays(&season.rules);
+    BOOL isOpen = FALSE;
+    int people = 0;
+    int day;
+    int i;
+
+    for (i = 0; i < season.rules.teamCount; i++) {
+        people += isHuman(i);
+    }
+    if (last == 0 || people < 2 || season.isInPlayoffs) {
+        return FALSE;
+    }
+    for (day = 0; day < season_getDays(&season.rules); day++) {
+        for (i = 0; i < SEASON_MOST_GAMES_PER_DAY; i++) {
+            if (day < last) {
+                isOpen |= isWaiting(day, i);
+            } else if (isForPeople(day, i) && isPlayed(&season.games[day][i])) {
+                return FALSE;
+            }
+        }
+    }
+    return isOpen;
+}
+
 // ---- The table ----
 
 static void addToRecord(const SeasonGame* game, int side, SeasonRecord* record) {
