@@ -544,7 +544,7 @@ static void updateClimb(void) {
     if (frames > 0) {
         rumble(frames);
     }
-    if (topTimer >= cardFanfare_getClimbFrames((CARD_KIND)card->kind)) {
+    if (topTimer >= cardFanfare_getClimbFrames(card)) {
         startReveal();
     }
 }
@@ -613,6 +613,7 @@ static int getShowFrames(void) {
 static void updateCards(u16 pressed) {
     BOOL isNext = (pressed & INPUT_BUTTON_A) != 0;
     int showFrames;
+    int rumbleFrames;
 
     if ((pressed & INPUT_BUTTON_START) && !isFast) {
         isFast = TRUE;
@@ -667,6 +668,10 @@ static void updateCards(u16 pressed) {
         break;
     case TOP_CARD_SHOW:
         showFrames = getShowFrames();
+        rumbleFrames = cardFanfare_updateShow(&pack[topIndex], topTimer);
+        if (rumbleFrames > 0) {
+            rumble(rumbleFrames);
+        }
         if (topTimer >= showFrames || (isNext && topTimer >= (isSpecial(topIndex) ? SPECIAL_SKIP_FRAMES : 6))) {
             setTop(TOP_CARD_MOVE);
         }
@@ -1444,7 +1449,7 @@ static void drawTopCard(void) {
     pose.y = blend(pose.y, ROW_Y, out);
     pose.height = blend(pose.height, ROW_HEIGHT, out);
     if (hasFanfare) {
-        cardFanfare_drawBehind(kind, &pose, since, frame, clamp(light));
+        cardFanfare_drawBehind(card, &pose, since, frame, clamp(light));
     } else if (light > 0.0f) {
         // Before a home run turns around, its light doesn't tell whether it is Bowser.
         if (isHero) {
@@ -1461,7 +1466,7 @@ static void drawTopCard(void) {
         cardDraw_sheen(&pose, (topTimer - 6) / 26.0f, 190);
     }
     if (hasFanfare) {
-        cardFanfare_drawInFront(kind, &pose, since, frame, clamp(light));
+        cardFanfare_drawInFront(card, &pose, since, frame, clamp(light));
     }
     if (top == TOP_CARD_SHOW && isSpecial(topIndex)) {
         cardFanfare_drawName(kind, 374.0f, topTimer);
