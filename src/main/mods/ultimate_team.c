@@ -192,7 +192,7 @@ void ultimateTeam_openPack(int profile, Card* cards, u16* dust) {
 }
 
 int ultimateTeam_getUpgradePrice(int profile, int number, CARD_KIND kind) {
-    static const u16 prices[CARD_KIND_COUNT] = { 200, 500, 1200, 3000, 0 }; // for the kind after each
+    static const u16 prices[CARD_KIND_COUNT] = { 500, 1500, 4000, 10000, 0 }; // for the kind after each
 
     if (kind == CARD_LEGEND || ultimateTeam_getCopies(profile, number, (CARD_KIND)(kind + 1)) >= MOST_COPIES) {
         return 0;
