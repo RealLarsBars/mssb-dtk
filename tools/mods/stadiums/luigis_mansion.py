@@ -62,7 +62,7 @@ SINK = 0.02  # how far the field is drawn under the floor that players stand on,
 
 MOONLIGHT = (0.86, 0.95, 1.0)  # on the crowd
 PALE = (255, 255, 250)
-LOWER_ROWS, UPPER_ROWS, BLEACHER_ROWS, ROCKPILE_ROWS = 6, 5, 7, 6
+LOWER_ROWS, UPPER_ROWS, BLEACHER_ROWS = 6, 5, 7
 HIDDEN = -30.0
 
 
@@ -225,25 +225,20 @@ CREST = 256
 
 
 def grass_crest(folder):
-    """The paint on the grass in center field: a Boo in front of the moon."""
-    size = 1024
-    y, x = np.mgrid[0:size, 0:size] - size / 2
-    r = np.hypot(x, y)
-    a = np.zeros((size, size, 4))
-    for radius, color in ((492, (226, 232, 206)), (466, (38, 58, 92)), (420, (232, 226, 178))):
-        a[r < radius] = (*color, 255)
-    for cx, cy, cr in ((-230, 210, 62), (250, -190, 48), (300, 120, 34), (-60, 330, 44), (60, -350, 40)):
-        a[np.hypot(x - cx, y - cy) < cr] = (208, 200, 150, 255)
-    out = Image.fromarray(a.astype(np.uint8))
-    art = Image.open(os.path.join(folder, "Boo_2D_shaded.png")).convert("RGBA")
-    art = art.resize((700, round(art.height * 700 / art.width)), Image.LANCZOS)
-    out.alpha_composite(art, ((size - 700) // 2, (size - art.height) // 2))
-    a = np.asarray(out.resize((CREST, CREST), Image.LANCZOS)).astype(float)
+    """The field paint in center field: Luigi's silhouette with the Poltergust raised, in one coat of white."""
+    art = Image.open(os.path.join(folder, "LMDM_Luigi_and_King_Boo_Silhouette.png")).convert("RGBA").getchannel("A")
+    art.paste(0, (0, 0, 1500, 1250))  # King Boo's fingers
+    art = art.crop((1105, 1110, 1995, 2166))  # without King Boo and the floor
+    paint = art.crop(art.point(lambda v: 255 * (v > 128)).getbbox())
+    border = 24
+    sheet = Image.new("L", (paint.width + 2 * border, paint.height + 2 * border))
+    sheet.paste(paint, (border, border))
+    a = np.asarray(sheet.resize((CREST, CREST), Image.LANCZOS)).astype(float)
     blades = np.random.default_rng(5).random((CREST, CREST))
     blades = 0.5 * blades + 0.5 * np.roll(blades, 1, 0)
     green = np.array((74, 122, 72))
-    rgb = a[..., :3] * (0.84 + 0.16 * blades)[..., None] * 0.8 + green * 0.2
-    seen = a[..., 3] > 110 + 30 * blades
+    rgb = np.array((226, 234, 222)) * (0.8 + 0.2 * blades)[..., None] * 0.84 + green * 0.16
+    seen = a > 105 + 45 * blades
     rgb[~seen] = green
     return Image.fromarray(np.dstack([rgb, seen * 255.0]).clip(0, 255).astype(np.uint8))
 
@@ -268,7 +263,7 @@ def field_areas():
     return dirt, turf, FIELD.difference(FIELD.buffer(-3.8, join_style=2))
 
 
-CREST_Z, CREST_WIDTH, CREST_LENGTH = 72.0, 22.0, 26.0
+CREST_Z, CREST_WIDTH, CREST_LENGTH = 73.0, 25.0, 35.0
 
 
 def build_field(b):
@@ -526,6 +521,36 @@ def dead_tree(b, x, y, z, height, seed, color=PALE):
         tube(b, "bark", branch, [height * v for v in (0.034, 0.024, 0.014, 0.0)], 4, color, height / 4)
 
 
+def wood_tree(b, x, z, height, seed, face=None, thick=0.07):
+    """A black tree of the haunted wood: a thick twisted trunk on claws of roots, arms that reach forward, and on some a face."""
+    rng = random.Random(seed)
+    y = garden_height(LineString(GARDEN).distance(Point(x, z)))
+    color = (74, 80, 112)
+    home = np.array((-x, 0, -z)) / math.hypot(x, z)
+    side = np.array((-home[2], 0, home[0]))
+    lean, turn = rng.uniform(-0.1, 0.1), rng.uniform(0, 6)
+    spine = [np.array((x, y - 0.4, z)) + side * height * (lean * t * t + 0.035 * math.sin(5 * t + turn) * min(1, 3 * t)) + (0, height * t, 0) for t in (0, 0.07, 0.24, 0.42, 0.6, 0.78, 1.0)]
+    radii = [height * thick * v for v in (1.5, 1.0, 0.86, 0.8, 0.6, 0.34, 0.0)]
+    tube(b, "bark", spine, radii, 7, color, 4)
+    for k in range(4):
+        t = 2 * math.pi * k / 4 + rng.uniform(-0.4, 0.4)
+        out = np.array((math.cos(t), 0, math.sin(t))) * height * thick
+        tube(b, "bark", [spine[1] + (0, height * 0.03, 0) + out * 0.5, spine[1] + out * 1.6, spine[0] + out * 2.7], [height * thick * v for v in (0.5, 0.36, 0.0)], 4, color, 4)
+    for k, way in ((3, -1), (3, 1), (4, -1), (4, 1), (5, rng.choice((-1, 1)))):
+        out = side * way * rng.uniform(0.8, 1.0) + home * rng.uniform(-0.5, 0.6)
+        length = height * rng.uniform(0.26, 0.4) * (1.1 if k == 3 else 0.9)
+        rise = rng.uniform(0.0, 0.5)
+        at = [spine[k], spine[k] + out * length * 0.45 + (0, length * rise * 0.5, 0), spine[k] + out * length * 0.72 + (0, length * (rise + 0.25), 0), spine[k] + out * length * 0.98 + (0, length * (rise + 0.1), 0)]
+        w = radii[k] * 0.62
+        tube(b, "bark", at, [w, w * 0.7, w * 0.42, 0.0], 5, color, 4)
+        for up in (0.55, -0.1):  # claws
+            tube(b, "bark", [at[2], at[2] + out * length * 0.16 + (0, length * up * 0.6, 0), at[2] + out * length * 0.22 + (0, length * up, 0)], [w * 0.4, w * 0.24, 0.0], 4, color, 4)
+    if face:
+        wide = 2.5 * radii[2]
+        c = (spine[2] + spine[3]) / 2 + home * radii[2] * 1.12
+        b.card(face, (c[0], c[1] - wide / 2, c[2]), wide, wide, (home[0], home[2]), color=(300, 300, 300))
+
+
 def torch(b, x, y, z, height=3.0):
     """A stone post with an iron bowl. The fire on it is a model of its own."""
     b.lathe("pillar", (x, y, z), [(0.55, 0), (0.3, 0.5), (0.22, height * 0.55), (0.34, height * 0.8), (0.24, height - 0.4)], 7, (2, 2), (250, 260, 250))
@@ -554,22 +579,22 @@ def grave(b, x, y, z, size, yaw, tilt=0.0):
     b.box("tombstone", (x, y - 0.2, z), (1.6 * size, 0.42 * size, 0.85 * size), yaw, tile=2, color=(220, 226, 216))
 
 
-HILL = [(0.7, WALL_TOP - 0.1), (8.0, 3.2), (17.0, 5.6), (25.0, 9.2)]  # how far behind the wall in center field, and how high
+HILL = [(0.7, WALL_TOP - 0.1), (8.0, 3.0), (17.0, 4.0), (36.0, 5.5)]  # how far behind the wall in center field, and how high
 
 
 def garden_height(d):
     return float(np.interp(d, [p[0] for p in HILL], [p[1] for p in HILL]))
 
 
-FOUNTAIN = (13.0, 119.0)
-FOUNTAIN_TOP = 4.0
+FOUNTAIN = (13.0, 116.5)
+FOUNTAIN_TOP = 3.7
 
 
 def build_garden(b):
-    """The hill behind center field, with the fountain, the graves and the stairs up to the Rockpile."""
+    """The haunted wood right behind the wall in center field, with a path into it, some graves and the fountain."""
     b.part("garden")
     for (d0, y0), (d1, y1) in zip(HILL, HILL[1:]):
-        b.band("grass", offset(GARDEN, d0), offset(GARDEN, d1), y0, y1, 6.0, (80, 118, 124))
+        b.band("grass", offset(GARDEN, d0), offset(GARDEN, d1), y0, y1, 6.0, (46, 64, 80))
     end = offset(GARDEN, HILL[-1][0])
     b.strip("stones", end[::-1], 0, HILL[-1][1], 6)
     for i in (0, -1):
@@ -579,7 +604,7 @@ def build_garden(b):
     # A crooked path of pale stone slabs up the hill.
     rng = random.Random(8)
     previous = None
-    for k in range(15):
+    for k in range(9):
         z = 109.4 + k * 1.75
         x = -7.0 + 3.0 * math.sin(k * 0.55)
         d = z - 107.0
@@ -615,22 +640,25 @@ def build_garden(b):
             b.quad("falls", (way * 2.8 * c, 3.5, way * 2.8 * s), (way * 2.2 * c, 3.0, way * 2.2 * s), (way * 0.2 * c, 8.2, way * 0.2 * s), (way * 0.3 * c, 9.4, way * 0.3 * s), (0, 0, 0.4, 1), (310, 310, 310), lit=False, both_sides=True)
     b.current = next(p for p in b.parts if p.name == "garden")
 
-    # The graveyard, on both sides of the path.
-    for x, z, size, turn, tilt in ((-19, 109.5, 1.25, 0.12, 0.1), (-25.5, 107.8, 1.1, 0.2, -0.12), (-16, 113.6, 1.15, -0.15, -0.08), (-23, 114.5, 1.3, 0.1, 0.06), (-31, 105.5, 1.2, 0.3, 0.1),
-                                   (-13.8, 119.0, 1.1, 0.0, 0.12), (-21, 120.0, 1.2, 0.15, -0.1), (24.5, 109.5, 1.2, -0.25, 0.1), (30.5, 106.0, 1.15, -0.4, -0.1), (22.5, 114.2, 1.1, -0.1, 0.05), (29.8, 112.5, 1.25, -0.3, -0.06)):
+    # Graves between the trees.
+    for x, z, size, turn, tilt in ((-17.5, 109.6, 1.25, 0.12, 0.1), (-25.5, 107.6, 1.1, 0.2, -0.12), (-30.5, 104.6, 1.2, 0.3, 0.1), (-35.5, 98.6, 1.1, 0.5, -0.06),
+                                   (4.0, 109.6, 1.1, -0.05, 0.1), (24.5, 109.0, 1.2, -0.25, 0.1), (33.6, 101.5, 1.15, -0.4, -0.1)):
         d = LineString(GARDEN).distance(Point(x, z))
         grave(b, x, garden_height(d), z, 1.45 * size, turn, tilt)
-    for x, z, height, seed in ((-28.5, 111.5, 8.0, 3), (3.4, 111.8, 5.6, 5), (34.0, 104.5, 7.6, 9), (-35.0, 103.5, 6.6, 12), (21.0, 120.0, 7.0, 14)):
-        d = LineString(GARDEN).distance(Point(x, z))
-        dead_tree(b, x, garden_height(d), z, height, seed)
 
-    # The Rockpile: seats among the graves, high over center field.
-    pile = offset([(30.0, 131.5), (-30.0, 131.5)], 0)
-    b.strip("stones", pile, 2.0, HILL[-1][1] + 0.6, 6)
-    top, y = stand(b, pile, ROCKPILE_ROWS, HILL[-1][1] + 0.6, 1.0, 1.6, 0.4, 2.3, 21, aisles=(0.25, 0.5, 0.75))
-    back_of_stand(b, top, y)
-    for i, s in ((0, 1), (-1, -1)):
-        b.strip("stones", (top[i], pile[i]) if s > 0 else (pile[i], top[i]), 0, (y + 2.0, HILL[-1][1] + 0.6) if s > 0 else (HILL[-1][1] + 0.6, y + 2.0), 6, both_sides=True)
+    b.part("wood")
+    for x, z, height, seed, face in WOOD:
+        wood_tree(b, x, z, height, seed, face)
+    # Behind them the same wood as a picture, twice, so that no gap shows what lies behind it.
+    for radius, low, tall, start, color in ((126.0, 3.0, 21.0, 0.3, (205, 210, 225)), (139.0, 3.0, 29.0, 0.0, (255, 255, 255))):
+        path = [(radius * math.sin(t), radius * math.cos(t)) for t in np.radians(np.linspace(29, -15, 7))]
+        b.strip("forest", path, low, low + tall, tall * 2.0, uv_v=(0.01, 0.995), color=color, start=start, lit=False, wrap=(1, 0))
+
+
+# x, z, height and face. In front of the scoreboard, further left, there are only graves.
+WOOD = [(-15.0, 113.0, 17.0, 1, "face_green"), (-0.5, 112.6, 18.5, 2, "face_orange"), (-22.5, 111.5, 13.0, 3, None), (6.2, 111.0, 13.5, 4, None),
+        (20.0, 112.0, 17.5, 5, "face_orange"), (27.5, 108.0, 14.5, 6, None), (33.0, 106.5, 18.0, 7, "face_green"), (39.0, 98.5, 13.0, 8, None),
+        (-19.5, 119.0, 20.0, 9, None), (-10.5, 121.0, 19.0, 10, None), (3.0, 121.0, 21.0, 11, None), (13.5, 124.0, 20.0, 12, None), (25.0, 118.5, 21.0, 13, None), (40.0, 108.5, 20.0, 14, None)]
 
 
 def back_of_stand(b, top, y, high=2.0):
@@ -854,7 +882,7 @@ def build_surroundings(b):
     area = Point(0, 45).buffer(190, 12).difference(FIELD)
     b.ground([(area, "grass", 16.0, (34, 48, 58), -0.15)], shapely.Polygon())
     b.part("trees")
-    for x, z, height, seed in ((74, 40, 13, 31), (-76, 46, 14, 32), (-72, 84, 15, 33), (84, 92, 15, 34), (-24, 148, 14, 35), (30, 150, 15, 36), (60, 108, 13, 37), (-60, -20, 14, 38), (60, -20, 13, 39)):
+    for x, z, height, seed in ((74, 40, 13, 31), (-76, 46, 14, 32), (-72, 84, 15, 33), (84, 92, 15, 34), (60, 108, 13, 37), (-60, -20, 14, 38), (60, -20, 13, 39)):
         dead_tree(b, x, -0.2, z, 1.5 * height, seed, (58, 66, 88))
     b.part("poles")
     for x, z, low in ((RIGHT_POLE[0] + 0.15, RIGHT_POLE[1] + 0.15, 0), (LEFT_POLE[0] - 0.15, LEFT_POLE[1] + 0.15, 0)):
@@ -933,11 +961,6 @@ def build_collision():
     slope(offset(MANSION, UPPER_BACK - 1.0), offset(MANSION, RIDGE_BACK), EAVES, RIDGE, STRUCTURE)
     for (d0, y0), (d1, y1) in zip([(0, WALL_TOP)] + HILL, HILL):
         slope(offset(GARDEN, d0), offset(GARDEN, d1), y0, y1, STRUCTURE)
-    pile = [(30.0, 131.5), (-30.0, 131.5)]
-    first = HILL[-1][1] + 0.6
-    last = first + ROCKPILE_ROWS - 1
-    slope(pile, offset(pile, 0.4 + 1.6 * ROCKPILE_ROWS), first, last, STRUCTURE)
-    wall(offset(pile, 0.4 + 1.6 * ROCKPILE_ROWS), last, last + 4.0, STRUCTURE)
     first = CORNER_TOP + 0.5
     last = first + 0.95 * (BLEACHER_ROWS - 1)
     slope([LEFT_CENTER, CORNER_END], offset([LEFT_CENTER, CORNER_END], 0.7), WALL_TOP, WALL_TOP, STRUCTURE)
@@ -979,7 +1002,7 @@ def build_collision():
 FURNITURE = [(27.0, 16.5, 76.0), (34.0, 15.0, 62.0), (0.0, 18.0, 88.0), (11.0, 14.0, 60.0), (-14.0, 14.5, 62.0), (-40.0, 15.5, 62.0), (47.0, 16.5, 57.0)]
 
 
-FORMATS = {name: (CI8, False) for name in ("scoreboard", "crowd0", "crowd1", "crowd2", "fans", "grass_edge", "chalk", "plate", "ghost_flame", "window", "window_lit", "eye", "fence", "haunt_eyes", "haunt_shadow", "mirror")}
+FORMATS = {name: (CI8, False) for name in ("scoreboard", "crowd0", "crowd1", "crowd2", "fans", "grass_edge", "chalk", "plate", "ghost_flame", "window", "window_lit", "eye", "fence", "haunt_eyes", "haunt_shadow", "mirror", "face_orange", "face_green")}
 MIPMAPS = ("grass", "dirt", "siding", "shingles", "trim", "stones", "seat", "purple", "bone", "pillar", "bark", "crest", "walnut", "dark_walnut", "velvet", "quilt")
 
 # The pictures that the game changes come first in the file (src/game/mods/park_show.c).

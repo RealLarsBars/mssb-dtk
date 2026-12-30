@@ -290,7 +290,7 @@ def fence():
 
 
 def forest():
-    """The wood around the garden: black trees with crooked arms, close together. Some have faces, and something looks out between them."""
+    """The wood around the garden: black trees with crooked arms, close together. Something looks out between them."""
     w, h = 512, 256
     s = Sheet(w, h, (5, 7, 16))
     y = np.mgrid[0:s.size[0], 0:s.size[1]][0] / OVER
@@ -349,13 +349,6 @@ def forest():
     def dot(points, color):
         for shift in (-w, 0, w):
             s.put(s.mask(shape([(px + shift, py) for px, py in points])), color)
-    # Three of the near trees have faces.
-    for k, glow in ((1, (232, 120, 40)), (3, (150, 214, 70)), (6, (232, 120, 40))):
-        cx, cy = near[k][3]
-        for way in (-1, 1):
-            dot([(cx + way * 1.5, cy - 1), (cx + way * 8, cy - 7), (cx + way * 8.5, cy - 1), (cx + way * 4, cy + 2)], glow)
-        teeth = [(cx - 8, cy + 8), (cx - 4, cy + 11), (cx - 1.5, cy + 8.5), (cx + 1.5, cy + 11), (cx + 4.5, cy + 8.5), (cx + 8, cy + 8), (cx + 5, cy + 16), (cx + 2, cy + 13.5), (cx - 1, cy + 17), (cx - 5, cy + 14)]
-        dot(teeth, glow)
     # Eyes in the dark between them.
     for k in range(9):
         cx, cy = (k + rng.uniform(0.1, 0.9)) * w / 9, rng.uniform(190, 236)
@@ -366,6 +359,23 @@ def forest():
             dot([(cx + way * 1.6 * r + r * math.cos(t), cy + 1.25 * r * math.sin(t)) for t in np.linspace(0, 2 * math.pi, 12)], color)
     s.alpha = total
     return solid(s.done(0, 0), (12, 15, 30))
+
+
+def tree_face(glow):
+    """A grin that is carved into a tree, with fire behind it."""
+    s = Sheet(64, 64, glow)
+    parts = []
+    for way in (-1, 1):
+        parts.append([(32 + way * x, y) for x, y in ((4, 25), (12, 15), (26, 6), (27, 18), (20, 27), (11, 29))])
+    parts.append([(5, 36), (15, 42), (20, 38), (26, 44), (32, 39), (38, 44), (44, 38), (49, 42), (59, 36), (54, 50), (47, 57), (42, 50), (36, 60), (30, 52), (24, 60), (19, 51), (12, 54)])
+    parts.append([(29, 35), (32, 29), (35, 35)])
+    total = np.zeros(s.size)
+    for points in parts:
+        total = np.maximum(total, s.mask(shape(points)))
+    y = np.mgrid[0:s.size[0], 0:s.size[1]][0] / s.size[0]
+    s.color = np.array(glow) * (1.0 + 0.35 * np.sin(y * 9 + 0.6))[..., None]
+    s.alpha = total
+    return solid(s.done(0, 0, wrap=False), glow)
 
 
 def night():
@@ -546,7 +556,7 @@ def own_textures():
     return {
         "siding": siding(), "shingles": shingles(), "trim": trim(), "window": window(False), "window_lit": window(True), "eye": window(True, evil=True),
         "dormer": dormer(), "door": door(), "pillar": pillar(), "bone": bone_wood(), "seat": seat(), "purple": purple(), "stones": stones(), "tomb": tomb(),
-        "bark": bark(), "fence": fence(), "forest": forest(), "night": night(), "moon": moon(), "ghost_flame": ghost_flame(), "water": water(), "falls": falls(),
+        "bark": bark(), "fence": fence(), "forest": forest(), "night": night(), "face_orange": tree_face((236, 124, 40)), "face_green": tree_face((150, 214, 70)), "moon": moon(), "ghost_flame": ghost_flame(), "water": water(), "falls": falls(),
         "dirt": dirt(), "base_stone": base_stone(), "scoreboard": scoreboard(), "dugout": dugout(), "grass_edge": grass_edge(),
         "tombstone": plain((128, 142, 124), 3), "iron": plain((66, 78, 84), 4), "white": Image.new("RGBA", (8, 8), (255, 255, 255, 255)),
     }
