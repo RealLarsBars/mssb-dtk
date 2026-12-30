@@ -1423,6 +1423,9 @@ common: // goto from the practice branch: skips the minigame branches
 #endif
         }
 
+        if (sound_crowd_EffectsStruct.musicFadeState == MUSIC_FADE_IN && stadiumOrgan_isNext()) {
+            sound_crowd_EffectsStruct.musicFadeState = MUSIC_FADE_NONE;
+        }
         if (sound_crowd_EffectsStruct.musicFadeState == MUSIC_FADE_IN) {
 #if VERSION >= VERSION_JP // the demos never count down to the stadium music
             if (sound_crowd_EffectsStruct.stadiumMusicResumeFrames != 0) {
@@ -1559,6 +1562,9 @@ pick:
 
     if (trackId != MUSIC_TRACK_NONE) {
         if (trackId != MUSIC_TRACK_STADIUM && track != MUSIC_TRACK_REPLAY && track != MUSIC_TRACK_HOME_RUN_END) {
+            if (stadiumOrgan_takeJingle(trackId)) {
+                return;
+            }
             sound_playCrowdSequence(trackId);
             if ((track == MUSIC_TRACK_CUTSCENE || track == MUSIC_TRACK_GAME_START) ? FALSE : TRUE) {
                 STOP_STREAM();

@@ -286,10 +286,10 @@ const ModText modTexts[MOD_COUNT] = {
           "The batter and pitcher have no face-off scenes." } },
     { "Stadium Organ",
       { "OFF", "ON" },
-      { "The stadium's music plays between pitches,\n"
-          "and some at bats have no music.",
-        "An organ plays between pitches with a runner on\n"
-          "2nd or 3rd, for some new batters and strikeouts." } },
+      { "The stadium's music and the game's own\n"
+          "organ jingles play, as in the original game.",
+        "An organ plays for rallies, new batters, strikeouts and\n"
+          "home runs. The game's own organ jingles are off." } },
     { "7th Inning Stretch",
       { "OFF", "ON" },
       { "The 7th inning has no break for a song.",
