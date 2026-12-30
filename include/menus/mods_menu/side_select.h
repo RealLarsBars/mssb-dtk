@@ -20,4 +20,9 @@ BOOL sideSelect_isUltimateTeam(void); // with the cards that each profile keeps
 void sideSelect_openForUltimateTeam(void); // before the page opens from Ultimate Team, where B goes back to
 BOOL sideSelect_isCardDraft(void); // the players take turns picking from all cards
 
+// Whether the page would open with an unfinished game of what the players chose on the main menu.
+BOOL sideSelect_hasUnfinishedGame(void);
+
+BOOL sideSelect_canChangeProfile(void); // now
+
 #endif // !__MENUS_MODS_MENU_SIDE_SELECT_H_

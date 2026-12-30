@@ -14,7 +14,7 @@
 
 // How many choices a code has room for, in the order of modsByAge: the ones there are now, and some to grow.
 static const u8 codeRooms[MODS_EVER_MADE] = {
-    9, 21, 3, 3, 7, 2, 2, 3, 3, 3, 2, 3, 3, 3, 2, 2, 4, 3, 2, 3, 2, 5, 2, 2, 2, 2, 5, 2, 2, 2, 2, 2, 2, 2, 2, 4, 4, 3, 4, 2, 2, 5, 2, 2,
+    9, 21, 3, 3, 7, 2, 2, 3, 3, 3, 2, 3, 3, 3, 2, 2, 4, 3, 2, 3, 2, 5, 2, 2, 2, 2, 5, 2, 2, 2, 2, 2, 2, 2, 2, 4, 4, 3, 4, 2, 2, 2, 5, 2, 2,
 };
 
 static const char codeCharacters[] = MOD_CODE_CHARACTERS;

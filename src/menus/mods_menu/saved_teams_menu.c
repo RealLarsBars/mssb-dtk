@@ -162,15 +162,15 @@ static void drawHints(void) {
     }
 }
 
-static void drawList(void) {
+void savedTeamsMenu_drawList(const char* title, int row) {
     f32 y = ROWS_Y;
     int i;
 
     menuDraw_window(LIST_X, WINDOW_Y, LIST_WIDTH, WINDOW_HEIGHT);
-    menuDraw_text(menu.isSaving ? "Save As" : "Your Teams", LIST_X + 22.0f, TITLE_Y, TITLE_SIZE, &titleText, MENU_TEXT_LEFT, 0.0f);
+    menuDraw_text(title, LIST_X + 22.0f, TITLE_Y, TITLE_SIZE, &titleText, MENU_TEXT_LEFT, 0.0f);
     for (i = 0; i < SAVED_TEAM_COUNT; i++, y += LIST_ROW) {
         f32 centerY = y + 0.5f * LIST_ROW;
-        BOOL isSelected = i == menu.row;
+        BOOL isSelected = i == row;
 
         if (isSelected) {
             menuDraw_orangePill(LIST_X + MENU_WINDOW_SIDE + 3.0f, centerY, LIST_WIDTH - 2.0f * MENU_WINDOW_SIDE - 6.0f, LIST_ROW - 3.0f);
@@ -220,6 +220,11 @@ void savedTeamsMenu_drawTeam(const SavedTeam* team) {
     }
 }
 
+void savedTeamsMenu_drawNoTeam(void) {
+    savedTeamsMenu_drawWindow("");
+    drawStripes();
+}
+
 static void drawLineup(void) {
     int i;
 
@@ -238,8 +243,7 @@ static void drawChosenTeam(void) {
     } else if (savedTeams_isSaved(menu.row)) {
         savedTeamsMenu_drawTeam(&savedTeams[menu.row]);
     } else {
-        savedTeamsMenu_drawWindow("");
-        drawStripes();
+        savedTeamsMenu_drawNoTeam();
     }
 }
 
@@ -285,7 +289,7 @@ static void drawPage(void) {
         menuFrame_drawHelp("Name", "Your team is saved under this name.\nWithout one, it is called TEAM and its number.", "");
     } else {
         menuFrame_drawHeader(menu.isSaving ? "Save Team" : "Saved Teams", ICON_TEAMS);
-        drawList();
+        savedTeamsMenu_drawList(menu.isSaving ? "Save As" : "Your Teams", menu.row);
         drawChosenTeam();
         menuFrame_drawFooter(listFooter[menu.isSaving], ARRAY_COUNT(listFooter[0]));
         drawListHelp();

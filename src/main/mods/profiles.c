@@ -106,6 +106,17 @@ int profiles_getPicked(int port) {
     return picked[port];
 }
 
+void profiles_takeOver(int port, int profile) {
+    int i;
+
+    for (i = 0; i < PAD_MAX_CONTROLLERS; i++) {
+        if (i != port && profile != PROFILE_NONE && picked[i] == profile) {
+            picked[i] = PROFILE_NONE;
+        }
+    }
+    profiles_pick(port, profile);
+}
+
 void profiles_pick(int port, int profile) {
     int i;
 

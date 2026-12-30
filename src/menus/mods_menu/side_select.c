@@ -11,11 +11,10 @@
 #include "main/team_management/roster_data.h"
 #include "main/ui/scene_transition.h"
 #include "main/ui/spani_default.h"
-#include "menus/main_menu/main_menu.h"
 #include "main/mods/menu_frame.h"
 #include "menus/mods_menu/card_packs_menu.h"
-#include "menus/mods_menu/menu_keyboard.h"
 #include "menus/mods_menu/mods_menu.h"
+#include "menus/mods_menu/profile_switch.h"
 #include "menus/mods_menu/resume_menu.h"
 #include "menus/system/menu_screen.h"
 #include "menus/system/yd_step.h"
@@ -38,12 +37,10 @@ enum {
 #define TITLES_Y 70.0f
 #define ROW_FIRST_Y 98.0f
 #define ROW_PITCH 34.0f
-#define TIGHT_ROW_PITCH 29.0f // with four players
+#define ROWS_HEIGHT 151.0f // from the first to the last row at most, so that the start button stays above the help
 #define PANEL_BOTTOM 24.0f    // below the last row
 #define NAME_X 72.0f
 #define NAME_WIDTH 112.0f
-#define PICKED_NAME_X 129.0f // between the arrows
-#define PICKED_NAME_WIDTH 90.0f
 #define PLAYER_X 236.0f // without sides
 #define RECORD_X 376.0f
 #define COUNT_X 494.0f
@@ -65,7 +62,6 @@ typedef enum _SIDE_SELECT_STEP {
     SIDE_SELECT_STEP_OPEN,
     SIDE_SELECT_STEP_RESUME,
     SIDE_SELECT_STEP_INPUT,
-    SIDE_SELECT_STEP_NAME,
     SIDE_SELECT_STEP_LEAVE,
 } SIDE_SELECT_STEP;
 
@@ -76,6 +72,7 @@ typedef enum _STOP {
     STOP_BRACKET,
     STOP_SERIES,
     STOP_TEAMS,
+    STOP_RULES, // A opens the Mods menu
     STOP_START,
     STOP_COUNT
 } STOP;
@@ -87,8 +84,8 @@ static BOOL isClosing;  // tells the drawing tasks to end
 static BOOL isDone;     // the players picked everything, and didn't go back
 static BOOL isResuming; // they go on with the unfinished game
 static BOOL isResumeShown;
-static int namingPort; // the controller whose profile gets a name
-static int namingProfile;
+static BOOL isOpeningRules; // the Mods menu, which comes back here
+static BOOL isBackFromRules;
 static int lastPort; // the controller that did something last. The help is about its profile
 static f32 tagX[PAD_MAX_CONTROLLERS];
 static u8 stops[PAD_MAX_CONTROLLERS]; // STOP
@@ -105,9 +102,6 @@ static BOOL isFromClub; // the page of Ultimate Team opened this one
 
 // Kept for the next game.
 static u8 sides[PAD_MAX_CONTROLLERS] = { SIDE_LEFT, SIDE_NONE, SIDE_NONE, SIDE_NONE };
-
-// Its row says NEW PROFILE. If the game starts before it has made one, it's a guest.
-static BOOL isNew[PAD_MAX_CONTROLLERS];
 
 static BOOL isPluggedIn(int port) {
     return g_RealPads[port].err != PAD_ERR_NO_CONTROLLER;
@@ -150,10 +144,6 @@ static BOOL hasSides(void) {
     return tournament_getWantedTeams() == 0 && countShown() > 1;
 }
 
-static f32 getRowPitch(void) {
-    return countShown() == PAD_MAX_CONTROLLERS ? TIGHT_ROW_PITCH : ROW_PITCH;
-}
-
 static f32 getSideX(SIDE side) {
     return FIRST_SIDE_X + SIDE_WIDTH * side;
 }
@@ -162,8 +152,27 @@ static BOOL isTournament(void) {
     return tournament_getWantedTeams() != 0;
 }
 
+static BOOL hasStop(STOP stop) {
+    switch (stop) {
+        case STOP_SIDE:
+            return hasSides();
+        case STOP_BRACKET:
+            return isTournament();
+        case STOP_TEAMS:
+            return !isFromClub;
+        default:
+            return TRUE;
+    }
+}
+
 static int countChoiceRows(void) {
-    return tournament_isSeason() ? 1 : isTournament() ? 3 : 2;
+    return hasStop(STOP_BRACKET) + hasStop(STOP_TEAMS) + 2; // and the series and the rules
+}
+
+static f32 getRowPitch(void) {
+    f32 most = ROWS_HEIGHT / (countShown() + countChoiceRows() - 1);
+
+    return most < ROW_PITCH ? most : ROW_PITCH;
 }
 
 static void leave(BOOL isGoingOn) {
@@ -173,94 +182,14 @@ static void leave(BOOL isGoingOn) {
     changeScene(SCENE_TRANSITION_FADE_OUT, MENU_SCENE_DURATION);
 }
 
-static BOOL isPickedByOther(int port, int profile) {
-    int i;
-
-    for (i = 0; i < PAD_MAX_CONTROLLERS; i++) {
-        if (i != port && isShown(i) && profiles_getPicked(i) == profile) {
-            return TRUE;
-        }
-    }
-    return FALSE;
-}
-
-// Goes round GUEST, the profiles that nobody else has here, and NEW PROFILE if there is room for one.
-static void moveProfile(int port, int by) {
-    int count = PROFILE_COUNT + 2;
-    int next = isNew[port] ? PROFILE_COUNT : profiles_getPicked(port);
-    BOOL isFound;
-
-    do {
-        next = (next - PROFILE_NONE + by + count) % count + PROFILE_NONE;
-        if (next == PROFILE_NONE) {
-            isFound = TRUE;
-        } else if (next == PROFILE_COUNT) {
-            isFound = profiles_getFree() != PROFILE_NONE;
-        } else {
-            isFound = profiles_isMade(next) && !isPickedByOther(port, next);
-        }
-    } while (!isFound);
-    isNew[port] = next == PROFILE_COUNT;
-    profiles_pick(port, isNew[port] ? PROFILE_NONE : next);
-    playModsMenuSound(MENU_SFX_CURSOR);
-}
-
 // Nobody can play as a profile that hasn't been made, such as one that was erased.
-static void updateNew(void) {
+static void dropErased(void) {
     int port;
 
     for (port = 0; port < PAD_MAX_CONTROLLERS; port++) {
-        int profile = profiles_getPicked(port);
-
-        if (profile != PROFILE_NONE && !profiles_isMade(profile)) {
-            isNew[port] = TRUE;
+        if (profiles_getPicked(port) != PROFILE_NONE && !profiles_isMade(profiles_getPicked(port))) {
             profiles_pick(port, PROFILE_NONE);
         }
-        if (profiles_getFree() == PROFILE_NONE) {
-            isNew[port] = FALSE;
-        }
-    }
-}
-
-// Names the controller's profile. One without a profile makes a new one.
-static void openName(int port) {
-    namingProfile = profiles_getPicked(port);
-    if (namingProfile == PROFILE_NONE) {
-        namingProfile = profiles_getFree();
-    }
-    if (namingProfile == PROFILE_NONE) {
-        playModsMenuSound(MENU_SFX_DENIED);
-        return;
-    }
-    assignPlayerPorts(); // for a controller that was plugged in since
-    namingPort = port;
-    menuKeyboard_open(MENU_KEYBOARD_NAME, profiles[namingProfile].name);
-    step = SIDE_SELECT_STEP_NAME;
-    playModsMenuSound(MENU_SFX_OPEN);
-}
-
-static void updateName(void) {
-    int player;
-
-    // The keyboard reads the players' input, who aren't numbered like their controllers.
-    for (player = 0; player < PAD_MAX_CONTROLLERS - 1; player++) {
-        if (Static_Stats_Tables.playerNumberByPort[player] == namingPort) {
-            break;
-        }
-    }
-    switch (isPluggedIn(namingPort) ? menuKeyboard_update(player) : MENU_KEYBOARD_CANCELLED) {
-        case MENU_KEYBOARD_OPEN:
-            break;
-        case MENU_KEYBOARD_DONE:
-            profiles_rename(namingProfile, menuKeyboard_getText());
-            profiles_pick(namingPort, namingProfile);
-            isNew[namingPort] = FALSE;
-            updateNew();
-            playModsMenuSound(MENU_SFX_CONFIRM);
-            /* fall through */
-        case MENU_KEYBOARD_CANCELLED:
-            step = SIDE_SELECT_STEP_INPUT;
-            break;
     }
 }
 
@@ -274,6 +203,10 @@ static void updateResume(void) {
             changeScene(SCENE_TRANSITION_TO_MATCH, MENU_SCENE_DURATION);
             break;
         case RESUME_CHOICE_NEW_GAME:
+            if (tournament_isSeason()) { // it has its own page for the players
+                leave(TRUE);
+                break;
+            }
             step = SIDE_SELECT_STEP_INPUT;
             isResumeShown = FALSE;
             playModsMenuSound(MENU_SFX_OPEN);
@@ -306,44 +239,16 @@ static void moveTeamsFrom(int by) {
             tournament_changeCardPacks();
             playModsMenuSound(MENU_SFX_CURSOR);
         }
-    } else if (teamsFrom + by >= 0 && teamsFrom + by < TEAMS_FROM_COUNT) {
+    } else if (teamsFrom + by >= 0 && teamsFrom + by < TEAMS_FROM_CLUB) {
         teamsFrom += by;
         playModsMenuSound(MENU_SFX_CURSOR);
     }
 }
 
-typedef enum _FORMAT { FORMAT_4_TEAMS, FORMAT_8_TEAMS, FORMAT_SEASON, FORMAT_COUNT } FORMAT;
-
-static int getFormat(void) {
-    return tournament_isSeason()                                  ? FORMAT_SEASON
-           : tournament_getWantedTeams() == TOURNAMENT_MOST_TEAMS ? FORMAT_8_TEAMS
-                                                                  : FORMAT_4_TEAMS;
-}
-
 static void moveBracket(int by) {
-    int format = getFormat() + by;
-
-    if (format < 0 || format >= FORMAT_COUNT) {
-        return;
-    }
-    tournament_setSeason(format == FORMAT_SEASON);
-    if (format != FORMAT_SEASON && getFormat() != format) {
+    if ((tournament_getWantedTeams() == TOURNAMENT_MOST_TEAMS) != (by > 0)) {
         tournament_changeWantedTeams();
-    }
-    playModsMenuSound(MENU_SFX_CURSOR);
-}
-
-static BOOL hasStop(STOP stop) {
-    switch (stop) {
-        case STOP_SIDE:
-            return hasSides();
-        case STOP_BRACKET:
-            return isTournament();
-        case STOP_SERIES:
-        case STOP_TEAMS:
-            return !tournament_isSeason();
-        default:
-            return TRUE;
+        playModsMenuSound(MENU_SFX_CURSOR);
     }
 }
 
@@ -356,8 +261,18 @@ static void moveStop(int port, int by) {
     stops[port] = stop;
 }
 
+static void openRules(void) {
+    isOpeningRules = TRUE;
+    step = SIDE_SELECT_STEP_LEAVE;
+    playModsMenuSound(MENU_SFX_OPEN);
+    changeScene(SCENE_TRANSITION_FADE_OUT, MENU_SCENE_DURATION);
+}
+
 // The first thing that still has to be picked. A player who has been here before is ready to go.
 static STOP getFirstStop(int port) {
+    if (isBackFromRules && stops[port] == STOP_RULES) {
+        return STOP_RULES;
+    }
     if (profiles_getPicked(port) == PROFILE_NONE) {
         return STOP_PROFILE;
     }
@@ -386,7 +301,10 @@ static void tryStart(int port) {
 static void changeStop(int port, int by) {
     switch (stops[port]) {
         case STOP_PROFILE:
-            moveProfile(port, by);
+            profileSwitch_open(port);
+            break;
+        case STOP_RULES:
+            openRules();
             break;
         case STOP_SIDE:
             moveSide(port, by);
@@ -406,8 +324,10 @@ static void changeStop(int port, int by) {
 static void confirmStop(int port) {
     if (stops[port] == STOP_START) {
         tryStart(port);
-    } else if (stops[port] == STOP_PROFILE && isNew[port]) {
-        openName(port);
+    } else if (stops[port] == STOP_PROFILE) {
+        profileSwitch_open(port);
+    } else if (stops[port] == STOP_RULES) {
+        openRules();
     } else if (stops[port] == STOP_SIDE && sides[port] == SIDE_NONE) {
         join(port);
     } else {
@@ -511,15 +431,14 @@ static void drawRecord(int port, f32 y) {
 }
 
 static void drawRow(int port, f32 y, BOOL isFirst) {
-    const char* name = isNew[port] ? "NEW PROFILE" : profiles_getName(profiles_getPicked(port));
+    const char* name = profiles_getName(profiles_getPicked(port));
 
     if (!isFirst) {
         screenDraw_rect(OPTIONS_X, y - 0.5f * getRowPitch(), OPTIONS_WIDTH, 1.0f, 0x14285A59);
     }
     if (stops[port] == STOP_PROFILE) {
         screenDraw_rect(NAME_X - 6.0f, y - 13.0f, OPTIONS_X - NAME_X + 2.0f, 26.0f, 0xFFFFFF6B);
-        drawArrows(NAME_X + 3.0f, OPTIONS_X - 13.0f, y);
-        menuDraw_text(name, PICKED_NAME_X, y, 11.5f, &menuSelectedText, MENU_TEXT_CENTER, PICKED_NAME_WIDTH);
+        menuDraw_text(name, NAME_X, y, 11.5f, &menuSelectedText, MENU_TEXT_LEFT, NAME_WIDTH);
     } else {
         menuDraw_text(name, NAME_X, y, 11.5f, hasSides() && getSide(port) == SIDE_NONE ? &titleText : &menuValueText,
                       MENU_TEXT_LEFT, NAME_WIDTH);
@@ -563,23 +482,27 @@ static void drawChoiceRow(STOP stop, const char* name, f32 y, const char* const*
     }
 }
 
+// The rules as they are now, which the Mods menu changes.
+static void drawRules(f32 y) {
+    BOOL isSelected = drawCursors(STOP_RULES, ROW_TAGS_LEFT, ROW_TAGS_RIGHT, y);
+    char text[MODS_MENU_SUMMARY_LENGTH];
+
+    if (!isSelected) {
+        screenDraw_rect(OPTIONS_X, y - 0.5f * getRowPitch(), OPTIONS_WIDTH, 1.0f, 0x14285A59);
+    }
+    menuFrame_drawRow("RULES", y, TRUE, isSelected);
+    modsMenu_describeRules(text);
+    menuDraw_text(text, OPTIONS_X + 0.5f * OPTIONS_WIDTH, y, 9.5f, &menuValueText, MENU_TEXT_CENTER, OPTIONS_WIDTH - 24.0f);
+}
+
 static void drawStart(f32 y) {
     if (drawCursors(STOP_START, START_X - 0.5f * START_WIDTH, START_X + 0.5f * START_WIDTH, y)) {
         menuDraw_orangePill(START_X - 0.5f * START_WIDTH, y, START_WIDTH, 30.0f);
     } else {
         menuDraw_pill(START_X - 0.5f * START_WIDTH, y, START_WIDTH, 30.0f, 0x0A2250FF);
     }
-    menuDraw_text(tournament_isSeason() ? "START SEASON" : isTournament() ? "START TOURNAMENT" : "PLAY BALL", START_X, y, 13.0f, &menuValueText,
+    menuDraw_text(isTournament() ? "START TOURNAMENT" : "PLAY BALL", START_X, y, 13.0f, &menuValueText,
                   MENU_TEXT_CENTER, START_WIDTH - 20.0f);
-}
-
-static void drawKeyboard(void) {
-    static const FooterItem footer[] = { { FOOTER_A, "Type" }, { FOOTER_B, "Delete" }, { FOOTER_START, "Done" } };
-
-    menuFrame_drawHeader("Name This Profile", ICON_TEAMS);
-    menuKeyboard_draw();
-    menuFrame_drawFooter(footer, ARRAY_COUNT(footer));
-    menuFrame_drawHelp("Name", "Your stats, records and achievements are kept under\nthis name.", "");
 }
 
 static void drawSideHelp(const char* note) {
@@ -603,15 +526,11 @@ static void drawSideHelp(const char* note) {
 }
 
 static void drawProfileHelp(int port) {
-    if (isNew[port]) {
-        menuFrame_drawHelp(
-            "New Profile",
-            "Press A to type a name and make your own profile.\nIt keeps your stats, wins and achievements.", "");
-    } else if (profiles_getPicked(port) == PROFILE_NONE) {
-        menuFrame_drawHelp("Guest", "Nothing is saved for a guest.\nLeft and right pick a profile or make a new one.",
+    if (profiles_getPicked(port) == PROFILE_NONE) {
+        menuFrame_drawHelp("Guest", "Nothing is saved for a guest.\nPress A to pick a profile or make a new one.",
                            "");
     } else {
-        menuFrame_drawHelp("Profile", "Your stats, wins and achievements are saved\nto this profile.", "");
+        menuFrame_drawHelp("Profile", "Your stats, wins and achievements are saved\nto this profile. Press A to change it.", "");
     }
 }
 
@@ -634,18 +553,15 @@ static const char* getTeamsHelp(void) {
 
 static void drawHelp(void) {
     static const char* const winsText[] = { "", " wins takes the series.", " wins goes on to the next round." };
-    static const char* const formats[FORMAT_COUNT] = {
+    static const char* const brackets[] = {
         "4 teams play for the cup. The champion wins 2 rounds.\nLosing one round knocks a team out.",
         "8 teams play for the cup. The champion wins 3 rounds.\nLosing one round knocks a team out.",
-        "Up to 12 players with their own teams or card packs.\nYou choose the groups, the games and the playoffs.",
     };
     int port = isShown(lastPort) ? lastPort : 0;
     char series[120];
     const char* note = "";
 
-    if (tournament_isSeason()) {
-        strcpy(series, formats[FORMAT_SEASON]);
-    } else if (modSettings[MOD_SERIES] == 0) {
+    if (modSettings[MOD_SERIES] == 0) {
         menuFrame_append(series, isTournament() ? "Every round is one game." : "You play a single game.");
     } else {
         menuFrame_append(
@@ -653,7 +569,7 @@ static void drawHelp(void) {
             winsText[isTournament() ? 2 : 1]);
     }
     if (tournament_isOpen()) {
-        note = tournament_isSeason() ? "This goes on with your season." : "This goes on with your last bracket.";
+        note = "This goes on with your last bracket.";
     } else if (hasSides() && (countPlayers(SIDE_LEFT) == 0) != (countPlayers(SIDE_RIGHT) == 0)) {
         note = "The computer plays the other team.";
     }
@@ -665,7 +581,7 @@ static void drawHelp(void) {
             drawSideHelp(note);
             break;
         case STOP_BRACKET:
-            menuFrame_drawHelp(getFormat() == FORMAT_SEASON ? "Season" : "Bracket", formats[getFormat()], note);
+            menuFrame_drawHelp("Bracket", brackets[tournament_getWantedTeams() == TOURNAMENT_MOST_TEAMS], note);
             break;
         case STOP_SERIES:
             menuFrame_drawHelp("Series", series, note);
@@ -673,11 +589,11 @@ static void drawHelp(void) {
         case STOP_TEAMS:
             menuFrame_drawHelp("Teams", getTeamsHelp(), note);
             break;
+        case STOP_RULES:
+            menuFrame_drawHelp("Rules", "Press A to change the innings, the stadiums and\neverything else about the game.", note);
+            break;
         default:
-            menuFrame_drawHelp(tournament_isSeason() ? "Season"
-                               : isTournament()      ? "Tournament"
-                                                     : "Play Ball",
-                               series, note);
+            menuFrame_drawHelp(isTournament() ? "Tournament" : "Play Ball", series, note);
             break;
     }
 }
@@ -690,22 +606,26 @@ static void drawFooter(void) {
         { FOOTER_B, "Back" },
     };
     int port = isShown(lastPort) ? lastPort : 0;
+    int count = ARRAY_COUNT(footer);
 
     if (hasSides() && getSide(port) == SIDE_NONE && (stops[port] == STOP_START || stops[port] == STOP_SIDE)) {
         footer[2].text = "Join";
     } else if (stops[port] == STOP_START) {
         footer[2].text = "Start";
-    } else if (stops[port] == STOP_PROFILE && isNew[port]) {
-        footer[2].text = "Create";
+    } else if (stops[port] == STOP_PROFILE || stops[port] == STOP_RULES) {
+        footer[2].text = "Change";
+        footer[1] = footer[2];
+        footer[2] = footer[3];
+        count--;
     }
-    menuFrame_drawFooter(footer, ARRAY_COUNT(footer));
+    menuFrame_drawFooter(footer, count);
 }
 
 static void drawTask(void) {
     static const char* const sideNames[SIDE_COUNT] = { "LEFT TEAM", "NOT PLAYING", "RIGHT TEAM" };
-    static const char* const brackets[] = { "4 TEAMS", "8 TEAMS", "SEASON" };
+    static const char* const brackets[] = { "4 TEAMS", "8 TEAMS" };
     static const char* const series[] = { "1 GAME", "BEST OF 3", "BEST OF 5", "BEST OF 7" };
-    static const char* const teams[] = { "PICK ANYONE", "CARD PACKS", "CARD DRAFT", "ULTIMATE" };
+    static const char* const teams[] = { "PICK ANYONE", "CARD PACKS", "CARD DRAFT" };
     static const char* const tournamentTeams[] = { "PICK CAPTAINS", "CARD PACKS" };
     f32 pitch = getRowPitch();
     f32 y = ROW_FIRST_Y;
@@ -717,15 +637,11 @@ static void drawTask(void) {
         return;
     }
     screenDraw_begin(MENU_DRAW_LAYER);
-    if (step == SIDE_SELECT_STEP_NAME) {
-        drawKeyboard();
-        return;
-    }
     if (isResumeShown) {
         resumeMenu_draw();
         return;
     }
-    menuFrame_drawHeader(isTournament() ? "Tournament" : "Play Ball", ICON_TEAMS);
+    menuFrame_drawHeader(isTournament() ? "Tournament" : isFromClub ? "Ultimate Team" : "Play Ball", ICON_TEAMS);
     bottom = ROW_FIRST_Y + pitch * (countShown() + countChoiceRows() - 1) + PANEL_BOTTOM;
     menuFrame_drawPanel(bottom - MENU_PANEL_Y);
     menuDraw_text("PROFILE", NAME_X, TITLES_Y, 9.0f, &titleText, MENU_TEXT_LEFT, 0.0f);
@@ -745,21 +661,21 @@ static void drawTask(void) {
         }
     }
     if (isTournament()) {
-        drawChoiceRow(STOP_BRACKET, "FORMAT", y, brackets, ARRAY_COUNT(brackets), getFormat());
+        drawChoiceRow(STOP_BRACKET, "BRACKET", y, brackets, ARRAY_COUNT(brackets),
+                      tournament_getWantedTeams() == TOURNAMENT_MOST_TEAMS);
         y += pitch;
     }
-    if (!tournament_isSeason()) {
-        drawChoiceRow(STOP_SERIES, "SERIES", y, series, ARRAY_COUNT(series), modSettings[MOD_SERIES]);
-        y += pitch;
-    }
-    if (tournament_isSeason()) {
-        // The season has its own page for the teams.
-    } else if (isTournament()) {
+    drawChoiceRow(STOP_SERIES, "SERIES", y, series, ARRAY_COUNT(series), modSettings[MOD_SERIES]);
+    y += pitch;
+    if (isTournament()) {
         drawChoiceRow(STOP_TEAMS, "TEAMS", y, tournamentTeams, ARRAY_COUNT(tournamentTeams),
                       tournament_areCardPacksWanted());
-    } else {
+        y += pitch;
+    } else if (hasStop(STOP_TEAMS)) {
         drawChoiceRow(STOP_TEAMS, "TEAMS", y, teams, ARRAY_COUNT(teams), teamsFrom);
+        y += pitch;
     }
+    drawRules(y);
     drawStart(bottom + START_BELOW);
     drawHelp();
     drawFooter();
@@ -789,9 +705,12 @@ void sideSelectScreen(void) {
             }
             break;
         case SIDE_SELECT_STEP_OPEN:
-            isClosing = isDone = isResuming = FALSE;
+            isClosing = isDone = isResuming = isOpeningRules = FALSE;
             startPoint_reset();
-            updateNew();
+            dropErased();
+            if (!isFromClub && teamsFrom == TEAMS_FROM_CLUB) {
+                teamsFrom = TEAMS_FROM_ANYONE;
+            }
             for (port = 0; port < PAD_MAX_CONTROLLERS; port++) {
                 tagX[port] = getSideX(getSide(port));
                 stops[port] = getFirstStop(port);
@@ -800,7 +719,8 @@ void sideSelectScreen(void) {
             insertSceneTask(openBackgroundTask, 0x3000);
             insertSceneTask(drawTask, SCREEN_DRAW_PRIORITY);
             changeScene(SCENE_TRANSITION_FADE_IN, MENU_SCENE_DURATION);
-            isResumeShown = resumeGame_isThere() && (unfinishedGame.isTournament != 0) == isTournament();
+            isResumeShown = !isBackFromRules && sideSelect_hasUnfinishedGame();
+            isBackFromRules = FALSE;
             step = isResumeShown ? SIDE_SELECT_STEP_RESUME : SIDE_SELECT_STEP_INPUT;
             break;
         case SIDE_SELECT_STEP_RESUME:
@@ -812,9 +732,6 @@ void sideSelectScreen(void) {
             if (sceneTransition.state == SCENE_TRANSITION_NONE) {
                 updateInput();
             }
-            break;
-        case SIDE_SELECT_STEP_NAME:
-            updateName();
             break;
         case SIDE_SELECT_STEP_LEAVE:
             if (sceneTransition.covered) {
@@ -830,6 +747,12 @@ void sideSelectScreen(void) {
                 }
                 isClosing = TRUE;
                 step = SIDE_SELECT_STEP_ENTER;
+                if (isOpeningRules) {
+                    isBackFromRules = TRUE;
+                    modsMenu_openForPlayBall();
+                    changeScreenVariables(MENU_SCREEN_MODS);
+                    break;
+                }
                 if (isFromClub && !isDone && !isResuming) {
                     cardPacksScreen_openHome();
                     changeScreenVariables(MENU_SCREEN_CARD_PACKS);
@@ -840,6 +763,14 @@ void sideSelectScreen(void) {
             }
             break;
     }
+}
+
+BOOL sideSelect_hasUnfinishedGame(void) {
+    return resumeGame_isThere() && unfinishedGame.isTournament == (!isTournament() ? 0 : tournament_isSeason() ? 2 : 1);
+}
+
+BOOL sideSelect_canChangeProfile(void) {
+    return step == SIDE_SELECT_STEP_INPUT;
 }
 
 BOOL sideSelect_takeResult(void) {
