@@ -28,12 +28,18 @@ static int cursor;
 static int team;
 static int profile;
 static BOOL isLooking;
+static int position; // that the cards show their rating for, or NO_CARD
 
 void cardGrid_start(int placeTeam, int owner) {
     team = placeTeam;
     profile = owner;
     count = cursor = 0;
     isLooking = FALSE;
+    position = NO_CARD;
+}
+
+void cardGrid_showPosition(int shown) {
+    position = shown;
 }
 
 void cardGrid_add(const Card* card, int copies, BOOL isNew) {
@@ -140,7 +146,7 @@ CARD_GRID_ACTION cardGrid_update(u16 pressed, u16 repeated) {
 static void drawCard(int index, f32 x, f32 y, int frame) {
     const GridCard* shown = &cards[index];
     CardPose pose;
-    char text[8];
+    char text[16];
 
     if (index == cursor) {
         screenDraw_rect(x - 38.0f, y - 52.0f, 76.0f, 104.0f, 0xFF9A20FF);
@@ -155,6 +161,13 @@ static void drawCard(int index, f32 x, f32 y, int frame) {
     if (shown->isNew) {
         menuDraw_orangePill(x - 19.0f, y + 43.0f, 38.0f, 15.0f);
         menuDraw_text("NEW", x, y + 43.0f, 9.0f, &menuValueText, MENU_TEXT_CENTER, 0.0f);
+    } else if (position != NO_CARD) {
+        u8 ratings[PLAYERS_PER_TEAM];
+
+        cardDraw_ratePositions(&shown->card, ratings);
+        menuFrame_writeNumber(menuFrame_append(menuFrame_append(text, positionNames[position]), " "), ratings[position]);
+        menuDraw_orangePill(x - 24.0f, y + 43.0f, 48.0f, 15.0f);
+        menuDraw_text(text, x, y + 43.0f, 9.0f, &menuValueText, MENU_TEXT_CENTER, 42.0f);
     }
 }
 

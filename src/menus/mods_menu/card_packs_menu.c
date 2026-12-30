@@ -998,6 +998,9 @@ static void startTeam(int team) {
     } else if (hasClubs && cardClub_exists(team)) {
         openClub();
     } else if (cardTeams[team].isHuman) {
+        if (hasClubs) {
+            cardTeamMenu_loadPictures(&cardTeams[team]); // the first team may have used their places
+        }
         cardTeamMenu_open(team, FALSE);
         setStep(CARD_PACKS_STEP_TEAM);
     } else if (isSeason) {
