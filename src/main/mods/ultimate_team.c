@@ -143,7 +143,7 @@ static void addPacks(int profile, int count) {
     profiles_noteChange();
 }
 
-static BOOL spend(int profile, int price) {
+BOOL ultimateTeam_spend(int profile, int price) {
     if (clubs[profile].dust < price) {
         return FALSE;
     }
@@ -153,7 +153,7 @@ static BOOL spend(int profile, int price) {
 }
 
 BOOL ultimateTeam_buyPack(int profile) {
-    if (clubs[profile].packs >= MOST_PACKS || !spend(profile, ULTIMATE_PACK_PRICE)) {
+    if (clubs[profile].packs >= MOST_PACKS || !ultimateTeam_spend(profile, ULTIMATE_PACK_PRICE)) {
         return FALSE;
     }
     addPacks(profile, 1);
@@ -185,18 +185,9 @@ static BOOL hasAnyOf(int profile, const Card* cards) {
     return FALSE;
 }
 
-void ultimateTeam_openPack(int profile, Card* cards, u16* dust) {
-    ClubSave* club = &clubs[profile];
-    BOOL needsCards = ultimateTeam_countForTeam(profile) < TEAM_CARDS;
-    int tries = 0;
+void ultimateTeam_addCards(int profile, const Card* cards, u16* dust) {
     int i;
 
-    // The first cards are all different, so that they make a team.
-    do {
-        cardBox_fill();
-        cardBox_openPack(cards);
-    } while (needsCards && hasAnyOf(profile, cards) && ++tries < NEW_CARD_TRIES);
-    club->packs--;
     for (i = 0; i < PACK_SIZE; i++) {
         CARD_KIND kind = (CARD_KIND)cards[i].kind;
 
@@ -208,6 +199,19 @@ void ultimateTeam_openPack(int profile, Card* cards, u16* dust) {
             addDust(profile, dust[i]);
         }
     }
+}
+
+void ultimateTeam_openPack(int profile, Card* cards, u16* dust) {
+    BOOL needsCards = ultimateTeam_countForTeam(profile) < TEAM_CARDS;
+    int tries = 0;
+
+    // The first cards are all different, so that they make a team.
+    do {
+        cardBox_fill();
+        cardBox_openPack(cards);
+    } while (needsCards && hasAnyOf(profile, cards) && ++tries < NEW_CARD_TRIES);
+    clubs[profile].packs--;
+    ultimateTeam_addCards(profile, cards, dust);
     profiles_noteChange();
 }
 
@@ -221,7 +225,7 @@ int ultimateTeam_getUpgradePrice(int profile, int number, CARD_KIND kind) {
 }
 
 BOOL ultimateTeam_upgrade(int profile, int number, CARD_KIND kind) {
-    if (!spend(profile, ultimateTeam_getUpgradePrice(profile, number, kind))) {
+    if (!ultimateTeam_spend(profile, ultimateTeam_getUpgradePrice(profile, number, kind))) {
         return FALSE;
     }
     addCard(profile, number, (CARD_KIND)(kind + 1));

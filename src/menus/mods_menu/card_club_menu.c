@@ -22,22 +22,28 @@ typedef enum _CLUB_ROW {
     CLUB_ROW_TEAM,
     CLUB_ROW_CARDS,
     CLUB_ROW_SHOP, // the season has its packs here right away
+    CLUB_ROW_TRADE,
     CLUB_ROW_INVENTORY,
     CLUB_ROW_COUNT
 } CLUB_ROW;
 
-typedef enum _SHOP_ROW { SHOP_ROW_OPEN, SHOP_ROW_BUY, SHOP_ROW_COUNT } SHOP_ROW;
+typedef enum _SHOP_ROW {
+    SHOP_ROW_OPEN,
+    SHOP_ROW_BUY,
+    SHOP_ROW_THEMES, // one for each CARD_THEME
+    SHOP_ROW_COUNT = SHOP_ROW_THEMES + CARD_THEME_COUNT - 1
+} SHOP_ROW;
 
 #define WINDOW_X 110.0f
-#define WINDOW_Y 58.0f
+#define WINDOW_Y 46.0f
 #define WINDOW_WIDTH 420.0f
-#define ROW_PITCH 32.0f
+#define ROW_PITCH 27.0f
 #define TEAM_Y 318.0f
 #define TEAM_PITCH 66.0f
 #define TEAM_CARD 90.0f
-#define WRAPPER_Y 274.0f
+#define WRAPPER_Y 320.0f
 #define WRAPPER_PITCH 130.0f
-#define WRAPPER_HEIGHT 164.0f
+#define WRAPPER_HEIGHT 100.0f
 #define HELP_Y 392.0f
 
 static const MenuTextStyle titleText = { 0xFFFFFFFF, 0xFFD27AFF, FALSE, FALSE };
@@ -54,7 +60,7 @@ static const char* warning; // about the last button, or NULL
 static char earned[160];
 
 static BOOL isShown(CLUB_ROW row) {
-    return isHome || (row != CLUB_ROW_TEAM && row != CLUB_ROW_INVENTORY);
+    return isHome || (row != CLUB_ROW_TEAM && row != CLUB_ROW_TRADE && row != CLUB_ROW_INVENTORY);
 }
 
 void cardClubMenu_setHome(BOOL isOpenAlone) {
@@ -67,7 +73,9 @@ static void openShop(void) {
     static const u8 wrappers[WRAPPERS_SHOWN] = { 0, 1, 2 };
 
     isShop = TRUE;
-    shopCursor = cardClub_getPacks(team - cardTeams) > 0 ? SHOP_ROW_OPEN : SHOP_ROW_BUY;
+    if (shopCursor < SHOP_ROW_THEMES) {
+        shopCursor = cardClub_getPacks(team - cardTeams) > 0 ? SHOP_ROW_OPEN : SHOP_ROW_BUY;
+    }
     cardPictures_loadWrappers(wrappers);
 }
 
@@ -163,6 +171,7 @@ static CLUB_ACTION chooseRow(void) {
         if (cardClub_isSeason()) {
             return openPack();
         }
+        shopCursor = SHOP_ROW_OPEN;
         openShop();
         playModsMenuSound(MENU_SFX_OPEN);
         return CLUB_ACTION_NONE;
@@ -174,7 +183,14 @@ static CLUB_ACTION chooseRow(void) {
                                  : "Open your packs in the Pack Shop first. You need 15 cards for a team.");
         return CLUB_ACTION_NONE;
     }
-    return cursor == CLUB_ROW_PLAY ? CLUB_ACTION_PLAY : cursor == CLUB_ROW_TEAM ? CLUB_ACTION_TEAM : CLUB_ACTION_CARDS;
+    return cursor == CLUB_ROW_PLAY    ? CLUB_ACTION_PLAY
+           : cursor == CLUB_ROW_TEAM  ? CLUB_ACTION_TEAM
+           : cursor == CLUB_ROW_TRADE ? CLUB_ACTION_TRADE
+                                      : CLUB_ACTION_CARDS;
+}
+
+CARD_THEME cardClubMenu_getTheme(void) {
+    return shopCursor < SHOP_ROW_THEMES ? CARD_THEME_NONE : (CARD_THEME)(shopCursor - SHOP_ROW_THEMES + CARD_THEME_PITCHERS);
 }
 
 static CLUB_ACTION updateShop(u16 pressed, u16 repeated) {
@@ -183,15 +199,17 @@ static CLUB_ACTION updateShop(u16 pressed, u16 repeated) {
         playModsMenuSound(MENU_SFX_CANCEL);
     } else if ((pressed & INPUT_BUTTON_A) && shopCursor == SHOP_ROW_OPEN) {
         return openPack();
+    } else if ((pressed & INPUT_BUTTON_A) && shopCursor >= SHOP_ROW_THEMES && ultimateTeam_getDust(team->profile) >= THEME_PACK_PRICE) {
+        return CLUB_ACTION_OPEN_THEME;
     } else if (pressed & INPUT_BUTTON_A) {
-        if (ultimateTeam_buyPack(team->profile)) {
+        if (shopCursor == SHOP_ROW_BUY && ultimateTeam_buyPack(team->profile)) {
             shopCursor = SHOP_ROW_OPEN;
             playModsMenuSound(MENU_SFX_CONFIRM);
         } else {
-            deny("Not enough dust. Trade your duplicates for dust in the Inventory.");
+            deny("Not enough dust. Turn duplicates into dust in the Inventory.");
         }
     } else if (repeated & (INPUT_BUTTON_UP | INPUT_BUTTON_DOWN)) {
-        shopCursor ^= 1;
+        shopCursor = (shopCursor + SHOP_ROW_COUNT + ((repeated & INPUT_BUTTON_UP) ? -1 : 1)) % SHOP_ROW_COUNT;
         playModsMenuSound(MENU_SFX_CURSOR);
     }
     return CLUB_ACTION_NONE;
@@ -278,12 +296,12 @@ static void drawRow(int place, const char* name, const char* value, BOOL isSelec
 }
 
 static void drawRows(void) {
-    static const char* const names[CLUB_ROW_COUNT] = { "Play", "Edit Team", "My Cards", "Pack Shop", "Inventory and Achievements" };
+    static const char* const names[CLUB_ROW_COUNT] = { "Play", "Edit Team", "My Cards", "Pack Shop", "Trade Cards", "Inventory and Achievements" };
     char text[32];
     int place = 0;
     int i;
 
-    drawWindow(isHome ? CLUB_ROW_COUNT : CLUB_ROW_COUNT - 2);
+    drawWindow(isHome ? CLUB_ROW_COUNT : CLUB_ROW_COUNT - 3);
     for (i = 0; i < CLUB_ROW_COUNT; i++) {
         if (isShown((CLUB_ROW)i)) {
             writeValue((CLUB_ROW)i, text);
@@ -324,6 +342,10 @@ static void drawShop(void) {
     drawRow(SHOP_ROW_OPEN, "Open a Pack", text, shopCursor == SHOP_ROW_OPEN);
     menuFrame_append(menuFrame_writeNumber(text, ULTIMATE_PACK_PRICE), " dust");
     drawRow(SHOP_ROW_BUY, "Buy a Pack", text, shopCursor == SHOP_ROW_BUY);
+    menuFrame_append(menuFrame_writeNumber(text, THEME_PACK_PRICE), " dust");
+    for (i = SHOP_ROW_THEMES; i < SHOP_ROW_COUNT; i++) {
+        drawRow(i, cardThemes_getName((CARD_THEME)(i - SHOP_ROW_THEMES + CARD_THEME_PITCHERS)), text, shopCursor == i);
+    }
     for (i = 0; i < WRAPPERS_SHOWN; i++) {
         CardPose pose;
 
@@ -332,8 +354,9 @@ static void drawShop(void) {
             cardDraw_wrapper(i, &pose, 0.0f, 0xFFFFFFFF, "");
         }
     }
-    drawHelp(shopCursor == SHOP_ROW_OPEN ? "Packs from every mode wait here. 9 innings against a person earn one."
-                                         : "Beating people, home runs and shutouts earn dust. Trading duplicates in the Inventory does too.");
+    drawHelp(shopCursor >= SHOP_ROW_THEMES ? cardThemes_getHelp(cardClubMenu_getTheme())
+             : shopCursor == SHOP_ROW_OPEN ? "Packs from every mode wait here. 9 innings against a person earn one."
+                                           : "Beating people, home runs and shutouts earn dust. So do duplicates, in the Inventory.");
     menuFrame_drawFooter(footer, ARRAY_COUNT(footer));
 }
 
@@ -344,6 +367,7 @@ void cardClubMenu_draw(int frame) {
         "Put your cards on the field and set the batting order.",
         "Look at your cards, put them on your team or upgrade them.",
         "Open the packs that you earned, or buy more with dust.",
+        "Swap cards with another profile.",
         "Everything you own, and your achievements.",
     };
     const char* text = help[cursor];
