@@ -1029,7 +1029,7 @@ static void drawDone(void) {
         menuDraw_text(text, NAME_X, y, 11.0f, &menuValueText, MENU_TEXT_LEFT, 0.0f);
     }
     menuFrame_drawHelp(
-        "All Done", "You can take the card in Slot B out now.\nWhen it has new games, the Profiles page shows it.", "");
+        "All Done", "You can take the card in Slot B out now.\nWhen it has new games, the Memory Cards page shows it.", "");
     menuFrame_drawFooter(doneFooter, ARRAY_COUNT(doneFooter));
 }
 

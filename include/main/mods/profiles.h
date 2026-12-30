@@ -45,6 +45,7 @@ void profiles_erase(int profile);
 // The profile of a controller, or PROFILE_NONE. If someone else has the picked one, the two trade.
 int profiles_getPicked(int port);
 void profiles_pick(int port, int profile);
+void profiles_takeOver(int port, int profile); // the other one becomes a guest instead
 
 // Up to PAD_MAX_CONTROLLERS profiles of the people who share a port of the game (main/mods/doubles.h). Returns how many.
 int profiles_getForTeam(int port, s8* found);

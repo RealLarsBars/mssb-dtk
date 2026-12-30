@@ -40,6 +40,7 @@ typedef struct MenuKeyboard {
 } MenuKeyboard;
 
 static MenuKeyboard keyboard;
+static BOOL isOpen;
 
 static int getColumnCount(void) {
     return keyboard.type == MENU_KEYBOARD_CODE ? 8 : 10;
@@ -63,6 +64,7 @@ static char getKey(int row, int column) {
 void menuKeyboard_open(MENU_KEYBOARD type, const char* text) {
     memset(&keyboard, 0, sizeof(keyboard));
     keyboard.type = type;
+    isOpen = TRUE;
     while (text[keyboard.length] != '\0' && keyboard.length < getMostCharacters()) {
         keyboard.text[keyboard.length] = text[keyboard.length];
         keyboard.length++;
@@ -117,14 +119,23 @@ static void moveCursor(u16 pressed) {
     playModsMenuSound(MENU_SFX_CURSOR);
 }
 
+BOOL menuKeyboard_isOpen(void) {
+    return isOpen;
+}
+
 MENU_KEYBOARD_RESULT menuKeyboard_update(int port) {
     controllerInputStruct* input = &Static_Stats_Tables.controllerInputs[port];
+
+    return menuKeyboard_updateInput(input->newInput, input->processedInput);
+}
+
+MENU_KEYBOARD_RESULT menuKeyboard_updateInput(u16 pressed, u16 repeated) {
     BOOL isDone = FALSE;
 
     keyboard.frame++;
-    if (input->newInput & INPUT_BUTTON_START) {
+    if (pressed & INPUT_BUTTON_START) {
         isDone = TRUE;
-    } else if (input->newInput & INPUT_BUTTON_A) {
+    } else if (pressed & INPUT_BUTTON_A) {
         if (keyboard.row < ROWS) {
             type(getKey(keyboard.row, keyboard.column));
         } else {
@@ -140,15 +151,17 @@ MENU_KEYBOARD_RESULT menuKeyboard_update(int port) {
                 break;
             }
         }
-    } else if (input->newInput & INPUT_BUTTON_B) {
+    } else if (pressed & INPUT_BUTTON_B) {
         if (keyboard.length == 0) {
             playModsMenuSound(MENU_SFX_CANCEL);
+            isOpen = FALSE;
             return MENU_KEYBOARD_CANCELLED;
         }
         deleteLast();
     } else {
-        moveCursor(input->processedInput);
+        moveCursor(repeated);
     }
+    isOpen = !isDone;
     return isDone ? MENU_KEYBOARD_DONE : MENU_KEYBOARD_OPEN;
 }
 

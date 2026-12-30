@@ -42,7 +42,7 @@
 #include "header_rep_data.h"
 
 /* The last one is the mod's own Mods button. */
-#define MAIN_MENU_OPTIONS (MAIN_MENU_MODS_ROW + 1)
+#define MAIN_MENU_OPTIONS MAIN_MENU_ROW_COUNT
 /* gameSetUpStep.stepFlags row of the main menu cursor animations. */
 #define MAIN_MENU_STEP_ROW 1
 
@@ -366,7 +366,7 @@ UIRecordDescriptor cssTeamPanelLayout[DEMO_VALUE(241, 237)] = {
     { UI_DESC_END },
 };
 
-// The game's layout has 7 rows, 43 pixels apart. The rows here start higher and are closer, to make room for three more.
+// The game's layout has 7 rows, 43 pixels apart. The rows here start higher and are closer, to make room for one more.
 #define ROW_OFFSET(row) (MAIN_MENU_BUTTON_FIRST_Y - 100.0f + (row) * (MAIN_MENU_BUTTON_PITCH - 43.0f))
 #define ROW_DESC(element, mode, layer, row) \
     { 0, element, { 0.0f, ROW_OFFSET(row) }, 0xFFFFFFFF, mode, layer, REC_MAIN_MENU_BUTTONS, 6, 0.0f, FALSE, 1, 6 - (row) }
@@ -385,8 +385,6 @@ UIRecordDescriptor mainMenuButtonLayout[] = {
     ROW_DESC(57, UI_DESC_STOPPED, 8, 5),
     ROW_DESC(57, UI_DESC_STOPPED, 8, 6),
     LOWER_ROW_DESC(57, UI_DESC_STOPPED, 8, 7),
-    LOWER_ROW_DESC(57, UI_DESC_STOPPED, 8, 8),
-    LOWER_ROW_DESC(57, UI_DESC_STOPPED, 8, 9),
     ROW_DESC(59, UI_DESC_PLAYING, 8, 0),
     ROW_DESC(59, UI_DESC_PLAYING, 8, 1),
     ROW_DESC(59, UI_DESC_PLAYING, 8, 2),
@@ -395,8 +393,6 @@ UIRecordDescriptor mainMenuButtonLayout[] = {
     ROW_DESC(59, UI_DESC_PLAYING, 8, 5),
     ROW_DESC(59, UI_DESC_PLAYING, 8, 6),
     LOWER_ROW_DESC(59, UI_DESC_PLAYING, 8, 7),
-    LOWER_ROW_DESC(59, UI_DESC_PLAYING, 8, 8),
-    LOWER_ROW_DESC(59, UI_DESC_PLAYING, 8, 9),
     UI_DESC(55, UI_DESC_STOPPED, 7, REC_MAIN_MENU_BAR + 0, 6, 0),
     UI_DESC(55, UI_DESC_STOPPED, 7, REC_MAIN_MENU_BAR + 1, 6, 0),
     UI_DESC(55, UI_DESC_STOPPED, 7, REC_MAIN_MENU_BAR + 2, 6, 0),
@@ -405,8 +401,6 @@ UIRecordDescriptor mainMenuButtonLayout[] = {
     UI_DESC(55, UI_DESC_STOPPED, 7, REC_MAIN_MENU_BAR + 5, 6, 0),
     UI_DESC(55, UI_DESC_STOPPED, 7, REC_MAIN_MENU_BAR + 6, 6, 0),
     UI_DESC(55, UI_DESC_STOPPED, 7, REC_MAIN_MENU_BAR + 7, 6, 0),
-    UI_DESC(55, UI_DESC_STOPPED, 7, REC_MAIN_MENU_BAR + 8, 6, 0),
-    UI_DESC(55, UI_DESC_STOPPED, 7, REC_MAIN_MENU_BAR + 9, 6, 0),
     ROW_DESC(53, UI_DESC_STOPPED, 7, 0),
     ROW_DESC(53, UI_DESC_STOPPED, 7, 1),
     ROW_DESC(53, UI_DESC_STOPPED, 7, 2),
@@ -415,8 +409,6 @@ UIRecordDescriptor mainMenuButtonLayout[] = {
     ROW_DESC(53, UI_DESC_STOPPED, 7, 5),
     ROW_DESC(53, UI_DESC_STOPPED, 7, 6),
     LOWER_ROW_DESC(53, UI_DESC_STOPPED, 7, 7),
-    LOWER_ROW_DESC(53, UI_DESC_STOPPED, 7, 8),
-    LOWER_ROW_DESC(53, UI_DESC_STOPPED, 7, 9),
     UI_DESC(49, UI_DESC_PLAYING, 8, UI_NO_PARENT, 6, 0),
     UI_DESC(48, UI_DESC_PLAYING, 7, REC_MAIN_MENU_FRAME, 6, 0),
     UI_DESC(48, UI_DESC_STOPPED, 7, REC_MAIN_MENU_FRAME, 6, 0),
@@ -3478,7 +3470,7 @@ void mainMenu_initButtonScene(void) {
     for (i = 0; i < MAIN_MENU_OPTIONS; i++) {
         overrideUIPartTexture(node, i + REC_MAIN_MENU_LABEL, 1, 0x36, mainMenuMods_getGameRow(i));
     }
-    overrideUIPartTexture(node, REC_MAIN_MENU_PICTURE, 1, 0x32, 0);
+    overrideUIPartTexture(node, REC_MAIN_MENU_PICTURE, 1, 0x32, mainMenuMods_getGameRow(menuCursors.mainMenu));
     mainMenuMods_start((MenuScene *)node);
     mainMenuCursorShown = menuCursors.mainMenu;
 #if VERSION <= VERSION_JP
@@ -3769,13 +3761,13 @@ void mainMenu_endCursorMoveAnim(MenuScene *scene) {
 s32 mainMenu_getCursorStartFrame(s32 cursor) {
     s32 frame;
 
-    if (mainMenuCursorShown == 0 && cursor == MAIN_MENU_MODS_ROW) {
+    if (mainMenuCursorShown == 0 && cursor == MAIN_MENU_OPTIONS - 1) {
         if (Static_Stats_Tables.mainMenuHoldEnded) {
             frame = DEMO_VALUE(8, 54);
         } else {
             frame = 54;
         }
-    } else if (mainMenuCursorShown == MAIN_MENU_MODS_ROW && cursor == 0) {
+    } else if (mainMenuCursorShown == MAIN_MENU_OPTIONS - 1 && cursor == 0) {
         if (Static_Stats_Tables.mainMenuHoldEnded) {
             frame = 8;
         } else {
@@ -3799,10 +3791,10 @@ s32 mainMenu_getCursorStartFrame(s32 cursor) {
 
 // .text:0x00073B94 size:0x5C
 s32 mainMenu_getCursorEndFrame(s32 cursor) {
-    if (mainMenuCursorShown == 0 && cursor == MAIN_MENU_MODS_ROW) {
+    if (mainMenuCursorShown == 0 && cursor == MAIN_MENU_OPTIONS - 1) {
         return 45;
     }
-    if (mainMenuCursorShown == MAIN_MENU_MODS_ROW && cursor == 0) {
+    if (mainMenuCursorShown == MAIN_MENU_OPTIONS - 1 && cursor == 0) {
         return 14;
     }
     if (mainMenuCursorShown <= cursor) {
@@ -3815,10 +3807,10 @@ s32 mainMenu_getCursorEndFrame(s32 cursor) {
 
 // .text:0x00073B54 size:0x40
 s32 mainMenu_getCursorPlayMode(s32 cursor) {
-    if (mainMenuCursorShown == 0 && cursor == MAIN_MENU_MODS_ROW) {
+    if (mainMenuCursorShown == 0 && cursor == MAIN_MENU_OPTIONS - 1) {
         return UI_PLAY_BACKWARD;
     }
-    if (mainMenuCursorShown == MAIN_MENU_MODS_ROW && cursor == 0) {
+    if (mainMenuCursorShown == MAIN_MENU_OPTIONS - 1 && cursor == 0) {
         return UI_PLAY_FORWARD;
     }
     return UI_PLAY_FORWARD;

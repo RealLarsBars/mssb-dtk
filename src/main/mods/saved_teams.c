@@ -64,6 +64,27 @@ void savedTeams_keep(int index, int team, const char* name) {
     hasNewTeam = TRUE;
 }
 
+void savedTeams_rename(int index, const char* name) {
+    int i;
+
+    for (i = 0; i <= SAVED_TEAM_NAME_LENGTH; i++) {
+        savedTeams[index].name[i] = *name != '\0' ? *name++ : '\0';
+    }
+    hasNewTeam = TRUE;
+}
+
+void savedTeams_erase(int index) {
+    int team;
+
+    for (team = 0; team < TEAMS_PER_GAME; team++) {
+        if (pickedTeams[team] == &savedTeams[index]) {
+            pickedTeams[team] = NULL;
+        }
+    }
+    memset(&savedTeams[index], 0, sizeof(savedTeams[index]));
+    hasNewTeam = TRUE;
+}
+
 // ---- Picking a team ----
 
 void savedTeams_pick(int team, int index) {

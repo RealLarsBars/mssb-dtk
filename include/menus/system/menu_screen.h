@@ -29,6 +29,8 @@ typedef enum _MENU_SCREEN {
     /* 20 */ MENU_SCREEN_CARD_PACKS,            // cardPacksScreen: another one
     /* 21 */ MENU_SCREEN_LAB,                   // labSetupScreen: another one
     /* 22 */ MENU_SCREEN_SEASON,                // seasonScreen: another one
+    /* 23 */ MENU_SCREEN_HUB,                   // hubMenuScreen: another one
+    /* 24 */ MENU_SCREEN_SAVED_TEAMS,           // savedTeamsScreen: another one
 } MENU_SCREEN;
 
 // How the menu REL was entered, kept in byte 0x1D of g_System (the loader's

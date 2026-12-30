@@ -10,7 +10,10 @@
 #include "main/ui/ui_records.h"
 #include "menus/mods_menu/auto_share.h"
 #include "menus/mods_menu/card_packs_menu.h"
+#include "menus/mods_menu/menu_keyboard.h"
 #include "menus/mods_menu/mods_menu.h"
+#include "menus/mods_menu/profiles_screen.h"
+#include "menus/mods_menu/side_select.h"
 #include "menus/system/menu_screen.h"
 #include "static/menu_control.h"
 
@@ -20,32 +23,77 @@
 #define HOLD_FRAMES 24 // on the character screens
 #define OPEN_STEP 48   // of 255 a frame
 
-#define PICTURE_A 147 // of UI_TAG_GLYPH_SHEETS
-#define PICTURE_B 148
-#define PICTURE_ARROW_UP 346
+#define GLYPHS UI_TAG_GLYPH_SHEETS
 
-#define WINDOW_WIDTH 300.0f
-#define WINDOW_HEIGHT 134.0f
+// Pictures of GLYPHS
+enum {
+    ICON_TEAMS = 30,
+    ICON_A = 147,
+    ICON_B = 148,
+    ICON_PLAYER_1 = 208, // P1, then P2 to P4
+};
+
+#define ROW_PITCH 26.0f
+#define SHOWN_ROWS 6
+#define WINDOW_WIDTH 330.0f
+#define WINDOW_HEIGHT (MENU_WINDOW_TOP + SHOWN_ROWS * ROW_PITCH + 72.0f)
 #define WINDOW_X (320.0f - 0.5f * WINDOW_WIDTH)
 #define WINDOW_Y (224.0f - 0.5f * WINDOW_HEIGHT)
-#define NAME_Y (WINDOW_Y + 53.0f)
-#define NAME_WIDTH 210.0f
-#define NOTE_Y (WINDOW_Y + 79.0f)
-#define BUTTONS_Y (WINDOW_Y + 100.0f)
+#define TITLE_Y (WINDOW_Y + 15.0f)
+#define FIRST_ROW_Y (WINDOW_Y + MENU_WINDOW_TOP + 4.0f + 0.5f * ROW_PITCH)
+#define ROW_X (WINDOW_X + MENU_WINDOW_SIDE + 4.0f)
+#define ROW_WIDTH (WINDOW_WIDTH - 2.0f * MENU_WINDOW_SIDE - 8.0f)
+#define NAME_X (ROW_X + 14.0f)
+#define NAME_WIDTH 170.0f
+#define USERS_RIGHT (ROW_X + ROW_WIDTH - 14.0f)
+#define NOTE_Y (WINDOW_Y + WINDOW_HEIGHT - 55.0f)
+#define BUTTONS_Y (WINDOW_Y + WINDOW_HEIGHT - 32.0f)
 
-#define HINT_X 606.0f
-#define HINT_Y 408.0f
+// Who plays as whom, below the pages with big buttons
+#define PLAYERS_X 264.0f
+#define PLAYERS_RIGHT 612.0f
+#define PLAYERS_Y 409.0f
+#define PLAYER_ICON_WIDTH 27.0f
+
+// The same for one controller, in the left end of a page's footer
+#define FOOTER_X 30.0f
+#define FOOTER_NAME_X 43.0f
+#define FOOTER_NAME_WIDTH 56.0f
+#define FOOTER_Z_X 105.0f
+#define FOOTER_Y_CENTER 425.0f
+#define FOOTER_TURN_FRAMES 180 // for each controller
+
+// The game's own screens have no room for that, so they say it for a moment when they open.
+#define TIP_FIRST_FRAME 30
+#define TIP_LAST_FRAME 270
+#define TIP_FADE_FRAMES 12
+#define TIP_Y 424.0f
 
 #define NOBODY (-1)
+
+typedef enum _VIEW { VIEW_LIST, VIEW_TAKE_OVER, VIEW_NAME } VIEW;
+
+// The rows of the list are the made profiles, then these.
+enum { ROW_NEW = PROFILE_COUNT, ROW_GUEST };
 
 static const MenuTextStyle titleText = { 0xFFFFFFFF, 0xFFD27AFF, FALSE, FALSE };
 static const MenuTextStyle quietText = { 0xC4D4E4FF, 0xA8BCD0FF, FALSE, TRUE };
 
 static s8 openPort = NOBODY;               // the controller whose window is open
 static s8 shownPort;                       // the last one, while the window fades out
-static s8 choice;                          // a profile, or PROFILE_NONE: a guest
+static VIEW view;
+static s8 choice;                          // a profile, ROW_NEW or ROW_GUEST
+static s8 firstRow;                        // that the list shows
 static int shown;                          // 0 to 255
+static PageFade nameFade;
 static u8 heldFrames[PAD_MAX_CONTROLLERS]; // of Z, on the character screens
+static u16 tipScreen;                      // the MENU_SCREEN of tipFrames
+static int tipFrames;
+static int footerFrames;
+
+static BOOL isPluggedIn(int port) {
+    return g_RealPads[port].err != PAD_ERR_NO_CONTROLLER;
+}
 
 // ---- Which screens ----
 
@@ -63,6 +111,8 @@ static BOOL isForEveryone(void) {
         case MENU_SCREEN_TOURNAMENT:
         case MENU_SCREEN_LAB:
         case MENU_SCREEN_SEASON:
+        case MENU_SCREEN_HUB:
+        case MENU_SCREEN_SAVED_TEAMS:
             return TRUE;
         case MENU_SCREEN_CARD_PACKS:
             return cardPacks_isHome();
@@ -78,10 +128,9 @@ static BOOL isCharacterScreen(void) {
            screen == MENU_SCREEN_TEAM_MANAGEMENT;
 }
 
-// The Play Ball and Profiles pages have their own places for it. When packs are opened for a game, the cards already
-// belong to the profiles.
+// When packs are opened for a game, the cards already belong to the profiles.
 static BOOL canOpen(void) {
-    if (sceneTransition.state != SCENE_TRANSITION_NONE) {
+    if (sceneTransition.state != SCENE_TRANSITION_NONE || menuKeyboard_isOpen()) {
         return FALSE;
     }
     switch (menuControlVariables->currentScreen) {
@@ -95,7 +144,13 @@ static BOOL canOpen(void) {
         case MENU_SCREEN_TOURNAMENT:
         case MENU_SCREEN_LAB:
         case MENU_SCREEN_SEASON:
+        case MENU_SCREEN_HUB:
+        case MENU_SCREEN_SAVED_TEAMS:
             return TRUE;
+        case MENU_SCREEN_SIDES:
+            return sideSelect_canChangeProfile();
+        case MENU_SCREEN_PROFILES:
+            return profilesScreen_canChangeProfile();
         case MENU_SCREEN_CARD_PACKS:
             return cardPacks_canChangeProfile();
         default:
@@ -131,50 +186,145 @@ static void clearPads(void) {
 
 // ---- The window ----
 
-static void open(int port) {
+static int listRows(s8* rows) {
+    int count = 0;
+    int i;
+
+    for (i = 0; i < PROFILE_COUNT; i++) {
+        if (profiles_isMade(i)) {
+            rows[count++] = i;
+        }
+    }
+    if (profiles_getFree() != PROFILE_NONE) {
+        rows[count++] = ROW_NEW;
+    }
+    rows[count++] = ROW_GUEST;
+    return count;
+}
+
+static int findRow(const s8* rows) {
+    int row = 0;
+
+    while (rows[row] != choice && rows[row] != ROW_GUEST) {
+        row++;
+    }
+    return row;
+}
+
+// Another controller that plays as this profile, or NOBODY.
+static int getOtherPort(int profile) {
+    int port;
+
+    for (port = 0; port < PAD_MAX_CONTROLLERS; port++) {
+        if (port != shownPort && isPluggedIn(port) && profiles_getPicked(port) == profile) {
+            return port;
+        }
+    }
+    return NOBODY;
+}
+
+void profileSwitch_open(int port) {
     openPort = shownPort = port;
+    view = VIEW_LIST;
+    firstRow = 0;
     choice = profiles_getPicked(port);
-    if (choice != PROFILE_NONE && !profiles_isMade(choice)) {
-        choice = PROFILE_NONE;
+    if (choice == PROFILE_NONE || !profiles_isMade(choice)) {
+        choice = profiles_isMade(0) ? 0 : ROW_NEW; // they probably want one
     }
     menuDraw_init();
     playModsMenuSound(MENU_SFX_OPEN);
 }
 
-static void move(int direction) {
-    int places = PROFILE_COUNT + 1; // the last one is the guest
-    int place = choice == PROFILE_NONE ? PROFILE_COUNT : choice;
+static void close(void) {
+    openPort = NOBODY;
+}
 
-    do {
-        place = (place + places + direction) % places;
-    } while (place != PROFILE_COUNT && !profiles_isMade(place));
-    choice = place == PROFILE_COUNT ? PROFILE_NONE : place;
+static void move(int direction) {
+    s8 rows[PROFILE_COUNT + 2];
+    int count = listRows(rows);
+
+    choice = rows[(findRow(rows) + count + direction) % count];
     playModsMenuSound(MENU_SFX_CURSOR);
 }
 
-static void pick(void) {
-    profiles_pick(openPort, choice);
-    if (menuControlVariables->currentScreen == MENU_SCREEN_CARD_PACKS && choice != PROFILE_NONE) {
-        cardPacks_changeProfile(choice);
+static void take(int profile) {
+    profiles_takeOver(openPort, profile);
+    if (menuControlVariables->currentScreen == MENU_SCREEN_CARD_PACKS && profile != PROFILE_NONE) {
+        cardPacks_changeProfile(profile);
+    } else if (menuControlVariables->currentScreen == MENU_SCREEN_PROFILES) {
+        profilesScreen_changeProfile(openPort, profile);
     } else if (menuControlVariables->currentScreen == MENU_SCREEN_MAIN_MENU) {
         autoShare_noteOpened(); // saves it
     }
-    openPort = NOBODY;
+    choice = profile == PROFILE_NONE ? ROW_GUEST : profile;
+    close();
     playModsMenuSound(MENU_SFX_CONFIRM);
+}
+
+BOOL profileSwitch_ask(int port, int profile) {
+    shownPort = port;
+    if (getOtherPort(profile) == NOBODY) {
+        return FALSE;
+    }
+    profileSwitch_open(port);
+    choice = profile;
+    view = VIEW_TAKE_OVER;
+    return TRUE;
+}
+
+static void choose(void) {
+    if (choice == ROW_GUEST) {
+        take(PROFILE_NONE);
+    } else if (choice == ROW_NEW) {
+        menuKeyboard_open(MENU_KEYBOARD_NAME, "");
+        view = VIEW_NAME;
+        playModsMenuSound(MENU_SFX_OPEN);
+    } else if (getOtherPort(choice) != NOBODY) {
+        view = VIEW_TAKE_OVER;
+        playModsMenuSound(MENU_SFX_OPEN);
+    } else {
+        take(choice);
+    }
+}
+
+static void updateName(const PadInput* pad) {
+    int profile = profiles_getFree();
+
+    switch (menuKeyboard_updateInput(pad->trg, pad->rep)) {
+        case MENU_KEYBOARD_OPEN:
+            break;
+        case MENU_KEYBOARD_DONE:
+            profiles_rename(profile, menuKeyboard_getText());
+            take(profile);
+            break;
+        case MENU_KEYBOARD_CANCELLED:
+            view = VIEW_LIST;
+            break;
+    }
 }
 
 static void updateWindow(void) {
     const PadInput* pad = &g_RealPads[openPort];
 
-    if (pad->trg & INPUT_BUTTON_A) {
-        pick();
-    } else if ((pad->trg & (INPUT_BUTTON_B | INPUT_TRIGGER_Z)) || pad->err == PAD_ERR_NO_CONTROLLER) {
-        openPort = NOBODY;
+    if (view == VIEW_NAME) {
+        updateName(pad);
+    } else if (!isPluggedIn(openPort)) {
+        close();
+    } else if (pad->trg & INPUT_BUTTON_A) {
+        if (view == VIEW_TAKE_OVER) {
+            take(choice);
+        } else {
+            choose();
+        }
+    } else if (pad->trg & (INPUT_BUTTON_B | INPUT_TRIGGER_Z)) {
+        if (view == VIEW_TAKE_OVER) {
+            view = VIEW_LIST;
+        } else {
+            close();
+        }
         playModsMenuSound(MENU_SFX_CANCEL);
-    } else if (pad->rep & INPUT_BUTTON_LEFT) {
-        move(-1);
-    } else if (pad->rep & INPUT_BUTTON_RIGHT) {
-        move(1);
+    } else if (view == VIEW_LIST && (pad->rep & (INPUT_BUTTON_UP | INPUT_BUTTON_DOWN))) {
+        move((pad->rep & INPUT_BUTTON_UP) ? -1 : 1);
     }
 }
 
@@ -216,7 +366,7 @@ static void updateTask(void) {
 
         for (port = 0; port < PAD_MAX_CONTROLLERS && openPort == NOBODY; port++) {
             if (isHolding ? isHeldLong(port) : (g_RealPads[port].trg & INPUT_TRIGGER_Z) != 0) {
-                open(port);
+                profileSwitch_open(port);
             }
         }
         if (openPort != NOBODY) {
@@ -232,70 +382,221 @@ static void updateTask(void) {
     }
     if (isForEveryone()) {
         for (port = 1; port < PAD_MAX_CONTROLLERS; port++) {
-            if (g_RealPads[port].err != PAD_ERR_NO_CONTROLLER) {
+            if (isPluggedIn(port)) {
                 addPad(&g_PadInput[0], &g_RealPads[port]);
             }
         }
     }
 }
 
-static const char* getNote(char* text) {
-    int port;
+// ---- Drawing ----
 
-    if (choice == PROFILE_NONE) {
-        return "Guest games don't count for any profile";
+static const char* getNote(void) {
+    if (choice == ROW_GUEST) {
+        return "Guest games don't count for any profile.";
     }
-    for (port = 0; port < PAD_MAX_CONTROLLERS; port++) {
-        if (port != shownPort && g_RealPads[port].err != PAD_ERR_NO_CONTROLLER && profiles_getPicked(port) == choice) {
-            char* end = menuFrame_append(text, "Trades with Controller ");
-
-            menuFrame_writeNumber(end, port + 1);
-            return text;
-        }
+    if (choice == ROW_NEW) {
+        return "Type a name to start a new profile.";
     }
-    return "Your stats and records count for this profile";
+    if (choice == profiles_getPicked(shownPort)) {
+        return "You are playing as this profile now.";
+    }
+    return getOtherPort(choice) != NOBODY ? "In use, but you can take it over."
+                                          : "Your games will count for this profile.";
 }
 
-static void drawButton(int picture, const char* text, f32 x) {
-    screenDraw_icon(UI_TAG_GLYPH_SHEETS, picture, x, BUTTONS_Y, 17.0f, 0, COLOR_WHITE);
-    menuDraw_text(text, x + 13.0f, BUTTONS_Y, 9.0f, &menuValueText, MENU_TEXT_LEFT, 0.0f);
+static void drawButtons(const char* yes, const char* no) {
+    f32 yesWidth = menuDraw_textWidth(yes, 9.5f, &menuValueText);
+    f32 x = 320.0f - 0.5f * (yesWidth + menuDraw_textWidth(no, 9.5f, &menuValueText) + 74.0f);
+
+    screenDraw_icon(GLYPHS, ICON_A, x + 8.0f, BUTTONS_Y, 17.0f, 0, COLOR_WHITE);
+    menuDraw_text(yes, x + 21.0f, BUTTONS_Y, 9.5f, &menuValueText, MENU_TEXT_LEFT, 0.0f);
+    x += yesWidth + 45.0f;
+    screenDraw_icon(GLYPHS, ICON_B, x + 8.0f, BUTTONS_Y, 17.0f, 0, COLOR_WHITE);
+    menuDraw_text(no, x + 21.0f, BUTTONS_Y, 9.5f, &menuValueText, MENU_TEXT_LEFT, 0.0f);
+}
+
+// The controllers that play as it, from the right.
+static void drawUsers(int profile, f32 y) {
+    f32 x = USERS_RIGHT;
+    int port;
+
+    for (port = PAD_MAX_CONTROLLERS - 1; port >= 0; port--) {
+        if (isPluggedIn(port) && profiles_getPicked(port) == profile) {
+            screenDraw_icon(GLYPHS, ICON_PLAYER_1 + port, x - 14.0f, y, 17.0f, 0, COLOR_WHITE);
+            x -= 32.0f;
+        }
+    }
+}
+
+static void drawList(void) {
+    s8 rows[PROFILE_COUNT + 2];
+    char title[32];
+    int count = listRows(rows);
+    int i;
+
+    menuFrame_append(menuFrame_writeNumber(menuFrame_append(title, "Controller "), shownPort + 1), " Plays As");
+    menuDraw_text(title, 320.0f, TITLE_Y, 11.0f, &titleText, MENU_TEXT_CENTER, 0.0f);
+    firstRow = menuFrame_scroll(firstRow, findRow(rows), SHOWN_ROWS);
+    for (i = firstRow; i < count && i < firstRow + SHOWN_ROWS; i++) {
+        int row = rows[i];
+        f32 y = FIRST_ROW_Y + ROW_PITCH * (i - firstRow);
+
+        if (row == choice) {
+            menuDraw_orangePill(ROW_X, y, ROW_WIDTH, ROW_PITCH - 3.0f);
+        }
+        menuDraw_text(row == ROW_NEW ? "New Profile" : row == ROW_GUEST ? "Guest" : profiles_getName(row), NAME_X, y, 11.5f,
+                      row < PROFILE_COUNT || row == choice ? &menuValueText : &quietText, MENU_TEXT_LEFT, NAME_WIDTH);
+        drawUsers(row == ROW_NEW ? PROFILE_COUNT : row == ROW_GUEST ? PROFILE_NONE : row, y);
+    }
+    menuFrame_drawMore(WINDOW_X + WINDOW_WIDTH - 11.0f, FIRST_ROW_Y - 8.0f, FIRST_ROW_Y + ROW_PITCH * (SHOWN_ROWS - 1) + 8.0f,
+                       firstRow > 0, firstRow + SHOWN_ROWS < count);
+    menuDraw_text(getNote(), 320.0f, NOTE_Y, 9.0f, &quietText, MENU_TEXT_CENTER, ROW_WIDTH);
+    drawButtons("Choose", "Cancel");
+}
+
+static void drawTakeOver(void) {
+    int other = getOtherPort(choice);
+    char text[64];
+    f32 y = FIRST_ROW_Y + 1.4f * ROW_PITCH;
+
+    menuFrame_append(menuFrame_append(text, "Take Over "), profiles_getName(choice));
+    menuDraw_text(text, 320.0f, TITLE_Y, 11.0f, &titleText, MENU_TEXT_CENTER, ROW_WIDTH);
+    if (other != NOBODY) { // or else they were unplugged just now
+        screenDraw_icon(GLYPHS, ICON_PLAYER_1 + other, 320.0f, y - 0.9f * ROW_PITCH, 26.0f, 0, COLOR_WHITE);
+        menuFrame_append(menuFrame_append(menuFrame_writeNumber(menuFrame_append(text, "Controller "), other + 1), " is playing as "),
+                         profiles_getName(choice));
+        menuDraw_text(text, 320.0f, y + 0.4f * ROW_PITCH, 10.5f, &menuValueText, MENU_TEXT_CENTER, ROW_WIDTH);
+        menuFrame_append(menuFrame_writeNumber(menuFrame_append(text, "Take it over and Controller "), other + 1), " becomes a guest.");
+        menuDraw_text(text, 320.0f, y + 1.3f * ROW_PITCH, 9.5f, &quietText, MENU_TEXT_CENTER, ROW_WIDTH);
+        menuDraw_text("They can pick another profile with Z.", 320.0f, y + 2.0f * ROW_PITCH, 9.5f, &quietText, MENU_TEXT_CENTER,
+                      ROW_WIDTH);
+    }
+    drawButtons("Take Over", "Go Back");
+}
+
+static void drawName(void) {
+    static const FooterItem footer[] = { { FOOTER_A, "Type" }, { FOOTER_B, "Delete" }, { FOOTER_START, "Done" } };
+
+    menuFrame_drawHeader("Name Your Profile", ICON_TEAMS);
+    menuKeyboard_draw();
+    menuFrame_drawFooter(footer, ARRAY_COUNT(footer));
+    menuFrame_drawHelp("Name", "Your stats, records and achievements are kept under\nthis name.", "");
+}
+
+static const char* getPickedName(int port) {
+    return profiles_getPicked(port) == PROFILE_NONE ? "GUEST" : profiles_getName(profiles_getPicked(port));
+}
+
+void profileSwitch_drawPlayers(void) {
+    int count = 0;
+    int port;
+    f32 right;
+    f32 width;
+    f32 x = PLAYERS_X;
+
+    for (port = 0; port < PAD_MAX_CONTROLLERS; port++) {
+        count += isPluggedIn(port);
+    }
+    right = PLAYERS_RIGHT - menuDraw_text(count > 2 ? "Change" : "Change Profile", PLAYERS_RIGHT, PLAYERS_Y, 9.0f, &menuValueText,
+                                          MENU_TEXT_RIGHT, 0.0f);
+    menuDraw_text("Z", right - 6.0f, PLAYERS_Y, 9.0f, &menuSelectedText, MENU_TEXT_RIGHT, 0.0f);
+    width = count != 0 ? (right - 22.0f - PLAYERS_X) / count : 0.0f;
+    for (port = 0; port < PAD_MAX_CONTROLLERS; port++) {
+        if (isPluggedIn(port)) {
+            screenDraw_icon(GLYPHS, ICON_PLAYER_1 + port, x + 0.5f * PLAYER_ICON_WIDTH, PLAYERS_Y, 15.0f, 0, COLOR_WHITE);
+            menuDraw_text(getPickedName(port), x + PLAYER_ICON_WIDTH + 1.0f, PLAYERS_Y, 9.0f, &menuValueText, MENU_TEXT_LEFT,
+                          width - PLAYER_ICON_WIDTH - 6.0f);
+            x += width;
+        }
+    }
+}
+
+// The controllers take turns.
+static void drawFooterPlayer(void) {
+    int port = footerFrames / FOOTER_TURN_FRAMES % PAD_MAX_CONTROLLERS;
+
+    footerFrames++;
+    if (!isPluggedIn(port)) {
+        for (port = 0; port < PAD_MAX_CONTROLLERS - 1 && !isPluggedIn(port); port++) {
+        }
+        footerFrames = port * FOOTER_TURN_FRAMES;
+    }
+    screenDraw_icon(GLYPHS, ICON_PLAYER_1 + port, FOOTER_X, FOOTER_Y_CENTER, 15.0f, 0, COLOR_WHITE);
+    menuDraw_text(getPickedName(port), FOOTER_NAME_X, FOOTER_Y_CENTER, 9.0f, &menuValueText, MENU_TEXT_LEFT, FOOTER_NAME_WIDTH);
+    menuDraw_text("Z", FOOTER_Z_X, FOOTER_Y_CENTER, 9.0f, &menuSelectedText, MENU_TEXT_LEFT, 0.0f);
+    menuDraw_text("Change", FOOTER_Z_X + 13.0f, FOOTER_Y_CENTER, 9.0f, &menuValueText, MENU_TEXT_LEFT, 0.0f);
+}
+
+static BOOL hasTip(void) {
+    switch (menuControlVariables->currentScreen) {
+        case MENU_SCREEN_OPTIONS:
+        case MENU_SCREEN_RECORDS:
+        case MENU_SCREEN_STADIUM_SELECT:
+        case MENU_SCREEN_GAME_SETTINGS:
+            return TRUE;
+        default:
+            return isCharacterScreen();
+    }
+}
+
+static void drawTip(void) {
+    const char* key = isCharacterScreen() ? "Hold Z" : "Z";
+    f32 keyWidth;
+    f32 width;
+    int fade;
+
+    if (tipScreen != menuControlVariables->currentScreen) {
+        tipScreen = menuControlVariables->currentScreen;
+        tipFrames = 0;
+        if (hasTip()) {
+            menuDraw_init();
+        }
+    }
+    if (!hasTip() || tipFrames > TIP_LAST_FRAME || !canOpen()) {
+        return;
+    }
+    tipFrames++;
+    fade = tipFrames - TIP_FIRST_FRAME < TIP_LAST_FRAME - tipFrames ? tipFrames - TIP_FIRST_FRAME : TIP_LAST_FRAME - tipFrames;
+    if (fade <= 0) {
+        return;
+    }
+    keyWidth = menuDraw_textWidth(key, 9.0f, &menuSelectedText);
+    width = keyWidth + 7.0f + menuDraw_textWidth("Change Profile", 9.0f, &menuValueText);
+    screenDraw_setAlpha(fade >= TIP_FADE_FRAMES ? 255 : 255 * fade / TIP_FADE_FRAMES);
+    menuDraw_pill(320.0f - 0.5f * width - 14.0f, TIP_Y, width + 28.0f, 22.0f, 0x0A2250E0);
+    menuDraw_text(key, 320.0f - 0.5f * width, TIP_Y, 9.0f, &menuSelectedText, MENU_TEXT_LEFT, 0.0f);
+    menuDraw_text("Change Profile", 320.0f + 0.5f * width, TIP_Y, 9.0f, &menuValueText, MENU_TEXT_RIGHT, 0.0f);
 }
 
 static void drawTask(void) {
-    char text[40];
-    char* end;
+    BOOL hasFooter = menuFrame_takeFooter();
 
     shown += openPort != NOBODY ? OPEN_STEP : -OPEN_STEP;
-    if (shown > 255) {
-        shown = 255;
-    } else if (shown <= 0) {
-        shown = 0;
+    shown = shown < 0 ? 0 : shown > 255 ? 255 : shown;
+    screenDraw_begin(SWITCH_LAYER);
+    if (menuFrame_drawPage(&nameFade, openPort != NOBODY && view == VIEW_NAME, SWITCH_LAYER)) {
+        drawName();
+    }
+    if (nameFade.background != 0) {
+        menuFrame_takeFooter();
         return;
     }
-    screenDraw_begin(SWITCH_LAYER);
+    screenDraw_setAlpha(255);
+    if (hasFooter && canOpen() && !isCharacterScreen()) {
+        drawFooterPlayer();
+    }
+    drawTip();
+    if (shown == 0) {
+        return;
+    }
     screenDraw_setAlpha(shown);
     menuDraw_window(WINDOW_X, WINDOW_Y, WINDOW_WIDTH, WINDOW_HEIGHT);
-    end = menuFrame_append(text, "Controller ");
-    end = menuFrame_writeNumber(end, shownPort + 1);
-    menuFrame_append(end, " Plays As");
-    menuDraw_text(text, 320.0f, WINDOW_Y + 15.0f, 11.0f, &titleText, MENU_TEXT_CENTER, 0.0f);
-    menuDraw_orangePill(320.0f - 0.5f * NAME_WIDTH, NAME_Y, NAME_WIDTH, 26.0f);
-    menuDraw_text(choice == PROFILE_NONE ? "GUEST" : profiles_getName(choice), 320.0f, NAME_Y, 12.0f, &menuValueText,
-                  MENU_TEXT_CENTER, NAME_WIDTH - 24.0f);
-    screenDraw_icon(UI_TAG_GLYPH_SHEETS, PICTURE_ARROW_UP, 320.0f - 0.5f * NAME_WIDTH - 15.0f, NAME_Y, 18.0f, 3,
-                    COLOR_WHITE);
-    screenDraw_icon(UI_TAG_GLYPH_SHEETS, PICTURE_ARROW_UP, 320.0f + 0.5f * NAME_WIDTH + 15.0f, NAME_Y, 18.0f, 1,
-                    COLOR_WHITE);
-    menuDraw_text(getNote(text), 320.0f, NOTE_Y, 8.5f, &quietText, MENU_TEXT_CENTER,
-                  WINDOW_WIDTH - 4.0f * MENU_WINDOW_SIDE);
-    drawButton(PICTURE_A, "Choose", 252.0f);
-    drawButton(PICTURE_B, "Cancel", 338.0f);
-}
-
-void profileSwitch_drawHint(void) {
-    f32 width = menuDraw_text("Change Profile", HINT_X, HINT_Y, 9.0f, &menuValueText, MENU_TEXT_RIGHT, 0.0f);
-
-    menuDraw_text("Z", HINT_X - width - 7.0f, HINT_Y, 9.0f, &menuSelectedText, MENU_TEXT_RIGHT, 0.0f);
+    if (view == VIEW_TAKE_OVER) {
+        drawTakeOver();
+    } else {
+        drawList();
+    }
 }
 
 void profileSwitch_start(void) {

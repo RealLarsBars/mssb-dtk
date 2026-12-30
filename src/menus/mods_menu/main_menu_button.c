@@ -1,21 +1,24 @@
 #include "menus/mods_menu/main_menu_button.h"
+#include "main/mods/menu_draw.h"
 #include "main/mods/variant_chemistry.h"
 #include "main/system/scene_task_list.h"
 #include "main/ui/spani_default.h"
 #include "main/text/text.h"
 #include "menus/mods_menu/auto_share.h"
-#include "menus/mods_menu/mods_menu.h"
+#include "menus/character_select/menu_cursors.h"
+#include "menus/mods_menu/button_page.h"
+#include "menus/mods_menu/hub_menu.h"
 #include "menus/mods_menu/profile_switch.h"
 
-// REC_MAIN_MENU_BUTTONS starts to fade a button in at these frames.
-#define PLAY_BALL_FADE_START 15
-#define TOURNAMENT_FADE_START 16
-#define ULTIMATE_FADE_START 17
-#define MODS_FADE_START 21
+// REC_MAIN_MENU_BUTTONS starts to fade the first button in at this frame, and each of the others one frame later.
+#define FADE_START 15
+#define LAST_FADE_ROW 6 // the rows below it start with it
 #define FADE_FRAMES 20
 
 // The picture records reach full view here and are gone at twice this.
 #define PICTURE_FULL_FRAME 10
+
+#define GAME_ROW_OPTIONS 6 // of the original game
 
 static MenuScene* mainMenuScene; // NULL: the drawing task ends
 
@@ -32,71 +35,85 @@ static int getPictureAlpha(int record) {
     return frame > 0 ? frame * 255 / PICTURE_FULL_FRAME : 0;
 }
 
-// The page that stands for a row of the main menu, or NULL: the game's own pictures show it.
-static const ModPage* getPage(int row) {
-    switch (row) {
-    case MAIN_MENU_PLAY_BALL_ROW:
-        return &playBallMainMenuPage;
-    case MAIN_MENU_TOURNAMENT_ROW:
-        return &tournamentMainMenuPage;
-    case MAIN_MENU_ULTIMATE_ROW:
-        return &ultimateTeamMainMenuPage;
-    case MAIN_MENU_MODS_ROW:
-        return &modsMainMenuPage;
-    default:
-        return NULL;
-    }
-}
+static const ButtonPicture playBallPicture = {
+    "Play Ball", { "Pick your teams and rules,", "then play a game or a series." }, ORANGE_TITLE, 226, PREVIEW_EXHIBITION, NO_CHARACTER, 0,
+};
 
-static void drawName(int row, int fadeStart) {
+static const ButtonPicture seasonPicture = {
+    "Season", { "Up to 12 teams, a schedule,", "standings and playoffs." }, GREEN_TITLE, 31, 38, NO_CHARACTER, 0,
+};
+
+static const ButtonPicture tournamentPicture = {
+    "Tournament", { "Win a bracket", "of 4 or 8 teams." }, YELLOW_TITLE, 134, 29, 86, 60,
+};
+
+static const ButtonPicture ultimateTeamPicture = {
+    "Ultimate Team", { "Open packs, build a team of", "your own cards and play." }, PURPLE_TITLE, 135, 30, 90, 0,
+};
+
+static const ButtonPicture modsPicture = {
+    "Mods", { "Change the rules, the players", "and the stadiums." }, GREEN_TITLE, 133, 27, 87, 0,
+};
+
+// The picture that stands for each row, or NULL: the game's own pictures show it.
+static const ButtonPicture* const rowPictures[MAIN_MENU_ROW_COUNT] = {
+    &playBallPicture, &seasonPicture, &tournamentPicture, &ultimateTeamPicture, &moreModesPicture, &profilesPicture, &modsPicture, NULL,
+};
+
+static void drawName(int row) {
+    int fadeStart = FADE_START + (row < LAST_FADE_ROW ? row : LAST_FADE_ROW);
     int fade = UI_FRAME_NUMBER(UI_RECORD(mainMenuScene, REC_MAIN_MENU_BUTTONS)->frame) - fadeStart;
 
     fade = fade <= 0 ? 0 : fade >= FADE_FRAMES ? 255 : fade * 255 / FADE_FRAMES;
-    modsMenu_drawButtonName(getPage(row)->name, MAIN_MENU_BUTTON_FIRST_Y + row * MAIN_MENU_BUTTON_PITCH,
-                            UI_FRAME_NUMBER(UI_RECORD(mainMenuScene, REC_MAIN_MENU_LABEL + row)->frame), fade);
+    buttonPage_drawName(rowPictures[row]->name, MAIN_MENU_BUTTON_FIRST_Y + row * MAIN_MENU_BUTTON_PITCH,
+                        UI_FRAME_NUMBER(UI_RECORD(mainMenuScene, REC_MAIN_MENU_LABEL + row)->frame), fade);
 }
 
 static void drawPreview(int row, int record) {
-    if (getPage(row) != NULL) {
-        modsMenu_drawPreview(getPage(row), getPictureAlpha(record));
+    if (rowPictures[row] != NULL) {
+        buttonPage_drawPreview(rowPictures[row], getPictureAlpha(record));
     }
 }
 
 // The game's own picture is hidden where a page is drawn over it.
 static void hideIfDrawn(MenuScene* scene, int record, int row) {
-    UI_RECORD(scene, record)->rgba = COLOR_ALPHA(COLOR_WHITE, getPage(row) != NULL ? 0 : 255);
+    UI_RECORD(scene, record)->rgba = COLOR_ALPHA(COLOR_WHITE, rowPictures[row] != NULL ? 0 : 255);
 }
 
 static void drawTask(void) {
+    int row;
+
     if (mainMenuScene == NULL) {
         removeCurrentDrawingItem();
         return;
     }
     screenDraw_begin(MENU_DRAW_LAYER);
-    drawName(MAIN_MENU_MODS_ROW, MODS_FADE_START);
-    drawName(MAIN_MENU_PLAY_BALL_ROW, PLAY_BALL_FADE_START);
-    drawName(MAIN_MENU_TOURNAMENT_ROW, TOURNAMENT_FADE_START);
-    drawName(MAIN_MENU_ULTIMATE_ROW, ULTIMATE_FADE_START);
+    for (row = 0; row < MAIN_MENU_ROW_COUNT; row++) {
+        if (rowPictures[row] != NULL) {
+            drawName(row);
+        }
+    }
     drawPreview(shownOldRow, REC_MAIN_MENU_OLD_PICTURE);
     drawPreview(shownRow, REC_MAIN_MENU_PICTURE);
-    profileSwitch_drawHint();
+    profileSwitch_drawPlayers();
     autoShare_draw();
 }
 
 void mainMenuMods_start(MenuScene* scene) {
+    int row;
+
     mainMenuScene = scene;
     mods_updateVariantChemistry();
     menuDraw_init();
-    hideIfDrawn(scene, REC_MAIN_MENU_LABEL + MAIN_MENU_MODS_ROW, MAIN_MENU_MODS_ROW);
-    hideIfDrawn(scene, REC_MAIN_MENU_LABEL + MAIN_MENU_PLAY_BALL_ROW, MAIN_MENU_PLAY_BALL_ROW);
-    hideIfDrawn(scene, REC_MAIN_MENU_LABEL + MAIN_MENU_TOURNAMENT_ROW, MAIN_MENU_TOURNAMENT_ROW);
-    hideIfDrawn(scene, REC_MAIN_MENU_LABEL + MAIN_MENU_ULTIMATE_ROW, MAIN_MENU_ULTIMATE_ROW);
-    mainMenuMods_setPictures(scene, 0, 0);
+    for (row = 0; row < MAIN_MENU_ROW_COUNT; row++) {
+        hideIfDrawn(scene, REC_MAIN_MENU_LABEL + row, row);
+    }
+    mainMenuMods_setPictures(scene, menuCursors.mainMenu, menuCursors.mainMenu);
     insertSceneTask(drawTask, SCREEN_DRAW_PRIORITY);
 }
 
 int mainMenuMods_getGameRow(int row) {
-    return row <= MAIN_MENU_ULTIMATE_ROW ? 0 : row - MAIN_MENU_ULTIMATE_ROW;
+    return row == MAIN_MENU_ROW_OPTIONS ? GAME_ROW_OPTIONS : 0;
 }
 
 void mainMenuMods_stop(void) {

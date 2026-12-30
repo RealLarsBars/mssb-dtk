@@ -50,6 +50,10 @@
 #include "menus/mods_menu/lab_setup.h"
 #include "menus/mods_menu/season_menu.h"
 #include "main/mods/practice_lab.h"
+#include "main/mods/start_point.h"
+#include "menus/mods_menu/hub_menu.h"
+#include "menus/mods_menu/main_menu_button.h"
+#include "menus/mods_menu/profiles_screen.h"
 #include "main/mcard/mcard_message_box.h"
 #define REP_HEADER_DATA_FN getRepHeaderData_menus_main_menu
 #include "header_rep_data.h"
@@ -93,6 +97,9 @@ enum {
     MAIN_MENU_OPEN_TOURNAMENT,
     MAIN_MENU_OPEN_CARD_PACKS,
     MAIN_MENU_OPEN_LAB,
+    MAIN_MENU_OPEN_HUB,
+    MAIN_MENU_OPEN_PROFILES,
+    MAIN_MENU_OPEN_SAVED_TEAMS,
 };
 
 // The process codes the main menu gives updateCharacterSelectProcessCode.
@@ -102,23 +109,8 @@ enum {
     MAIN_MENU_PROCESS_CONFIRM = 0x58,
 };
 
-// The rows of the main menu, in menuCursors.mainMenu.
-enum {
-    MAIN_MENU_OPTION_EXHIBITION,
-    MAIN_MENU_OPTION_TOURNAMENT,
-    MAIN_MENU_OPTION_ULTIMATE_TEAM,
-    MAIN_MENU_OPTION_CHALLENGE,
-    MAIN_MENU_OPTION_TOY_FIELD,
-    MAIN_MENU_OPTION_MINIGAMES,
-    MAIN_MENU_OPTION_PRACTICE,
-#if VERSION <= VERSION_JP
-    MAIN_MENU_OPTION_DICTIONARY,
-#endif
-    MAIN_MENU_OPTION_RECORDS,
-    MAIN_MENU_OPTION_OPTIONS,
-    MAIN_MENU_OPTION_MODS,
-    MAIN_MENU_OPTION_COUNT
-};
+// The rows of the main menu, in menuCursors.mainMenu, are MAIN_MENU_ROW.
+#define MAIN_MENU_OPTION_COUNT MAIN_MENU_ROW_COUNT
 
 
 static u8 mainMenuStep[0x380];
@@ -327,13 +319,14 @@ void mainMenuScreen(void) {
             mainMenuStep[0] = MAIN_MENU_STEP_SAVE_MEMORY_MARKS;
             return;
         case MENU_SCREEN_MODS:
-            Static_Stats_Tables.gameSettingsInitialized = 0; // the setup screen starts with the mods' rules
-            /* fallthrough */
         case MENU_SCREEN_SIDES:
         case MENU_SCREEN_TOURNAMENT:
         case MENU_SCREEN_CARD_PACKS:
         case MENU_SCREEN_LAB:
         case MENU_SCREEN_SEASON:
+        case MENU_SCREEN_HUB:
+        case MENU_SCREEN_PROFILES:
+        case MENU_SCREEN_SAVED_TEAMS:
         case MENU_SCREEN_OPTIONS:
         case MENU_SCREEN_CAPTAIN_SELECT:
         case MENU_SCREEN_STADIUM_SELECT:
@@ -470,47 +463,18 @@ void mainMenuScreen(void) {
 
 #if VERSION >= VERSION_US
 static inline void selectMode(void) {
+    Static_Stats_Tables.mainMenuOptionSelectedIndex = menuCursors.mainMenu;
     switch (menuCursors.mainMenu) {
-    case MAIN_MENU_OPTION_EXHIBITION:
-        Static_Stats_Tables.mainMenuOptionSelectedIndex = MAIN_MENU_OPTION_EXHIBITION;
+    case MAIN_MENU_ROW_PLAY_BALL:
+    case MAIN_MENU_ROW_ULTIMATE:
         g_d_GameSettings.GameModeSelected = GAME_TYPE_EXHIBITION_GAME;
         tournament_setChosen(FALSE);
         break;
-    case MAIN_MENU_OPTION_TOURNAMENT:
-        Static_Stats_Tables.mainMenuOptionSelectedIndex = MAIN_MENU_OPTION_TOURNAMENT;
+    case MAIN_MENU_ROW_SEASON:
+    case MAIN_MENU_ROW_TOURNAMENT:
         g_d_GameSettings.GameModeSelected = GAME_TYPE_EXHIBITION_GAME;
         tournament_setChosen(TRUE);
-        break;
-    case MAIN_MENU_OPTION_ULTIMATE_TEAM:
-        Static_Stats_Tables.mainMenuOptionSelectedIndex = MAIN_MENU_OPTION_ULTIMATE_TEAM;
-        g_d_GameSettings.GameModeSelected = GAME_TYPE_EXHIBITION_GAME;
-        tournament_setChosen(FALSE);
-        break;
-    case MAIN_MENU_OPTION_CHALLENGE:
-        Static_Stats_Tables.mainMenuOptionSelectedIndex = MAIN_MENU_OPTION_CHALLENGE;
-        g_d_GameSettings.GameModeSelected = GAME_TYPE_CHALLENGE;
-        break;
-    case MAIN_MENU_OPTION_MINIGAMES:
-        Static_Stats_Tables.mainMenuOptionSelectedIndex = MAIN_MENU_OPTION_MINIGAMES;
-        g_d_GameSettings.GameModeSelected = GAME_TYPE_MINIGAMES;
-        changeScene(SCENE_TRANSITION_RANDOM_OUT, MENU_SCENE_DURATION);
-        break;
-    case MAIN_MENU_OPTION_TOY_FIELD:
-        Static_Stats_Tables.mainMenuOptionSelectedIndex = MAIN_MENU_OPTION_TOY_FIELD;
-        g_d_GameSettings.GameModeSelected = GAME_TYPE_TOY_FIELD;
-        changeScene(SCENE_TRANSITION_RANDOM_OUT, MENU_SCENE_DURATION);
-        break;
-    case MAIN_MENU_OPTION_PRACTICE:
-        Static_Stats_Tables.mainMenuOptionSelectedIndex = MAIN_MENU_OPTION_PRACTICE;
-        break;
-    case MAIN_MENU_OPTION_OPTIONS:
-        Static_Stats_Tables.mainMenuOptionSelectedIndex = MAIN_MENU_OPTION_OPTIONS;
-        break;
-    case MAIN_MENU_OPTION_MODS:
-        Static_Stats_Tables.mainMenuOptionSelectedIndex = MAIN_MENU_OPTION_MODS;
-        break;
-    case MAIN_MENU_OPTION_RECORDS:
-        Static_Stats_Tables.mainMenuOptionSelectedIndex = MAIN_MENU_OPTION_RECORDS;
+        tournament_setSeason(menuCursors.mainMenu == MAIN_MENU_ROW_SEASON);
         break;
     }
 
@@ -603,9 +567,73 @@ static inline void clearGameSetupState(void) {
 #endif
 }
 
+// Goes on to what the player chose on a page behind the main menu. The screen is dark.
+static void openFromHub(HUB_RESULT chosen) {
+    Static_Stats_Tables.removeMenuBackground = 1;
+    Static_Stats_Tables.removeTeamPanels = 1;
+    switch (chosen) {
+    case HUB_RESULT_CHALLENGE:
+        g_d_GameSettings.GameModeSelected = GAME_TYPE_CHALLENGE;
+        Static_Stats_Tables.saveSelectMode = 0;
+        menuControlVariables->currentState = MAIN_MENU_CHANGE_SCREEN;
+        break;
+    case HUB_RESULT_TOY_FIELD:
+        g_d_GameSettings.GameModeSelected = GAME_TYPE_TOY_FIELD;
+        menuControlVariables->currentState = MAIN_MENU_LEAVE_FOR_GAME;
+        break;
+    case HUB_RESULT_MINIGAMES:
+        g_d_GameSettings.GameModeSelected = GAME_TYPE_MINIGAMES;
+        menuControlVariables->currentState = MAIN_MENU_LEAVE_FOR_GAME;
+        break;
+    case HUB_RESULT_PRACTICE:
+        menuControlVariables->currentState = MAIN_MENU_OPEN_LAB;
+        break;
+    case HUB_RESULT_PROFILES:
+        profilesScreen_open(PROFILES_SECTION_LIST);
+        menuControlVariables->currentState = MAIN_MENU_OPEN_PROFILES;
+        break;
+    case HUB_RESULT_STATS:
+        profilesScreen_open(PROFILES_SECTION_STATS);
+        menuControlVariables->currentState = MAIN_MENU_OPEN_PROFILES;
+        break;
+    case HUB_RESULT_ACHIEVEMENTS:
+        profilesScreen_open(PROFILES_SECTION_ACHIEVEMENTS);
+        menuControlVariables->currentState = MAIN_MENU_OPEN_PROFILES;
+        break;
+    case HUB_RESULT_MEMORY_CARDS:
+        profilesScreen_open(PROFILES_SECTION_MEMORY_CARDS);
+        menuControlVariables->currentState = MAIN_MENU_OPEN_PROFILES;
+        break;
+    case HUB_RESULT_SAVED_TEAMS:
+        menuControlVariables->currentState = MAIN_MENU_OPEN_SAVED_TEAMS;
+        break;
+    case HUB_RESULT_RECORDS:
+        menuControlVariables->currentState = MAIN_MENU_OPEN_RECORDS;
+        break;
+    }
+}
+
+// Whether the player only went from a page behind the main menu to one of its screens and back. After a match they didn't.
+static BOOL isBackFromHubScreen(void) {
+    BOOL isReturning = hubMenu_isReturning();
+
+    switch (menuControlVariables->previousScreen) {
+    case MENU_SCREEN_PROFILES:
+    case MENU_SCREEN_SAVED_TEAMS:
+    case MENU_SCREEN_RECORDS:
+    case MENU_SCREEN_LAB:
+    case MENU_SCREEN_CHALLENGE_SAVE_SELECT:
+    case MENU_SCREEN_STADIUM_SELECT:
+        return isReturning;
+    default:
+        return FALSE;
+    }
+}
+
 // .text:0x00001F30 size:0x8B0 mapped:0x80640FC4
 void mainMenu_update(void) {
     static const s8 everyoneInLessons[PAD_MAX_CONTROLLERS]; // one player, whom every controller controls
+    HUB_RESULT chosen;
 
     switch (menuControlVariables->currentState) {
     case MAIN_MENU_RESET:
@@ -674,15 +702,29 @@ void mainMenu_update(void) {
             menuControlVariables->currentState = MAIN_MENU_OPEN_TOURNAMENT;
             break;
         }
+        g_d_GameSettings.p2_CPU_match_code = P2_CPU_CODE_1_PLAYER_GAME;
+        chosen = hubMenu_takeResult();
+        if (chosen != HUB_RESULT_NONE) {
+            openFromHub(chosen);
+            break;
+        }
+        if (isBackFromHubScreen()) {
+            menuControlVariables->currentState = MAIN_MENU_OPEN_HUB;
+            break;
+        }
 #if VERSION >= VERSION_US
-        memset(&Static_Stats_Tables.savedMainMenuCursor, 0, 2);
+        // The button that the player chose last is still selected.
+        if (menuControlVariables->previousScreen < MENU_SCREEN_MAIN_MENU && menuControlVariables->previousScreen != MENU_SCREEN_MODS &&
+            menuControlVariables->previousScreen != MENU_SCREEN_SIDES) {
+            Static_Stats_Tables.savedMainMenuCursor = 0;
+        }
+        Static_Stats_Tables.savedMainMenuPrevCursor = Static_Stats_Tables.savedMainMenuCursor;
         menuCursors.mainMenu = Static_Stats_Tables.savedMainMenuCursor;
         menuCursors.mainMenuPrev = Static_Stats_Tables.savedMainMenuPrevCursor;
 #else
         menuCursors.mainMenu = 0;
         menuCursors.mainMenuPrev = 0;
 #endif
-        g_d_GameSettings.p2_CPU_match_code = P2_CPU_CODE_1_PLAYER_GAME;
         gameSetUpStep.screen = SET_UP_SCREEN_NONE;
         memset(&gameSetUpStep.stepFlags[0][0], 0, 6);
         Static_Stats_Tables.sceneAlive = 0xFF;
@@ -712,51 +754,40 @@ void mainMenu_update(void) {
         Static_Stats_Tables.savedMainMenuPrevCursor = menuCursors.mainMenuPrev;
 
         switch (Static_Stats_Tables.mainMenuOptionSelectedIndex) {
-        case MAIN_MENU_OPTION_EXHIBITION:
-        case MAIN_MENU_OPTION_TOURNAMENT:
-            changeScene(SCENE_TRANSITION_FADE_OUT, MENU_SCENE_DURATION);
+        case MAIN_MENU_ROW_PLAY_BALL:
+        case MAIN_MENU_ROW_TOURNAMENT:
             menuControlVariables->currentState = MAIN_MENU_OPEN_SIDES;
             break;
-        case MAIN_MENU_OPTION_ULTIMATE_TEAM:
+        case MAIN_MENU_ROW_SEASON:
+            // The season has its own page for the players, but an unfinished game of it comes first.
+            startPoint_reset();
+            menuControlVariables->currentState =
+                sideSelect_hasUnfinishedGame() ? MAIN_MENU_OPEN_SIDES : MAIN_MENU_OPEN_TOURNAMENT;
+            break;
+        case MAIN_MENU_ROW_ULTIMATE:
             cardPacksScreen_openHome();
-            changeScene(SCENE_TRANSITION_FADE_OUT, MENU_SCENE_DURATION);
             menuControlVariables->currentState = MAIN_MENU_OPEN_CARD_PACKS;
             break;
-        case MAIN_MENU_OPTION_TOY_FIELD:
-        case MAIN_MENU_OPTION_MINIGAMES:
-            menuControlVariables->currentState = MAIN_MENU_LEAVE_FOR_GAME;
+        case MAIN_MENU_ROW_MORE_MODES:
+            hubMenu_open(HUB_MORE_MODES);
+            menuControlVariables->currentState = MAIN_MENU_OPEN_HUB;
             break;
-        case MAIN_MENU_OPTION_PRACTICE:
-            changeScene(SCENE_TRANSITION_FADE_OUT, MENU_SCENE_DURATION);
-            menuControlVariables->currentState = MAIN_MENU_OPEN_LAB;
+        case MAIN_MENU_ROW_PROFILES:
+            hubMenu_open(HUB_PROFILES);
+            menuControlVariables->currentState = MAIN_MENU_OPEN_HUB;
             break;
-        case MAIN_MENU_OPTION_OPTIONS:
+        case MAIN_MENU_ROW_MODS:
             Static_Stats_Tables.removeMenuBackground = 1;
             Static_Stats_Tables.removeTeamPanels = 1;
-            changeScene(SCENE_TRANSITION_FADE_OUT, MENU_SCENE_DURATION);
-            menuControlVariables->currentState = MAIN_MENU_OPEN_OPTIONS;
-            break;
-        case MAIN_MENU_OPTION_MODS:
-            Static_Stats_Tables.removeMenuBackground = 1;
-            Static_Stats_Tables.removeTeamPanels = 1;
-            changeScene(SCENE_TRANSITION_FADE_OUT, MENU_SCENE_DURATION);
             menuControlVariables->currentState = MAIN_MENU_OPEN_MODS;
             break;
-        case MAIN_MENU_OPTION_RECORDS:
+        case MAIN_MENU_ROW_OPTIONS:
             Static_Stats_Tables.removeMenuBackground = 1;
             Static_Stats_Tables.removeTeamPanels = 1;
-            changeScene(SCENE_TRANSITION_FADE_OUT, MENU_SCENE_DURATION);
-            menuControlVariables->currentState = MAIN_MENU_OPEN_RECORDS;
-            break;
-        case MAIN_MENU_OPTION_CHALLENGE:
-            Static_Stats_Tables.saveSelectMode = 0;
-            Static_Stats_Tables.removeMenuBackground = 1;
-            Static_Stats_Tables.removeTeamPanels = 1;
-            changeScene(SCENE_TRANSITION_FADE_OUT, MENU_SCENE_DURATION);
-            menuControlVariables->currentState = MAIN_MENU_CHANGE_SCREEN;
+            menuControlVariables->currentState = MAIN_MENU_OPEN_OPTIONS;
             break;
         }
-
+        changeScene(SCENE_TRANSITION_FADE_OUT, MENU_SCENE_DURATION);
         Static_Stats_Tables.sceneAlive = 0;
 #else
         switch (Static_Stats_Tables.mainMenuOptionSelectedIndex) {
@@ -917,6 +948,21 @@ void mainMenu_update(void) {
 
     case MAIN_MENU_OPEN_LAB:
         changeScreenVariables(MENU_SCREEN_LAB);
+        mainMenuStep[0] = MAIN_MENU_STEP_INIT;
+        break;
+
+    case MAIN_MENU_OPEN_HUB:
+        changeScreenVariables(MENU_SCREEN_HUB);
+        mainMenuStep[0] = MAIN_MENU_STEP_INIT;
+        break;
+
+    case MAIN_MENU_OPEN_PROFILES:
+        changeScreenVariables(MENU_SCREEN_PROFILES);
+        mainMenuStep[0] = MAIN_MENU_STEP_INIT;
+        break;
+
+    case MAIN_MENU_OPEN_SAVED_TEAMS:
+        changeScreenVariables(MENU_SCREEN_SAVED_TEAMS);
         mainMenuStep[0] = MAIN_MENU_STEP_INIT;
         break;
 

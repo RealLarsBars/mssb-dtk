@@ -351,7 +351,7 @@ static void drawStatHelp(void) {
 
     note[0] = '\0';
     if ((stat == STAT_STAR_SWING || stat == STAT_STAR_PITCH) && hasCaptainStarSkills(getCharacter())) {
-        menuFrame_append(note, "Used when Captain Stars on the Teams page is REGULAR.");
+        menuFrame_append(note, "Used when Captain Stars is REGULAR.");
     } else if (value != normal) {
         end = menuFrame_append(end, normalLabel);
         if (isSlider(stat)) {

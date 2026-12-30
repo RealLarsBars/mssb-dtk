@@ -1,43 +1,26 @@
 #include "menus/mods_menu/mod_pages.h"
 
-#define ORANGE_TITLE 0xFFB246FF, 0xF08214FF
-#define PURPLE_TITLE 0xE196FFFF, 0xB45AEBFF
-#define RED_TITLE 0xFF6E6EFF, 0xF03C3CFF
-#define GREEN_TITLE 0x96F082FF, 0x46BE46FF
-#define BLUE_TITLE 0x82D2FFFF, 0x3C96F0FF
-#define YELLOW_TITLE 0xFFF08CFF, 0xF0C832FF
-
-const ModPage modsMainMenuPage = {
-    "Mods", { "Change the rules, the players", "and the way you play." }, GREEN_TITLE, 133, 27, 87, 0, 0, 0,
-};
-
-const ModPage playBallMainMenuPage = {
-    "Play Ball", { "Pick your profiles, sides and", "series, then play a game." }, ORANGE_TITLE, 30, 31, MOD_PAGE_NO_CHARACTER, 0, 0, 0,
-};
-
-const ModPage tournamentMainMenuPage = {
-    "Tournament", { "Win a bracket of 4 or 8 teams,", "or a season with your friends." }, YELLOW_TITLE, 30, 38, MOD_PAGE_NO_CHARACTER, 0, 0, 0,
-};
-
-const ModPage ultimateTeamMainMenuPage = {
-    "Ultimate Team", { "Open packs, build a team of", "your own cards and play." }, PURPLE_TITLE, 30, 29, MOD_PAGE_NO_CHARACTER, 0, 0, 0,
-};
-
 const ModPage modPages[MOD_PAGE_COUNT] = {
-    { "Presets", { "Save your setups, load them", "and share them as codes." }, BLUE_TITLE, 50, 25, 74, 50, 0, 0 },
-    { "Rules", { "Innings, mercy, extra", "innings and stars." }, ORANGE_TITLE, 31, 38, MOD_PAGE_NO_CHARACTER, 0,
-      MOD_INNINGS, MOD_BATS - MOD_INNINGS },
-    { "Batting", { "Bats, bunting, pausing,", "star swings and streaks." }, RED_TITLE, 226, 42, 95, 0, MOD_BATS,
-      MOD_STAR_PITCH - MOD_BATS },
-    { "Pitching", { "Stamina, slow pitches,", "star pitches and a clock." }, PURPLE_TITLE, 397, 39, 94, 50, MOD_STAR_PITCH,
-      MOD_BOBBLES - MOD_STAR_PITCH },
-    { "Fielding", { "Bobbles, bad throws", "and the drop spot." }, GREEN_TITLE, 227, 28, 91, 70, MOD_BOBBLES,
-      MOD_DUPLICATES - MOD_BOBBLES },
-    { "Teams", { "Copies, stars, stats,", "chemistry and captains." }, YELLOW_TITLE, 30, 41, 86, 60, MOD_DUPLICATES,
-      MOD_HAZARDS - MOD_DUPLICATES },
-    { "Stadiums", { "Hazards, night games,", "blocks and wind." }, BLUE_TITLE, 287, 34, MOD_PAGE_NO_CHARACTER, 0,
-      MOD_HAZARDS, MOD_REPLAYS - MOD_HAZARDS },
-    { "Extras", { "Replays, intros, live", "stats and homer distance." }, ORANGE_TITLE, 135, 26, 90, 0, MOD_REPLAYS, MOD_SERIES - MOD_REPLAYS },
+    { { "Presets", { "Save your setups, load them", "and share them as codes." }, BLUE_TITLE, 50, 25, 74, 50 } },
+    { { "Rules", { "Innings, mercy, ties,", "the clock and pausing." }, ORANGE_TITLE, 31, 38, NO_CHARACTER, 0 },
+      5,
+      { MOD_INNINGS, MOD_MERCY, MOD_EXTRA_INNINGS, MOD_PITCH_CLOCK, MOD_BATTER_PAUSING } },
+    { { "Star Skills", { "Star pitches and swings,", "and how teams earn stars." }, YELLOW_TITLE, 135, 41, 86, 60 },
+      8,
+      { MOD_STAR_SKILLS, MOD_STARTING_STARS, MOD_STAR_CHANCES, MOD_CAPTAIN_COST, MOD_STAR_SWING, MOD_STAR_PITCH,
+        MOD_STAR_FATIGUE, MOD_CAPTAIN_STARS } },
+    { { "Gameplay", { "How players bat, pitch,", "field and throw." }, RED_TITLE, 226, 42, 95, 0 },
+      8,
+      { MOD_BATS, MOD_BUNTING, MOD_HOT_STREAKS, MOD_STAMINA, MOD_EEPHUS, MOD_BOBBLES, MOD_BAD_THROWS, MOD_DROP_SPOT } },
+    { { "Players", { "Copies, captains, chemistry", "and every player's stats." }, GREEN_TITLE, 133, 28, 91, 70 },
+      6,
+      { MOD_DUPLICATES, MOD_CAPTAINS, MOD_CHEMISTRY, MOD_MONTY_SPEED, MOD_TOADS, MOD_STATS } },
+    { { "Stadiums", { "Hazards, night games,", "blocks and wind." }, BLUE_TITLE, 287, 34, NO_CHARACTER, 0 },
+      5,
+      { MOD_HAZARDS, MOD_STADIUM_LOOK, MOD_WIND, MOD_GARDEN_BLOCKS, MOD_CASTLE_SHAKE } },
+    { { "Presentation", { "Replays, intros, live stats", "and stadium music." }, PURPLE_TITLE, 30, 26, 90, 0 },
+      7,
+      { MOD_REPLAYS, MOD_INTROS, MOD_LIVE_STATS, MOD_HOMER_DISTANCE, MOD_BALL_TRAIL, MOD_STADIUM_ORGAN, MOD_STRETCH } },
 };
 
 // In the order of MOD. A help text has one or two lines, and each line has to fit the help panel.
@@ -184,9 +167,9 @@ const ModText modTexts[MOD_COUNT] = {
     { "Character Stats",
       { "NORMAL", "EDITED", "RANDOM" },
       { "Every character has their usual stats.\n"
-          "Press Y to change them.",
+          "Edit Stats changes them.",
         "Characters have the stats that you gave them,\n"
-          "in every mode. Press Y to change them.",
+          "in every mode. Edit Stats changes them.",
         "Batting, bunting, speed, throwing and pitching stats\n"
           "are random and new every game. Not in Challenge." } },
     { "Chemistry",
