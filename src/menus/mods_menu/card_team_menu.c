@@ -12,7 +12,6 @@
 #include "main/mods/card_look.h"
 #include "menus/mods_menu/card_packs_menu.h"
 #include "main/mods/card_pictures.h"
-#include "menus/mods_menu/card_pick_menu.h"
 #include "menus/mods_menu/mods_menu.h"
 #include "string.h"
 
@@ -44,6 +43,10 @@ enum {
 #define CARD_SHAPE 0.715f // the width of a card for its height
 #define MATCHUP_HEIGHT 284.0f
 #define HELP_Y 397.0f
+
+#define BENCH_COLUMNS 2
+#define BENCH_CARDS (TEAM_CARDS - PLAYERS_PER_TEAM) // that show at a time
+#define OUT_OF_SIGHT TEAM_CARDS // a held card that the bench has scrolled away from
 
 static const MenuTextStyle titleText = { 0xFFFFFFFF, 0xFFD27AFF, FALSE, FALSE };
 static const MenuTextStyle positionText = { 0xFFE7A6FF, 0xD98A22FF, FALSE, FALSE };
@@ -79,8 +82,7 @@ static TEAM_PAGE page;
 static int cursor; // on the spots, or on the batting order
 static int held; // the spot or the batter that the player picked up, or NO_CARD
 static BOOL isLooking; // at one card
-static BOOL hasMore;   // the team keeps more cards than these
-static BOOL isPicking; // one of them for the spot of the cursor
+static BOOL hasMore; // the team keeps more cards than these, and all of them are on the bench
 
 // ---- The best positions ----
 
@@ -347,31 +349,188 @@ static int rateForSpot(const Card* card, int spot) {
     return (int)(RATING_SCALE * BATTING_WEIGHT * statBars_rateBatting(&stats)) + ratePosition(ratings, spot);
 }
 
-static int countCopies(const Card* card) {
+// ---- The bench of a team that keeps its cards ----
+
+// Everybody who isn't on the field. Six of them show, and those are the cards of CardTeam.spots.
+typedef struct BenchCard {
+    Card card;
+    s16 rating;
+} BenchCard;
+
+static BenchCard bench[ALL_CARDS];
+static int benchCount;
+static int benchRow;     // the first one that shows
+static int benchSpot;    // the position that it is sorted for, or NO_CARD
+static int heldOnBench;  // the number of the held card there, or NO_CARD
+
+static BOOL isSame(const Card* a, const Card* b) {
+    return a->number == b->number && a->kind == b->kind;
+}
+
+static int countOnField(const Card* card) {
     int count = 0;
     int i;
 
-    for (i = 0; i < TEAM_CARDS; i++) {
-        count += team->cards[i].number == card->number && team->cards[i].kind == card->kind;
+    for (i = 0; i < PLAYERS_PER_TEAM; i++) {
+        count += isSame(&team->cards[team->spots[i]], card);
     }
     return count;
 }
 
-// Puts any card of the club at a spot, and the one from there leaves the team. A card without a copy to spare trades places
-// instead.
-static void bringIn(const Card* card, int spot) {
-    if (cardClub_getCopies(teamNumber, card->number, (CARD_KIND)card->kind) > countCopies(card)) {
-        team->cards[team->spots[spot]] = *card;
-        if (!team->isOrdered) {
-            chooseOrder(team);
+// The number of a spot's card on the bench. After an odd last one there is a place without a card.
+static int getBenchCard(int spot) {
+    return benchRow * BENCH_COLUMNS + spot - PLAYERS_PER_TEAM;
+}
+
+static BOOL isEmpty(int spot) {
+    return hasMore && spot >= PLAYERS_PER_TEAM && getBenchCard(spot) >= benchCount;
+}
+
+// Gives the spots of the bench the cards that show now. Those that stay in sight keep their pictures.
+static void showBench(void) {
+    s8 old[BENCH_CARDS];
+    int i;
+    int k;
+
+    memcpy(old, &team->spots[PLAYERS_PER_TEAM], sizeof(old));
+    memset(&team->spots[PLAYERS_PER_TEAM], NO_CARD, sizeof(old));
+    for (i = 0; i < BENCH_CARDS; i++) {
+        int number = getBenchCard(PLAYERS_PER_TEAM + i);
+
+        for (k = 0; k < BENCH_CARDS && number < benchCount; k++) {
+            if (old[k] != NO_CARD && isSame(&team->cards[old[k]], &bench[number].card)) {
+                team->spots[PLAYERS_PER_TEAM + i] = old[k];
+                old[k] = NO_CARD;
+                break;
+            }
+        }
+    }
+    for (i = 0, k = 0; i < BENCH_CARDS; i++) {
+        int number = getBenchCard(PLAYERS_PER_TEAM + i);
+        int card;
+
+        if (team->spots[PLAYERS_PER_TEAM + i] != NO_CARD) {
+            continue;
+        }
+        while (old[k] == NO_CARD) {
+            k++;
+        }
+        card = old[k++];
+        team->spots[PLAYERS_PER_TEAM + i] = card;
+        // The place without a card still needs one that the team can spare.
+        team->cards[card] = bench[number < benchCount ? number : benchRow * BENCH_COLUMNS - 1].card;
+        cardPictures_loadCard(team->places[card], team->cards[card].number);
+    }
+    if (heldOnBench != NO_CARD) {
+        int spot = PLAYERS_PER_TEAM + heldOnBench - benchRow * BENCH_COLUMNS;
+
+        held = spot >= PLAYERS_PER_TEAM && spot < TEAM_CARDS ? spot : OUT_OF_SIGHT;
+    }
+}
+
+// Puts a card in its place among those from `first` on, the best ones first.
+static void addToBench(int first, const Card* card, int rating) {
+    int i;
+
+    if (benchCount == ARRAY_COUNT(bench)) {
+        return;
+    }
+    for (i = benchCount++; i > first && bench[i - 1].rating < rating; i--) {
+        bench[i] = bench[i - 1];
+    }
+    bench[i].card = *card;
+    bench[i].rating = rating;
+}
+
+// Sorts the bench for a position, or for any if `spot` is NO_CARD. The second and later copies of a card come last.
+static void fillBench(int spot) {
+    int first = 0;
+    int pass;
+    int i;
+    int kind;
+
+    benchCount = benchRow = 0;
+    benchSpot = spot;
+    heldOnBench = NO_CARD;
+    for (pass = 0; pass < 2; pass++) {
+        for (i = 0; i < CARD_COUNT; i++) {
+            for (kind = 0; kind < CARD_KIND_COUNT; kind++) {
+                int copies = cardClub_getCopies(teamNumber, i, (CARD_KIND)kind);
+                Card card;
+                int rating;
+
+                if (copies == 0) {
+                    continue;
+                }
+                card.number = i;
+                card.kind = kind;
+                copies -= countOnField(&card);
+                if (copies <= pass) {
+                    continue;
+                }
+                rating = spot == NO_CARD ? rateForTeam(&card) : rateForSpot(&card, spot);
+                if (pass == 0) {
+                    addToBench(first, &card, rating);
+                } else {
+                    for (; copies > 1; copies--) {
+                        addToBench(first, &card, rating);
+                    }
+                }
+            }
+        }
+        first = benchCount;
+    }
+    showBench();
+}
+
+static void scrollBench(int row) {
+    benchRow = row;
+    showBench();
+}
+
+// Moves the cursor a row up or down, and the bench along with it. FALSE: that is the end.
+static BOOL moveOnBench(int rows) {
+    int number = getBenchCard(cursor) + rows * BENCH_COLUMNS;
+    int row;
+
+    if (number >= benchCount && getBenchCard(cursor) / BENCH_COLUMNS != (benchCount - 1) / BENCH_COLUMNS) {
+        number = benchCount - 1; // the last row isn't full
+    }
+    if (number < 0 || number >= benchCount) {
+        return FALSE;
+    }
+    row = menuFrame_scroll(benchRow, number / BENCH_COLUMNS, BENCH_CARDS / BENCH_COLUMNS);
+    if (row != benchRow) {
+        scrollBench(row);
+    }
+    cursor = PLAYERS_PER_TEAM + number - benchRow * BENCH_COLUMNS;
+    return TRUE;
+}
+
+static void pickBestNine(void) {
+    if (hasMore) {
+        cardTeamMenu_pickBestOfClub(team);
+        cardTeamMenu_loadPictures(team);
+        fillBench(NO_CARD);
+        if (isEmpty(cursor)) {
+            cursor = 0;
         }
     } else {
-        int from = 0;
+        cardTeamMenu_pickBest(team);
+    }
+}
 
-        while (team->cards[team->spots[from]].number != card->number || team->cards[team->spots[from]].kind != card->kind) {
-            from++;
-        }
-        swapSpots(from, spot);
+// The held card and the one at the cursor trade places.
+static void swapHeld(void) {
+    int spot;
+
+    if (held == OUT_OF_SIGHT) {
+        scrollBench(menuFrame_scroll(benchRow, heldOnBench / BENCH_COLUMNS, BENCH_CARDS / BENCH_COLUMNS));
+    }
+    swapSpots(held, cursor);
+    spot = held >= PLAYERS_PER_TEAM ? held : cursor;
+    if (hasMore && spot >= PLAYERS_PER_TEAM) {
+        bench[getBenchCard(spot)].card = team->cards[team->spots[spot]];
     }
 }
 
@@ -380,22 +539,25 @@ static void bringIn(const Card* card, int spot) {
 static void openPage(TEAM_PAGE next) {
     page = next;
     cursor = 0;
-    held = NO_CARD;
+    held = heldOnBench = NO_CARD;
 }
 
 void cardTeamMenu_open(int number, BOOL hasClub) {
     teamNumber = number;
     hasMore = hasClub;
     team = &cardTeams[number];
-    isLooking = isPicking = FALSE;
+    isLooking = FALSE;
     openPage(TEAM_PAGE_FIELD);
     if (team->spots[0] == NO_CARD) {
         cardTeamMenu_pickBest(team);
     }
+    if (hasMore) {
+        fillBench(NO_CARD);
+    }
 }
 
 BOOL cardTeamMenu_takesBack(void) {
-    return isLooking || isPicking || held != NO_CARD || page == TEAM_PAGE_ORDER;
+    return isLooking || held != NO_CARD || page == TEAM_PAGE_ORDER;
 }
 
 static int getShownCard(void) {
@@ -443,8 +605,17 @@ static int findSpot(u16 direction) {
 }
 
 static void moveCursor(u16 repeated) {
-    if (page == TEAM_PAGE_FIELD) {
-        cursor = findSpot(repeated);
+    if (page == TEAM_PAGE_FIELD && hasMore && cursor >= PLAYERS_PER_TEAM && (repeated & (INPUT_BUTTON_UP | INPUT_BUTTON_DOWN))) {
+        if (!moveOnBench((repeated & INPUT_BUTTON_UP) ? -1 : 1)) {
+            return;
+        }
+    } else if (page == TEAM_PAGE_FIELD) {
+        int next = findSpot(repeated);
+
+        if (isEmpty(next)) {
+            return;
+        }
+        cursor = next;
     } else if (repeated & (INPUT_BUTTON_LEFT | INPUT_BUTTON_RIGHT)) {
         int next = cursor + ((repeated & INPUT_BUTTON_LEFT) ? -1 : 1);
 
@@ -462,40 +633,32 @@ static void moveCursor(u16 repeated) {
 }
 
 static void pickUp(void) {
-    if (held == NO_CARD) {
+    BOOL isOnBench = page == TEAM_PAGE_FIELD && hasMore && cursor >= PLAYERS_PER_TEAM;
+
+    if (held == NO_CARD || (isOnBench && heldOnBench != NO_CARD && held != cursor)) {
         held = cursor;
+        if (isOnBench) {
+            heldOnBench = getBenchCard(cursor);
+        } else if (page == TEAM_PAGE_FIELD && hasMore) {
+            fillBench(cursor);
+        }
     } else {
         if (page == TEAM_PAGE_FIELD && held != cursor) {
-            swapSpots(held, cursor);
+            swapHeld();
         }
-        held = NO_CARD;
+        held = heldOnBench = NO_CARD;
     }
     playModsMenuSound(MENU_SFX_CONFIRM);
 }
 
-static void updatePick(u16 pressed, u16 repeated) {
-    CARD_PICK result = cardPickMenu_update(pressed, repeated);
-
-    if (result == CARD_PICK_OPEN) {
-        return;
-    }
-    if (result == CARD_PICK_DONE) {
-        bringIn(cardPickMenu_getCard(), cursor);
-    }
-    isPicking = FALSE;
-    cardTeamMenu_loadPictures(team);
-}
-
 BOOL cardTeamMenu_update(u16 pressed, u16 repeated) {
-    if (isPicking) {
-        updatePick(pressed, repeated);
-    } else if (isLooking) {
+    if (isLooking) {
         if (cardLook_update(pressed, repeated)) {
             isLooking = FALSE;
         }
     } else if (pressed & INPUT_BUTTON_B) {
         if (held != NO_CARD) {
-            held = NO_CARD;
+            held = heldOnBench = NO_CARD;
         } else {
             openPage(TEAM_PAGE_FIELD);
         }
@@ -505,20 +668,19 @@ BOOL cardTeamMenu_update(u16 pressed, u16 repeated) {
             return TRUE;
         }
         openPage(TEAM_PAGE_ORDER);
+        if (hasMore) {
+            fillBench(NO_CARD); // the best ones stay with the team
+        }
         playModsMenuSound(MENU_SFX_OPEN);
     } else if (pressed & INPUT_BUTTON_X) {
         if (page == TEAM_PAGE_FIELD) {
-            cardTeamMenu_pickBest(team);
+            pickBestNine();
         } else {
             chooseOrder(team);
             team->isOrdered = FALSE;
         }
-        held = NO_CARD;
+        held = heldOnBench = NO_CARD;
         playModsMenuSound(MENU_SFX_CONFIRM);
-    } else if (hasMore && page == TEAM_PAGE_FIELD && (pressed & INPUT_TRIGGER_R)) {
-        held = NO_CARD;
-        isPicking = TRUE;
-        cardPickMenu_open(teamNumber, cursor, rateForSpot);
     } else if (pressed & INPUT_BUTTON_Y) {
         isLooking = TRUE;
         cardLook_open();
@@ -593,7 +755,8 @@ static void drawField(int frame) {
     menuDraw_window(BENCH_X, WINDOW_Y, BENCH_WIDTH, WINDOW_HEIGHT);
     if (hasMore) {
         menuDraw_text("Bench", BENCH_X + 22.0f, TITLE_Y, 11.0f, &titleText, MENU_TEXT_LEFT, 0.0f);
-        menuDraw_text("R More", BENCH_X + BENCH_WIDTH - 20.0f, TITLE_Y, 9.0f, &menuSelectedText, MENU_TEXT_RIGHT, 0.0f);
+        menuFrame_append(menuFrame_writeNumber(text, benchCount), " cards");
+        menuDraw_text(text, BENCH_X + BENCH_WIDTH - 20.0f, TITLE_Y, 9.0f, &titleText, MENU_TEXT_RIGHT, 0.0f);
     } else {
         menuDraw_text("Bench", BENCH_X + 0.5f * BENCH_WIDTH, TITLE_Y, 11.0f, &titleText, MENU_TEXT_CENTER, 0.0f);
     }
@@ -603,14 +766,28 @@ static void drawField(int frame) {
         f32 y = spotPlaces[i].y;
         f32 height = i < PLAYERS_PER_TEAM ? FIELD_CARD : BENCH_CARD;
 
+        if (isEmpty(i)) {
+            continue;
+        }
         drawCard(team->spots[i], x, y, height, i == cursor, i == held, frame);
         if (i < PLAYERS_PER_TEAM) {
             menuDraw_orangePill(x - 19.0f, y + 0.5f * height - 6.0f, 38.0f, 15.0f);
             menuDraw_text(positionNames[i], x, y + 0.5f * height - 6.0f, 9.0f, &menuValueText, MENU_TEXT_CENTER, 0.0f);
+        } else if (hasMore && benchSpot != NO_CARD) {
+            u8 ratings[PLAYERS_PER_TEAM];
+
+            cardDraw_ratePositions(&team->cards[team->spots[i]], ratings);
+            menuFrame_writeNumber(menuFrame_append(menuFrame_append(text, positionNames[benchSpot]), " "), ratings[benchSpot]);
+            menuDraw_orangePill(x - 24.0f, y + 0.5f * height - 6.0f, 48.0f, 15.0f);
+            menuDraw_text(text, x, y + 0.5f * height - 6.0f, 9.0f, &menuValueText, MENU_TEXT_CENTER, 42.0f);
         }
         if (areCardsFriends(shown, team->spots[i])) {
             cardTeamMenu_drawFriendMark(x, y - 0.5f * height + 5.0f);
         }
+    }
+    if (hasMore) {
+        menuFrame_drawMore(BENCH_X + 0.5f * BENCH_WIDTH, 60.0f, 372.0f, benchRow > 0,
+                           (benchRow + BENCH_CARDS / BENCH_COLUMNS) * BENCH_COLUMNS < benchCount);
     }
 }
 
@@ -675,7 +852,10 @@ static void drawHelp(const char* note) {
     if (note[0] != '\0') {
         menuDraw_text(note, 320.0f, HELP_Y, 10.0f, &menuSelectedText, MENU_TEXT_CENTER, 580.0f);
     } else if (held != NO_CARD) {
-        menuDraw_text(page == TEAM_PAGE_FIELD ? "Pick the card to swap with." : "Left and right move this batter.", 320.0f, HELP_Y, 10.0f,
+        BOOL isSorted = page == TEAM_PAGE_FIELD && hasMore && heldOnBench == NO_CARD;
+
+        menuDraw_text(isSorted ? "Pick the card to swap with. The best ones for this position come first on the bench." :
+                      page == TEAM_PAGE_FIELD ? "Pick the card to swap with." : "Left and right move this batter.", 320.0f, HELP_Y, 10.0f,
                       &menuSelectedText, MENU_TEXT_CENTER, 580.0f);
     } else if (page == TEAM_PAGE_ORDER) {
         menuDraw_text("CHEM links two batters in a row with good chemistry.", 320.0f, HELP_Y, 10.0f, &helpText, MENU_TEXT_CENTER,
@@ -685,7 +865,7 @@ static void drawHelp(const char* note) {
         const char* name = characterNames[cardBox_getCharacter(card->number)];
 
         cardDraw_writePositions(card, menuFrame_append(menuFrame_append(text, name), " plays best at "));
-        strcat(text, hasMore ? ". R puts any card you own here." : ". CHEM marks good chemistry.");
+        strcat(text, hasMore ? ". All your cards are on the bench." : ". CHEM marks good chemistry.");
         menuDraw_text(text, 320.0f, HELP_Y, 10.0f, &helpText, MENU_TEXT_CENTER, 580.0f);
     }
 }
@@ -698,10 +878,6 @@ void cardTeamMenu_draw(int frame, const char* note) {
         { FOOTER_A, "Move" }, { FOOTER_Y, "Look" }, { FOOTER_X, "Best order" }, { FOOTER_START, "Done" }, { FOOTER_B, "Back" },
     };
 
-    if (isPicking) {
-        cardPickMenu_draw(frame);
-        return;
-    }
     if (page == TEAM_PAGE_FIELD) {
         menuFrame_drawHeader("Build Your Team", ICON_TEAMS);
         drawField(frame);
