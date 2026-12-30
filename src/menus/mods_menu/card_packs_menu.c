@@ -1054,7 +1054,7 @@ static void updateMatchup(void) {
         playModsMenuSound(MENU_SFX_CANCEL);
     } else if (pressed & (INPUT_BUTTON_A | INPUT_BUTTON_START)) {
         leave(TRUE);
-    } else if (repeated & (INPUT_BUTTON_LEFT | INPUT_BUTTON_RIGHT)) {
+    } else if (!isSeason && (repeated & (INPUT_BUTTON_LEFT | INPUT_BUTTON_RIGHT))) {
         stadium = stadiumNames_getNext(stadium, (repeated & INPUT_BUTTON_LEFT) ? -1 : 1);
         playModsMenuSound(MENU_SFX_CURSOR);
     } else if (isCpu && !isSeason && (pressed & INPUT_BUTTON_X)) {
@@ -1929,15 +1929,17 @@ static void drawMatchup(void) {
     cardTeamMenu_drawTeam(0, 14.0f);
     cardTeamMenu_drawTeam(1, 626.0f - CARD_TEAM_WIDTH);
     menuDraw_pill(190.0f, 338.0f, 260.0f, 28.0f, 0x10588EFF);
-    screenDraw_icon(GLYPHS, ICON_ARROW_UP, 175.0f, 338.0f, 17.0f, 3, COLOR_WHITE);
-    screenDraw_icon(GLYPHS, ICON_ARROW_UP, 465.0f, 338.0f, 17.0f, 1, COLOR_WHITE);
+    if (!isSeason) { // its schedule has the stadium
+        screenDraw_icon(GLYPHS, ICON_ARROW_UP, 175.0f, 338.0f, 17.0f, 3, COLOR_WHITE);
+        screenDraw_icon(GLYPHS, ICON_ARROW_UP, 465.0f, 338.0f, 17.0f, 1, COLOR_WHITE);
+    }
     menuDraw_text(stadiumNames_get(stadium), 320.0f, 338.0f, 11.0f, &menuValueText, MENU_TEXT_CENTER, 230.0f);
     if (isSeason) {
         char text[64];
 
         menuFrame_append(menuFrame_append(text, cardTeams[season_isAtHome(1)].name), " is at home, so they bat last.");
         menuFrame_drawHelpLines(text, "");
-        menuFrame_drawFooter(footer, ARRAY_COUNT(footer));
+        menuFrame_drawFooter(&footer[1], ARRAY_COUNT(footer) - 1);
     } else if (cardTeams[1].isHuman) {
         menuFrame_drawHelpLines("The game picks who bats first.", "");
         menuFrame_drawFooter(footer, ARRAY_COUNT(footer));
@@ -2059,7 +2061,7 @@ static void startSeason(void) {
 
     isDraft = FALSE;
     teamCount = TEAMS_PER_GAME;
-    stadium = STADIUM_RANDOM;
+    stadium = season_getMatchStadium();
     for (team = 0; team < TEAMS_PER_GAME; team++) {
         initTeam(team);
         if (!cardTeams[team].isHuman) {

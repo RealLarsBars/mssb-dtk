@@ -16,6 +16,7 @@
 #include "menus/mods_menu/mods_menu.h"
 #include "menus/mods_menu/placement_rewards.h"
 #include "menus/mods_menu/season_leaders.h"
+#include "menus/mods_menu/season_schedule.h"
 #include "menus/mods_menu/season_setup.h"
 #include "menus/mods_menu/team_owners.h"
 #include "menus/mods_menu/tournament_menu.h"
@@ -29,12 +30,11 @@
 enum {
     ICON_TEAMS = 30,
     PICTURE_FACES = 153, // + CHAR_ID
-    ICON_ARROW_UP = 346,
 };
 
 typedef enum _STEP { STEP_ENTER, STEP_OPEN, STEP_SETUP, STEP_SEASON, STEP_LEAVE } STEP;
 
-typedef enum _PAGE { PAGE_TABLE, PAGE_PLAYOFFS, PAGE_RESULTS, PAGE_LEADERS, PAGE_TEAM, PAGE_COUNT } PAGE;
+typedef enum _PAGE { PAGE_TABLE, PAGE_SCHEDULE, PAGE_PLAYOFFS, PAGE_RESULTS, PAGE_LEADERS, PAGE_TEAM, PAGE_COUNT } PAGE;
 
 static const MenuTextStyle quietText = { 0x9DB6CCFF, 0x86A0B8FF, FALSE, TRUE };
 static const MenuTextStyle titleText = { 0xFFFFFFFF, 0xFFD27AFF, FALSE, FALSE };
@@ -46,7 +46,6 @@ static BOOL isOpeningCards; // the game starts from the pages with the teams' ca
 static BOOL isSetupShown;
 static int page;
 static int shownTeam; // on the pages for one team
-static int stadium;   // of the chosen game
 static int playerPage; // of a team's players
 static const char* note;
 
@@ -115,7 +114,6 @@ static void showSeason(void) {
     note = "";
     seasonLeaders_open();
     if (hasNextGame()) {
-        stadium = season_getHomeStadium();
         shownTeam = season_getMatchTeam(0);
     } else {
         endSeason();
@@ -148,6 +146,11 @@ static BOOL hasPage(int which) {
 }
 
 static void play(void) {
+    if (page == PAGE_SCHEDULE && seasonSchedule_getProblem() != NULL) {
+        note = seasonSchedule_getProblem();
+        playModsMenuSound(MENU_SFX_DENIED);
+        return;
+    }
     if (isHuman(season_getMatchTeam(1)) && g_PadInput[1].err == PAD_ERR_NO_CONTROLLER) {
         note = "Plug in controller 2 to play this game.";
         playModsMenuSound(MENU_SFX_DENIED);
@@ -160,10 +163,11 @@ static void move(int direction) {
     if (page == PAGE_RESULTS || page == PAGE_TEAM) {
         shownTeam = (shownTeam + season.rules.teamCount + direction) % season.rules.teamCount;
         playerPage = 0;
+    } else if (page == PAGE_SCHEDULE) {
+        seasonSchedule_move(direction);
     } else if (page != PAGE_TABLE || !hasNextGame() || !season_moveChoice(direction)) {
         return;
     } else {
-        stadium = season_getHomeStadium();
         shownTeam = season_getMatchTeam(0);
     }
     playModsMenuSound(MENU_SFX_CURSOR);
@@ -183,6 +187,7 @@ static void updateSeason(u16 pressed, u16 repeated) {
             page = (page + PAGE_COUNT + ((pressed & INPUT_TRIGGER_L) ? -1 : 1)) % PAGE_COUNT;
         } while (!hasPage(page));
         playerPage = 0;
+        seasonSchedule_open();
         playModsMenuSound(MENU_SFX_CURSOR);
     } else if (repeated & (INPUT_BUTTON_UP | INPUT_BUTTON_DOWN)) {
         move((repeated & INPUT_BUTTON_UP) ? -1 : 1);
@@ -191,13 +196,13 @@ static void updateSeason(u16 pressed, u16 repeated) {
 
         playerPage = (playerPage + pages + ((repeated & INPUT_BUTTON_LEFT) ? -1 : 1)) % pages;
         playModsMenuSound(MENU_SFX_CURSOR);
+    } else if ((repeated & (INPUT_BUTTON_LEFT | INPUT_BUTTON_RIGHT)) && page == PAGE_SCHEDULE) {
+        seasonSchedule_moveDay((repeated & INPUT_BUTTON_LEFT) ? -1 : 1);
+        playModsMenuSound(MENU_SFX_CURSOR);
     } else if (!hasNextGame()) {
         return;
     } else if (pressed & (INPUT_BUTTON_A | INPUT_BUTTON_START)) {
         play();
-    } else if ((repeated & (INPUT_BUTTON_LEFT | INPUT_BUTTON_RIGHT)) && page == PAGE_TABLE && !season.rules.hasCards) {
-        stadium = stadiumNames_getNext(stadium, (repeated & INPUT_BUTTON_LEFT) ? -1 : 1);
-        playModsMenuSound(MENU_SFX_CURSOR);
     }
 }
 
@@ -240,11 +245,6 @@ static void updateInput(void) {
 
 static void drawFace(int character, f32 x, f32 y, f32 size) {
     screenDraw_icon(GLYPHS, PICTURE_FACES + character, x, y, size, 0, COLOR_WHITE);
-}
-
-static void drawArrows(f32 x, f32 y, f32 distance) {
-    screenDraw_icon(GLYPHS, ICON_ARROW_UP, x - distance, y, 16.0f, 3, COLOR_WHITE);
-    screenDraw_icon(GLYPHS, ICON_ARROW_UP, x + distance, y, 16.0f, 1, COLOR_WHITE);
 }
 
 static const char* getTeamName(int team) {
@@ -423,11 +423,8 @@ static void drawNextGame(void) {
     drawSide(1, RIGHT_CENTER + 62.0f);
     menuDraw_text("VS", RIGHT_CENTER, WINDOW_Y + (season.rules.hasCards ? 100.0f : 112.0f), 12.0f, &titleText,
                   MENU_TEXT_CENTER, 0.0f);
-    if (!season.rules.hasCards) {
-        drawArrows(RIGHT_CENTER, WINDOW_Y + 240.0f, 112.0f);
-        menuDraw_text(stadiumNames_get(stadium), RIGHT_CENTER, WINDOW_Y + 240.0f, TEXT_SIZE, &menuValueText,
-                      MENU_TEXT_CENTER, 196.0f);
-    }
+    menuDraw_text(stadiumNames_get(season_getMatchStadium()), RIGHT_CENTER, WINDOW_Y + 240.0f, 12.0f, &menuSelectedText,
+                  MENU_TEXT_CENTER, 220.0f);
     menuDraw_text("Up and down for the other games", RIGHT_CENTER, WINDOW_Y + 268.0f, SMALL_SIZE, &quietText,
                   MENU_TEXT_CENTER, 0.0f);
 }
@@ -495,22 +492,6 @@ static int getDepth(int game) {
     return depth;
 }
 
-// Who plays there, or where they come from
-static void writePlayoffSide(int game, int side, char* text) {
-    int team = season.isInPlayoffs ? season_getPlayoffTeam(game, side) : TOURNAMENT_NOBODY;
-    int source = season_getPlayoffSource(game, side);
-
-    if (team != TOURNAMENT_NOBODY) {
-        strcpy(text, getTeamName(team));
-    } else if (!isSourceGame(source)) {
-        menuFrame_writeNumber(menuFrame_append(text, "Seed "), source + 1);
-    } else {
-        text = menuFrame_append(text, source < SEASON_LOSER_OF ? "Winner of " : "Loser of ");
-        text[0] = 'A' + source % SEASON_WINNER_OF;
-        text[1] = '\0';
-    }
-}
-
 static void drawPlayoffSide(int game, int side, f32 x, f32 y, f32 width) {
     const SeasonPlayoffGame* result = &season.playoffs[game];
     int winner = season.isInPlayoffs ? season_getPlayoffWinner(game) : TOURNAMENT_NOBODY;
@@ -519,7 +500,7 @@ static void drawPlayoffSide(int game, int side, f32 x, f32 y, f32 width) {
     const MenuTextStyle* style = !isKnown || winner == !side ? &quietText : &menuValueText;
     char text[24];
 
-    writePlayoffSide(game, side, text);
+    seasonSchedule_writePlayoffSide(game, side, text);
     menuDraw_text(text, x + 9.0f, y, 9.0f, style, MENU_TEXT_LEFT, width - (hasScore ? 34.0f : 16.0f));
     if (hasScore) {
         drawNumber(season.rules.winsNeeded > 1 ? result->wins[side] : result->runs[side], x + width - 14.0f, y, 9.5f,
@@ -646,7 +627,9 @@ static void drawSeasonHelp(void) {
     const char* help = text;
 
     text[0] = '\0';
-    if (page == PAGE_PLAYOFFS) {
+    if (page == PAGE_SCHEDULE) {
+        help = "Every game has its own stadium, and the second team bats last.\nThe letters are the games of the playoffs.";
+    } else if (page == PAGE_PLAYOFFS) {
         help = season.isInPlayoffs ? "The letters tell where the next teams come from."
                                    : "The best teams of the season play here.\nThe letters tell where the next teams come from.";
     } else if (page == PAGE_RESULTS) {
@@ -669,10 +652,10 @@ static void drawSeasonHelp(void) {
 }
 
 static void drawSeason(void) {
-    static const FooterItem captainsFooter[] = {
-        { FOOTER_UP_DOWN, "Game" }, { FOOTER_ARROWS, "Stadium" }, { FOOTER_A, "Play" }, { FOOTER_Y, "New" }, { FOOTER_B, "Back" },
+    static const FooterItem scheduleFooter[] = {
+        { FOOTER_UP_DOWN, "Game" }, { FOOTER_ARROWS, "Day" }, { FOOTER_A, "Play" }, { FOOTER_Y, "New Season" }, { FOOTER_B, "Back" },
     };
-    static const FooterItem cardsFooter[] = {
+    static const FooterItem footer[] = {
         { FOOTER_UP_DOWN, "Game" }, { FOOTER_A, "Play" }, { FOOTER_Y, "New Season" }, { FOOTER_B, "Back" },
     };
     static const FooterItem overFooter[] = { { FOOTER_Y, "New Season" }, { FOOTER_B, "Back" } };
@@ -687,6 +670,9 @@ static void drawSeason(void) {
             } else {
                 drawPlaces();
             }
+            break;
+        case PAGE_SCHEDULE:
+            seasonSchedule_draw();
             break;
         case PAGE_PLAYOFFS:
             drawPlayoffs();
@@ -704,12 +690,12 @@ static void drawSeason(void) {
     drawSeasonHelp();
     if (!hasNextGame()) {
         menuFrame_drawFooter(overFooter, ARRAY_COUNT(overFooter));
-    } else if (page != PAGE_TABLE) {
-        menuFrame_drawFooter(&cardsFooter[1], ARRAY_COUNT(cardsFooter) - 1);
-    } else if (season.rules.hasCards) {
-        menuFrame_drawFooter(cardsFooter, ARRAY_COUNT(cardsFooter));
+    } else if (page == PAGE_SCHEDULE) {
+        menuFrame_drawFooter(scheduleFooter, ARRAY_COUNT(scheduleFooter));
+    } else if (page == PAGE_TABLE) {
+        menuFrame_drawFooter(footer, ARRAY_COUNT(footer));
     } else {
-        menuFrame_drawFooter(captainsFooter, ARRAY_COUNT(captainsFooter));
+        menuFrame_drawFooter(&footer[1], ARRAY_COUNT(footer) - 1);
     }
 }
 
@@ -766,7 +752,7 @@ static void startGame(void) {
         teams[i].team = team->u.fixed;
         teams[i].kinds = 0;
     }
-    tournamentScreen_prepareMatch(&teams[0], &teams[1], FALSE, stadium);
+    tournamentScreen_prepareMatch(&teams[0], &teams[1], FALSE, season_getMatchStadium());
     g_d_GameSettings.home_AwaySetting = season_isAtHome(0);
     season_startMatch();
     tournament_startGame();

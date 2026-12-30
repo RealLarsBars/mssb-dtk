@@ -49,6 +49,10 @@ int season_getPlayoffWinner(int game);         // a side, or TOURNAMENT_NOBODY
 #define SEASON_WINNER_OF 0x10 // + a game. A lower number is a place in `seeds`
 #define SEASON_LOSER_OF 0x20
 
+// Where a game is played. All stadiums take turns, in another order in each season. In a round of the playoffs that takes more
+// than one win, each game has another one. `day` doesn't matter there.
+int season_getStadium(BOOL isPlayoff, int day, int game);
+
 // ---- The table ----
 
 void season_getSeeds(u8* teams); // all teams, as they would go to the playoffs now
@@ -65,7 +69,7 @@ BOOL season_chooseGame(int day, int game); // FALSE: it has its result already
 // Its teams as the match has them. A person is always the match's first team.
 int season_getMatchTeam(int matchTeam);
 BOOL season_isAtHome(int matchTeam);
-int season_getHomeStadium(void);
+int season_getMatchStadium(void);
 
 // Leaves the season and the chosen game for the match.
 void season_startMatch(void);

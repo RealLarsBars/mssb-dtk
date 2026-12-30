@@ -41,7 +41,8 @@ typedef struct SeasonRules {
     u8 hasCards;
     u8 firstPacks; // before the first game
     u8 gamePacks;  // after each game of a team before the playoffs
-    u8 spare[3];
+    u8 stadiums;   // how many there were when it began, so that a new one doesn't change the schedule. 0: 8
+    u8 spare[2];
 } SeasonRules;
 
 typedef struct SeasonGame {

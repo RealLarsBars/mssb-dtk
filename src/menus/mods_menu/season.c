@@ -210,6 +210,56 @@ int season_getPlayoffTeam(int game, int side) {
     return season_getPlayoffTeam(earlier, source < SEASON_LOSER_OF ? winner : winner ^ 1);
 }
 
+// ---- Where they play ----
+
+#define MOST_STADIUMS 16
+#define FIRST_STADIUMS 8 // in the seasons from before there were schedules
+
+static int countStadiums(void) {
+    int stadium = stadiumNames_getNext(STADIUM_RANDOM, 1);
+    int count = 0;
+
+    for (; stadium != STADIUM_RANDOM; stadium = stadiumNames_getNext(stadium, 1)) {
+        count++;
+    }
+    return count;
+}
+
+// The id of the season is the seed, so that every memory card with it has the same schedule.
+static void shuffleStadiums(u8* places, int count) {
+    u32 seed = season.id;
+    int i;
+
+    for (i = 0; i < count; i++) {
+        int other;
+
+        seed = seed * 0x41C64E6D + 0x3039;
+        other = (seed >> 16) % (i + 1);
+        places[i] = places[other];
+        places[other] = i;
+    }
+}
+
+int season_getStadium(BOOL isPlayoff, int day, int game) {
+    int count = season.rules.stadiums == 0 ? FIRST_STADIUMS : season.rules.stadiums;
+    u8 places[MOST_STADIUMS];
+    int stadium = STADIUM_RANDOM;
+    int place;
+
+    if (isPlayoff) {
+        const u8* wins = season.playoffs[game].wins;
+
+        // The next game of the round, or the last one if it is over
+        day = season_getDays(&season.rules) + wins[0] + wins[1] - (season_getPlayoffWinner(game) != TOURNAMENT_NOBODY);
+    }
+    shuffleStadiums(places, count);
+    // With these steps, no two games of a day are in the same stadium, and no team stays in one for two days.
+    for (place = places[(day + 5 * game) % count]; place >= 0; place--) {
+        stadium = stadiumNames_getNext(stadium, 1);
+    }
+    return stadium;
+}
+
 // ---- The chosen game ----
 
 static int getSideTeam(int day, int game, int side) {
@@ -308,31 +358,8 @@ BOOL season_isAtHome(int matchTeam) {
     return side;
 }
 
-int season_getHomeStadium(void) {
-    const SeasonTeam* team = &season.teams[season_getMatchTeam(season_isAtHome(1))];
-
-    if (season.rules.hasCards) {
-        return STADIUM_RANDOM;
-    }
-    switch (SAVED_TEAM_CAPTAIN(&team->u.fixed)) {
-        case CHAR_ID_PEACH:
-        case CHAR_ID_DAISY:
-            return STADIUM_ID_PEACH_GARDEN;
-        case CHAR_ID_WARIO:
-        case CHAR_ID_WALUIGI:
-            return STADIUM_ID_WARIO_PALACE;
-        case CHAR_ID_YOSHI:
-        case CHAR_ID_BIRDO:
-            return STADIUM_ID_YOHSI_PARK;
-        case CHAR_ID_DK:
-        case CHAR_ID_DIDDY:
-            return STADIUM_ID_DK_JUNGLE;
-        case CHAR_ID_BOWSER:
-        case CHAR_ID_BOWSERJR:
-            return STADIUM_ID_BOWSERS_CASTLE;
-        default:
-            return STADIUM_ID_MARIO_STADIUM;
-    }
+int season_getMatchStadium(void) {
+    return season_getStadium(season.isInPlayoffs, season.day, season.game);
 }
 
 // ---- The table ----
@@ -530,6 +557,7 @@ void season_start(void) {
     season.isInPlayoffs = season.isRewarded = FALSE;
     season.moves = 0;
     season.id = cardSharing_makeID() | 1;
+    season.rules.stadiums = countStadiums();
     memset(season.games, SEASON_NOT_PLAYED, sizeof(season.games));
     memset(season.playoffs, 0, sizeof(season.playoffs));
     memset(season.stats, 0, sizeof(season.stats));
