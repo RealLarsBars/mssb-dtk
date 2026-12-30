@@ -44,7 +44,6 @@
 
 #define OVERALL_X 56.0f // the middle of the big number
 
-#define RAY_COUNT 16
 #define MOST_POSITIONS_SHOWN 3
 #define PITCHING_GAIN 0.5f // a better card lifts every pitching stat at once, which would make nearly everybody a pitcher
 
@@ -648,7 +647,7 @@ static void drawTornTop(const CardPose* pose, const SpriteTexObj* texture, f32 t
     u32 colors[4];
     int i;
 
-    setColors(colors, COLOR_ALPHA(COLOR_WHITE, (int)(255.0f * (1.0f - away))));
+    setColors(colors, COLOR_ALPHA(COLOR_WHITE, away >= 0.4f ? 0 : (int)(255.0f * (1.0f - 2.5f * away))));
     for (i = 0; i < TEAR_COLUMNS; i++) {
         PicturePart part;
         Vec points[4];
@@ -665,7 +664,7 @@ static void drawTornTop(const CardPose* pose, const SpriteTexObj* texture, f32 t
             f32 up;
 
             lift = lift < 0.0f ? 0.0f : lift > 1.0f ? 1.0f : lift;
-            up = lift * 34.0f * (1.0f - 0.4f * across) + 260.0f * away;
+            up = lift * 34.0f * (1.0f - 0.4f * across) + 560.0f * away;
             place(pose, WRAPPER_HEIGHT, u, -up, &points[side == 0 ? 0 : 3]);
             place(pose, WRAPPER_HEIGHT, u, TEAR_Y - up, &points[side == 0 ? 1 : 2]);
         }
@@ -673,22 +672,7 @@ static void drawTornTop(const CardPose* pose, const SpriteTexObj* texture, f32 t
     }
 }
 
-// The light that comes out where it is open
-static void drawTearLight(const CardPose* pose, f32 torn, u32 light) {
-    f32 open = torn > 1.0f ? 1.0f : torn;
-    Vec points[4];
-    u32 colors[4];
-
-    place(pose, WRAPPER_HEIGHT, -40.0f, -150.0f, &points[0]);
-    place(pose, WRAPPER_HEIGHT, 6.0f, TEAR_Y + 4.0f, &points[1]);
-    place(pose, WRAPPER_HEIGHT, 6.0f + (CARD_WIDTH - 12.0f) * open, TEAR_Y + 4.0f, &points[2]);
-    place(pose, WRAPPER_HEIGHT, CARD_WIDTH * open + 50.0f, -150.0f, &points[3]);
-    colors[0] = colors[3] = COLOR_ALPHA(light, 0);
-    colors[1] = colors[2] = COLOR_ALPHA(light, 230);
-    screenDraw_shape(points, colors, NULL);
-}
-
-void cardDraw_wrapper(int index, const CardPose* pose, f32 torn, u32 light, const char* name) {
+void cardDraw_wrapper(int index, const CardPose* pose, f32 torn, const char* name) {
     const SpriteTexObj* texture = cardPictures_getWrapper(index);
     PicturePart part;
     Vec points[4];
@@ -721,7 +705,6 @@ void cardDraw_wrapper(int index, const CardPose* pose, f32 torn, u32 light, cons
         menuDraw_text("5 CARDS", pose->x, top + 391.0f * scale, 11.0f * scale, &positionText, MENU_TEXT_CENTER, 0.0f);
     }
     if (torn > 0.0f) {
-        drawTearLight(pose, torn, light);
         drawTornTop(pose, texture, torn);
     }
 }
@@ -739,29 +722,4 @@ void cardDraw_glow(f32 x, f32 y, f32 radius, u32 rgba) {
     points[0].z = points[1].z = points[2].z = points[3].z = 0.0f;
     setColors(colors, rgba);
     screenDraw_shape(points, colors, cardPictures_getGlow());
-}
-
-void cardDraw_rays(f32 x, f32 y, f32 length, f32 angle, u32 rgba) {
-    int alpha = rgba & 0xFF;
-    int i;
-
-    for (i = 0; i < RAY_COUNT; i++) {
-        f32 middle = angle + 2.0f * PI / RAY_COUNT * i;
-        f32 width = 0.05f + 0.025f * (i % 3);
-        f32 first = middle - width;
-        f32 last = middle + width;
-        Vec points[4];
-        u32 colors[4];
-
-        points[0].x = points[3].x = x;
-        points[0].y = points[3].y = y;
-        points[1].x = x + length * cos(first);
-        points[1].y = y + length * sin(first);
-        points[2].x = x + length * cos(last);
-        points[2].y = y + length * sin(last);
-        points[0].z = points[1].z = points[2].z = points[3].z = 0.0f;
-        colors[0] = colors[3] = COLOR_ALPHA(rgba, i % 2 != 0 ? alpha / 2 : alpha);
-        colors[1] = colors[2] = COLOR_ALPHA(rgba, 0);
-        screenDraw_shape(points, colors, NULL);
-    }
 }

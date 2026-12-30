@@ -98,13 +98,17 @@ typedef enum _CHARGE {
     CHARGE_COUNT
 } CHARGE;
 
-typedef enum _SPARKS { SPARKS_EMBERS, SPARKS_CONFETTI, SPARKS_BALLS, SPARKS_COUNT } SPARKS;
+typedef enum _SPARKS { SPARKS_EMBERS, SPARKS_CONFETTI, SPARKS_CAMERAS, SPARKS_COUNT } SPARKS;
 
 #define PICK_IN_FRAMES 26
 #define PICK_CPU_FRAMES 100
 #define TEAR_START 22 // frames until the picked pack is in the middle
 #define TEAR_FRAMES 48
-#define TEAR_AWAY_FRAMES 26
+#define TEAR_AWAY_FRAMES 52
+#define TEAR_X 90.0f // from the middle of the wrapper to its sides
+#define TEAR_TOP 107.0f // where it opens
+#define TEAR_SHAFTS 9
+#define TEAR_SPARKS 26
 #define TURN_FRAMES 20
 #define TURN_WAIT_FRAMES 26 // before a card turns by itself
 #define SHOW_FRAMES 60
@@ -186,6 +190,7 @@ static u32 packSeed; // its sparks and turns are its own
 static u8 wrapperKinds[WRAPPERS_SHOWN];
 static int cursor; // on the wrappers, then on the cards of the result
 static f32 torn;
+static f32 tearing; // 0 to 1: whether it tears right now
 static f32 wrapperSizes[WRAPPERS_SHOWN];
 
 static TOP_CARD top;
@@ -716,12 +721,14 @@ static void updatePick(u16 pressed, u16 repeated) {
 
 static void updateTear(u16 held) {
     f32 old = torn;
+    BOOL isTearing = FALSE;
 
     if (timer < TEAR_START) {
         return;
     }
     if (torn < 1.0f) {
         if (!cardTeams[current].isHuman || (held & INPUT_BUTTON_A)) {
+            isTearing = TRUE;
             torn += 1.0f / TEAR_FRAMES;
             if ((int)(torn * 7.0f) != (int)(old * 7.0f)) {
                 rumble(3);
@@ -733,8 +740,10 @@ static void updateTear(u16 held) {
             rumble(12);
             playModsMenuSound(MENU_SFX_OPEN);
         }
+        tearing = blend(tearing, isTearing, 0.25f);
         return;
     }
+    tearing = 0.0f;
     if (torn < 2.0f) {
         torn += 1.0f / (isPerfect() ? PERFECT_AWAY_FRAMES : TEAR_AWAY_FRAMES);
         if (isPerfect() && (int)(torn * 10.0f) != (int)(old * 10.0f)) {
@@ -1402,7 +1411,105 @@ static u32 getPackLight(void) {
 
         return colors[frame / 5 % ARRAY_COUNT(colors)];
     }
-    return homeRuns > 1 ? 0xFF7A2CFF : 0xFFDF80FF;
+    return homeRuns > 1 ? 0xFF7A2CFF : 0xFFCC58FF;
+}
+
+static void drawFlash(f32 amount) {
+    if (amount > 0.0f) {
+        amount = clamp(amount);
+        screenDraw_setLight(TRUE);
+        screenDraw_rect(0.0f, 0.0f, 640.0f, 448.0f, COLOR_ALPHA(0xFFF4DC00, (int)(255.0f * amount * amount)));
+        screenDraw_setLight(FALSE);
+    }
+}
+
+static void drawLight(f32 x, f32 y, f32 radius, u32 rgba) {
+    screenDraw_setLight(TRUE);
+    cardDraw_glow(x, y, radius, rgba);
+    screenDraw_setLight(FALSE);
+}
+
+// Light shines out of the pack as far as it is open.
+static void drawTearLight(f32 x, f32 strength) {
+    f32 open = clamp(torn);
+    f32 front = x - TEAR_X + 2.0f * TEAR_X * open;
+    u32 light = getPackLight();
+    int i;
+
+    screenDraw_setLight(TRUE);
+    for (i = 0; i < TEAR_SHAFTS; i++) {
+        f32 across = 2.0f * (i + 0.5f) / TEAR_SHAFTS - 1.0f;
+        f32 foot = x + TEAR_X * across;
+        f32 width = TEAR_X / TEAR_SHAFTS * (0.7f + 0.6f * scatter(i + 20));
+        f32 reach = (150.0f + 130.0f * scatter(i + 40)) * (0.8f + 0.2f * sin(0.13f * frame + 2.0f * i)) * (0.5f + 0.5f * open + 0.5f * clamp(torn - 1.0f));
+        f32 bright = strength * clamp((front - foot) / 24.0f) * (0.6f + 0.25f * sin(0.19f * frame + 3.1f * i));
+        f32 lean = 0.55f * across * reach;
+        Vec points[4];
+        u32 colors[4];
+
+        points[0].x = foot + lean - 3.0f * width;
+        points[1].x = foot - width;
+        points[2].x = foot + width;
+        points[3].x = foot + lean + 3.0f * width;
+        points[0].y = points[3].y = TEAR_TOP - reach;
+        points[1].y = points[2].y = TEAR_TOP + 2.0f;
+        points[0].z = points[1].z = points[2].z = points[3].z = 0.0f;
+        colors[0] = colors[3] = COLOR_ALPHA(light, 0);
+        colors[1] = colors[2] = COLOR_ALPHA(light, (int)(255.0f * clamp(bright)));
+        screenDraw_shape(points, colors, NULL);
+    }
+    cardDraw_glow(0.5f * (x - TEAR_X + front), TEAR_TOP, 40.0f + 150.0f * open, COLOR_ALPHA(light, (int)(150.0f * strength * open)));
+    // Where it tears right now
+    cardDraw_glow(front, TEAR_TOP, 34.0f, COLOR_ALPHA(light, (int)(255.0f * tearing)));
+    cardDraw_glow(front, TEAR_TOP, 14.0f, COLOR_ALPHA(COLOR_WHITE, (int)(255.0f * tearing)));
+    for (i = 0; i < TEAR_SPARKS; i++) {
+        f32 way = frame * (0.03f + 0.03f * scatter(i + 60)) + scatter(i + 90);
+        f32 side = 150.0f * (scatter(i + 120) - 0.65f);
+
+        way -= (int)way;
+        cardDraw_glow(front + side * way, TEAR_TOP - (60.0f + 80.0f * scatter(i + 150)) * way + 170.0f * way * way, 3.5f + 3.0f * scatter(i + 180),
+                      COLOR_ALPHA(i % 3 == 0 ? COLOR_WHITE : light, (int)(255.0f * tearing * (1.0f - way))));
+    }
+    screenDraw_setLight(FALSE);
+}
+
+// The cards stay where they are while the empty wrapper drops, open up like a hand of cards and close to the deck.
+static void drawCardsOut(f32 way) {
+    f32 up = ease(way / 0.75f);
+    f32 fan = sin(PI * clamp((way - 0.12f) / 0.88f));
+    int i;
+
+    for (i = PACK_SIZE - 1; i >= 0; i--) {
+        f32 side = (PACK_SIZE / 2 - i) * fan;
+        CardPose pose;
+
+        cardDraw_setPose(&pose, CARD_X + 3.5f * i + 44.0f * side, blend(228.0f, CARD_Y, up) - 2.5f * i + 5.0f * side * side - 14.0f * fan,
+                        CARD_HEIGHT * blend(0.88f, 1.0f, up));
+        pose.turn = PI;
+        pose.tilt = 0.13f * side;
+        cardDraw_card(&pack[i], getPackPlace(i), &pose, frame, 0);
+    }
+}
+
+static void drawOpenPack(int wrapper, CardPose* pose) {
+    f32 way = clamp(torn - 1.0f);
+    f32 fall = clamp((way - 0.18f) / 0.6f);
+
+    if (torn <= 1.0f) {
+        cardDraw_wrapper(wrapper, pose, torn, getPackName());
+        if (torn > 0.0f) {
+            drawTearLight(pose->x, 1.0f);
+        }
+        return;
+    }
+    cardFanfare_drawShine(320.0f, blend(TEAR_TOP, CARD_Y, way), frame, getPackLight(), 1.2f * sin(PI * way));
+    drawCardsOut(way);
+    pose->y += 430.0f * fall * fall - 10.0f * sin(PI * clamp(way / 0.18f));
+    if (fall < 1.0f) {
+        cardDraw_wrapper(wrapper, pose, torn, getPackName());
+    }
+    drawTearLight(320.0f, clamp(1.0f - 2.5f * way));
+    drawFlash(0.7f * (1.0f - way / 0.16f));
 }
 
 static void drawPick(void) {
@@ -1431,17 +1538,15 @@ static void drawPick(void) {
             pose.y = blend(pose.y, 214.0f, lift);
             pose.height = blend(pose.height, 276.0f, lift);
             pose.turn = (1.0f - lift) * pose.turn;
-            if (torn > 0.0f && torn < 1.0f) {
-                pose.x += 1.6f * sin(1.2f * frame);
-            }
-            cardDraw_glow(320.0f, 120.0f, 60.0f + 260.0f * clamp(torn), COLOR_ALPHA(getPackLight(), (int)(220.0f * clamp(torn))));
-            cardDraw_wrapper(i, &pose, torn, getPackLight(), getPackName());
+            pose.x += (1.0f + 2.0f * torn) * tearing * sin(1.9f * frame);
+            screenDraw_rect(0.0f, 0.0f, 640.0f, 448.0f, COLOR_ALPHA(DARKNESS, (int)(150.0f * lift * clamp(3.0f * (2.0f - torn)))));
+            drawOpenPack(i, &pose);
         } else {
             pose.y += 420.0f * lift;
             if (isChosen) {
-                cardDraw_glow(pose.x, pose.y, 170.0f, 0xFFDF8060);
+                drawLight(pose.x, pose.y, 190.0f, 0xFFDF8070);
             }
-            cardDraw_wrapper(i, &pose, 0.0f, 0, getPackName());
+            cardDraw_wrapper(i, &pose, 0.0f, getPackName());
         }
     }
     if (isPicked) {
@@ -1466,12 +1571,6 @@ static void drawPick(void) {
     }
 }
 
-static void drawFlash(f32 amount) {
-    if (amount > 0.0f) {
-        screenDraw_rect(0.0f, 0.0f, 640.0f, 448.0f, COLOR_ALPHA(0xFFF8E100, (int)(255.0f * clamp(amount))));
-    }
-}
-
 // Nothing but home runs: the light of the pack fills the screen while the top flies away.
 static void drawPerfectPack(void) {
     f32 word = (torn - 1.1f) * 9.0f;
@@ -1479,7 +1578,7 @@ static void drawPerfectPack(void) {
     if (torn <= 1.0f || !isPerfect()) {
         return;
     }
-    cardDraw_rays(320.0f, 214.0f, 560.0f, 0.012f * frame, COLOR_ALPHA(getPackLight(), 90));
+    cardFanfare_drawShine(320.0f, 214.0f, 2 * frame, getPackLight(), 1.0f);
     if (word > 0.0f) {
         bigLetters_draw("All Home Runs", 320.0f, 224.0f, 40.0f * blend(2.6f, 1.0f, easeOut(word)), &goldText);
     }
@@ -1534,7 +1633,7 @@ static void drawRunner(int base, f32 way) {
     way -= (int)way;
     getBasePlace(base, &fromX, &fromY);
     getBasePlace(base + 1, &toX, &toY);
-    cardDraw_glow(blend(fromX, toX, way), blend(fromY, toY, way), 40.0f, 0xFFC850C0);
+    drawLight(blend(fromX, toX, way), blend(fromY, toY, way), 46.0f, 0xFFC850C0);
     drawBall(blend(fromX, toX, way), blend(fromY, toY, way) - 12.0f * __fabs(sin(4.0f * PI * way)), 11.0f, 0.25f * topTimer);
 }
 
@@ -1550,7 +1649,7 @@ static void drawBasesLap(void) {
 
         getBasePlace(i, &x, &y);
         if (isLit) {
-            cardDraw_glow(x, y, 60.0f, 0xFFB030C0);
+            drawLight(x, y, 76.0f, 0xFFB030C0);
         }
         drawDiamond(x, y, 19.0f, 0x14161EFF);
         drawDiamond(x, y, 15.0f, isLit ? 0xFFD257FF : 0x3C4250FF);
@@ -1649,7 +1748,7 @@ static void drawSparks(int since, int count) {
         alpha = 230.0f * (1.0f - way) * clamp(since / 12.0f);
         switch (sparks) {
         case SPARKS_EMBERS:
-            cardDraw_glow(x, 460.0f - 480.0f * way, 5.0f + 6.0f * scatter(i), COLOR_ALPHA(i % 3 != 0 ? 0xFFB04000 : 0xFFF0B000, alpha));
+            drawLight(x, 460.0f - 480.0f * way, 7.0f + 6.0f * scatter(i), COLOR_ALPHA(i % 3 != 0 ? 0xFFB04000 : 0xFFF0B000, alpha));
             break;
         case SPARKS_CONFETTI: {
             static const u32 colors[] = { 0xFF5A5A00, 0xFFD24600, 0x5AD27800, 0x5AAAFF00, 0xF08CFF00 };
@@ -1657,13 +1756,13 @@ static void drawSparks(int since, int count) {
             screenDraw_rect(x, 470.0f * way - 12.0f, 3.0f + 4.0f * __fabs(sin(0.15f * since + i)), 7.0f, COLOR_ALPHA(colors[i % ARRAY_COUNT(colors)], 230));
             break;
         }
-        case SPARKS_BALLS:
-            if (i % 5 == 0) {
-                drawBall(x, 470.0f * way - 14.0f, 7.0f + 5.0f * scatter(i), 0.08f * since + i);
-            } else {
-                cardDraw_glow(x, 470.0f * way - 10.0f, 6.0f, COLOR_ALPHA(0xFFF0B000, alpha));
-            }
+        case SPARKS_CAMERAS: {
+            // Flashes all over the stands
+            f32 flash = clamp(1.0f - 7.0f * way);
+
+            drawLight(x, 448.0f * scatter(3 * i + (int)(since * speed + scatter(3 * i + 1)) + 200), 46.0f * flash, COLOR_ALPHA(COLOR_WHITE, (int)(255.0f * flash)));
             break;
+        }
         }
     }
 }
@@ -1731,6 +1830,9 @@ static void drawRowCard(int index) {
     CardPose pose;
 
     cardDraw_setPose(&pose, getRowX(index), ROW_Y, ROW_HEIGHT);
+    if (index == topIndex - 1 && top == TOP_CARD_WAIT) {
+        pose.height *= 1.0f + 0.09f * sin(PI * clamp(topTimer / 9.0f)); // it just landed
+    }
     cardDraw_card(&pack[index], getPackPlace(index), &pose, frame, 0);
 }
 
@@ -1872,6 +1974,10 @@ static void drawTopCard(void) {
         break;
     case TOP_CARD_SHOW:
         details = 255.0f * clamp(topTimer / 8.0f);
+        if (isHero) {
+            // It lands on the page from the front.
+            pose.height *= 1.0f + 0.25f * (1.0f - easeOut(topTimer / 9.0f)) - 0.035f * sin(PI * clamp((topTimer - 6) / 12.0f));
+        }
         light = isHero ? 0.8f : rarity == CARD_TRIPLE || kind == CARD_FOIL ? 0.6f * (1.0f - clamp(topTimer / 40.0f)) : 0.0f;
         break;
     case TOP_CARD_MOVE:
@@ -1891,13 +1997,16 @@ static void drawTopCard(void) {
     } else if (light > 0.0f) {
         // Before a home run turns around, its light doesn't tell whether it is Bowser.
         if (isHero) {
-            cardDraw_rays(pose.x, pose.y, 520.0f, (scatter(2) < 0.5f ? -0.006f : 0.006f) * frame, COLOR_ALPHA(0xFFCF6000, (int)(130.0f * clamp(light))));
+            cardFanfare_drawShine(pose.x, pose.y, frame, 0xFFB84000, clamp(light));
         }
-        cardDraw_glow(pose.x, pose.y, 150.0f + 130.0f * light,
-                      COLOR_ALPHA(isHero ? 0xFFB03000 : cardDraw_getRarityColor(rarity), (int)(200.0f * clamp(light))));
+        drawLight(pose.x, pose.y, 160.0f + 130.0f * light,
+                  COLOR_ALPHA(isHero ? 0xFFA02800 : cardDraw_getRarityColor(rarity), (int)(170.0f * clamp(light))));
     }
     if (top == TOP_CARD_CHARGE && charge == CHARGE_BASES) {
         drawBasesLap();
+    }
+    if (top == TOP_CARD_SHOW && !isHero && rarity >= CARD_DOUBLE) {
+        cardFanfare_drawPop(pose.x, pose.y, topTimer, rarity == CARD_TRIPLE ? 14 : 0, cardDraw_getRarityColor(rarity));
     }
     cardDraw_card(card, getPackPlace(topIndex), &pose, frame, details);
     if (top == TOP_CARD_CLUES) {
@@ -1934,10 +2043,15 @@ static void drawCards(void) {
         drawRowCard(i);
     }
     drawDeck(topIndex + 1, CARD_Y);
+    if (top == TOP_CARD_WAIT && isBig(topIndex)) {
+        // Something is different about this one.
+        f32 leak = clamp(topTimer / 24.0f) * (0.7f + 0.3f * sin(0.12f * topTimer));
+
+        cardFanfare_drawShine(CARD_X, CARD_Y, frame, 0xFFB84000, 0.45f * leak);
+        drawLight(CARD_X, CARD_Y, 210.0f, COLOR_ALPHA(0xFFB84000, (int)(190.0f * leak)));
+    }
     drawTopCard();
-    if (topIndex == 0 && top == TOP_CARD_WAIT) {
-        drawFlash(1.0f - (f32)topTimer / FLASH_FRAMES);
-    } else if (top == TOP_CARD_REVEAL) {
+    if (top == TOP_CARD_REVEAL) {
         drawFlash((topTimer - getRevealFrames() + 9) / 8.0f);
     } else if (top == TOP_CARD_SHOW && isBig(topIndex) && !isHomeRun(topIndex)) {
         drawFlash(1.0f - (f32)topTimer / FLASH_FRAMES);
@@ -2106,7 +2220,6 @@ static void drawTask(void) {
         drawTitle(isUltimate ? "Ultimate Team Packs" : isSeason ? "Season Packs" : "Open a Pack");
         drawPick();
         drawPerfectPack();
-        drawFlash(isPerfect() ? 8.0f * (torn - 1.88f) : 1.6f * (torn - 1.35f));
         break;
     case CARD_PACKS_STEP_CARDS:
         drawTitle(isUltimate ? "Ultimate Team Packs" : isSeason ? "Season Packs" : "Open a Pack");

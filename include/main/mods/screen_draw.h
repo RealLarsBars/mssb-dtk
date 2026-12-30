@@ -28,6 +28,10 @@ void screenDraw_begin(int layer);
 // How much of everything after it shows, 0 to 255. screenDraw_begin sets it to 255.
 void screenDraw_setAlpha(u8 alpha);
 
+// Whether everything after it is light, which makes what is behind it brighter instead of covering it. screenDraw_begin turns
+// it off.
+void screenDraw_setLight(BOOL isLight);
+
 void screenDraw_rect(f32 x, f32 y, f32 width, f32 height, u32 rgba);
 
 // Any shape with four corners, in order around it. Two equal corners make a triangle.

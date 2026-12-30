@@ -12,12 +12,13 @@
 extern Mtx44 uiProjection;
 
 static u8 currentAlpha;
+static u8 currentBlend; // SPRITE_BLEND_x
 
 void screenDraw_begin(int layer) {
     selectSpriteRenderState(layer);
     setCurrentSpriteProjection(uiProjection, GX_PERSPECTIVE);
     setSpriteZPreset(SPRITE_Z_PRESET_NO_TEST);
-    setTextRenderingMode(SPRITE_BLEND_ALPHA);
+    screenDraw_setLight(FALSE);
     uiDrawingWorldSpace = 0;
     uiPlaneDistance = PLANE_DISTANCE;
     currentAlpha = 255;
@@ -25,6 +26,12 @@ void screenDraw_begin(int layer) {
 
 void screenDraw_setAlpha(u8 alpha) {
     currentAlpha = alpha;
+}
+
+// The screen has no alpha, so the hardware takes that of the background as 1. The game's own effects do the same.
+void screenDraw_setLight(BOOL isLight) {
+    currentBlend = isLight ? SPRITE_BLEND_DST_ALPHA : SPRITE_BLEND_ALPHA;
+    setTextRenderingMode(currentBlend);
 }
 
 static u32 fade(u32 rgba) {
@@ -62,7 +69,7 @@ static TextureBody* getPicture(int tag, int texture) {
 }
 
 static void drawPictureCorners(SpriteVertex* corners, TextureBody* picture) {
-    setTextRenderingMode(SPRITE_BLEND_ALPHA);
+    setTextRenderingMode(currentBlend);
     renderSprite(corners, picture, PICTURE_PIXELS, PICTURE_PIXELS);
 }
 
@@ -70,7 +77,7 @@ void screenDraw_rect(f32 x, f32 y, f32 width, f32 height, u32 rgba) {
     SpriteVertex corners[4];
 
     screenDraw_setCorners(corners, x, y, width, height, rgba, rgba);
-    setTextRenderingMode(SPRITE_BLEND_ALPHA);
+    setTextRenderingMode(currentBlend);
     drawSpriteQuad(corners);
 }
 
@@ -83,7 +90,7 @@ void screenDraw_quad(const Vec2f* points, u32 rgba) {
         corners[i].pos.x = (points[i].x - SCREEN_CENTER_X) * UNIT;
         corners[i].pos.y = (points[i].y - SCREEN_CENTER_Y) * UNIT;
     }
-    setTextRenderingMode(SPRITE_BLEND_ALPHA);
+    setTextRenderingMode(currentBlend);
     drawSpriteQuad(corners);
 }
 
@@ -98,7 +105,7 @@ void screenDraw_shapePart(const Vec* points, const u32* colors, const SpriteTexO
         corners[i].color = fade(colors[i]);
     }
     screenDraw_setPart(corners, part->left, part->top, part->right, part->bottom);
-    setTextRenderingMode(SPRITE_BLEND_ALPHA);
+    setTextRenderingMode(currentBlend);
     if (texture != NULL) {
         renderSprite(corners, (void*)texture, PICTURE_PIXELS, PICTURE_PIXELS);
     } else {

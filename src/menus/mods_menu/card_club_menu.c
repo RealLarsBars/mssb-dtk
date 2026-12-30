@@ -333,7 +333,7 @@ static void drawShop(void) {
 
         if (cardPictures_isReady() && cardPictures_getWrapper(i) != NULL) {
             cardDraw_setPose(&pose, 320.0f + (i - WRAPPERS_SHOWN / 2) * WRAPPER_PITCH, WRAPPER_Y, WRAPPER_HEIGHT);
-            cardDraw_wrapper(i, &pose, 0.0f, 0xFFFFFFFF, "");
+            cardDraw_wrapper(i, &pose, 0.0f, "");
         }
     }
     drawHelp(shopCursor == SHOP_ROW_OPEN ? "Packs from every mode wait here. 9 innings against a person earn one."

@@ -25,7 +25,7 @@ void cardDraw_setPose(CardPose* pose, f32 x, f32 y, f32 height);
 void cardDraw_card(const Card* card, int place, const CardPose* pose, int frame, int details);
 
 // `torn` is how far the top is torn off, from 0 to 1. Up to 2 it flies away.
-void cardDraw_wrapper(int index, const CardPose* pose, f32 torn, u32 light, const char* name);
+void cardDraw_wrapper(int index, const CardPose* pose, f32 torn, const char* name);
 
 CARD_BASE cardDraw_getBase(const Card* card); // the picture under the character
 
@@ -33,7 +33,6 @@ CARD_BASE cardDraw_getBase(const Card* card); // the picture under the character
 void cardDraw_sheen(const CardPose* pose, f32 progress, int alpha);
 
 void cardDraw_glow(f32 x, f32 y, f32 radius, u32 rgba);
-void cardDraw_rays(f32 x, f32 y, f32 length, f32 angle, u32 rgba);
 
 // The four bases, of which some are lit
 void cardDraw_mark(f32 x, f32 y, f32 size, int bases);

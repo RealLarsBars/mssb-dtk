@@ -5,6 +5,9 @@
 
 // What the better cards do when they come out of a pack.
 
+void cardFanfare_drawShine(f32 x, f32 y, int frame, u32 color, f32 strength); // rays of light. `color` has no alpha
+void cardFanfare_drawPop(f32 x, f32 y, int since, int sparks, u32 color); // for a usual card, behind it
+
 // ---- The climb ----
 
 // For the very rare kinds. The light climbs from kind to kind, each with a harder blow than the one before, so nobody knows
