@@ -230,7 +230,8 @@ static void loadCardStats(const OldCardStats* old) {
             CardStats stats = old->stats[i][k];
 
             if (stats.card != 0 && stats.card <= OLD_ALL_CARDS) {
-                int place = (stats.card - 1) / OLD_CARDS * CARD_COUNT + cardBox_findNewNumber((stats.card - 1) % OLD_CARDS);
+                int place =
+                    (stats.card - 1) / OLD_CARDS * CARD_COUNT + cardBox_findNewNumber((stats.card - 1) % OLD_CARDS);
 
                 stats.card = place + 1;
                 cardStats_getAll(i)[place] = stats;
@@ -241,7 +242,8 @@ static void loadCardStats(const OldCardStats* old) {
 
 void oldSave_load(u8* padding) {
     if (loadProfiles(padding)) {
-        loadBinders(find(padding, 0x2500, 'BIND', sizeof(FirstBinders)), find(padding, 0x0E00, 'BND2', sizeof(OldBinders)));
+        loadBinders(find(padding, 0x2500, 'BIND', sizeof(FirstBinders)),
+                    find(padding, 0x0E00, 'BND2', sizeof(OldBinders)));
         loadClubs(find(padding, 0x2600, 'CLB2', sizeof(OldClubs)), find(padding, 0x3100, 'CPYS', sizeof(OldCopies)));
         loadCardStats((OldCardStats*)&padding[0xAB80]);
     }

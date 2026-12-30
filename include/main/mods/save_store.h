@@ -12,8 +12,8 @@
 // Blocks 10-11: the unfinished game, in two places too. It goes there during matches (card_sector.h)
 // Blocks 12-37: a pool for the objects: the profiles, and what the sharing between cards remembers
 //
-// The main part has a directory that tells which blocks of the pool each object has. A write puts every object that changed
-// in free blocks and writes the main part after them. Until that is done, the file is as it was before.
+// The main part has a directory that tells which blocks of the pool each object has. A write puts every object that
+// changed in free blocks and writes the main part after them. Until that is done, the file is as it was before.
 
 #define STORE_FILE_BLOCKS 38
 #define STORE_BLOCK_BYTES 0x2000
@@ -26,7 +26,7 @@
 #define STORE_POOL_OFFSET (STORE_GAME_OFFSET + STORE_GAME_PLACES * STORE_BLOCK_BYTES)
 #define STORE_POOL_BLOCKS 26
 
-#define STORE_SNAPSHOTS 2 // of the profiles of another card (menus/mods_menu/profile_merge.h)
+#define STORE_SNAPSHOTS 2                  // of the profiles of another card (menus/mods_menu/profile_merge.h)
 #define STORE_FIRST_SNAPSHOT PROFILE_COUNT // the profiles are the objects before it
 #define STORE_OBJECTS (PROFILE_COUNT + STORE_SNAPSHOTS)
 
@@ -42,15 +42,15 @@ typedef struct StoreHead {
 
 typedef struct StoreDirectory {
     u32 checks[STORE_OBJECTS];
-    u32 sizes[STORE_OBJECTS]; // 0: there is none
+    u32 sizes[STORE_OBJECTS];     // 0: there is none
     u8 owners[STORE_POOL_BLOCKS]; // of each block: the object plus 1, or 0 if it is free
     u8 parts[STORE_POOL_BLOCKS];  // which part of the object it is
 } StoreDirectory;
 
 SAVE_CHECK_ROOM(StoreDirectory, SAVE_DIRECTORY_ROOM);
 
-// Gives an object of a write. `bytes` has room for `size`, but it can also be set to another place. Returns the size of the
-// object, 0 if there is none any more, or STORE_KEEP to leave it as it is on the card.
+// Gives an object of a write. `bytes` has room for `size`, but it can also be set to another place. Returns the size of
+// the object, 0 if there is none any more, or STORE_KEEP to leave it as it is on the card.
 #define STORE_KEEP (-1)
 typedef int (*StoreGiver)(int object, u8** bytes, int size);
 
@@ -78,22 +78,24 @@ typedef struct SaveStore {
     int object;
     int part;
     const u8* given; // the object that is being written
-    int commits; // main parts to write, one after the other
+    int commits;     // main parts to write, one after the other
     BOOL isNew;
     BOOL isChanged; // the directory is different from the one on the card
     StoreDirectory directory;
     u8 used[STORE_POOL_BLOCKS]; // by the newest main part on the card, so they have to stay as they are
 } SaveStore;
 
-BOOL saveStore_isWhole(const CARDStat* status); // FALSE: the file is of a write that broke off before the first main part
+BOOL saveStore_isWhole(
+    const CARDStat* status); // FALSE: the file is of a write that broke off before the first main part
 
-s32 saveStore_startRead(SaveStore* store); // both return a CARD_RESULT, less than 0 if it couldn't start
+s32 saveStore_startRead(SaveStore* store);              // both return a CARD_RESULT, less than 0 if it couldn't start
 s32 saveStore_startWrite(SaveStore* store, BOOL isNew); // of a file that isn't whole yet, or has just been made
-s32 saveStore_update(SaveStore* store); // every frame. CARD_RESULT_BUSY until it is over, CARD_RESULT_BROKEN: no main part
+s32 saveStore_update(
+    SaveStore* store); // every frame. CARD_RESULT_BUSY until it is over, CARD_RESULT_BROKEN: no main part
 BOOL saveStore_hasObject(const SaveStore* store, int object); // after a read
 
-// During matches, the unfinished game goes in the file of slot A by itself. `block` is a whole block to build it in, and
-// `game` can have SAVE_GAME_ROOM. Returns the place in the file. Only after a read with hasGame or a write.
+// During matches, the unfinished game goes in the file of slot A by itself. `block` is a whole block to build it in,
+// and `game` can have SAVE_GAME_ROOM. Returns the place in the file. Only after a read with hasGame or a write.
 s32 saveStore_buildGame(u8* block, const u8* game, int size);
 BOOL saveStore_canBuildGame(void);
 

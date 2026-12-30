@@ -3,8 +3,8 @@
 
 #include "main/mcard/save.h"
 
-// Up to version 1.1.0 the save file was the game's own, with 5 profiles. The first start with a later version moves it to
-// the new file (save_store.h) and only then deletes it.
+// Up to version 1.1.0 the save file was the game's own, with 5 profiles. The first start with a later version moves it
+// to the new file (save_store.h) and only then deletes it.
 
 #define OLD_SAVE_FILE "MarioBaseball"
 #define OLD_SAVE_BYTES 0x10000

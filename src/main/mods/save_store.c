@@ -307,8 +307,8 @@ static s32 writePart(SaveStore* store) {
                       STORE_STEP_WRITE_PART);
 }
 
-// The blocks that the older versions of the objects have get free with a new main part. The profiles are more important than
-// the snapshots, which only save the players a question the next time they share.
+// The blocks that the older versions of the objects have get free with a new main part. The profiles are more important
+// than the snapshots, which only save the players a question the next time they share.
 static s32 makeRoom(SaveStore* store) {
     int i;
 

@@ -3,8 +3,8 @@
 
 #include "main/mods/card_box.h"
 
-// What each card of a profile has done in its Ultimate Team games. Every kind of a card has its own stats. They are saved
-// with the profile.
+// What each card of a profile has done in its Ultimate Team games. Every kind of a card has its own stats. They are
+// saved with the profile.
 
 typedef struct CardStats {
     u32 card : 9; // its number and kind plus 1, or 0 if it hasn't played yet
@@ -18,10 +18,10 @@ typedef struct CardStats {
     u32 earnedRuns : 10;
 } CardStats;
 
-// They take a lot of room and are rarely needed, so they are in the audio memory. Here are only those of the two profiles
-// that were asked for last, so a pointer is good until two others are.
+// They take a lot of room and are rarely needed, so they are in the audio memory. Here are only those of the two
+// profiles that were asked for last, so a pointer is good until two others are.
 const CardStats* cardStats_find(int profile, const Card* card); // NULL: it hasn't played yet
-CardStats* cardStats_getAll(int profile);                       // ALL_CARDS, by CARD_KIND, then by number. To change them
+CardStats* cardStats_getAll(int profile); // ALL_CARDS, by CARD_KIND, then by number. To change them
 
 // The numbers of one game
 void cardStats_add(int profile, const Card* card, const CardStats* game);
