@@ -94,8 +94,11 @@ typedef struct _Plan {
 } Plan;
 
 static Piece pieces[PIECE_COUNT];
+#define FAIR_CALL 2 // of g_Ball.unused_fairFoulOverride
+
 static Plan plan;
 static BOOL isPlanDone;
+static BOOL isCalledFair; // the ball has hit a piece over fair ground
 static BOOL hasCrushed;
 static s8 crushedFielders[PLAYERS_PER_TEAM]; // TRUE for those who lie under the piece
 static int driftTime;
@@ -563,9 +566,25 @@ static BOOL isBallUntouched(void) {
 
 // What a ball that a piece has hit has in common with one that hits something in the game's own parks.
 static void changeHit(void) {
+    if (isFair(g_Ball.ballPosition.x, g_Ball.ballPosition.z)) {
+        isCalledFair = TRUE;
+    }
     chompCollision_processStarHitVariables();
     g_Ball.wallClearanceLevel = WALL_CLEARANCE_NONE;
     g_FieldingLogic.fieldersNeedReassignInd = 1;
+}
+
+// A ball that a piece over fair ground sends back over the line stays fair, as it does off the wall.
+static void keepFair(void) {
+    if (!isCalledFair) {
+        return;
+    }
+    if (g_Ball.AtBat_ContactResult == BALL_RESULT_TYPE_LANDED) {
+        g_Ball.ballInitialHitDoneInd = 1;
+    } else if (g_Ball.AtBat_ContactResult == BALL_RESULT_TYPE_IN_AIR) {
+        // The umpire only says so where it is close.
+        g_Ball.unused_fairFoulOverride = isFair(absolute(g_Ball.ballPosition.x) + 1.0f, g_Ball.ballPosition.z) ? 0 : FAIR_CALL;
+    }
 }
 
 static void setBallSpeed(const Vec* speed) {
@@ -1313,6 +1332,7 @@ void mansion_updateBall(void) {
     if (isNewHit) {
         isInHouse = FALSE;
         hasCheered = FALSE;
+        isCalledFair = FALSE;
         if (g_Stats.replayInd == 0) {
             plan.driftTime = driftTime;
             plan.kind = PLAN_KIND_NONE;
@@ -1330,6 +1350,7 @@ void mansion_updateBall(void) {
         jetTime = JET_FRAMES;
     }
     checkHouse();
+    keepFair();
     if (!isHaunted() || isInHouse) {
         return;
     }
