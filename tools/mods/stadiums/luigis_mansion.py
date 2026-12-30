@@ -25,19 +25,25 @@ def feet(x, z):
     return (x * FT, z * FT)
 
 
-# The outfield wall, from the right field pole to the left field pole: 350, 375, 415, 390 and 347 feet away.
-RIGHT_POLE = feet(247.5, 247.5)
-RIGHT_CENTER = feet(160, 339)
-CENTER_RIGHT = feet(70, 409)
-CENTER_LEFT = feet(-22, 415)
-LEFT_CENTER = feet(-146, 362)
-CORNER_END = feet(-216, 293)  # where the high part in the left field corner ends
-LEFT_POLE = feet(-245.4, 245.4)
+# The outfield wall of Coors Field, from the right field pole to the left field pole, with the real feet of each point from home.
+# Right field is one straight wall: 350 at the pole, 358, 375 in right center, 424 in the corner. Center field is straight too,
+# with 415 in its middle.
+RIGHT_POLE = feet(247.5, 247.5)      # 350
+RIGHT_CENTER = feet(160.0, 339.0)    # 375, where the out-of-town scoreboard ends and the bullpens begin
+CENTER_RIGHT = feet(86.9, 415.0)     # 424
+CENTER_LEFT = feet(-64.6, 415.0)     # 420
+LEFT_CENTER = feet(-146.0, 361.6)    # 390
+CORNER_END = feet(-216.0, 280.1)     # where the pavilion begins, and with it the low wall
+LEFT_POLE = feet(-245.4, 245.4)      # 347
 MANSION = [RIGHT_POLE, RIGHT_CENTER]
+BULLPENS = [RIGHT_CENTER, CENTER_RIGHT]
 GARDEN = [RIGHT_CENTER, CENTER_RIGHT, CENTER_LEFT, LEFT_CENTER]
 LEFT = [LEFT_CENTER, CORNER_END, LEFT_POLE]
 WALL_PATH = MANSION + GARDEN[1:] + LEFT[1:]
-HOUSE_TOP = 16.5 * 0.3048  # the real heights
+# The heights are the real ones since 2016: 16 feet 6 inches from the right field pole to the corner at 424, which in front of the
+# bullpens is a wall of 7 feet 9 inches with a fence on it, 8 feet in center and left, and 13 feet in the left field corner.
+HOUSE_TOP = 16.5 * 0.3048
+PAD_TOP = 7.75 * 0.3048
 WALL_TOP = 8 * 0.3048
 CORNER_TOP = 13 * 0.3048
 FOUL_TOP = 1.5
@@ -640,11 +646,18 @@ def back_of_stand(b, top, y, high=2.0):
 def build_walls(b):
     b.part("walls", shadow=True)
     corner = [LEFT_POLE, CORNER_END][::-1]
-    low = GARDEN + [CORNER_END]
-    for path, top in ((low, WALL_TOP), (corner, CORNER_TOP)):
+    low = GARDEN[1:] + [CORNER_END]
+    for path, top in ((BULLPENS, PAD_TOP), (low, WALL_TOP), (corner, CORNER_TOP)):
         b.strip("stones", path, 0, top, 4.0, uv_v=(0, top / 2), dark=(0.8, 1.02), color=(225, 238, 238))
         b.strip("bone", offset(path, -0.12), top - 0.34, top, 2.5, uv_v=(0, 0.25), color=(300, 305, 290))
         b.band("bone", offset(path, -0.12), offset(path, 0.7), top, top, 3.0, (250, 255, 245))
+    # The tall fence in front of the bullpens: spikes between posts of carved wood.
+    rail = offset(BULLPENS, 0.25)
+    b.strip("fence", rail, PAD_TOP, HOUSE_TOP, 2.0, wrap=(1, 0), both_sides=True, lit=False, color=(250, 255, 262))
+    posts = resample(rail, 5.4)
+    for x, z in posts:
+        b.lathe("pillar", (x, PAD_TOP, z), [(0.42, 0), (0.26, 0.4), (0.2, 1.5), (0.3, HOUSE_TOP - PAD_TOP - 0.1)], 6, (2, 1.4), (270, 275, 262))
+        b.lathe("bone", (x, HOUSE_TOP - 0.1, z), [(0.42, 0), (0.42, 0.16), (0.02, 0.6)], 6, color=(270, 275, 262))
     p, q = CORNER_END, offset(corner, 0.7)[0]
     b.strip("stones", (q, p), WALL_TOP, CORNER_TOP, 4.0, both_sides=True)
     b.strip("stones", FOUL, 0, FOUL_TOP, 4.0, uv_v=(0, FOUL_TOP / 2), dark=(0.8, 1.05), color=(225, 238, 238))
@@ -806,17 +819,22 @@ def haunted_screen(folder):
     y, x = np.mgrid[0:tall, 0:wide]
     for cx, cy, r in ((12, 12, 1), (150, 9, 1), (246, 16, 1), (166, 58, 1), (9, 52, 1), (238, 62, 1)):
         index[(abs(x - cx) + abs(y - cy)) <= r] = 2
-    for name, size, left, up in (("Luigis_Mansion_logo.png", 136, 14, 0), ("Boo_2D_shaded.png", 78, 166, 0)):
+    for name, size, left, up in (("Luigis_Mansion_logo.png", 146, 10, 0), ("Boo_2D_shaded.png", 78, 166, 0)):
         img = Image.open(os.path.join(folder, name)).convert("RGBA")
         img = img.crop(img.getchannel("A").getbbox())
+        if "logo" in name:
+            # Only its blue letters, without their glow and the eyes in them.
+            a = np.asarray(img).astype(float)
+            letters = (a[..., 2] - a[..., 0] > 70) & (a[..., 3] > 200)
+            img = Image.fromarray(np.dstack([np.full((*letters.shape, 3), 255), letters * 255]).astype(np.uint8), "RGBA")
         img = img.resize((size, round(img.height * size / img.width)), Image.BOX)
         a = np.asarray(img).astype(float)
         gray = a[..., :3] @ (0.3, 0.59, 0.11)
-        shade = np.where(gray > 150, 1, np.where(gray > 70, 2, 3)) if "Boo" in name else np.where(gray > 120, 3, np.where(gray > 50, 2, 1))
+        shade = np.where(gray > 150, 1, np.where(gray > 70, 2, 3)) if "Boo" in name else np.full(gray.shape, 3)
         top = (tall - img.height) // 2 + up
         for v in range(img.height):
             for h in range(img.width):
-                if a[v, h, 3] > 128 and 0 <= top + v < tall:
+                if a[v, h, 3] > 135 and 0 <= top + v < tall:
                     index[top + v, left + h] = shade[v, h]
     lines = np.where(y % 2 == 0, 1.0, 0.9)[..., None]
     return Image.fromarray((shades[index] * lines).astype(np.uint8)).resize((2 * wide * k, 2 * tall), Image.NEAREST).resize((512, 128), Image.LANCZOS).convert("RGBA")
@@ -906,7 +924,9 @@ def build_collision():
     # The outfield wall. Over its edge is a home run, also on the mansion's balcony.
     corner = LEFT[1:]
     wall(MANSION, 0, HOUSE_TOP, WALL)
-    wall(GARDEN + [CORNER_END], 0, WALL_TOP, WALL)
+    wall(BULLPENS, 0, HOUSE_TOP, WALL)
+    slope(BULLPENS, offset(BULLPENS, 0.4), HOUSE_TOP, HOUSE_TOP, STRUCTURE)
+    wall(GARDEN[1:] + [CORNER_END], 0, WALL_TOP, WALL)
     wall(corner, 0, CORNER_TOP, WALL)
     slope(MANSION, offset(MANSION, UPPER_BACK), HOUSE_TOP, HOUSE_TOP, STRUCTURE)
     wall(offset(MANSION, UPPER_BACK), HOUSE_TOP, EAVES, STRUCTURE)
