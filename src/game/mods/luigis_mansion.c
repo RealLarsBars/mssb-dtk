@@ -135,9 +135,13 @@ static const WallCorner wallCorners[WALL_SIDES + 1] = {
 #define HOUSE_FRONT 2.45f
 #define HOUSE_LEAN 0.05f     // the front leans back, for each meter
 #define HOUSE_FLOOR 5.0292f
-#define HOUSE_EAVES 13.6f
+#define HOUSE_EAVES 13.4f
+#define HOUSE_EDGE_DEPTH 1.4f // of the front edge of the roof
 #define HOUSE_RIDGE_DEPTH 12.5f
-#define HOUSE_RIDGE 21.0f
+#define HOUSE_RIDGE 21.5f
+#define HOUSE_RIDGE_SHARE 0.4f // how much shorter the ridge is than the roof below
+#define HOUSE_TOWER_HALF 2.0f
+#define HOUSE_TOWER_TOP 26.0f
 #define HOUSE_BACK 22.0f
 #define HOLE_LEAST 7.0f      // so that the hole stays between the balcony and the eaves
 #define HOLE_MOST 11.6f
@@ -159,6 +163,8 @@ static Vec jetPlace;
 static s16 jetTime; // that is left
 static Control* hole;
 static BOOL isInHouse; // this hit
+static int houseTime;  // since then
+static Vec housePlace; // where it broke in
 static BOOL hasCheered;
 
 typedef enum _DEBRIS_KIND {
@@ -445,10 +451,16 @@ static BOOL setPlan(int kind, int time, int early, const Vec* goal, BOOL isAnyKi
     return TRUE;
 }
 
+#if PARK_TEST
+#define TEST_HITS 5
+#define TEST_FURNITURE_HITS 3 // the first ones
+static int testTarget;
+#endif
+
 static BOOL isLucky(int chance) {
 #if PARK_TEST
     if (parkShow_isTestHit()) {
-        return TRUE;
+        return testTarget < TEST_FURNITURE_HITS;
     }
 #endif
     return RandomInt_Game(100) < chance;
@@ -757,7 +769,7 @@ static void breakIntoHouse(const Vec* place, f32 along, BOOL isRoof) {
     int i;
 
     out.x = -0.13f * (wall[1].z - wall[0].z) / length;
-    out.y = isRoof ? 0.1f : 0.02f;
+    out.y = isRoof ? 0.12f : 0.02f;
     out.z = 0.13f * (wall[1].x - wall[0].x) / length;
     throwDebris(DEBRIS_KIND_SPLINTER, place, 0.09f, &out);
     if (isRoof) {
@@ -791,43 +803,79 @@ static void breakIntoHouse(const Vec* place, f32 along, BOOL isRoof) {
     lightTime = 0;
 }
 
+// Whether a place is in the upper floors or under the roof. along, depth: from the right end of the house and behind the wall.
+static BOOL isInsideHouse(f32 along, f32 depth, f32 y, BOOL* isRoof) {
+    f32 side = absolute(along - 0.5f * HOUSE_LENGTH);
+    f32 up, half;
+
+    *isRoof = y > HOUSE_EAVES;
+    if (y < HOUSE_FLOOR || depth > HOUSE_BACK) {
+        return FALSE;
+    }
+    if (!*isRoof) {
+        return side < 0.5f * HOUSE_LENGTH && depth > HOUSE_FRONT + HOUSE_LEAN * (y - HOUSE_FLOOR);
+    }
+    if (side < HOUSE_TOWER_HALF && absolute(depth - HOUSE_RIDGE_DEPTH) < HOUSE_TOWER_HALF && y < HOUSE_TOWER_TOP) {
+        return TRUE;
+    }
+    // From the edge, which is 0, to the ridge. The roof is a meter lower in between.
+    up = 1.0f - absolute(depth - HOUSE_RIDGE_DEPTH) / (HOUSE_RIDGE_DEPTH - HOUSE_EDGE_DEPTH);
+    if (up <= 0.0f) {
+        return FALSE;
+    }
+    half = (0.5f * HOUSE_LENGTH + HOUSE_END) * (1.0f - HOUSE_RIDGE_SHARE * up);
+    return side < half && y < HOUSE_EAVES + (HOUSE_RIDGE - HOUSE_EAVES) * up - 2.0f * (up < 0.5f ? up : 1.0f - up);
+}
+
 static void checkHouse(void) {
     Vec* ball = (Vec*)&g_Ball.ballPosition;
     const Vec* speed = (const Vec*)&g_Ball.physicsSubstruct.velocity;
-    f32 along, depth, front, roof;
     BOOL isRoof;
+    int step;
 
     if (isInHouse) {
-        // It lies on some floor in there.
+        // It is in there and can't be seen anymore. The camera stays on the hole for a while.
         g_Ball.physicsSubstruct.velocity.x = 0.0f;
         g_Ball.physicsSubstruct.velocity.z = 0.0f;
+        if (houseTime < HOUSE_HOLD_FRAMES) {
+            houseTime++;
+            *ball = housePlace;
+            g_Ball.physicsSubstruct.velocity.y = 0.0f;
+        }
         return;
     }
     if (ball->y + speed->y < HOUSE_FLOOR || g_Ball.ballState != BALL_STATE_HIT || g_Ball.AtBat_ContactResult != BALL_RESULT_TYPE_IN_AIR) {
         return;
     }
-    depth = getDepth(HOUSE_SIDE, ball->x + speed->x, ball->z + speed->z, &along);
-    if (along < -HOUSE_END || along > HOUSE_LENGTH + HOUSE_END || depth > HOUSE_BACK) {
-        return;
+    // In small steps, so that it breaks in right where the wall or the roof is.
+    for (step = 1; step <= HOUSE_STEPS; step++) {
+        f32 share = (f32)step / (f32)HOUSE_STEPS;
+        f32 along, depth;
+
+        housePlace.x = ball->x + share * speed->x;
+        housePlace.y = ball->y + share * speed->y;
+        housePlace.z = ball->z + share * speed->z;
+        depth = getDepth(HOUSE_SIDE, housePlace.x, housePlace.z, &along);
+        if (isInsideHouse(along, depth, housePlace.y, &isRoof)) {
+            isInHouse = TRUE;
+            houseTime = 0;
+            breakIntoHouse(&housePlace, along, isRoof);
+            changeHit();
+            *ball = housePlace;
+            g_Ball.physicsSubstruct.velocity.x = 0.0f;
+            g_Ball.physicsSubstruct.velocity.y = 0.0f;
+            g_Ball.physicsSubstruct.velocity.z = 0.0f;
+            if (g_Ball.deadBallReason == DEAD_BALL_REASON_NONE && isBallUntouched() && isFair(ball->x, ball->z)) {
+                setDeadBall_homeRun();
+            }
+            return;
+        }
     }
-    front = HOUSE_FRONT + HOUSE_LEAN * (ball->y - HOUSE_FLOOR);
-    roof = HOUSE_EAVES + (HOUSE_RIDGE - HOUSE_EAVES) * (depth - 1.4f) / (HOUSE_RIDGE_DEPTH - 1.4f);
-    if (depth > HOUSE_RIDGE_DEPTH) {
-        roof = 2.0f * HOUSE_RIDGE - roof;
-    }
-    if (depth < front || ball->y > roof) {
-        return;
-    }
-    isRoof = ball->y > HOUSE_EAVES;
-    isInHouse = TRUE;
-    breakIntoHouse(ball, along, isRoof);
-    changeHit();
-    g_Ball.physicsSubstruct.velocity.x *= 0.1f;
-    g_Ball.physicsSubstruct.velocity.y = 0.0f;
-    g_Ball.physicsSubstruct.velocity.z *= 0.1f;
-    if (g_Ball.deadBallReason == DEAD_BALL_REASON_NONE && isBallUntouched() && isFair(ball->x, ball->z)) {
-        setDeadBall_homeRun();
-    }
+}
+
+BOOL mansion_isBallHidden(void) {
+    // Only for the hit that broke in, not for the next pitch.
+    return isHere() && isInHouse && g_Ball.ballState == BALL_STATE_HIT && g_Ball.framesSinceHit >= hitTime && g_Ball.framesSinceHit <= hitTime + 1;
 }
 
 static void showLights(void) {
@@ -1318,24 +1366,21 @@ void mansion_moveFielders(void) {
 }
 
 #if PARK_TEST
-#define TEST_HITS 5
-
 // A denied home run, a lucky one, a slam, and two hits into the mansion.
 void mansion_aimTestHit(void) {
     static const f32 goals[TEST_HITS][4] = {
         { 30.0f, 3.0f, 112.0f, 190.0f }, { -20.0f, 0.2f, 96.0f, 200.0f }, { -28.0f, 0.2f, 74.0f, 190.0f }, { 56.0f, 8.0f, 80.0f, 170.0f }, { 60.0f, 14.0f, 86.0f, 190.0f },
     };
     static int next;
-    static int target;
 
     if (!isHere() || !parkShow_isTestHit()) {
         return;
     }
     // A replay plays the hit again, and it has to go to the same place.
     if (g_Stats.replayInd == 0) {
-        target = next++ % TEST_HITS;
+        testTarget = next++ % TEST_HITS;
     }
-    parkShow_aimTestHit(goals[target][0], goals[target][1], goals[target][2], (int)goals[target][3]);
+    parkShow_aimTestHit(goals[testTarget][0], goals[testTarget][1], goals[testTarget][2], (int)goals[testTarget][3]);
 }
 #else
 void mansion_aimTestHit(void) {

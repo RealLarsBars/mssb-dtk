@@ -47,6 +47,10 @@
 #define BOUNCE_SOFT_UP 0.12f   // and up from there
 #define HIT_REST_FRAMES 12     // before the same piece can hit it again
 
+// The house
+#define HOUSE_HOLD_FRAMES 75 // that the camera stays on the hole
+#define HOUSE_STEPS 6
+
 // The drift. Slow, but it never stops.
 #define PUSH_ROOM 2.0f    // this close to another piece, one that drifts makes room
 #define PUSH_ROOM_UP 0.6f // the same for one over the other
