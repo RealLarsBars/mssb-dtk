@@ -551,7 +551,7 @@ void cardMerge_drawSeason(f32 leftX, f32 rightX, f32 y, BOOL isSelected) {
 
 void cardMerge_drawSeasonHelp(void) {
     static const Message helps[] = {
-        { "Season", "There is no season on these cards.\nTournament in the main menu starts one." },
+        { "Season", "There is no season on these cards.\nSeason in the main menu starts one." },
         { "Move Season", "Press A to take the season to the card in Slot B.\nIt goes on there with the same players." },
         { "Move Season", "Press A to take the season to the card in Slot A.\nIt goes on there with the same players." },
         { "Old Copy in Slot A", "The season has moved to Slot B already.\nPress A to remove the old copy." },
