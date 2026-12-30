@@ -52,9 +52,9 @@ static const DugoutRow dugouts[][ROW_COUNT] = {
     // Mario Stadium
     { { { -30.9f, -4.6f }, { -20.4f, -14.6f }, 0.75f, 3.1f, 5 }, { { -28.6f, -4.6f }, { -20.4f, -12.6f }, 0.0f, 2.5f, 4 } },
     // Bowser's Castle
-    { { { -26.4f, -10.8f }, { -17.6f, -17.2f }, 0.0f, 3.0f, 5 }, { { -25.2f, -9.8f }, { -17.4f, -15.4f }, 0.0f, 2.3f, 4 } },
+    { { { -26.4f, -10.6f }, { -18.4f, -16.0f }, 0.0f, 3.0f, 5 }, { { -25.2f, -9.4f }, { -17.8f, -14.4f }, 0.0f, 2.3f, 4 } },
     // Wario Palace
-    { { { -34.4f, 3.4f }, { -27.0f, -5.2f }, 0.0f, 3.2f, 5 }, { { -32.6f, 3.4f }, { -26.4f, -3.6f }, 0.0f, 2.4f, 4 } },
+    { { { -34.4f, 3.4f }, { -27.0f, -5.2f }, 0.35f, 3.2f, 5 }, { { -32.6f, 3.4f }, { -26.4f, -3.6f }, 0.0f, 2.4f, 4 } },
     // Yoshi Park
     { { { -34.4f, -0.9f }, { -26.7f, -8.1f }, 1.0f, 3.2f, 5 }, { { -32.8f, -0.4f }, { -26.2f, -6.6f }, 0.0f, 2.4f, 4 } },
     // Peach Garden
@@ -67,6 +67,9 @@ static const DugoutRow dugouts[][ROW_COUNT] = {
     { { { -35.6f, 13.1f }, { -30.0f, -0.6f }, 0.0f, 2.2f, 9 } },
     { { { -35.6f, 13.1f }, { -30.0f, -0.6f }, 0.0f, 2.2f, 9 } },
 };
+
+// How light it is in there, for the same order of stadiums
+static const f32 dugoutLights[] = { 0.94f, 0.66f, 0.8f, 0.94f, 0.92f, 0.78f, 1.0f, 0.94f, 0.88f };
 
 static int loadStep;
 static DugoutPicture* pictures; // NULL if there isn't enough memory
@@ -178,16 +181,20 @@ void dugoutPlayers_update(void) {
 
 static u32 getLight(void) {
     const StadiumLook* look = stadiumLooks_get();
+    f32 light = 255.0f * dugoutLights[newParks_getStadium()];
     u32 color = 0;
     int k;
 
-    if (look == NULL) {
-        return g_d_GameSettings.miniGameStadiumIndicator != 0 ? 0xA8AEC8FF : 0xF0F0F0FF;
+    if (look == NULL && g_d_GameSettings.miniGameStadiumIndicator != 0) {
+        light *= 0.7f; // Mario Stadium at night
     }
     for (k = 0; k < 3; k++) {
-        f32 light = 0.5f * (look->aroundLight[k] + look->fieldLight[k]);
+        f32 channel = light;
 
-        color = color << 8 | (u32)(light >= 1.0f ? 240.0f : 240.0f * light);
+        if (look != NULL) {
+            channel *= 0.5f * (look->aroundLight[k] + look->fieldLight[k]);
+        }
+        color = color << 8 | (u32)(channel > 255.0f ? 255.0f : channel);
     }
     return color << 8 | 0xFF;
 }
