@@ -49,7 +49,7 @@ COUNT = 122  # of the game's own textures; the ones after them are new
 PINTHOUSE = Park("Pianta Pinthouse", ["A beachside beer hall with", "two spinning coasters."], *LOCKED)
 TOOLSHED = Park("Hammer Bros. Toolshed", ["Furnaces, tape measures", "and crooked plywood walls."], 33, 122, 123, 32, 124, 12, 0.92)
 MANSION = Park("Luigi's Mansion", ["Haunted furniture floats", "over the outfield."], 41, 125, 126, 36, 127)
-BALLYARD = Park("Toadsworth's Ballyard", ["Old ivy stops a ball cold.", "Bare brick sends it back."], 39, 128, 129, 34, 130, 12, 0.92)
+BALLYARD = Park("Toadsworth's Ballyard", ["Ivy stops the ball cold.", "Big fans blow it around."], 39, 128, 129, 34, 130, 12, 0.92)
 
 # The name on the view is in another font. Each picture with one, its letters, and the brightness that separates them.
 VIEW_NAMES = {4: ("PeachGarden", 120), 2: ("WarioPalace", 120), 1: ("BowserCastle", 210), 5: ("DonkeyKongJungle", 180)}

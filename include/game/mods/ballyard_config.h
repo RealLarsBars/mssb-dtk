@@ -10,6 +10,28 @@
 #define BRICK_KEPT 1.9f      // bare brick: a hard bounce back to the infield
 #define BRICK_KEPT_UP 1.4f
 
+// The big electric fans at the wall. They all look into the field, so that they can't make a home run out of a single: whatever they
+// catch comes back toward the fielders.
+#define YARD_FAN_PERIOD 540        // from one side to the other and back
+#define YARD_FAN_SWEEP 24.0f       // degrees to both sides: the ones in the corners, which look across at short center field
+#define YARD_FAN_SWEEP_MIDDLE 36.0f
+#define YARD_FAN_REACH 34.0f
+#define YARD_FAN_WIDTH 1.9f        // to both sides, right in front of it
+#define YARD_FAN_TOP 4.6f
+#define YARD_FAN_SPREAD 0.16f      // so much wider and higher with every meter
+#define YARD_FAN_WIND 0.36f        // speed of the air
+#define YARD_FAN_PULL 0.022f       // share of the difference that the ball takes on in a frame
+#define YARD_FAN_ON_GROUND 0.4f    // the ball rolls slower than the air
+#define YARD_FAN_BUSY_FRAMES 40
+#define YARD_FAN_DIZZY_FRAMES 200
+#define SWAT_LEAST_SPEED 0.045f    // of the ball after it has hit the cage
+#define SWAT_DISTANCE 23.0f        // where the blades send it: a pop fly to the middle of the outfield
+#define SWAT_FRAMES 140
+#define HOP_DISTANCE 12.0f         // off the top of a fan
+#define HOP_FRAMES 90
+#define GUST_FRAMES 150            // the streaks of air
+#define GUST_REACH 24.0f
+
 // The Toad with the headphones, who doesn't hear that everybody shouts at him.
 #define FAN_CHANCE 40        // in percent, of the foul flies that he can reach
 #define FAN_WAY_FIRST 2.5f   // where he can go, along the wall from the foul pole
