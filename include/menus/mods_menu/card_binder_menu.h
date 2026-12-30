@@ -8,6 +8,7 @@
 void cardBinderMenu_open(int team);
 
 BOOL cardBinderMenu_update(u16 pressed, u16 repeated); // TRUE when it closes
+BOOL cardBinderMenu_isLooking(void); // at one card, over the page
 void cardBinderMenu_draw(int frame);
 
 #endif // !__MENUS_MODS_MENU_CARD_BINDER_MENU_H_

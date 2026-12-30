@@ -13,6 +13,7 @@ typedef enum _OWN_FILE {
     OWN_FILE_PIANTA_PINTHOUSE,
     OWN_FILE_HAMMER_TOOLSHED,
     OWN_FILE_CARDS,
+    OWN_FILE_DUGOUT_PLAYERS,
     OWN_FILE_CARDS_PART, // the part of it to load, which newParks_getCards fills in
     OWN_FILE_COUNT
 } OWN_FILE;
@@ -24,6 +25,7 @@ static MatchFileDescriptor ownFiles[OWN_FILE_COUNT] = {
     { 0x0000040B, 0, OWN_FILE_MARK + OWN_FILE_PIANTA_PINTHOUSE, 0 },
     { 0x0000040B, 0, OWN_FILE_MARK + OWN_FILE_HAMMER_TOOLSHED, 0 },
     { 0x0000040B, 0, OWN_FILE_MARK + OWN_FILE_CARDS, 0 },
+    { 0x0000040B, 0, OWN_FILE_MARK + OWN_FILE_DUGOUT_PLAYERS, 0 },
 };
 
 static const MatchFileDescriptor menuPictures = { ASSET_TEX_SKY_AND_STADIUM_BACKGROUND_PANORAMAS };
@@ -89,6 +91,10 @@ void* newParks_getCards(u32 offset, u32 size) {
     part->diskLocation = ownFiles[OWN_FILE_CARDS].diskLocation + offset;
     part->_C = size;
     return part;
+}
+
+void* newParks_getDugoutPlayers(void) {
+    return &ownFiles[OWN_FILE_DUGOUT_PLAYERS];
 }
 
 BOOL newParks_isOwnFile(const void* record) {

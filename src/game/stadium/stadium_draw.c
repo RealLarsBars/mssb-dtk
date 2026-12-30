@@ -23,6 +23,7 @@
 #include "game/animation/scene_effects.h"
 #include "game/animation/scene_fx.h"
 #include "game/stadium/sta_c5.h"
+#include "game/mods/dugout_players.h"
 #include "game/mods/stadium_looks.h"
 #include "C3/actor/act.h"
 #include "C3/actor/actorAnim.h"
@@ -373,6 +374,32 @@ static void addGlowTask(int viewIndex) {
     }
 }
 
+typedef struct DugoutDrawTask {
+    u32 tag;
+    void (*draw)(void*);
+    Mtx view;
+    Vec eye;
+} DugoutDrawTask;
+
+static DugoutDrawTask dugoutTasks[2][2];
+
+static void drawDugoutPlayers(void* task) {
+    dugoutPlayers_draw(((DugoutDrawTask*)task)->view, &((DugoutDrawTask*)task)->eye);
+}
+
+// Mod: the players of both teams in the dugouts, over the stadium.
+static void addDugoutTask(int viewIndex) {
+    DugoutDrawTask* task = &dugoutTasks[viewIndex][drawBufferIndex];
+
+    if (dugoutPlayers_isUsed()) {
+        task->tag = 2;
+        task->draw = drawDugoutPlayers;
+        PSMTXCopy(getDrawCamera(viewIndex)->view, task->view);
+        task->eye = getDrawCamera(viewIndex)->eye;
+        addDrawCallback(0, task);
+    }
+}
+
 // Mod: every stadium is as clear as Mario Stadium. The game blurs most of the others, and Peach Garden and DK Jungle have fog too.
 static void removeHaze(StadiumDrawSettings* settings) {
     int i;
@@ -624,6 +651,7 @@ void drawStadiumObjects(void) {
 
     if (getScissorMode() >= 2) {
         addGlowTask(1);
+        addDugoutTask(1);
         task = &STADIUM_DRAW_STATE->stadiumTasksView1[drawBufferIndex];
         task->viewIndex = 1;
         PSMTXCopy(getDrawCamera(1)->view, task->view);
@@ -656,6 +684,8 @@ void drawStadiumObjects(void) {
         }
     }
     addGlowTask(0);
+    dugoutPlayers_update();
+    addDugoutTask(0);
     task = &STADIUM_DRAW_STATE->stadiumTasks[drawBufferIndex];
     task->viewIndex = 0;
     PSMTXCopy(getDrawCamera(0)->view, task->view);

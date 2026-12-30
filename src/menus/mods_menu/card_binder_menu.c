@@ -233,6 +233,10 @@ static void moveCursor(int distance) {
     playModsMenuSound(MENU_SFX_CURSOR);
 }
 
+BOOL cardBinderMenu_isLooking(void) {
+    return isLooking;
+}
+
 BOOL cardBinderMenu_update(u16 pressed, u16 repeated) {
     if ((pressed | repeated) != 0) {
         warning = NULL;
@@ -367,7 +371,7 @@ static void drawCopies(int index, f32 x, f32 y) {
 
 void cardBinderMenu_draw(int frame) {
     static const FooterItem seasonFooter[] = {
-        { FOOTER_ARROWS, "Move" }, { FOOTER_A, "Use" }, { FOOTER_Y, "Look" }, { FOOTER_B, "Back" },
+        { FOOTER_X, "Open Packs" }, { FOOTER_ARROWS, "Move" }, { FOOTER_A, "Use" }, { FOOTER_Y, "Look" }, { FOOTER_B, "Back" },
     };
     static const FooterItem footer[] = {
         { FOOTER_A, "Use" }, { FOOTER_Y, "Look" }, { FOOTER_X, "Upgrade" }, { FOOTER_START, "Dust" }, { FOOTER_B, "Back" },
@@ -401,7 +405,9 @@ void cardBinderMenu_draw(int frame) {
     }
     drawHelp();
     if (cardClub_isSeason()) {
-        menuFrame_drawFooter(seasonFooter, ARRAY_COUNT(seasonFooter));
+        BOOL hasNoPacks = cardClub_getPacks(teamNumber) == 0;
+
+        menuFrame_drawFooter(&seasonFooter[hasNoPacks], ARRAY_COUNT(seasonFooter) - hasNoPacks);
     } else {
         menuFrame_drawFooter(footer, ARRAY_COUNT(footer));
     }

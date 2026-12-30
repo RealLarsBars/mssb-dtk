@@ -3,12 +3,14 @@
 #include "menus/mods_menu/season.h"
 #include "main/mods/ultimate_team.h"
 #include "menus/mods_menu/card_team_menu.h"
+#include "menus/mods_menu/tournament_menu.h"
 #include "string.h"
 
 #define KIND_BITS 3
 #define KIND_MASK ((1 << KIND_BITS) - 1)
 
 static BOOL isSeason;
+static int packTeam = TOURNAMENT_NOBODY; // without a game
 
 void cardClub_setSeason(BOOL isIt) {
     isSeason = isIt;
@@ -18,10 +20,18 @@ BOOL cardClub_isSeason(void) {
     return isSeason;
 }
 
+void cardClub_setSeasonTeam(int seasonTeam) {
+    packTeam = seasonTeam;
+}
+
+int cardClub_getSeasonTeam(int team) {
+    return packTeam != TOURNAMENT_NOBODY ? packTeam : season_getMatchTeam(team);
+}
+
 // ---- The season's cards ----
 
 static SeasonTeam* getSeasonTeam(int team) {
-    return &season.teams[season_getMatchTeam(team)];
+    return &season.teams[cardClub_getSeasonTeam(team)];
 }
 
 static int countSeasonCards(const SeasonTeam* team) {

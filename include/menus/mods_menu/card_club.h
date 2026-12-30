@@ -10,6 +10,11 @@
 void cardClub_setSeason(BOOL isSeason); // or else Ultimate Team
 BOOL cardClub_isSeason(void);
 
+// The first team is this one of the season instead of the chosen game's, to open its packs without a game. TOURNAMENT_NOBODY: as
+// in the game.
+void cardClub_setSeasonTeam(int seasonTeam);
+int cardClub_getSeasonTeam(int team); // the number in season.teams
+
 BOOL cardClub_exists(int team); // FALSE for a guest in Ultimate Team
 void cardClub_start(int team);  // before anything else
 

@@ -17,6 +17,7 @@
 #include "menus/mods_menu/placement_rewards.h"
 #include "menus/mods_menu/season_clinch.h"
 #include "menus/mods_menu/season_leaders.h"
+#include "menus/mods_menu/season_packs.h"
 #include "menus/mods_menu/season_schedule.h"
 #include "menus/mods_menu/season_setup.h"
 #include "menus/mods_menu/team_owners.h"
@@ -44,6 +45,7 @@ static STEP step;
 static BOOL isClosing; // tells the drawing tasks to end
 static BOOL isStartingGame;
 static BOOL isOpeningCards; // the game starts from the pages with the teams' cards
+static int packTeam = TOURNAMENT_NOBODY; // whose packs the players went to open
 static BOOL isSetupShown;
 static int page;
 static int shownTeam; // on the pages for one team
@@ -104,6 +106,17 @@ static void leave(BOOL isStarting) {
     changeScene(isStartingGame ? SCENE_TRANSITION_TO_MATCH : SCENE_TRANSITION_FADE_OUT, MENU_SCENE_DURATION);
 }
 
+static void openPacks(int team) {
+    if (team == TOURNAMENT_NOBODY) {
+        return;
+    }
+    packTeam = team;
+    isStartingGame = isOpeningCards = FALSE;
+    step = STEP_LEAVE;
+    playModsMenuSound(MENU_SFX_CONFIRM);
+    changeScene(SCENE_TRANSITION_FADE_OUT, MENU_SCENE_DURATION);
+}
+
 static void showSetup(void) {
     seasonSetup_open();
     isSetupShown = TRUE;
@@ -123,6 +136,15 @@ static void showSeason(void) {
     }
     isSetupShown = FALSE;
     step = STEP_SEASON;
+}
+
+// The page that was open before the packs
+static void returnFromPacks(int lastPage, int lastTeam) {
+    page = lastPage;
+    shownTeam = lastTeam;
+    seasonSchedule_open();
+    seasonPacks_reopen(packTeam);
+    packTeam = TOURNAMENT_NOBODY;
 }
 
 static void updateSetup(u16 pressed, u16 repeated) {
@@ -179,8 +201,15 @@ static void updateSeason(u16 pressed, u16 repeated) {
     if (pressed != 0) {
         note = "";
     }
-    if (pressed & INPUT_BUTTON_B) {
+    if (seasonPacks_isOpen()) {
+        openPacks(seasonPacks_update(pressed, repeated));
+    } else if (pressed & INPUT_BUTTON_B) {
         leave(FALSE);
+    } else if ((pressed & INPUT_BUTTON_X) && seasonPacks_areWaiting()) {
+        openPacks(seasonPacks_open());
+        if (seasonPacks_isOpen()) {
+            playModsMenuSound(MENU_SFX_OPEN);
+        }
     } else if (pressed & INPUT_BUTTON_Y) {
         showSetup(); // the old one stays until the new one begins
         playModsMenuSound(MENU_SFX_OPEN);
@@ -656,15 +685,34 @@ static void drawSeasonHelp(void) {
     menuFrame_drawHelpLines(help, note);
 }
 
-static void drawSeason(void) {
-    static const FooterItem scheduleFooter[] = {
-        { FOOTER_UP_DOWN, "Game" }, { FOOTER_ARROWS, "Day" }, { FOOTER_A, "Play" }, { FOOTER_Y, "New Season" }, { FOOTER_B, "Back" },
-    };
-    static const FooterItem footer[] = {
-        { FOOTER_UP_DOWN, "Game" }, { FOOTER_A, "Play" }, { FOOTER_Y, "New Season" }, { FOOTER_B, "Back" },
-    };
-    static const FooterItem overFooter[] = { { FOOTER_Y, "New Season" }, { FOOTER_B, "Back" } };
+static FooterItem* addButton(FooterItem* item, FOOTER_ICON icon, const char* name) {
+    item->icon = icon;
+    item->text = name;
+    return item + 1;
+}
 
+static void drawFooter(void) {
+    FooterItem items[6];
+    FooterItem* end = items;
+
+    if (hasNextGame()) {
+        if (page == PAGE_TABLE || page == PAGE_SCHEDULE) {
+            end = addButton(end, FOOTER_UP_DOWN, "Game");
+        }
+        if (page == PAGE_SCHEDULE && !seasonPacks_areWaiting()) { // no room for both
+            end = addButton(end, FOOTER_ARROWS, "Day");
+        }
+        end = addButton(end, FOOTER_A, "Play");
+    }
+    if (seasonPacks_areWaiting()) {
+        end = addButton(end, FOOTER_X, "Open Packs");
+    }
+    end = addButton(end, FOOTER_Y, "New Season");
+    end = addButton(end, FOOTER_B, "Back");
+    menuFrame_drawFooter(items, end - items);
+}
+
+static void drawSeason(void) {
     menuFrame_drawHeader("Season", ICON_TEAMS);
     menuFrame_drawPageArrows();
     switch (page) {
@@ -693,14 +741,10 @@ static void drawSeason(void) {
             break;
     }
     drawSeasonHelp();
-    if (!hasNextGame()) {
-        menuFrame_drawFooter(overFooter, ARRAY_COUNT(overFooter));
-    } else if (page == PAGE_SCHEDULE) {
-        menuFrame_drawFooter(scheduleFooter, ARRAY_COUNT(scheduleFooter));
-    } else if (page == PAGE_TABLE) {
-        menuFrame_drawFooter(footer, ARRAY_COUNT(footer));
+    if (seasonPacks_isOpen()) {
+        seasonPacks_draw();
     } else {
-        menuFrame_drawFooter(&footer[1], ARRAY_COUNT(footer) - 1);
+        drawFooter();
     }
 }
 
@@ -776,7 +820,13 @@ void seasonScreen(void) {
             if (season_getPhase() == SEASON_PHASE_NONE) {
                 showSetup();
             } else {
+                int lastPage = page;
+                int lastTeam = shownTeam;
+
                 showSeason();
+                if (packTeam != TOURNAMENT_NOBODY) {
+                    returnFromPacks(lastPage, lastTeam);
+                }
                 if (ultimateTeam_takeNews()) {
                     note = cardClubMenu_getNews();
                 }
@@ -802,7 +852,10 @@ void seasonScreen(void) {
                 }
                 isClosing = TRUE;
                 step = STEP_ENTER;
-                if (isOpeningCards) {
+                if (packTeam != TOURNAMENT_NOBODY) {
+                    cardPacksScreen_openSeasonPacks(packTeam);
+                    changeScreenVariables(MENU_SCREEN_CARD_PACKS);
+                } else if (isOpeningCards) {
                     cardPacksScreen_openForSeason();
                     changeScreenVariables(MENU_SCREEN_CARD_PACKS);
                 } else {

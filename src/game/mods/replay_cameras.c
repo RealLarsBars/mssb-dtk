@@ -21,12 +21,11 @@
 
 typedef enum SHOT {
     // The windup and the pitch, in one shot
+    SHOT_HOME_LOW,     // low behind the plate, past the batter to the pitcher and the field
     SHOT_CENTER_FIELD, // over the pitcher to the plate, as games are shown on television
     SHOT_HOME_HIGH,    // over the batter to the pitcher and the whole field
     SHOT_SIDELINE,     // from beside the infield, with the pitcher and the batter
-    // After a strikeout
-    SHOT_PITCHER,      // in front of the pitcher
-    SHOT_BATTER,       // from behind the batter's free side, with the field behind them
+    SHOT_PITCHER,      // in front of the pitcher, after a strikeout
     // The swing
     SHOT_SWING_ORBIT,  // the play stops at contact, and the camera goes around the batter
     SHOT_SWING_LOW,    // from the ground beside the plate, up past the batter
@@ -55,11 +54,11 @@ typedef struct ShotStyle {
 } ShotStyle;
 
 static const ShotStyle shotStyles[SHOT_COUNT] = {
+    { 48.0f, 0.20f, 0.10f }, // SHOT_HOME_LOW
     { 27.0f, 0.20f, 0.10f }, // SHOT_CENTER_FIELD
     { 46.0f, 0.20f, 0.10f }, // SHOT_HOME_HIGH
     { 66.0f, 0.20f, 0.10f }, // SHOT_SIDELINE
     { 44.0f, 0.20f, 0.20f }, // SHOT_PITCHER
-    { 44.0f, 0.20f, 0.20f }, // SHOT_BATTER
     { 50.0f, 0.50f, 0.50f }, // SHOT_SWING_ORBIT
     { 52.0f, 0.20f, 0.20f }, // SHOT_SWING_LOW
     { 58.0f, 0.15f, 0.30f }, // SHOT_SWING_BEHIND
@@ -88,6 +87,10 @@ typedef struct Cut {
 #define SWING_LEAD 5 // the shot of the swing starts this long before contact
 #define ORBIT_FREEZE_FRAMES 55
 #define CATCH_FREEZE_FRAMES 40
+#define STRIKE_WATCH_FRAMES 45 // before the call; earlier, the ball could still be anywhere
+#define STRIKE_CUT_DISTANCE 4.0f    // of the ball from the plate, when the camera goes to the batter
+#define STRIKE_FREEZE_DISTANCE 0.4f // and when the play stops
+#define PITCHER_AFTER_STRIKE 30
 #define LANDING_LEAD 70
 #define TROT_DELAY 40
 #define SHOW_AFTER_RUN 100
@@ -282,9 +285,11 @@ static void planCatch(void) {
 static void planStrikeout(void) {
     int strikeout = SCRIPT->strikeoutFrame;
 
-    planPitch();
-    addCut(strikeout - 12, SHOT_BATTER);
-    addCut(strikeout + 45, SHOT_PITCHER);
+    addCut(0, SHOT_HOME_LOW);
+    addCut(strikeout - SWING_LEAD, SHOT_SWING_ORBIT);
+    freezeFrame = strikeout;
+    freezeLength = ORBIT_FREEZE_FRAMES;
+    addCut(strikeout + PITCHER_AFTER_STRIKE, SHOT_PITCHER);
 }
 
 static void plan(BOOL isSecond) {
@@ -428,7 +433,7 @@ static void startShot(void) {
     }
     // The catcher would be right in front of these cameras.
     cutscene_setActorDisplayState(FIELDING_POSITION_CATCHER,
-                                  shot != SHOT_BATTER && (shot < SHOT_SWING_ORBIT || shot > SHOT_SWING_BEHIND));
+                                  shot < SHOT_SWING_ORBIT || shot > SHOT_SWING_BEHIND);
     VEC_COPY(&shotStart, &g_Ball.ballPosition);
     if (shot == SHOT_OUTFIELDER) {
         watchedFielder = findOutfielder();
@@ -463,11 +468,13 @@ static void takePitchShot(SHOT shot, f32 side) {
     f32 open = getOpenSide();
     f32 closer = ease((f32)shotFrame / 150.0f);
     VecXYZ pitcher;
-    VecXYZ batter;
 
     getFielder(FIELDING_POSITION_PITCHER, &pitcher);
-    getBatter(&batter);
     switch (shot) {
+        case SHOT_HOME_LOW:
+            setVec(&wantedEye, open * (2.6f - 0.4f * closer), 1.9f, -6.6f + 0.9f * closer);
+            setVec(&wantedAim, 0.0f, 1.1f, 9.0f);
+            break;
         case SHOT_CENTER_FIELD:
             setVec(&wantedEye, -open * 3.0f, 5.2f - 0.6f * closer, 42.0f - 4.0f * closer);
             setVec(&wantedAim, 0.0f, 0.9f, 6.0f);
@@ -480,13 +487,9 @@ static void takePitchShot(SHOT shot, f32 side) {
             setVec(&wantedEye, open * (16.5f - 1.0f * closer), 3.6f, 7.0f + closer);
             setVec(&wantedAim, 0.0f, 0.8f, 8.6f);
             break;
-        case SHOT_PITCHER:
+        default:
             orbit(&pitcher, 2.0f * QUARTER_TURN + side * (0.75f - 0.004f * shotFrame), 7.0f, 1.6f);
             wantedAim = pitcher;
-            break;
-        default:
-            orbit(&batter, open * (2.2f + 0.003f * shotFrame), 6.8f - 0.004f * shotFrame, 1.9f);
-            wantedAim = batter;
             break;
     }
 }
@@ -791,7 +794,7 @@ static void takeShot(void) {
     SHOT shot = (SHOT)cuts[currentCut].shot;
     f32 side = cuts[currentCut].side;
 
-    if (shot <= SHOT_BATTER) {
+    if (shot <= SHOT_PITCHER) {
         takePitchShot(shot, side);
     } else if (shot <= SHOT_SWING_BEHIND) {
         takeSwingShot(shot);
@@ -819,6 +822,22 @@ static void takeShot(void) {
     shotFrame++;
 }
 
+// The call can come well after a missed swing, so the ball itself tells when it is at the plate.
+static void watchLastStrike(int frame) {
+    f32 distance = g_Ball.ballPosition.z;
+
+    if (g_Stats.replayReason != REPLAY_REASON_STRIKEOUT || freezeFrame == HOLD_NONE || cutCount < 2 ||
+        frame + STRIKE_WATCH_FRAMES < SCRIPT->strikeoutFrame) {
+        return;
+    }
+    if (distance < STRIKE_CUT_DISTANCE && currentCut == 0 && cuts[1].frame > frame) {
+        cuts[1].frame = frame;
+    }
+    if (distance < STRIKE_FREEZE_DISTANCE && freezeFrame > frame) {
+        freezeFrame = frame;
+    }
+}
+
 void replayCameras_update(void) {
     int frame = g_Stats.playFrameCounter;
 
@@ -826,6 +845,7 @@ void replayCameras_update(void) {
         return;
     }
     lastPlayFrame = frame;
+    watchLastStrike(frame);
     while (currentCut + 1 < cutCount && (currentCut < 0 || cuts[currentCut + 1].frame <= frame)) {
         currentCut++;
         shotFrame = 0;

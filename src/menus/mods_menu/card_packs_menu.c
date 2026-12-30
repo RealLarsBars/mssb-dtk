@@ -156,6 +156,8 @@ static BOOL isUltimate; // everybody plays with the cards that they have for goo
 static BOOL isSeason; // or with those of the season
 static BOOL hasClubs; // either of them
 static BOOL isSeasonWanted;
+static int wantedPackTeam = TOURNAMENT_NOBODY;
+static BOOL isOnlyPacks; // of one team of the season, without a game
 static BOOL isReward; // after such a game, only to open the packs that it earned
 static BOOL isHomeWanted;
 static BOOL isHome; // Ultimate Team without a game: only the first team, with the cards of homeProfile
@@ -222,7 +224,7 @@ static f32 scatter(int i) {
 
 static BOOL isHumanTeam(int team) {
     if (isSeason) {
-        return season.teams[season_getMatchTeam(team)].player == TOURNAMENT_PLAYER_HUMAN;
+        return season.teams[cardClub_getSeasonTeam(team)].player == TOURNAMENT_PLAYER_HUMAN;
     }
     if (isHome) {
         return team == 0;
@@ -252,13 +254,13 @@ static void initTeam(int team) {
         strcpy(cards->name, "CPU");
     }
     if (isSeason) {
-        strcpy(cards->name, season.teams[season_getMatchTeam(team)].name);
+        strcpy(cards->name, season.teams[cardClub_getSeasonTeam(team)].name);
     }
 }
 
 // What a team's controllers press. For the CPU, and for one that was unplugged, everybody else can.
 static void getInput(int team, u16* pressed, u16* repeated, u16* held) {
-    BOOL isAnyone = isHome || !cardTeams[team].isHuman || g_PadInput[team].err == PAD_ERR_NO_CONTROLLER;
+    BOOL isAnyone = isHome || isOnlyPacks || !cardTeams[team].isHuman || g_PadInput[team].err == PAD_ERR_NO_CONTROLLER;
     int port;
 
     *pressed = *repeated = *held = 0;
@@ -597,7 +599,9 @@ static void startReward(int team) {
 }
 
 static void closePack(void) {
-    if (isReward) {
+    if (isOnlyPacks) {
+        leave(FALSE);
+    } else if (isReward) {
         startReward(current + 1);
     } else {
         openClub();
@@ -1100,7 +1104,10 @@ static void update(void) {
         updateClub(pressed, repeated);
         break;
     case CARD_PACKS_STEP_CLUB_CARDS:
-        if (cardBinderMenu_update(pressed, repeated)) {
+        if (isSeason && (pressed & INPUT_BUTTON_X) && !cardBinderMenu_isLooking() && cardClub_getPacks(current) > 0) {
+            startPack();
+            playModsMenuSound(MENU_SFX_CONFIRM);
+        } else if (cardBinderMenu_update(pressed, repeated)) {
             openClub();
         }
         break;
@@ -2076,6 +2083,13 @@ static void startSeason(void) {
     startTeam(0);
 }
 
+static void startSeasonPacks(void) {
+    teamCount = 1;
+    current = 0;
+    initTeam(0);
+    startPack();
+}
+
 // The teams still have their cards from the game before.
 static void startNextGame(void) {
     int team;
@@ -2127,13 +2141,20 @@ void cardPacksScreen(void) {
         isHomeWanted = isPlayWanted = FALSE;
         isUltimate = !isSeason && (isHome || isReward || (isNextGame ? cardBox_isUltimate() : tournamentPlayers == 0 && sideSelect_isUltimateTeam()));
         hasClubs = isUltimate || isSeason;
+        isOnlyPacks = wantedPackTeam != TOURNAMENT_NOBODY;
         cardClub_setSeason(isSeason);
+        cardClub_setSeasonTeam(wantedPackTeam);
+        wantedPackTeam = TOURNAMENT_NOBODY;
         cardClubMenu_setHome(isHome);
         if (isHome) {
             openHome();
         } else if (isSeason) {
             cardPictures_useSeason();
-            startSeason();
+            if (isOnlyPacks) {
+                startSeasonPacks();
+            } else {
+                startSeason();
+            }
         } else if (isReward) {
             startReward(0);
         } else if (isNextGame) {
@@ -2199,6 +2220,11 @@ void cardPacksScreen_openForTournament(int players) {
 
 void cardPacksScreen_openForSeason(void) {
     isSeasonWanted = TRUE;
+}
+
+void cardPacksScreen_openSeasonPacks(int seasonTeam) {
+    isSeasonWanted = TRUE;
+    wantedPackTeam = seasonTeam;
 }
 
 BOOL cardPacksScreen_hasTournamentTeams(void) {
