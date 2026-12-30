@@ -25,6 +25,10 @@
 #define PICK_CLOSE_FRAMES 20          // for a ball between two fielders, who get to it this close together
 #define PICK_RUNS_BACK_FRAMES 60      // an infielder who has to chase the ball into the outfield counts as this much later
 #define PICK_RUNS_BACK_DISTANCE 8.0f
+#define PICK_AHEAD_FRAMES 30       // how far a rolling ball gets until a fielder has turned to it
+#define PICK_LOW_BALL 2.5f         // low enough to be caught
+#define PICK_FRAMES_PER_METER 5.0f // for the infield, where the distance counts
+#define PICK_OLD_PATH_DISTANCE 2.0f
 
 static BOOL isPicked;
 static u8 throwsWhenPicked;
@@ -145,6 +149,48 @@ static int getFramesToBall(int index) {
     return frames;
 }
 
+static BOOL isInInfield(const VecXYZ* spot) {
+    return getBallZoneAwayFromHome(spot->x, spot->z) <= BALL_ZONE_IF_DIRT;
+}
+
+// Where the infielders should go for a ball that is in the infield: under a pop fly, or a little ahead of a ball on the
+// ground. FALSE: the ball isn't in the infield, or it flies on into the outfield.
+static BOOL findInfieldSpot(VecXYZ* spot) {
+    const CoordAndDist* path = g_Ball.physicsSubstruct.futureCoordsAndDist;
+    BOOL isFly = g_Ball.ballState == BALL_STATE_HIT && g_Ball.AtBat_ContactResult == BALL_RESULT_TYPE_IN_AIR;
+    int frame = 0;
+    int last;
+
+    *spot = g_Ball.ballPosition;
+    if (!isInInfield(spot)) {
+        return FALSE;
+    }
+    if (VEC_DISTANCE_XZ(&path->pos, spot) > PICK_OLD_PATH_DISTANCE) {
+        return TRUE; // a loose ball that the path isn't for
+    }
+    while (frame < PICK_PATH_FRAMES - PICK_AHEAD_FRAMES && path[frame].pos.y > PICK_LOW_BALL) {
+        frame += PICK_PATH_STEP;
+    }
+    if (isFly && frame != 0) {
+        *spot = path[frame].pos;
+        return isInInfield(spot);
+    }
+    for (last = frame + PICK_AHEAD_FRAMES; frame <= last && isInInfield(&path[frame].pos); frame += PICK_PATH_STEP) {
+        *spot = path[frame].pos;
+    }
+    return TRUE;
+}
+
+// In the infield R goes by who is closest to the ball, and leaves the outfielders out.
+static int getInfieldFrames(int index, const VecXYZ* spot) {
+    const InMemFielder* fielder = &g_Fielders[index];
+
+    if (index >= FIELDING_POSITION_LEFT_FIELD || fielder->onFire != 0 || fielder->knockoutStatus != KNOCKOUT_STATUS_NONE) {
+        return PICK_NEVER;
+    }
+    return VEC_DISTANCE_XZ(spot, &fielder->pos) * PICK_FRAMES_PER_METER;
+}
+
 static int findFirstToBall(int* frames, int skipped) {
     int best = FIELDING_POSITION_NONE;
     int i;
@@ -162,12 +208,15 @@ static int findNextFielder(void) {
     int selected = g_FieldingLogic.selectedFielder;
     int current = selected >= 0 ? 1 << selected : 0;
     BOOL isFirstPress;
+    BOOL isInfield;
+    VecXYZ spot;
     int first;
     int next;
     int i;
 
+    isInfield = findInfieldSpot(&spot);
     for (i = 0; i < PLAYERS_PER_TEAM; i++) {
-        frames[i] = getFramesToBall(i);
+        frames[i] = isInfield ? getInfieldFrames(i, &spot) : getFramesToBall(i);
     }
     first = findFirstToBall(frames, 0);
     if (framesSincePick > PICK_ROW_FRAMES) {
