@@ -18,9 +18,9 @@
 #include "main/team_management/roster_data.h"
 
 #define ORGAN_VOLUME 120
-#define FADE_FRAMES 24
+#define FADE_FRAMES 90 // when the ball is in play
 #define START_DELAY 45    // after the batter is ready, so that the jingle for a new batter is over
-#define LOADING_FRAMES 60 // a tune counts as playing for this long, whatever the jukebox says
+#define LOADING_FRAMES 180 // the longest that a tune takes to start
 
 typedef enum _ORGAN_PLAN {
     ORGAN_PLAN_NONE,  // the game's own music
@@ -37,12 +37,14 @@ static const u8 batterTunes[] = {
     OWN_TRACK_CAMPTOWN, OWN_TRACK_CUCARACHA,   OWN_TRACK_SAINTS,
     OWN_TRACK_TOREADOR, OWN_TRACK_ENTERTAINER, OWN_TRACK_YANKEE_DOODLE,
 };
+static const u8 homeRunTunes[] = { OWN_TRACK_WILLIAM_TELL, OWN_TRACK_CAN_CAN };
 static const u8 strikeoutTunes[] = { OWN_TRACK_THREE_BLIND_MICE, OWN_TRACK_FUNERAL_MARCH, OWN_TRACK_WEASEL };
 
 // They go around in this order, across games too.
 static u8 nextRally;
 static u8 nextBatterTune;
 static u8 nextStrikeout;
+static u8 nextHomeRun;
 static u8 quietBatters;
 static u8 strikeouts;
 
@@ -55,6 +57,8 @@ static u8 lastPitcherState;
 static s16 readyFrames;
 static s16 playedFrames; // since the tune started, or -1 without one
 static s16 fadeFrames;   // left, 0 when it isn't fading
+static u8 hasStarted;    // the tune could be heard
+static u8 isForPlay;     // it goes on while the ball is in play
 
 static BOOL isUsed(void) {
     return MOD_ON(MOD_STADIUM_ORGAN) && ownMusic_isPacked() && audioFileDescriptors.enableMusic && mods_isMatch() &&
@@ -70,6 +74,8 @@ static void play(int track) {
     queueStreamCommand(STREAM_COMMAND_SET_VOLUME_AND_START, OWN_STREAM(track), ORGAN_VOLUME);
     playedFrames = 0;
     fadeFrames = 0;
+    hasStarted = FALSE;
+    isForPlay = FALSE;
 }
 
 static int takeNext(const u8* tunes, int count, u8* next) {
@@ -104,7 +110,9 @@ static void updateTune(void) {
         return;
     }
     playedFrames++;
-    if (playedFrames > LOADING_FRAMES && !ownMusic_isPlaying()) {
+    if (ownMusic_isPlaying()) {
+        hasStarted = TRUE;
+    } else if (hasStarted || playedFrames > LOADING_FRAMES) {
         playedFrames = -1; // it ended, or the game's music took its place
         return;
     }
@@ -132,7 +140,7 @@ void stadiumOrgan_update(void) {
     }
     updateTune();
     if (g_GameLogic.gameStatus != GAME_STATUS_AT_BAT || g_Stats.replayInd != 0) {
-        if (g_GameLogic.gameStatus == GAME_STATUS_LIVE_BALL && isPlaying() && fadeFrames == 0) {
+        if (g_GameLogic.gameStatus == GAME_STATUS_LIVE_BALL && isPlaying() && !isForPlay && fadeFrames == 0) {
             fadeFrames = FADE_FRAMES;
         }
         lastPitcherState = PITCHER_ACTION_STATE_NONE;
@@ -157,9 +165,6 @@ void stadiumOrgan_update(void) {
             pitches++;
             readyFrames = 0;
         }
-        if (isPlaying() && fadeFrames == 0) {
-            fadeFrames = FADE_FRAMES;
-        }
     }
     lastPitcherState = state;
 }
@@ -174,11 +179,64 @@ BOOL stadiumOrgan_hasAtBat(void) {
     return plan != ORGAN_PLAN_NONE || isPlaying();
 }
 
+BOOL stadiumOrgan_isPlaying(void) {
+    return isUsed() && isPlaying();
+}
+
+BOOL stadiumOrgan_isNext(void) {
+    return isUsed() && (isPlaying() || plan == ORGAN_PLAN_TUNE || plan == ORGAN_PLAN_RALLY);
+}
+
+BOOL stadiumOrgan_takeJingle(int track) {
+    if (!isUsed()) {
+        return FALSE;
+    }
+    switch (track) {
+    case MUSIC_TRACK_GAME_START:
+        play(OWN_TRACK_YANKEE_DOODLE);
+        return TRUE;
+    case MUSIC_TRACK_GAME_END:
+        play(OWN_TRACK_SAINTS);
+        return TRUE;
+    case MUSIC_TRACK_HOME_RUN:
+        play(takeNext(homeRunTunes, ARRAY_COUNT(homeRunTunes), &nextHomeRun));
+        isForPlay = TRUE;
+        return TRUE;
+    case MUSIC_TRACK_STAR_CHANCE_CUTSCENE:
+        play(takeNext(rallyTunes, ARRAY_COUNT(rallyTunes), &nextRally));
+        return TRUE;
+    case MUSIC_TRACK_INNING_CHANGE:
+    case MUSIC_TRACK_VS_SCREEN:
+    case MUSIC_TRACK_BATTER_CELEBRATION:
+        if (isPlaying() && fadeFrames == 0) {
+            return TRUE; // the last one isn't over
+        }
+        play(takeNext(batterTunes, ARRAY_COUNT(batterTunes), &nextBatterTune));
+        return TRUE;
+    case MUSIC_TRACK_CUTSCENE: // in the middle of a play: whatever plays goes on
+        return TRUE;
+    default:
+        return FALSE;
+    }
+}
+
+BOOL stadiumOrgan_mutes(int sound) {
+    switch (sound) {
+    case SFX_NEXT_BATTER: // it would run into the next batter's tune
+        return isUsed();
+    case SFX_RUN_SCORED:
+    case SFX_CROWD_CHEER_EXTRA:
+        return stadiumOrgan_isPlaying();
+    default:
+        return FALSE;
+    }
+}
+
 BOOL stadiumOrgan_endAtBat(void) {
     plannedBatter = -1;
     if (!isUsed() || g_GameLogic.EventTriggers_EndOfGame != 0 || g_Pitcher.strikeOutOrWalk != AT_BAT_END_STRIKEOUT ||
         (strikeouts++ & 1) != 0) {
-        return FALSE;
+        return stadiumOrgan_isPlaying(); // no jingle over the tune
     }
     play(takeNext(strikeoutTunes, ARRAY_COUNT(strikeoutTunes), &nextStrikeout));
     return TRUE;

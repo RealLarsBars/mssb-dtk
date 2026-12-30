@@ -584,6 +584,9 @@ void sound_resetVolume(void) {
 SND_VOICEID playSoundEffect(int soundNumber) {
     SND_VOICEID vid;
 
+    if (stadiumOrgan_mutes(soundNumber)) {
+        return -1;
+    }
     vid = sndFXStartEx(soundNumber, soundEffectMixes[soundNumber - SOUND_EFFECT_MIX_FIRST_ID].volume, SOUND_PAN_CENTER, 0);
     sndFXCtrl(vid, SND_MIDICTRL_REVERB, soundEffectMixes[soundNumber - SOUND_EFFECT_MIX_FIRST_ID].reverb);
     return vid;
@@ -1423,6 +1426,10 @@ common: // goto from the practice branch: skips the minigame branches
 #endif
         }
 
+        if (sound_crowd_EffectsStruct.musicFadeState == MUSIC_FADE_IN && stadiumOrgan_isNext()) {
+            sound_crowd_EffectsStruct.musicFadeState = MUSIC_FADE_NONE;
+            sound_crowd_EffectsStruct.stadiumMusicResumeFrames = 0;
+        }
         if (sound_crowd_EffectsStruct.musicFadeState == MUSIC_FADE_IN) {
 #if VERSION >= VERSION_JP // the demos never count down to the stadium music
             if (sound_crowd_EffectsStruct.stadiumMusicResumeFrames != 0) {
@@ -1559,6 +1566,9 @@ pick:
 
     if (trackId != MUSIC_TRACK_NONE) {
         if (trackId != MUSIC_TRACK_STADIUM && track != MUSIC_TRACK_REPLAY && track != MUSIC_TRACK_HOME_RUN_END) {
+            if (stadiumOrgan_takeJingle(trackId)) {
+                return;
+            }
             sound_playCrowdSequence(trackId);
             if ((track == MUSIC_TRACK_CUTSCENE || track == MUSIC_TRACK_GAME_START) ? FALSE : TRUE) {
                 STOP_STREAM();

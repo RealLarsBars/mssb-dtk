@@ -5,7 +5,7 @@ static GXFifoObj* CPUFifo;
 static GXFifoObj* GPFifo;
 static OSThread* __GXCurrentThread;
 static u8 CPGPLinked;
-static BOOL GXOverflowSuspendInProgress;
+static volatile BOOL GXOverflowSuspendInProgress;
 static GXBreakPtCallback BreakPointCB;
 static u32 __GXCurrentBP;
 static u32 __GXOverflowCount;
@@ -502,6 +502,12 @@ OSThread* GXSetCurrentGXThread()
 	OSThread* oldThread;
 
 	interrupts = OSDisableInterrupts();
+	// The handler of a full FIFO suspends __GXCurrentThread, and the one of an emptied FIFO wakes it. With another thread in
+	// between, the first one never woke up again and the game froze. So wait here until the FIFO has room. (Mod)
+	while (GXOverflowSuspendInProgress && interrupts) {
+		OSRestoreInterrupts(interrupts);
+		interrupts = OSDisableInterrupts();
+	}
 	oldThread = __GXCurrentThread;
 	__GXCurrentThread = OSGetCurrentThread();
 	OSRestoreInterrupts(interrupts);
