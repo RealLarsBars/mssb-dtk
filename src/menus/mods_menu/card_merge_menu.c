@@ -1090,8 +1090,8 @@ static void drawMove(void) {
     }
     menuFrame_drawHelp("Move Season",
                        hasEverybody && seasonMove_isReplacing()
-                           ? "Everything comes along: games, stats, cards and packs.\nIt takes the place of the finished season there."
-                       : hasEverybody ? "Everything comes along: games, stats, cards and packs.\nIt doesn't stay on this card."
+                           ? "The games, stats, cards and packs all come along.\nIt takes the place of the finished season there."
+                       : hasEverybody ? "The games, stats, cards and packs all come along.\nIt doesn't stay on this card."
                                     : "Guests get no rewards at the end. To take their profiles\nalong, go back and share games first.",
                        "");
     menuFrame_drawFooter(&footer[!isScrolled], ARRAY_COUNT(footer) - !isScrolled);

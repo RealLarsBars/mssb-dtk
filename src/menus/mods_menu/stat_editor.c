@@ -93,7 +93,7 @@ static const StatText texts[STAT_COUNT] = {
     { "Pitch Speed", "The speed of a normal pitch.\nThe characters have 110 to 130." },
     { "Charge Speed", "The speed of a fully charged pitch.\nThe characters have 150 to 175." },
     { "Curve", "How far to the side a pitch can be steered.\nThe characters have 30 to 90." },
-    { "Curve Control", "How soon a pitch turns when it's steered: after 8 frames\nat 1, and 2 frames at 100. The characters have 40 to 90." },
+    { "Curve Control", "How soon a pitch turns when it's steered. After 8 frames\nat 1, and 2 frames at 100. The characters have 40 to 90." },
     { "Cursed Ball", "Takes power from hits that aren't perfect. At 100 nice hits\nlose 20 percent and sour hits 50. The characters have 40 to 90." },
     { "Star Pitch",
       NULL,
