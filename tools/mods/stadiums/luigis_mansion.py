@@ -766,15 +766,30 @@ def build_stands(b):
         more = (qx + (qx - px) * 0.13, qz + (qz - pz) * 0.13)
         stand(b, [path[0], more] if seed == 12 else [more, path[1]], 5, 2.2, 0.95, 1.5, 0.6, 2.3, seed, aisles=(0.5,))
 
-    # The pavilion in left field.
+    # The pavilion in left field. Its front rows are right behind the wall, so behind the low part of it they start lower. There
+    # are two more of them, so that the back row is as high all along.
     b.part("bleachers")
-    path = LEFT
-    first = CORNER_TOP + 0.5
-    b.strip("stones", offset(path, 0.7), 0, first, 5, uv_v=(0, first / 2.5), color=(200, 215, 220))
-    top, y = stand(b, path, BLEACHER_ROWS, first, 0.95, 1.6, 0.7, 2.3, 3, aisles=(0.2, 0.5, 0.8))
-    back_of_stand(b, top, y)
-    for end, back, turn in ((path[0], offset(top, 0.5)[0], -1), (path[-1], offset(top, 0.5)[-1], 1)):
-        b.strip("siding", (end, back) if turn > 0 else (back, end), 0, (WALL_TOP, y + 2.0)[::turn], 6.0, both_sides=True)
+    ends = []
+    for (path, rows, first, rise), seed, aisles in zip(pavilion(), (3, 4), ((0.25, 0.5, 0.75), ())):
+        top, y = stand(b, path, rows, first, rise, 1.6, 0.7, 2.3, seed, aisles=aisles)
+        back_of_stand(b, top, y)
+        ends.append((path, first, offset(top, 0.5), y))
+    (low, _, low_back, y), (corner, first, corner_back, _) = ends
+    b.strip("siding", (low_back[0], low[0]), 0, (y + 2.0, WALL_TOP), 6.0, both_sides=True)
+    b.strip("siding", (corner[-1], corner_back[-1]), 0, (CORNER_TOP, y + 2.0), 6.0, both_sides=True)
+    # The step between the two parts.
+    front = offset(corner, 0.7)[0]
+    b.strip("siding", (corner_back[0], front), 0, (y + 0.7, first + 0.7), 6.0, both_sides=True)
+    b.strip("siding", (low_back[1], corner_back[0]), 0, y + 2.0, 6.0, both_sides=True)
+
+
+def pavilion():
+    """The seats in left field: (path, rows, height of the first, rise) behind the low wall and in the corner."""
+    first, low = CORNER_TOP - 0.2, WALL_TOP - 0.2
+    rise = 0.95
+    last = first + rise * (BLEACHER_ROWS - 1)
+    more = BLEACHER_ROWS + 2
+    return [(LEFT[:2], more, low, (last - low) / (more - 1)), (LEFT[1:], BLEACHER_ROWS, first, rise)]
 
 
 # Where the stands go around a foul pole: the pole, and the ways out of the field on its two sides, in degrees from x to z.
@@ -1080,13 +1095,12 @@ def build_collision():
     # Its upper floors and its roof don't stop the ball, which breaks into them (src/game/mods/luigis_mansion.c).
     for (d0, y0), (d1, y1) in zip([(0, WALL_TOP)] + HILL, HILL):
         slope(offset(GARDEN, d0), offset(GARDEN, d1), y0, y1, STRUCTURE)
-    first = CORNER_TOP + 0.5
-    last = first + 0.95 * (BLEACHER_ROWS - 1)
     slope([LEFT_CENTER, CORNER_END], offset([LEFT_CENTER, CORNER_END], 0.7), WALL_TOP, WALL_TOP, STRUCTURE)
     slope(corner, offset(corner, 0.7), CORNER_TOP, CORNER_TOP, STRUCTURE)
-    wall(offset(LEFT, 0.7), 0, first, STRUCTURE)
-    slope(offset(LEFT, 0.7), offset(LEFT, 0.7 + 1.6 * BLEACHER_ROWS), first, last, STRUCTURE)
-    wall(offset(LEFT, 0.7 + 1.6 * BLEACHER_ROWS), last, last + 4.0, STRUCTURE)
+    for path, rows, first, rise in pavilion():
+        last, back = first + rise * (rows - 1), offset(path, 0.7 + 1.6 * rows)
+        slope(offset(path, 0.7), back, first, last, STRUCTURE)
+        wall(back, last, last + 4.0, STRUCTURE)
     f = -BOARD / np.linalg.norm(BOARD)
     side = np.array((-f[1], f[0])) * (BOARD_WIDTH / 2 + 2)
     ends = [tuple(BOARD - side), tuple(BOARD + side)]
