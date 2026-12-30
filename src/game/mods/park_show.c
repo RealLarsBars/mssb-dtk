@@ -190,6 +190,46 @@ void parkShow_poseFigure(Control* body, Control* arm, const Vec* place, f32 look
     CTRLSetRotation(arm, armAngle, turn, 0.0f);
 }
 
+static void multiplyTurns(const Quaternion* a, const Quaternion* b, Quaternion* out) {
+    Quaternion q;
+
+    q.x = a->w * b->x + a->x * b->w + a->y * b->z - a->z * b->y;
+    q.y = a->w * b->y - a->x * b->z + a->y * b->w + a->z * b->x;
+    q.z = a->w * b->z + a->x * b->y - a->y * b->x + a->z * b->w;
+    q.w = a->w * b->w - a->x * b->x - a->y * b->y - a->z * b->z;
+    *out = q;
+}
+
+void parkShow_makeTurn(f32 roll, f32 pitch, f32 yaw, Quaternion* out) {
+    Quaternion x = { 0.0f, 0.0f, 0.0f, 1.0f };
+    Quaternion y = { 0.0f, 0.0f, 0.0f, 1.0f };
+    Quaternion z = { 0.0f, 0.0f, 0.0f, 1.0f };
+
+    getComponentsFromRad(0.5f * roll / TO_DEGREES, &x.w, &x.x);
+    getComponentsFromRad(0.5f * yaw / TO_DEGREES, &y.w, &y.y);
+    getComponentsFromRad(0.5f * pitch / TO_DEGREES, &z.w, &z.z);
+    multiplyTurns(&z, &x, &x);
+    multiplyTurns(&y, &x, out);
+}
+
+void parkShow_hang(Control* model, const ParkFrame* parent, f32 x, f32 y, f32 z, const Quaternion* turn, ParkFrame* out) {
+    const Quaternion* q = &parent->turn;
+    f32 a = 2.0f * (q->y * z - q->z * y);
+    f32 b = 2.0f * (q->z * x - q->x * z);
+    f32 c = 2.0f * (q->x * y - q->y * x);
+    ParkFrame frame;
+
+    frame.place.x = parent->place.x + x + q->w * a + q->y * c - q->z * b;
+    frame.place.y = parent->place.y + y + q->w * b + q->z * a - q->x * c;
+    frame.place.z = parent->place.z + z + q->w * c + q->x * b - q->y * a;
+    multiplyTurns(q, turn, &frame.turn);
+    CTRLSetTranslation(model, frame.place.x, frame.place.y, frame.place.z);
+    CTRLSetQuat(model, frame.turn.x, frame.turn.y, frame.turn.z, frame.turn.w);
+    if (out != NULL) {
+        *out = frame;
+    }
+}
+
 f32 parkShow_getAirFactor(void) {
     return 1.0f - (f32)g_Ball.airResistance / 10000.0f;
 }
