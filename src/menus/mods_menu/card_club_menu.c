@@ -257,7 +257,7 @@ static void drawRow(int place, const char* name, const char* value, BOOL isSelec
     if (isSelected) {
         menuDraw_orangePill(WINDOW_X + 16.0f, y, WINDOW_WIDTH - 32.0f, ROW_PITCH - 5.0f);
     }
-    menuDraw_text(name, WINDOW_X + 36.0f, y, 13.0f, &menuValueText, MENU_TEXT_LEFT, 0.0f);
+    menuDraw_text(name, WINDOW_X + 36.0f, y, 13.0f, &menuValueText, MENU_TEXT_LEFT, 270.0f);
     menuDraw_text(value, WINDOW_X + WINDOW_WIDTH - 36.0f, y, 12.0f, &menuValueText, MENU_TEXT_RIGHT, 0.0f);
 }
 
