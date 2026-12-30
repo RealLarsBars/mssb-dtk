@@ -3,6 +3,7 @@
 #include "game/fielding/fielder.h"
 #include "game/math/game_math.h"
 #include "game/math/vec_math.h"
+#include "game/mods/ghost_furniture.h"
 #include "game/mods/hazards_off.h"
 #include "game/mods/homer_distance.h"
 #include "game/mods/luigis_mansion_config.h"
@@ -75,6 +76,7 @@ typedef struct _Piece {
     Vec knock;   // how far a hit or another piece has moved it from its drift
     f32 turn;    // degrees
     f32 wobble;  // 1 after a hit, and then less and less
+    f32 opacity;
 } Piece;
 
 typedef enum _PLAN_KIND {
@@ -133,7 +135,7 @@ static const WallCorner wallCorners[WALL_SIDES + 1] = {
 };
 
 // The upper floors of the mansion behind its balcony, and the roof. A home run breaks into them.
-#define HOUSE_END 2.0f
+#define HOUSE_END 2.6f
 #define HOUSE_LENGTH 32.8f
 #define HOUSE_FRONT 2.45f
 #define HOUSE_LEAN 0.05f     // the front leans back, for each meter
@@ -142,12 +144,16 @@ static const WallCorner wallCorners[WALL_SIDES + 1] = {
 #define HOUSE_EDGE_DEPTH 1.4f // of the front edge of the roof
 #define HOUSE_RIDGE_DEPTH 12.5f
 #define HOUSE_RIDGE 21.5f
-#define HOUSE_RIDGE_SHARE 0.4f // how much shorter the ridge is than the roof below
+#define HOUSE_RIDGE_SHARE 0.482f // how much shorter the ridge is than the roof below
 #define HOUSE_TOWER_HALF 2.0f
 #define HOUSE_TOWER_TOP 26.0f
 #define HOUSE_BACK 22.0f
 #define HOLE_LEAST 7.0f      // so that the hole stays between the balcony and the eaves
 #define HOLE_MOST 11.6f
+#define HOUSE_DORMER_SIDE 10.17f // from the middle one to the others
+#define DORMER_DEPTH 2.15f
+#define ROOF_THICK 0.35f
+#define HOLE_ON_ROOF 0.3f // over the shingles, which aren't quite flat there
 
 #define LIGHTS_MOST 8
 #define LIGHT_APART 9       // frames from one window to the next
@@ -780,9 +786,142 @@ static void bounceOffPieces(void) {
 
 // The house.
 
-static void breakIntoHouse(const Vec* place, f32 along, BOOL isRoof) {
+// The front edge of the roof rises over each of the three dormers. side: from the middle of the house.
+static f32 getEave(f32 side) {
+    static const f32 wave[4][2] = { { 0.9f, 5.0f }, { 1.5f, 4.4f }, { 2.3f, 1.6f }, { 3.5f, 0.0f } };
+    f32 away = absolute(side);
+    int i;
+
+    if (away > HOUSE_DORMER_SIDE + 3.5f) {
+        return HOUSE_EAVES - 0.28f * (away - HOUSE_DORMER_SIDE - 3.5f); // it droops at the ends
+    }
+    away = away > 0.5f * HOUSE_DORMER_SIDE ? absolute(away - HOUSE_DORMER_SIDE) : away;
+    if (away <= wave[0][0]) {
+        return HOUSE_EAVES + wave[0][1];
+    }
+    for (i = 1; i < 4; i++) {
+        if (away < wave[i][0]) {
+            f32 share = (away - wave[i - 1][0]) / (wave[i][0] - wave[i - 1][0]);
+
+            return HOUSE_EAVES + wave[i - 1][1] + share * (wave[i][1] - wave[i - 1][1]);
+        }
+    }
+    return HOUSE_EAVES;
+}
+
+// How high the roof is, as in luigis_mansion.py: straight lines from its front edge up to the ridge, which bend in the middle.
+// 0: there is no roof.
+static f32 getRoof(f32 side, f32 depth) {
+    f32 up = 1.0f - absolute(depth - HOUSE_RIDGE_DEPTH) / (HOUSE_RIDGE_DEPTH - HOUSE_EDGE_DEPTH);
+    f32 eave;
+
+    if (up < 0.0f) {
+        return 0.0f;
+    }
+    side /= 1.0f - HOUSE_RIDGE_SHARE * up;
+    if (absolute(side) > 0.5f * HOUSE_LENGTH + HOUSE_END) {
+        return 0.0f;
+    }
+    eave = depth < HOUSE_RIDGE_DEPTH ? getEave(side) : HOUSE_EAVES - 1.5f;
+    return eave + (HOUSE_RIDGE - eave) * up - 2.0f * (up < 0.5f ? up : 1.0f - up);
+}
+
+static f32 getHouseFront(f32 y) {
+    return HOUSE_FRONT + HOUSE_LEAN * (y - HOUSE_FLOOR);
+}
+
+// Whether a place is in the upper floors or under the roof. side, depth: from the middle of the house and behind the wall.
+// isRoof: it is right under the shingles.
+static BOOL isInsideHouse(f32 side, f32 depth, f32 y, BOOL* isRoof) {
+    f32 roof;
+
+    *isRoof = FALSE;
+    if (y < HOUSE_FLOOR || depth > HOUSE_BACK) {
+        return FALSE;
+    }
+    if (absolute(side) < HOUSE_TOWER_HALF && absolute(depth - HOUSE_RIDGE_DEPTH) < HOUSE_TOWER_HALF && y > HOUSE_RIDGE - 1.0f &&
+        y < HOUSE_TOWER_TOP) {
+        *isRoof = TRUE;
+        return TRUE;
+    }
+    if (y < HOUSE_EAVES - 1.5f) {
+        return absolute(side) < 0.5f * HOUSE_LENGTH && depth > getHouseFront(y);
+    }
+    roof = getRoof(side, depth);
+    if (y > roof) {
+        return FALSE;
+    }
+    // Its front edge stands out before the wall.
+    *isRoof = y > roof - ROOF_THICK;
+    return *isRoof || (depth > getHouseFront(y) && absolute(side) < 0.5f * HOUSE_LENGTH);
+}
+
+static f32 clamp(f32 value, f32 least, f32 most) {
+    return value < least ? least : value > most ? most : value;
+}
+
+// A place of the house in the park.
+static void getHousePlace(f32 side, f32 depth, f32 y, Vec* out) {
     const WallCorner* wall = &wallCorners[HOUSE_SIDE];
-    Vec out, at;
+    f32 x = wall[1].x - wall[0].x;
+    f32 z = wall[1].z - wall[0].z;
+    f32 along = side + 0.5f * HOUSE_LENGTH;
+    f32 length = getLength(x, z);
+
+    out->x = wall->x + (along * x + depth * z) / length;
+    out->y = y;
+    out->z = wall->z + (along * z - depth * x) / length;
+}
+
+// Puts the hole where the ball went through: in the front, in a dormer, or flat on the shingles.
+static void showHole(f32 side, f32 depth, f32 y, BOOL isRoof) {
+    Vec at, a, b, front;
+    Quaternion turn = { 0.0f, 0.0f, 0.0f, 1.0f };
+
+    if (hole == NULL) {
+        return;
+    }
+    if (isRoof) {
+        f32 acrossRise, upRise, length, nx, ny, nz, size;
+
+        depth = clamp(depth, HOUSE_EDGE_DEPTH + 2.0f, HOUSE_RIDGE_DEPTH - 2.0f);
+        side = clamp(side, -11.0f, 11.0f);
+        // How steep it is there, and what stands square on it.
+        acrossRise = (getRoof(side + 1.2f, depth) - getRoof(side - 1.2f, depth)) / 2.4f;
+        upRise = (getRoof(side, depth + 1.2f) - getRoof(side, depth - 1.2f)) / 2.4f;
+        length = dolsqrtf2(1.0f + acrossRise * acrossRise + upRise * upRise);
+        getHousePlace(side, depth, 0.0f, &at);
+        getHousePlace(side + 1.0f, depth, 0.0f, &a);
+        getHousePlace(side, depth - 1.0f, 0.0f, &b);
+        front.x = b.x - at.x;
+        front.z = b.z - at.z;
+        nx = (upRise * front.x - acrossRise * (a.x - at.x)) / length;
+        ny = 1.0f / length;
+        nz = (upRise * front.z - acrossRise * (a.z - at.z)) / length;
+        // The shortest turn from the front to there. The models have y down.
+        size = 1.0f / dolsqrtf2(2.0f * (1.0f + front.x * nx + front.z * nz));
+        turn.w = 0.5f / size;
+        turn.x = size * front.z * ny;
+        turn.y = size * (front.z * nx - front.x * nz);
+        turn.z = -size * front.x * ny;
+        at.x += HOLE_ON_ROOF * nx;
+        at.y = getRoof(side, depth) + HOLE_ON_ROOF * ny;
+        at.z += HOLE_ON_ROOF * nz;
+    } else if (y > HOUSE_EAVES - 0.4f) {
+        f32 dormer = side > 0.5f * HOUSE_DORMER_SIDE ? HOUSE_DORMER_SIDE : side < -0.5f * HOUSE_DORMER_SIDE ? -HOUSE_DORMER_SIDE : 0.0f;
+
+        getHousePlace(clamp(side, dormer - 0.8f, dormer + 0.8f), DORMER_DEPTH, clamp(y, HOUSE_EAVES + 0.4f, HOUSE_EAVES + 2.8f), &at);
+    } else {
+        y = clamp(y, HOLE_LEAST, HOLE_MOST);
+        getHousePlace(side, getHouseFront(y) - 0.12f, y, &at);
+    }
+    CTRLSetTranslation(hole, at.x, -at.y, at.z);
+    CTRLSetQuat(hole, turn.x, turn.y, turn.z, turn.w);
+}
+
+static void breakIntoHouse(const Vec* place, f32 side, f32 depth, BOOL isRoof) {
+    const WallCorner* wall = &wallCorners[HOUSE_SIDE];
+    Vec out;
     f32 length = getLength(wall[1].x - wall[0].x, wall[1].z - wall[0].z);
     f32 closest = 1000.0f;
     int i;
@@ -795,16 +934,8 @@ static void breakIntoHouse(const Vec* place, f32 along, BOOL isRoof) {
         throwDebris(DEBRIS_KIND_SHINGLE, place, 0.12f, &out);
     } else {
         throwDebris(DEBRIS_KIND_GLASS, place, 0.11f, &out);
-        if (hole != NULL) {
-            f32 depth = HOUSE_FRONT - 0.12f;
-
-            at.y = place->y < HOLE_LEAST ? HOLE_LEAST : place->y > HOLE_MOST ? HOLE_MOST : place->y;
-            depth += HOUSE_LEAN * (at.y - HOUSE_FLOOR);
-            at.x = wall->x + (along * (wall[1].x - wall->x) + depth * (wall[1].z - wall->z)) / length;
-            at.z = wall->z + (along * (wall[1].z - wall->z) - depth * (wall[1].x - wall->x)) / length;
-            CTRLSetTranslation(hole, at.x, -at.y, at.z);
-        }
     }
+    showHole(side, depth, place->y, isRoof);
     puffAt(place);
     playAt(SFX_WALL_HIT, place);
     playAt(SFX_BODY_CHECK, place);
@@ -820,30 +951,6 @@ static void breakIntoHouse(const Vec* place, f32 along, BOOL isRoof) {
         }
     }
     lightTime = 0;
-}
-
-// Whether a place is in the upper floors or under the roof. along, depth: from the right end of the house and behind the wall.
-static BOOL isInsideHouse(f32 along, f32 depth, f32 y, BOOL* isRoof) {
-    f32 side = absolute(along - 0.5f * HOUSE_LENGTH);
-    f32 up, half;
-
-    *isRoof = y > HOUSE_EAVES;
-    if (y < HOUSE_FLOOR || depth > HOUSE_BACK) {
-        return FALSE;
-    }
-    if (!*isRoof) {
-        return side < 0.5f * HOUSE_LENGTH && depth > HOUSE_FRONT + HOUSE_LEAN * (y - HOUSE_FLOOR);
-    }
-    if (side < HOUSE_TOWER_HALF && absolute(depth - HOUSE_RIDGE_DEPTH) < HOUSE_TOWER_HALF && y < HOUSE_TOWER_TOP) {
-        return TRUE;
-    }
-    // From the edge, which is 0, to the ridge. The roof is a meter lower in between.
-    up = 1.0f - absolute(depth - HOUSE_RIDGE_DEPTH) / (HOUSE_RIDGE_DEPTH - HOUSE_EDGE_DEPTH);
-    if (up <= 0.0f) {
-        return FALSE;
-    }
-    half = (0.5f * HOUSE_LENGTH + HOUSE_END) * (1.0f - HOUSE_RIDGE_SHARE * up);
-    return side < half && y < HOUSE_EAVES + (HOUSE_RIDGE - HOUSE_EAVES) * up - 2.0f * (up < 0.5f ? up : 1.0f - up);
 }
 
 static void checkHouse(void) {
@@ -878,10 +985,10 @@ static void checkHouse(void) {
         housePlace.y = ball->y + share * speed->y;
         housePlace.z = ball->z + share * speed->z;
         depth = getDepth(HOUSE_SIDE, housePlace.x, housePlace.z, &along);
-        if (isInsideHouse(along, depth, housePlace.y, &isRoof)) {
+        if (isInsideHouse(along - 0.5f * HOUSE_LENGTH, depth, housePlace.y, &isRoof)) {
             isInHouse = TRUE;
             houseTime = 0;
-            breakIntoHouse(&housePlace, along, isRoof);
+            breakIntoHouse(&housePlace, along - 0.5f * HOUSE_LENGTH, depth, isRoof);
             changeHit();
             *ball = housePlace;
             g_Ball.physicsSubstruct.velocity.x = 0.0f;
@@ -1196,7 +1303,7 @@ static void stepPieces(void) {
 }
 
 static void showPiece(int number) {
-    const Piece* piece = &pieces[number];
+    Piece* piece = &pieces[number];
     const PieceInfo* info = &pieceInfos[number];
     int time = parkTime + number * 173;
     f32 shake = piece->wobble;
@@ -1208,8 +1315,15 @@ static void showPiece(int number) {
     if (!isSolid(piece) || !isHaunted()) {
         hide(piece->model);
         hide(piece->shadow);
+        ghostFurniture_show(number, &piece->place, 0.0f);
         return;
     }
+    if (piece->state == PIECE_STATE_DRIFT || piece->state == PIECE_STATE_RETURN) {
+        piece->opacity = piece->opacity > OPACITY_DRIFT + OPACITY_STEP ? piece->opacity - OPACITY_STEP : OPACITY_DRIFT;
+    } else if (piece->opacity < OPACITY_AWAKE) {
+        piece->opacity += OPACITY_STEP;
+    }
+    ghostFurniture_show(number, &piece->place, piece->opacity);
     roll = shake * 13.0f * parkShow_sway(time, 19);
     pitch = shake * 11.0f * parkShow_sway(time, 23);
     if (isUp) {
@@ -1412,6 +1526,7 @@ void mansion_aimTestHit(void) {
 #endif
 
 void mansion_load(void) {
+    const char* names[PIECE_COUNT];
     int i, kind;
 
     parkTime = 0;
@@ -1421,6 +1536,7 @@ void mansion_load(void) {
     hitTime = NO_HIT; // so that the first hit is a new one
     memset(&plan, 0, sizeof(plan));
     for (i = 0; i < PIECE_COUNT; i++) {
+        names[i] = pieceInfos[i].name;
         pieces[i].model = parkShow_findModel(pieceInfos[i].name, 0);
         pieces[i].shadow = parkShow_findModel("haunt_shadow", i);
     }
@@ -1430,6 +1546,11 @@ void mansion_load(void) {
     lid = parkShow_findModel("piano_lid", 0);
     eyes = parkShow_findModel("haunt_eyes", 0);
     hole = parkShow_findModel("hole", 0);
+    ghostFurniture_load(names, PIECE_COUNT);
+    ghostFurniture_addPart(PIECE_WARDROBE, "wardrobe_left");
+    ghostFurniture_addPart(PIECE_WARDROBE, "wardrobe_right");
+    ghostFurniture_addPart(PIECE_PIANO, "piano_lid");
+    ghostFurniture_setEyes("haunt_eyes");
     for (kind = 0; kind < DEBRIS_KIND_COUNT; kind++) {
         for (i = 0; i < DEBRIS_EACH; i++) {
             debris[kind][i].model = parkShow_findModel(debrisNames[kind], i);
