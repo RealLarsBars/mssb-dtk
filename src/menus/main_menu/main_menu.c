@@ -605,6 +605,8 @@ static inline void clearGameSetupState(void) {
 
 // .text:0x00001F30 size:0x8B0 mapped:0x80640FC4
 void mainMenu_update(void) {
+    static const s8 everyoneInLessons[PAD_MAX_CONTROLLERS]; // one player, whom every controller controls
+
     switch (menuControlVariables->currentState) {
     case MAIN_MENU_RESET:
         if (tournamentScreen_takeResult() || seasonScreen_takeResult() || cardPacksScreen_takeResult() || sideSelect_takeResume()) {
@@ -621,6 +623,7 @@ void mainMenu_update(void) {
             menuControlVariables->currentState = MAIN_MENU_LEAVE_FOR_GAME;
             return;
         case LAB_RESULT_LESSONS:
+            doubles_start(everyoneInLessons);
             g_d_GameSettings.GameModeSelected = GAME_TYPE_PRACTICE;
             g_d_GameSettings.StadiumID = STADIUM_ID_MARIO_STADIUM;
             g_d_GameSettings.miniGameStadiumIndicator = STADIUM_VARIANT_PRACTICE;

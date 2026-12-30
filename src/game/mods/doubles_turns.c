@@ -91,7 +91,7 @@ int doubles_getTurnPort(int team) {
     int port = g_GameLogic.teamPort[team];
     int playerCount;
 
-    if (!doubles_isOn() || (playerCount = doubles_getPlayerCount(port)) == 0) {
+    if (!mods_isMatch() || !doubles_isOn() || (playerCount = doubles_getPlayerCount(port)) == 0) {
         return port;
     }
     return doubles_getPort(port, team == g_GameLogic.teamBatting ? getBattingPlayer(playerCount)
