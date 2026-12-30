@@ -46,8 +46,8 @@ void ultimateTeam_keepTeam(int profile, const CardTeam* team);
 // After any match between people, for all of their profiles. `innings` is how many the match was meant to have, or how many
 // it had with extra innings. From 9 on, each profile gets a pack, and otherwise dust. The winners, home runs and shutouts
 // get dust in any match. `earners` are the profiles of one team.
-// Matches with the computer earn nothing: no `earners` and 0 innings.
-void ultimateTeam_startEndGame(void); // before the teams
+// Matches with the computer earn nothing: no `earners` and 0 innings. Neither do those without a whole inning.
+void ultimateTeam_startMatch(void); // so that one that is quit doesn't show what the match before it earned
 void ultimateTeam_endGame(const s8* earners, int count, int innings, int homeRuns, BOOL hasWon, BOOL isShutout);
 void ultimateTeam_give(int profile, int packs, int dust); // for a place in a tournament or a season
 int ultimateTeam_getEarnedDust(int profile); // in the last match

@@ -268,8 +268,9 @@ void ultimateTeam_keepTeam(int profile, const CardTeam* team) {
 
 // ---- A match ----
 
-void ultimateTeam_startEndGame(void) {
+void ultimateTeam_startMatch(void) {
     memset(earnedDust, 0, sizeof(earnedDust));
+    hasReward = hasNews = isPackEarned = FALSE;
 }
 
 void ultimateTeam_endGame(const s8* earners, int count, int innings, int homeRuns, BOOL hasWon, BOOL isShutout) {

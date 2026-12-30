@@ -15,6 +15,7 @@
 #include "main/mods/mod_settings.h"
 #include "main/mods/practice_lab.h"
 #include "main/mods/stat_bars.h"
+#include "main/mods/ultimate_team.h"
 #include "main/system/input_types.h"
 #include "main/team_management/character_tables.h"
 #include "main/team_management/roster_data.h"
@@ -73,6 +74,7 @@ void mods_changeMatchTables(void) {
     if (!mods_isMatch()) {
         return;
     }
+    ultimateTeam_startMatch();
     removeSliceHits();
     if (MOD_ON(MOD_CAPTAIN_COST)) {
         starPowerCosts.nonCaptain_CaptainStarCost = 1;

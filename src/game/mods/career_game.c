@@ -198,11 +198,26 @@ static int countHomeRuns(int team) {
     return count;
 }
 
+// The mercy rule and Start Mid-Game can end a match before it had an inning.
+static BOOL hadWholeInning(void) {
+    int outs = 0;
+    int team;
+    int i;
+
+    for (team = 0; team < TEAMS_PER_GAME; team++) {
+        for (i = 0; i < PLAYERS_PER_TEAM; i++) {
+            outs += PitcherStats_P1_P2[team][i].outsAsPitcher;
+        }
+    }
+    return outs >= TEAMS_PER_GAME * OUTS_PER_HALF_INNING;
+}
+
 // Only games between people count for the stats. Teammates in Doubles each get the whole team's game.
 void mods_addGameToCareers(void) {
     s8 found[TEAMS_PER_GAME][PAD_MAX_CONTROLLERS];
     int counts[TEAMS_PER_GAME];
     BOOL isBetweenPeople = !g_GameLogic.teamIsCPU[0] && !g_GameLogic.teamIsCPU[1];
+    BOOL isRewarded = isBetweenPeople && hadWholeInning();
     int innings = 0;
     int team;
     int i;
@@ -217,12 +232,11 @@ void mods_addGameToCareers(void) {
     for (team = 0; team < TEAMS_PER_GAME && isBetweenPeople && cardBox_isPlaying(); team++) {
         addCardStats(team, found[team], counts[team]);
     }
-    if (isBetweenPeople) {
+    if (isRewarded) {
         innings = g_Scores.Inning > g_Scores.inningLimit ? g_Scores.Inning : g_Scores.inningLimit;
     }
-    ultimateTeam_startEndGame();
     for (team = 0; team < TEAMS_PER_GAME; team++) {
-        ultimateTeam_endGame(found[team], isBetweenPeople ? counts[team] : 0, innings, countHomeRuns(team),
+        ultimateTeam_endGame(found[team], isRewarded ? counts[team] : 0, innings, countHomeRuns(team),
                              StatsScreenScores.winnerSlot == team, StatsScreenScores.scores[!team].total == 0);
     }
     for (team = 0; team < TEAMS_PER_GAME; team++) {
