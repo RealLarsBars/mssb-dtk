@@ -21,6 +21,7 @@ typedef enum _CLUB_ACTION {
 
 void cardClubMenu_setHome(BOOL isHome); // it is open without a match
 void cardClubMenu_open(int team); // also loads the profile's cards into cardTeams
+BOOL cardClubMenu_hasTeam(void); // of the last one that was opened. Without 15 cards there is none
 CLUB_ACTION cardClubMenu_update(u16 pressed, u16 repeated);
 void cardClubMenu_draw(int frame);
 const char* cardClubMenu_getNews(void); // what the last game earned, after ultimateTeam_takeNews

@@ -527,15 +527,56 @@ BOOL cardPacks_isHome(void) {
     return isHome;
 }
 
-// Only on the first page of Ultimate Team: the others are in the middle of something with their profile's cards.
+// On every page of Ultimate Team without a game, but not while a pack is being opened.
 BOOL cardPacks_canChangeProfile(void) {
-    return isHome && (step == CARD_PACKS_STEP_CLUB || step == CARD_PACKS_STEP_NO_PROFILE);
+    if (!isHome) {
+        return FALSE;
+    }
+    switch (step) {
+    case CARD_PACKS_STEP_RESULT:
+    case CARD_PACKS_STEP_HAUL:
+    case CARD_PACKS_STEP_TRADE:
+    case CARD_PACKS_STEP_CLUB:
+    case CARD_PACKS_STEP_CLUB_CARDS:
+    case CARD_PACKS_STEP_INVENTORY:
+    case CARD_PACKS_STEP_NO_PROFILE:
+    case CARD_PACKS_STEP_TEAM:
+        return TRUE;
+    default:
+        return FALSE;
+    }
 }
 
+// The page stays open for the new profile. Most of them need a team, and without one it's the first page.
 void cardPacks_changeProfile(int profile) {
-    if (profile != homeProfile) {
-        homeProfile = profile;
-        openHome();
+    CARD_PACKS_STEP page = step;
+
+    if (profile == homeProfile) {
+        return;
+    }
+    if (page == CARD_PACKS_STEP_TEAM) {
+        cardClub_keepTeam(current);
+    }
+    homeProfile = profile;
+    openHome();
+    if (page == CARD_PACKS_STEP_INVENTORY) {
+        cardInventoryMenu_open(current);
+        setStep(page);
+    } else if (cardClubMenu_hasTeam()) {
+        switch (page) {
+        case CARD_PACKS_STEP_TRADE:
+            cardTradeMenu_open(homeProfile);
+            setStep(page);
+            break;
+        case CARD_PACKS_STEP_CLUB_CARDS:
+            cardBinderMenu_open(current);
+            setStep(page);
+            break;
+        case CARD_PACKS_STEP_TEAM:
+            cardTeamMenu_open(current, TRUE);
+            setStep(page);
+            break;
+        }
     }
 }
 
