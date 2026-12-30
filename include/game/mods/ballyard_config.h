@@ -29,8 +29,13 @@
 #define YARD_FAN_WIND 0.20f        // speed of the air
 #define YARD_FAN_LINE_ROOM 26.0f   // this close to a foul line, it doesn't blow toward it
 #define YARD_FAN_PULL 0.13f        // share of the difference that the ball takes on in a frame
+#define YARD_FAN_BEND_MOST 0.12f    // speed that a fly gets from the fans in all, so it comes down a few meters away at most
+#define YARD_FAN_BRAKE 0.02f        // of the speed that it flies toward a fan with, in a frame
+#define YARD_FAN_LOW 6.0f           // under this height, the next two count instead
+#define YARD_FAN_BEND_LOW 0.50f
+#define YARD_FAN_BRAKE_LOW 0.10f
 #define YARD_FAN_PULL_RISING 0.0f  // while a hit still climbs, so that a good one gets through
-#define YARD_FAN_PULL_GROUND 0.04f
+#define YARD_FAN_PULL_GROUND 0.10f
 #define YARD_FAN_ON_GROUND 0.38f    // once it has landed: slower than the players run, so that it can't get away from them
 #define YARD_FAN_BUSY_FRAMES 40
 #define YARD_FAN_SPIN 3.0f         // degrees that the blades turn in a frame: slow, so that they don't distract the batter

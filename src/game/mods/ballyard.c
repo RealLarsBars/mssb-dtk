@@ -108,6 +108,7 @@ static int sweepTime;    // for how far the heads have turned
 static int sweepAtHit;   // so that a replay has the same wind
 static BOOL areFansAway; // without hazards, nothing stands in the field
 static s16 blownTime;    // frames since a fan first moved the ball, or -1
+static f32 bent;         // how much speed the fans have given a ball in the air
 static BOOL isTestOfWall; // a test hit that has to reach its goal, whatever the fans do
 static BOOL isSwatted;   // the ball got into the blades, and flies as they sent it
 
@@ -355,8 +356,21 @@ static void blowBall(void) {
             missing = 0.0f;
         }
         if (missing > 0.0f) {
-            speed->x += pull * missing * way.x;
-            speed->z += pull * missing * way.z;
+            f32 push = pull * missing;
+
+            if (!isOnGround) {
+                // A fly bends and goes on. It never stops in the air, hangs there or turns around.
+                // A low liner may take more: it lands a moment later anyway.
+                BOOL isLow = ball->y < YARD_FAN_LOW;
+
+                push = clamp(push, 0.0f, MAX((isLow ? YARD_FAN_BEND_LOW : YARD_FAN_BEND_MOST) - bent, 0.0f));
+                if (toward > 0.0f) {
+                    push = clamp(push, 0.0f, toward * (isLow ? YARD_FAN_BRAKE_LOW : YARD_FAN_BRAKE));
+                }
+                bent += push;
+            }
+            speed->x += push * way.x;
+            speed->z += push * way.z;
             if (blownTime < 0) {
                 blownTime = 0;
             }
@@ -691,6 +705,7 @@ void ballyard_updateBall(void) {
         }
         isSwatted = FALSE;
         blownTime = -1;
+        bent = 0.0f;
         if (g_Stats.replayInd == 0) {
             sweepAtHit = sweepTime;
         }
