@@ -269,7 +269,7 @@ static int giveObject(int object, u8** bytes, int size) {
         return seasonMove_prepare(*bytes);
     }
     if (page == PAGE_STEP_CLEAR_SEASON && object == STORE_SEASON) {
-        return 0;
+        return seasonMove_clearSlotB(*bytes);
     }
     if (object == STORE_SEASON || page == PAGE_STEP_WRITE_SEASON || page == PAGE_STEP_CLEAR_SEASON) {
         return STORE_KEEP;

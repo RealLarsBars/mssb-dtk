@@ -46,7 +46,7 @@ typedef struct SeasonRules {
     u8 rounds;       // how often everyone plays everyone in their group
     u8 playoffs;     // SEASON_PLAYOFFS
     u8 playoffTeams; // one of season_getPlayoffSizes
-    u8 winsNeeded;   // in each round of the playoffs
+    u8 winsNeeded;   // in each round of the playoffs, if SeasonMatchRules has nothing else
     u8 hasCards;
     u8 firstPacks; // before the first game
     u8 gamePacks;  // after each game of a team before the playoffs
@@ -54,6 +54,23 @@ typedef struct SeasonRules {
     u8 trades;     // SEASON_TRADES, plus 1. 0: a season from before there were trades
     u8 spare;
 } SeasonRules;
+
+typedef enum _SEASON_ROUND {
+    SEASON_ROUND_FIRST, // all rounds before the semifinals
+    SEASON_ROUND_SEMIFINAL, // whose winners play in the final
+    SEASON_ROUND_FINAL,
+    SEASON_ROUND_COUNT
+} SEASON_ROUND;
+
+// How its games are played. They can change during the season.
+typedef struct SeasonMatchRules {
+    u8 innings; // before the playoffs. 0: a season from before there were these, which goes by the Mods menu
+    u8 playoffInnings;
+    u8 mercyRuns; // the lead that ends a game. 0: none does
+    u8 hasRunner; // on second in extra innings before the playoffs
+    u8 hasPlayoffRunner;
+    u8 winsNeeded[SEASON_ROUND_COUNT]; // 0: SeasonRules.winsNeeded
+} SeasonMatchRules;
 
 typedef struct SeasonGame {
     u8 runs[2]; // of the team that bats first and the one at home, or SEASON_NOT_PLAYED
@@ -114,7 +131,7 @@ typedef struct SeasonTeam {
     } u;
 } SeasonTeam;
 
-#define SEASON_END_BYTES 12 // up to a multiple of 32
+#define SEASON_END_BYTES 3 // up to a multiple of 32
 
 typedef struct Season {
     SeasonRules rules;
@@ -130,8 +147,23 @@ typedef struct Season {
     SeasonPlayoffGame playoffs[SEASON_MOST_PLAYOFF_GAMES];
     SeasonTeam teams[SEASON_MOST_TEAMS]; // the first group's, then the next one's
     SeasonStats stats[SEASON_MOST_STATS];
+    SeasonMatchRules matchRules;
+    u8 skipped; // games of people that they simulated or forfeited
     u8 end[SEASON_END_BYTES];
 } Season;
+
+// ---- What came after the first seasons ----
+
+#define SEASON_MOST_FINAL_STATS 24
+#define SEASON_HISTORY_BYTES 1024
+
+typedef struct SeasonExtras {
+    SeasonStats finals[SEASON_MOST_FINAL_STATS]; // what the players have done in the final
+    u16 pastSeasons; // how many there have been, also those that the history has no room for any more
+    u16 historyBytes; // that are used
+    u8 spare[28];
+    u8 history[SEASON_HISTORY_BYTES]; // menus/mods_menu/season_history.h
+} SeasonExtras;
 
 // What a match has to know about its game, and what it leaves
 typedef struct SeasonMatch {
@@ -153,6 +185,8 @@ BOOL seasonStore_exists(void);
 int seasonStore_getVersion(void); // another number each time that the season is not the one that the menus have
 void seasonStore_take(Season* season);
 void seasonStore_put(Season* season);
+void seasonStore_takeExtras(SeasonExtras* extras);
+void seasonStore_putExtras(SeasonExtras* extras);
 
 // ---- The save file ----
 
@@ -163,13 +197,20 @@ typedef struct SeasonSave {
     u8 spare[28]; // the next one starts on a multiple of 32, for the copying
     Season season;
     SeasonMatch match; // if the season doesn't have it yet
+    u8 spare2[24];
+    SeasonExtras extras; // the first ones end before this
 } SeasonSave;
+
+#define SEASON_FIRST_SAVE_BYTES OFFSET_OF(SeasonSave, spare2)
+
+// Copies one that may be without its last part. FALSE: it isn't one
+BOOL season_copySave(SeasonSave* save, const u8* bytes, int size);
 
 void season_noteChange(void); // seasonStore_put doesn't
 BOOL season_isSaveNeeded(void);
 void season_noteSaved(void);
 
-// `bytes` is on a multiple of 32.
+// `bytes` is on a multiple of 32. A write can have the history without a season.
 int season_write(u8* bytes, int size); // returns how much it wrote, or 0 if there is no season
 void season_read(const u8* bytes, int size);
 

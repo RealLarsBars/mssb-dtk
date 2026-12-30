@@ -41,25 +41,28 @@ static int countTeamGames(int team) {
     return record.wins + record.losses;
 }
 
-static int getAverage(const SeasonStats* stats) {
+int seasonLeaders_getAverage(const SeasonStats* stats) {
     return stats->atBats == 0 ? 0 : (stats->hits * 1000 + stats->atBats / 2) / stats->atBats;
 }
 
 // In hundredths, for nine innings
-static int getEarnedRunAverage(const SeasonStats* stats) {
+int seasonLeaders_getEarnedRunAverage(const SeasonStats* stats) {
     int average = stats->outsPitched == 0 ? 0 : (stats->earnedRuns * 2700 + stats->outsPitched / 2) / stats->outsPitched;
 
     return average > 9999 ? 9999 : average;
+}
+
+BOOL seasonLeaders_hasPitchedEnough(const SeasonStats* stats) {
+    return stats->outsPitched != 0 && stats->outsPitched >= OUTS_PER_GAME * countTeamGames(stats->team);
 }
 
 // The higher the better, except for the earned run average
 static int getValue(const SeasonStats* stats, CATEGORY category) {
     switch (category) {
         case CATEGORY_AVERAGE:
-            return stats->atBats == 0 || stats->atBats < AT_BATS_PER_GAME * countTeamGames(stats->team) ? NOT_ENOUGH : getAverage(stats);
+            return stats->atBats == 0 || stats->atBats < AT_BATS_PER_GAME * countTeamGames(stats->team) ? NOT_ENOUGH : seasonLeaders_getAverage(stats);
         case CATEGORY_EARNED_RUNS:
-            return stats->outsPitched == 0 || stats->outsPitched < OUTS_PER_GAME * countTeamGames(stats->team) ? NOT_ENOUGH
-                                                                                     : getEarnedRunAverage(stats);
+            return seasonLeaders_hasPitchedEnough(stats) ? seasonLeaders_getEarnedRunAverage(stats) : NOT_ENOUGH;
         case CATEGORY_HOME_RUNS:
             return stats->homeRuns;
         case CATEGORY_WINS:
@@ -151,18 +154,16 @@ int seasonLeaders_countWon(int team) {
 #define ROWS_HEIGHT (WINDOW_HEIGHT - MENU_WINDOW_TOP - MENU_WINDOW_BOTTOM)
 #define TITLE_Y (WINDOW_Y + 15.0f)
 
-static int getCharacter(const SeasonStats* stats) {
+int seasonLeaders_getCharacter(const SeasonStats* stats) {
     return season.rules.hasCards ? cardBox_getCharacter((stats->player - 1) % CARD_COUNT) : stats->player - 1;
 }
 
-static CARD_KIND getKind(const SeasonStats* stats) {
+CARD_KIND seasonLeaders_getKind(const SeasonStats* stats) {
     return season.rules.hasCards ? (CARD_KIND)((stats->player - 1) / CARD_COUNT) : CARD_NORMAL;
 }
 
 // Like .333, or 1.000
-static void writeAverage(const SeasonStats* stats, char* text) {
-    int average = getAverage(stats);
-
+void seasonLeaders_writeAverage(int average, char* text) {
     if (average >= 1000) {
         *text++ = '1';
         average = 0;
@@ -174,9 +175,7 @@ static void writeAverage(const SeasonStats* stats, char* text) {
     text[4] = '\0';
 }
 
-static void writeEarnedRunAverage(const SeasonStats* stats, char* text) {
-    int average = getEarnedRunAverage(stats);
-
+void seasonLeaders_writeEarnedRunAverage(int average, char* text) {
     text = menuFrame_append(menuFrame_writeNumber(text, average / 100), ".");
     menuFrame_writeNumber(menuFrame_writeNumber(text, average / 10 % 10), average % 10);
 }
@@ -205,13 +204,13 @@ static void drawCategory(CATEGORY category, f32 x, f32 y) {
         f32 lineY = y + (i + 1) * LINE_PITCH;
         char text[16];
 
-        drawFace(getCharacter(stats), x + 8.0f, lineY, 15.0f);
-        menuDraw_text(characterNames[getCharacter(stats)], x + 22.0f, lineY, 9.5f, style, MENU_TEXT_LEFT, 108.0f);
+        drawFace(seasonLeaders_getCharacter(stats), x + 8.0f, lineY, 15.0f);
+        menuDraw_text(characterNames[seasonLeaders_getCharacter(stats)], x + 22.0f, lineY, 9.5f, style, MENU_TEXT_LEFT, 108.0f);
         menuDraw_text(season.teams[stats->team].name, x + 138.0f, lineY, 9.0f, &quietText, MENU_TEXT_LEFT, 84.0f);
         if (category == CATEGORY_AVERAGE) {
-            writeAverage(stats, text);
+            seasonLeaders_writeAverage(seasonLeaders_getAverage(stats), text);
         } else if (category == CATEGORY_EARNED_RUNS) {
-            writeEarnedRunAverage(stats, text);
+            seasonLeaders_writeEarnedRunAverage(seasonLeaders_getEarnedRunAverage(stats), text);
         } else {
             menuFrame_writeNumber(text, getValue(stats, category));
         }
@@ -279,7 +278,7 @@ static BOOL writeColumn(const SeasonStats* stats, COLUMN column, char* text) {
             if (stats->atBats == 0) {
                 return FALSE;
             }
-            writeAverage(stats, text);
+            seasonLeaders_writeAverage(seasonLeaders_getAverage(stats), text);
             return TRUE;
         case COLUMN_HITS:
             number = stats->hits;
@@ -301,7 +300,7 @@ static BOOL writeColumn(const SeasonStats* stats, COLUMN column, char* text) {
                 return FALSE;
             }
             if (column == COLUMN_EARNED_RUNS) {
-                writeEarnedRunAverage(stats, text);
+                seasonLeaders_writeEarnedRunAverage(seasonLeaders_getEarnedRunAverage(stats), text);
                 return TRUE;
             }
             if (column == COLUMN_INNINGS) {
@@ -342,10 +341,10 @@ void seasonLeaders_drawTeam(int team, int page) {
             screenDraw_rect(WINDOW_X + MENU_WINDOW_SIDE, y - 0.5f * pitch, WINDOW_WIDTH - 2.0f * MENU_WINDOW_SIDE, pitch,
                             MENU_WINDOW_STRIPE);
         }
-        drawFace(getCharacter(stats), WINDOW_X + 28.0f, y, 25.0f);
+        drawFace(seasonLeaders_getCharacter(stats), WINDOW_X + 28.0f, y, 25.0f);
         // The better kinds of cards are orange.
-        menuDraw_text(characterNames[getCharacter(stats)], WINDOW_X + 46.0f, y, 10.5f,
-                      getKind(stats) == CARD_NORMAL ? &menuValueText : &menuSelectedText, MENU_TEXT_LEFT, 142.0f);
+        menuDraw_text(characterNames[seasonLeaders_getCharacter(stats)], WINDOW_X + 46.0f, y, 10.5f,
+                      seasonLeaders_getKind(stats) == CARD_NORMAL ? &menuValueText : &menuSelectedText, MENU_TEXT_LEFT, 142.0f);
         for (k = 0; k < COLUMN_COUNT; k++) {
             char text[12];
 

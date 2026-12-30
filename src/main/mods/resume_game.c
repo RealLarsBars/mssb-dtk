@@ -16,7 +16,7 @@ UnfinishedGame unfinishedGame;
 
 static BOOL isStarting;
 static BOOL isWriteWaiting;
-static BOOL hasOwnSettings; // modSettings are those of the unfinished game
+static BOOL hasOwnSettings; // modSettings are those of the unfinished game, or have the rules of a season
 static u8 ownSettings[MOD_COUNT];
 
 static const u8 statPlaces[RESUME_STATS] = {
@@ -100,11 +100,17 @@ void resumeGame_update(void) {
 
 // ---- Going on with it ----
 
+void resumeGame_keepOwnSettings(void) {
+    if (!hasOwnSettings) {
+        memcpy(ownSettings, modSettings, sizeof(ownSettings));
+        hasOwnSettings = TRUE;
+    }
+}
+
 void resumeGame_start(void) {
     u8 settings[MOD_COUNT];
 
-    memcpy(ownSettings, modSettings, sizeof(ownSettings));
-    hasOwnSettings = TRUE;
+    resumeGame_keepOwnSettings();
     modSave_unpackChoices(unfinishedGame.choices, unfinishedGame.modCount, settings);
     mods_loadSettings(settings);
     isStarting = TRUE;

@@ -15,4 +15,14 @@ void seasonLeaders_draw(void);
 int seasonLeaders_countPages(int team);
 void seasonLeaders_drawTeam(int team, int page);
 
+// ---- A player's numbers ----
+
+int seasonLeaders_getCharacter(const SeasonStats* stats); // a CHAR_ID
+CARD_KIND seasonLeaders_getKind(const SeasonStats* stats);
+int seasonLeaders_getAverage(const SeasonStats* stats); // in thousandths
+int seasonLeaders_getEarnedRunAverage(const SeasonStats* stats); // in hundredths, for nine innings
+BOOL seasonLeaders_hasPitchedEnough(const SeasonStats* stats); // to be ranked
+void seasonLeaders_writeAverage(int average, char* text); // like .333
+void seasonLeaders_writeEarnedRunAverage(int average, char* text); // like 2.45
+
 #endif // !__MENUS_MODS_MENU_SEASON_LEADERS_H_

@@ -24,7 +24,7 @@ static int countSeasonPacks(int games, int place) {
     int most = MIN(SEASON_MOST_PACKS, games * SEASON_MOST_PACKS_PER_GAME);
     int packs = MIN(SEASON_FEWEST_PACKS + games / SEASON_GAMES_PER_PACK, most);
 
-    if (place == 0) {
+    if (place == 0 || packs == 0) {
         return packs;
     }
     packs = place == 1 ? packs * 2 / 3 : place < 4 ? packs / 2 : packs / 3;

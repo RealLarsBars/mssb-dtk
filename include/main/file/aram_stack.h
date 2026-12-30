@@ -6,7 +6,7 @@
 // The end of the audio memory is for the stats of the cards (main/mods/card_stats.h) and the season (season_store.h).
 #define ARAM_CARD_STATS_BYTES 0x11400
 #define ARAM_CARD_STATS (0x01000000 - ARAM_CARD_STATS_BYTES)
-#define ARAM_SEASON_BYTES 0x1C00
+#define ARAM_SEASON_BYTES 0x1EA0
 #define ARAM_SEASON (ARAM_CARD_STATS - ARAM_SEASON_BYTES)
 
 typedef struct

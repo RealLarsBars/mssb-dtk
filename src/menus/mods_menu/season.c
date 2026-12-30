@@ -2,7 +2,9 @@
 #include "main/frontend/mb_subfunc.h"
 #include "main/team_management/orderchange.h"
 #include "main/mods/card_sharing.h"
+#include "main/mods/mod_settings.h"
 #include "main/mods/profiles.h"
+#include "main/mods/resume_game.h"
 #include "main/mods/stadium_names.h"
 #include "string.h"
 
@@ -10,6 +12,7 @@
 #define MOST_SIMULATED_RUNS 6
 
 Season season ATTRIBUTE_ALIGN(32);
+SeasonExtras seasonExtras ATTRIBUTE_ALIGN(32);
 static int loadedVersion;
 
 // ---- The rules ----
@@ -181,11 +184,32 @@ int season_getPlayoffSource(int game, int side) {
     return game == 0 ? season.rules.playoffTeams - 1 : W(game - 1);
 }
 
+SEASON_ROUND season_getRound(int game) {
+    int final = season_getPlayoffGames() - 1;
+    int side;
+
+    if (game == final) {
+        return SEASON_ROUND_FINAL;
+    }
+    for (side = 0; side < 2; side++) {
+        if (season_getPlayoffSource(final, side) == W(game)) {
+            return SEASON_ROUND_SEMIFINAL;
+        }
+    }
+    return SEASON_ROUND_FIRST;
+}
+
+int season_getWinsNeeded(int game) {
+    int wins = season.matchRules.winsNeeded[season_getRound(game)];
+
+    return wins == 0 ? season.rules.winsNeeded : wins;
+}
+
 int season_getPlayoffWinner(int game) {
     int side;
 
     for (side = 0; side < 2; side++) {
-        if (season.playoffs[game].wins[side] >= season.rules.winsNeeded) {
+        if (season.playoffs[game].wins[side] >= season_getWinsNeeded(game)) {
             return side;
         }
     }
@@ -541,10 +565,15 @@ static void finishGame(int day, int game) {
     }
 }
 
-// A stronger CPU team scores more.
+// People are as good as a normal CPU team.
+static int getStrength(int team) {
+    return isHuman(team) ? TOURNAMENT_PLAYER_CPU_NORMAL : season.teams[team].player;
+}
+
+// A stronger team scores more.
 static void simulate(u8* runs, int team0, int team1) {
-    runs[0] = randRangeInclusive(0, MOST_SIMULATED_RUNS) + season.teams[team0].player;
-    runs[1] = randRangeInclusive(0, MOST_SIMULATED_RUNS) + season.teams[team1].player;
+    runs[0] = randRangeInclusive(0, MOST_SIMULATED_RUNS) + getStrength(team0);
+    runs[1] = randRangeInclusive(0, MOST_SIMULATED_RUNS) + getStrength(team1);
     if (runs[0] == runs[1]) {
         runs[randRangeInclusive(0, 1)]++;
     }
@@ -603,12 +632,13 @@ void season_start(void) {
     int i;
 
     season.isInPlayoffs = season.isRewarded = FALSE;
-    season.moves = 0;
+    season.moves = season.skipped = 0;
     season.id = cardSharing_makeID() | 1;
     season.rules.stadiums = countStadiums();
     memset(season.games, SEASON_NOT_PLAYED, sizeof(season.games));
     memset(season.playoffs, 0, sizeof(season.playoffs));
     memset(season.stats, 0, sizeof(season.stats));
+    memset(seasonExtras.finals, 0, sizeof(seasonExtras.finals));
     for (i = 0; i < season.rules.teamCount && season.rules.hasCards; i++) {
         givePacks(i, season.rules.firstPacks);
     }
@@ -633,6 +663,38 @@ static void endGame(int winner, int runs0, int runs1) {
     goOn();
 }
 
+void season_simulateGame(u8* runs) {
+    simulate(runs, season_getMatchTeam(0), season_getMatchTeam(1));
+}
+
+void season_endByHand(int runs0, int runs1, BOOL isSkipped) {
+    if (isSkipped && season.skipped < U8_MAX) {
+        season.skipped++;
+    }
+    endGame(runs1 > runs0, runs0, runs1);
+}
+
+int season_getPlayedShare(void) {
+    int count = 0;
+    int day;
+    int i;
+
+    for (day = 0; day < season_getDays(&season.rules); day++) {
+        for (i = 0; i < SEASON_MOST_GAMES_PER_DAY; i++) {
+            int team = season_getTeam(day, i, 0);
+
+            count += team != TOURNAMENT_NOBODY && (isHuman(team) || isHuman(season_getTeam(day, i, 1)));
+        }
+    }
+    for (i = 0; i < season_getPlayoffGames(); i++) {
+        if (season_getPlayoffTeam(i, 0) != TOURNAMENT_NOBODY && season_getPlayoffTeam(i, 1) != TOURNAMENT_NOBODY &&
+            (isHuman(season_getPlayoffTeam(i, 0)) || isHuman(season_getPlayoffTeam(i, 1)))) {
+            count += season.playoffs[i].wins[0] + season.playoffs[i].wins[1];
+        }
+    }
+    return count == 0 ? 100 : (count - season.skipped) * 100 / count;
+}
+
 static u32 add(u32 total, u32 amount, int bits) {
     u32 most = (1 << bits) - 1;
 
@@ -641,13 +703,13 @@ static u32 add(u32 total, u32 amount, int bits) {
 
 // The room of a player, or that of whoever has played the fewest games if there is none left. A person's players stay as
 // long as there are others.
-static SeasonStats* findStats(int team, int player) {
+static SeasonStats* findStats(SeasonStats* all, int count, int team, int player) {
     SeasonStats* found = NULL;
     int fewest = 0;
     int i;
 
-    for (i = 0; i < SEASON_MOST_STATS; i++) {
-        SeasonStats* stats = &season.stats[i];
+    for (i = 0; i < count; i++) {
+        SeasonStats* stats = &all[i];
         int games = stats->player == 0 ? -1 : stats->games + (isHuman(stats->team) ? SEASON_MOST_DAYS : 0);
 
         if (stats->player == player && stats->team == team) {
@@ -668,10 +730,16 @@ static SeasonStats* findStats(int team, int player) {
 static void addStats(int matchTeam, const SeasonStats* game) {
     SeasonStats* total;
 
-    if (season_getPhase() != SEASON_PHASE_GAMES || game->player == 0) {
+    if (game->player == 0) {
         return;
     }
-    total = findStats(season_getMatchTeam(matchTeam), game->player);
+    if (season_getPhase() == SEASON_PHASE_GAMES) {
+        total = findStats(season.stats, SEASON_MOST_STATS, season_getMatchTeam(matchTeam), game->player);
+    } else if (season_getPhase() == SEASON_PHASE_PLAYOFFS && season_getRound(season.game) == SEASON_ROUND_FINAL) {
+        total = findStats(seasonExtras.finals, SEASON_MOST_FINAL_STATS, season_getMatchTeam(matchTeam), game->player);
+    } else {
+        return;
+    }
     total->games = add(total->games, game->games, 6);
     total->pitchingWins = add(total->pitchingWins, game->pitchingWins, 6);
     total->steals = add(total->steals, game->steals, 7);
@@ -689,8 +757,22 @@ static void addStats(int matchTeam, const SeasonStats* game) {
 
 void season_keep(void) {
     seasonStore_put(&season);
+    seasonStore_putExtras(&seasonExtras);
     loadedVersion = seasonStore_getVersion();
     season_noteChange();
+}
+
+void season_useRules(void) {
+    const SeasonMatchRules* rules = &season.matchRules;
+    BOOL hasRunner = season.isInPlayoffs ? rules->hasPlayoffRunner : rules->hasRunner;
+
+    if (rules->innings == 0) {
+        return;
+    }
+    resumeGame_keepOwnSettings();
+    modSettings[MOD_INNINGS] = (season.isInPlayoffs ? rules->playoffInnings : rules->innings) - 1;
+    modSettings[MOD_MERCY] = rules->mercyRuns;
+    modSettings[MOD_EXTRA_INNINGS] = hasRunner ? MOD_EXTRA_INNINGS_RUNNER : MOD_EXTRA_INNINGS_NO_LIMIT;
 }
 
 void season_startMatch(void) {
@@ -708,6 +790,7 @@ void season_load(void) {
 
     if (loadedVersion != seasonStore_getVersion()) {
         seasonStore_take(&season);
+        seasonStore_takeExtras(&seasonExtras);
         loadedVersion = seasonStore_getVersion();
     }
     if (!seasonMatch.isOver) {

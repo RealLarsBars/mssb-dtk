@@ -75,6 +75,9 @@ void resumeGame_noteStarted(void);
 void resumeGame_stop(void);
 const u8* resumeGame_getOwnSettings(void);
 
+// Call it before changing modSettings for one match, as a season does. resumeGame_stop brings them back here too.
+void resumeGame_keepOwnSettings(void);
+
 // `padding` is the one of the SaveImage.
 void resumeGame_store(u8* padding);
 void resumeGame_load(u8* padding);

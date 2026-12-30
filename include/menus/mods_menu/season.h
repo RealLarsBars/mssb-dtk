@@ -20,6 +20,7 @@ typedef enum _SEASON_PHASE {
 } SEASON_PHASE;
 
 extern Season season;
+extern SeasonExtras seasonExtras;
 
 // Takes it from the store, with the result of the last match. Everything that starts to use the season calls it first.
 void season_load(void);
@@ -45,6 +46,8 @@ int season_getPlayoffGames(void);
 int season_getPlayoffSource(int game, int side); // one of the below
 int season_getPlayoffTeam(int game, int side); // or TOURNAMENT_NOBODY while an earlier game decides that. 1 is the better one
 int season_getPlayoffWinner(int game);         // a side, or TOURNAMENT_NOBODY
+SEASON_ROUND season_getRound(int game);
+int season_getWinsNeeded(int game);
 
 #define SEASON_WINNER_OF 0x10 // + a game. A lower number is a place in `seeds`
 #define SEASON_LOSER_OF 0x20
@@ -79,9 +82,20 @@ int season_getMatchTeam(int matchTeam);
 BOOL season_isAtHome(int matchTeam);
 int season_getMatchStadium(void);
 
+// Puts the season's rules for the chosen game in the mods, until the players are back in the main menu. Call it before the
+// match gets its settings.
+void season_useRules(void);
+
 // Leaves the season and the chosen game for the match.
 void season_startMatch(void);
 
-void season_keep(void); // call it after changing `season`
+// Ends the chosen game without a match. The runs are by the match's teams, and not the same.
+void season_simulateGame(u8* runs); // only makes them up
+void season_endByHand(int runs0, int runs1, BOOL isSkipped); // isSkipped: nobody has played it anywhere
+
+// How many of the games of people weren't skipped, out of 100
+int season_getPlayedShare(void);
+
+void season_keep(void); // call it after changing `season` or `seasonExtras`
 
 #endif // !__MENUS_MODS_MENU_SEASON_H_

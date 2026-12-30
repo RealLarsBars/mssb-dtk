@@ -166,7 +166,7 @@ static void drawResult(const ScheduleRow* row, f32 y) {
     if (row->day == PLAYOFFS) {
         const SeasonPlayoffGame* game = &season.playoffs[row->game];
 
-        result = season.rules.winsNeeded > 1 ? game->wins : game->runs;
+        result = season_getWinsNeeded(row->game) > 1 ? game->wins : game->runs;
         if (!season.isInPlayoffs || game->wins[0] + game->wins[1] == 0) {
             return;
         }
@@ -207,7 +207,7 @@ static void drawRow(int i, BOOL isFirst, f32 y) {
     }
     drawSide(row, 0, winner, y);
     // In a longer round, they take turns at home.
-    menuDraw_text(row->day == PLAYOFFS && season.rules.winsNeeded > 1 ? "vs" : "at", AT_X, y, SMALL_SIZE, &quietText, MENU_TEXT_CENTER, 0.0f);
+    menuDraw_text(row->day == PLAYOFFS && season_getWinsNeeded(row->game) > 1 ? "vs" : "at", AT_X, y, SMALL_SIZE, &quietText, MENU_TEXT_CENTER, 0.0f);
     drawSide(row, 1, winner, y);
     menuDraw_text(stadiumNames_get(season_getStadium(row->day == PLAYOFFS, row->day, row->game)), STADIUM_X, y, TEXT_SIZE,
                   isPlayed(row) ? &quietText : &menuValueText, MENU_TEXT_LEFT, STADIUM_WIDTH);

@@ -30,6 +30,7 @@ BOOL seasonMove_getPerson(int team, const char** name, int* target); // PROFILE_
 
 int seasonMove_prepare(u8* bytes); // writes what the other card gets, and returns its size
 void seasonMove_putInGame(void);   // the game gets that, with SEASON_MOVE_TO_SLOT_A
+int seasonMove_clearSlotB(u8* bytes); // writes what stays of it there, and returns its size
 void seasonMove_undo(void);
 void seasonMove_clearGame(void);
 

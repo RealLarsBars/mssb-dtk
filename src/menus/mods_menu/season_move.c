@@ -14,15 +14,12 @@ static BOOL exists(const SeasonSave* save) {
 
 void seasonMove_readSlotA(void) {
     if (season_write((u8*)&inSlotA, sizeof(inSlotA)) == 0) {
-        inSlotA.magic = 0;
+        memset(&inSlotA, 0, sizeof(inSlotA));
     }
 }
 
 void seasonMove_readSlotB(const u8* bytes, int size) {
-    inSlotB.magic = 0;
-    if (size >= sizeof(inSlotB)) {
-        memcpy(&inSlotB, bytes, sizeof(inSlotB));
-    }
+    season_copySave(&inSlotB, bytes, size);
 }
 
 SEASON_MOVE seasonMove_find(void) {
@@ -72,10 +69,20 @@ BOOL seasonMove_getPerson(int team, const char** name, int* target) {
     return TRUE;
 }
 
+// Each card keeps the history of the seasons that ended on it.
+static void keepHistory(SeasonSave* save, const SeasonSave* onCard) {
+    SeasonStats finals[SEASON_MOST_FINAL_STATS];
+
+    memcpy(finals, save->extras.finals, sizeof(finals));
+    save->extras = onCard->extras;
+    memcpy(save->extras.finals, finals, sizeof(finals));
+}
+
 int seasonMove_prepare(u8* bytes) {
     int i;
 
     moved = isFromSlotB() ? inSlotB : inSlotA;
+    keepHistory(&moved, isFromSlotB() ? &inSlotA : &inSlotB);
     for (i = 0; i < moved.season.rules.teamCount; i++) {
         const char* name;
         int target;
@@ -99,9 +106,22 @@ void seasonMove_putInGame(void) {
     season_noteChange();
 }
 
+int seasonMove_clearSlotB(u8* bytes) {
+    memset(&moved, 0, sizeof(moved));
+    keepHistory(&moved, &inSlotB);
+    if (moved.extras.pastSeasons == 0) {
+        return 0;
+    }
+    moved.magic = SEASON_MAGIC;
+    memcpy(bytes, &moved, sizeof(moved));
+    return sizeof(moved);
+}
+
 void seasonMove_clearGame(void) {
     memset(&moved, 0, sizeof(moved));
+    keepHistory(&moved, &inSlotA);
     seasonStore_put(&moved.season);
+    seasonStore_putExtras(&moved.extras);
     memset(&seasonMatch, 0, sizeof(seasonMatch));
     season_noteChange();
 }

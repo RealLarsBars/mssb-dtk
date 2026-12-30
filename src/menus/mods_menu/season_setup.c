@@ -2,6 +2,7 @@
 #include "main/frontend/mb_subfunc.h"
 #include "main/mods/character_names.h"
 #include "main/mods/menu_frame.h"
+#include "main/mods/mod_settings.h"
 #include "main/mods/saved_teams.h"
 #include "main/system/input_types.h"
 #include "main/team_management/character_tables.h"
@@ -21,17 +22,23 @@ enum {
     PICTURE_FACES = 153, // + CHAR_ID
 };
 
-typedef enum _PAGE { PAGE_FORMAT, PAGE_CARDS, PAGE_PLAYERS, PAGE_COUNT } PAGE;
+typedef enum _PAGE { PAGE_SEASON, PAGE_PLAYOFFS, PAGE_CARDS, PAGE_PLAYERS, PAGE_COUNT } PAGE;
 
 typedef enum _ROW {
     ROW_TEAMS,
     ROW_GROUPS,
     ROW_ROUNDS,
+    ROW_INNINGS,
+    ROW_MERCY,
+    ROW_EXTRA_INNINGS,
     ROW_PLAYOFFS,
     ROW_PLAYOFF_TEAMS,
-    ROW_SERIES,
-    FORMAT_ROWS,
-    ROW_SOURCE = FORMAT_ROWS, // where the teams come from
+    ROW_FIRST_ROUNDS, // how many wins each round takes. In the order of SEASON_ROUND
+    ROW_SEMIFINALS,
+    ROW_FINAL,
+    ROW_PLAYOFF_INNINGS,
+    ROW_PLAYOFF_EXTRA_INNINGS,
+    ROW_SOURCE, // where the teams come from
     ROW_FIRST_PACKS,
     ROW_NEW_PACKS,
     ROW_TRADES,
@@ -47,9 +54,14 @@ static const MenuTextStyle quietText = { 0x9DB6CCFF, 0x86A0B8FF, FALSE, TRUE };
 static const MenuTextStyle titleText = { 0xFFFFFFFF, 0xFFD27AFF, FALSE, FALSE };
 
 #define MOST_GAME_PACKS 5
+#define MOST_WINS_NEEDED 4
+
+// The first row of each page, and the end
+static const u8 firstRows[] = { ROW_TEAMS, ROW_PLAYOFFS, ROW_SOURCE, ROW_COUNT };
 
 // Kept for the next season
 static SeasonRules rules = { 4, 1, 2, SEASON_PLAYOFFS_KNOCKOUT, 4, 1, TRUE, FEWEST_FIRST_PACKS, 1, 0, SEASON_TRADES_LATE + 1 };
+static SeasonMatchRules matchRules;
 static TeamOwner owners[SEASON_MOST_TEAMS];
 static u8 captains[SEASON_MOST_TEAMS];
 static BOOL hasTeams;
@@ -58,6 +70,7 @@ static int page;
 static int row;
 static int team; // the row of the players' page
 static const char* note;
+static BOOL isChanging; // the rules of a season that has begun
 
 // ---- The rules ----
 
@@ -121,17 +134,43 @@ static void fixRules(void) {
     fixPlayoffSize();
 }
 
+// Whether the playoffs have such a round
+static BOOL hasRound(SEASON_ROUND round) {
+    switch (rules.playoffs) {
+        case SEASON_PLAYOFFS_NONE:
+            return FALSE;
+        case SEASON_PLAYOFFS_KNOCKOUT:
+            return round == SEASON_ROUND_FINAL || rules.playoffTeams > (round == SEASON_ROUND_FIRST ? 4 : 2);
+        case SEASON_PLAYOFFS_LADDER:
+            return round != SEASON_ROUND_FIRST || rules.playoffTeams > 3;
+        default:
+            return TRUE;
+    }
+}
+
 static BOOL isRowUsed(int which) {
     switch (which) {
+        case ROW_INNINGS:
+        case ROW_EXTRA_INNINGS:
+            return !isChanging || !season.isInPlayoffs;
+        case ROW_MERCY:
+            return TRUE;
         case ROW_PLAYOFF_TEAMS:
-        case ROW_SERIES:
+            return !isChanging && rules.playoffs != SEASON_PLAYOFFS_NONE;
+        case ROW_FIRST_ROUNDS:
+        case ROW_SEMIFINALS:
+        case ROW_FINAL:
+            // Once the playoffs have begun, another length could end a round that is going on.
+            return hasRound((SEASON_ROUND)(which - ROW_FIRST_ROUNDS)) && (!isChanging || !season.isInPlayoffs);
+        case ROW_PLAYOFF_INNINGS:
+        case ROW_PLAYOFF_EXTRA_INNINGS:
             return rules.playoffs != SEASON_PLAYOFFS_NONE;
         case ROW_FIRST_PACKS:
         case ROW_NEW_PACKS:
         case ROW_TRADES:
             return rules.hasCards;
         default:
-            return TRUE;
+            return !isChanging;
     }
 }
 
@@ -170,8 +209,21 @@ static BOOL changeRow(int direction) {
             }
             rules.playoffTeams = season_getPlayoffSizes(rules.playoffs, &count)[value];
             return TRUE;
-        case ROW_SERIES:
-            return move(rules.winsNeeded, 1, 4, direction, &rules.winsNeeded);
+        case ROW_FIRST_ROUNDS:
+        case ROW_SEMIFINALS:
+        case ROW_FINAL:
+            return move(matchRules.winsNeeded[row - ROW_FIRST_ROUNDS], 1, MOST_WINS_NEEDED, direction,
+                        &matchRules.winsNeeded[row - ROW_FIRST_ROUNDS]);
+        case ROW_INNINGS:
+            return move(matchRules.innings, 1, MODS_MOST_INNINGS, direction, &matchRules.innings);
+        case ROW_PLAYOFF_INNINGS:
+            return move(matchRules.playoffInnings, 1, MODS_MOST_INNINGS, direction, &matchRules.playoffInnings);
+        case ROW_MERCY:
+            return move(matchRules.mercyRuns, 0, MODS_MOST_MERCY_RUNS + 1, direction, &matchRules.mercyRuns);
+        case ROW_EXTRA_INNINGS:
+            return move(matchRules.hasRunner, FALSE, 2, direction, &matchRules.hasRunner);
+        case ROW_PLAYOFF_EXTRA_INNINGS:
+            return move(matchRules.hasPlayoffRunner, FALSE, 2, direction, &matchRules.hasPlayoffRunner);
         case ROW_SOURCE:
             return move(!rules.hasCards, 0, 2, direction, &value) && ((rules.hasCards = !value), TRUE);
         case ROW_FIRST_PACKS:
@@ -270,6 +322,8 @@ void seasonSetup_createSeason(void) {
 
     memset(&season, 0, sizeof(season));
     season.rules = rules;
+    season.rules.winsNeeded = matchRules.winsNeeded[SEASON_ROUND_FINAL];
+    season.matchRules = matchRules;
     if (rules.playoffs == SEASON_PLAYOFFS_NONE) {
         season.rules.playoffTeams = 0;
     }
@@ -286,18 +340,35 @@ void seasonSetup_createSeason(void) {
 
 // ---- Input ----
 
-static int getFirstRow(void) {
-    return page == PAGE_CARDS ? FORMAT_ROWS : 0;
+static int countRows(void) {
+    return firstRows[page + 1] - firstRows[page];
 }
 
-static int countRows(void) {
-    return page == PAGE_CARDS ? ROW_COUNT - FORMAT_ROWS : FORMAT_ROWS;
+static int getFirstRow(void) {
+    int first = firstRows[page];
+
+    while (!isRowUsed(first)) {
+        first++;
+    }
+    return first;
 }
 
 static void openPage(int next) {
     page = next;
-    row = getFirstRow();
+    row = page == PAGE_PLAYERS ? 0 : getFirstRow();
     team = 0;
+}
+
+// The rules of the Mods menu are the first ones.
+static void initMatchRules(void) {
+    int i;
+
+    matchRules.innings = matchRules.playoffInnings = MODS_INNINGS;
+    matchRules.mercyRuns = modSettings[MOD_MERCY];
+    matchRules.hasRunner = matchRules.hasPlayoffRunner = MOD_IS(MOD_EXTRA_INNINGS, MOD_EXTRA_INNINGS_RUNNER);
+    for (i = 0; i < SEASON_ROUND_COUNT; i++) {
+        matchRules.winsNeeded[i] = 1;
+    }
 }
 
 void seasonSetup_open(void) {
@@ -305,6 +376,7 @@ void seasonSetup_open(void) {
 
     if (!hasTeams) {
         hasTeams = TRUE;
+        initMatchRules();
         for (i = 0; i < SEASON_MOST_TEAMS; i++) {
             captains[i] = i;
         }
@@ -326,7 +398,32 @@ void seasonSetup_open(void) {
     }
     fixRules();
     note = "";
-    openPage(PAGE_FORMAT);
+    isChanging = FALSE;
+    openPage(PAGE_SEASON);
+}
+
+void seasonSetup_openChange(void) {
+    int i;
+
+    seasonSetup_open();
+    rules = season.rules;
+    if (season.matchRules.innings == 0) {
+        initMatchRules();
+        for (i = 0; i < SEASON_ROUND_COUNT; i++) {
+            matchRules.winsNeeded[i] = rules.winsNeeded;
+        }
+    } else {
+        matchRules = season.matchRules;
+    }
+    isChanging = TRUE;
+    openPage(PAGE_SEASON);
+}
+
+static int getLastPage(void) {
+    if (!isChanging) {
+        return PAGE_PLAYERS;
+    }
+    return rules.playoffs == SEASON_PLAYOFFS_NONE ? PAGE_SEASON : PAGE_PLAYOFFS;
 }
 
 static void moveRow(int direction) {
@@ -335,7 +432,7 @@ static void moveRow(int direction) {
         return;
     }
     do {
-        row = getFirstRow() + (row - getFirstRow() + countRows() + direction) % countRows();
+        row = firstRows[page] + (row - firstRows[page] + countRows() + direction) % countRows();
     } while (!isRowUsed(row));
 }
 
@@ -376,18 +473,22 @@ SETUP_RESULT seasonSetup_update(u16 pressed, u16 repeated) {
         note = "";
     }
     if (pressed & INPUT_BUTTON_B) {
-        if (page == PAGE_FORMAT) {
+        if (page == PAGE_SEASON) {
             return SETUP_RESULT_BACK;
         }
         openPage(page - 1);
         playModsMenuSound(MENU_SFX_CANCEL);
     } else if ((pressed & INPUT_BUTTON_START) || ((pressed & INPUT_BUTTON_A) && page != PAGE_PLAYERS)) {
-        if (page != PAGE_PLAYERS) {
+        if (page != getLastPage()) {
             openPage(page + 1);
             if (page == PAGE_PLAYERS) {
                 removeRepeats();
             }
             playModsMenuSound(MENU_SFX_CONFIRM);
+        } else if (isChanging) {
+            season.matchRules = matchRules;
+            season_keep();
+            return SETUP_RESULT_BEGIN;
         } else if (teamOwners_countPeople(owners, rules.teamCount) == 0) {
             note = "At least one person has to play.";
             playModsMenuSound(MENU_SFX_DENIED);
@@ -412,88 +513,133 @@ SETUP_RESULT seasonSetup_update(u16 pressed, u16 repeated) {
 // ---- Drawing the rules ----
 
 #define ROW_PITCH 38.0f
-#define FIRST_ROW_Y (MENU_PANEL_Y + 34.0f)
+#define MOST_PANEL_HEIGHT 250.0f
+#define PANEL_MARGIN 22.0f
 
-static const char* const playoffNames[SEASON_PLAYOFFS_COUNT] = { "NONE", "KNOCKOUT", "LADDER", "DOUBLE" };
-static const char* const numbers[] = { "1", "2", "3", "4", "5", "6", "7" };
+static const char* const rowNames[ROW_COUNT] = {
+    "Teams", "Groups", "Round Robins", "Innings", "Mercy Rule", "Extra Innings",
+    "Playoffs", "Playoff Teams", "First Rounds", "Semifinals", "Final", "Innings", "Extra Innings",
+    "Teams From", "First Packs", "Packs a Game", "Trade Deadline",
+};
 
-static void drawRow(int which, const char* name, f32 y) {
-    menuFrame_drawRow(name, y, which == getFirstRow(), row == which);
+static void drawNumberRow(f32 y, int value, int first, int last) {
+    f32 position = (value - first) / (f32)(last - first);
+    char text[8];
+
+    menuFrame_writeNumber(text, value);
+    menuFrame_drawSlider(y, position, position, value == 0 ? "OFF" : text, TRUE);
 }
 
-static void drawFormat(void) {
-    static const char* const series[] = { "1 GAME", "BEST OF 3", "BEST OF 5", "BEST OF 7" };
-    const char* names[SEASON_PLAYOFFS_COUNT];
-    char sizeTexts[MENU_MOST_CHOICES][4];
-    const char* sizeNames[MENU_MOST_CHOICES];
-    const u8* sizes;
-    f32 y = FIRST_ROW_Y;
+static void drawPlayoffKinds(f32 y) {
+    static const char* const names[SEASON_PLAYOFFS_COUNT] = { "NONE", "KNOCKOUT", "LADDER", "DOUBLE" };
+    const char* possible[SEASON_PLAYOFFS_COUNT];
     int chosen = 0;
     int count = 0;
     int i;
-    char text[8];
 
-    menuFrame_drawPanel(FORMAT_ROWS * ROW_PITCH + 22.0f);
-    drawRow(ROW_TEAMS, "Teams", y);
-    menuFrame_writeNumber(text, rules.teamCount);
-    menuFrame_drawSlider(y, (rules.teamCount - FEWEST_TEAMS) / (f32)(SEASON_MOST_TEAMS - FEWEST_TEAMS),
-                         (rules.teamCount - FEWEST_TEAMS) / (f32)(SEASON_MOST_TEAMS - FEWEST_TEAMS), text, TRUE);
-    y += ROW_PITCH;
-    drawRow(ROW_GROUPS, "Groups", y);
-    menuFrame_drawChoices(y, numbers, countMostGroups(), rules.groups - 1, FALSE);
-    y += ROW_PITCH;
-    drawRow(ROW_ROUNDS, "Round Robins", y);
-    menuFrame_drawChoices(y, numbers, countMostRounds(), rules.rounds - 1, FALSE);
-    y += ROW_PITCH;
-    drawRow(ROW_PLAYOFFS, "Playoffs", y);
     for (i = 0; i < SEASON_PLAYOFFS_COUNT; i++) {
         if (arePlayoffsPossible(i)) {
             if (i == rules.playoffs) {
                 chosen = count;
             }
-            names[count++] = playoffNames[i];
+            possible[count++] = names[i];
         }
     }
-    menuFrame_drawChoices(y, names, count, chosen, FALSE);
-    if (rules.playoffs == SEASON_PLAYOFFS_NONE) {
-        return;
-    }
-    y += ROW_PITCH;
-    drawRow(ROW_PLAYOFF_TEAMS, "Playoff Teams", y);
-    sizes = season_getPlayoffSizes(rules.playoffs, &count);
-    count = countPlayoffSizes(rules.playoffs);
-    for (i = 0; i < count; i++) {
-        menuFrame_writeNumber(sizeTexts[i], sizes[i]);
-        sizeNames[i] = sizeTexts[i];
-    }
-    menuFrame_drawChoices(y, sizeNames, count, fixPlayoffSize(), FALSE);
-    y += ROW_PITCH;
-    drawRow(ROW_SERIES, "Playoff Series", y);
-    menuFrame_drawChoices(y, series, ARRAY_COUNT(series), rules.winsNeeded - 1, FALSE);
+    menuFrame_drawChoices(y, possible, count, chosen, FALSE);
 }
 
-static void drawCards(void) {
+static void drawPlayoffSizes(f32 y) {
+    char texts[MENU_MOST_CHOICES][4];
+    const char* names[MENU_MOST_CHOICES];
+    int count;
+    const u8* sizes = season_getPlayoffSizes(rules.playoffs, &count);
+    int i;
+
+    count = countPlayoffSizes(rules.playoffs);
+    for (i = 0; i < count; i++) {
+        menuFrame_writeNumber(texts[i], sizes[i]);
+        names[i] = texts[i];
+    }
+    menuFrame_drawChoices(y, names, count, fixPlayoffSize(), FALSE);
+}
+
+static void drawRowChoices(int which, f32 y) {
+    static const char* const numbers[] = { "1", "2", "3", "4", "5", "6", "7" };
+    static const char* const series[MOST_WINS_NEEDED] = { "1 GAME", "BEST OF 3", "BEST OF 5", "BEST OF 7" };
+    static const char* const extraInnings[] = { "NORMAL", "RUNNER ON 2ND" };
     static const char* const sources[] = { "CARD PACKS", "PICK CAPTAINS" };
     static const char* const firstPacks[] = { "3 PACKS", "4 PACKS", "5 PACKS", "6 PACKS" };
     static const char* const newPacks[] = { "NONE", "1", "2", "3", "4", "5" };
     static const char* const trades[SEASON_TRADES_COUNT] = { "NO TRADES", "HALFWAY", "LATE", "PLAYOFFS" };
-    f32 y = FIRST_ROW_Y;
 
-    menuFrame_drawPanel((ROW_COUNT - FORMAT_ROWS) * ROW_PITCH + 22.0f);
-    drawRow(ROW_SOURCE, "Teams From", y);
-    menuFrame_drawChoices(y, sources, ARRAY_COUNT(sources), !rules.hasCards, FALSE);
-    if (!rules.hasCards) {
-        return;
+    switch (which) {
+        case ROW_TEAMS:
+            drawNumberRow(y, rules.teamCount, FEWEST_TEAMS, SEASON_MOST_TEAMS);
+            break;
+        case ROW_GROUPS:
+            menuFrame_drawChoices(y, numbers, countMostGroups(), rules.groups - 1, FALSE);
+            break;
+        case ROW_ROUNDS:
+            menuFrame_drawChoices(y, numbers, countMostRounds(), rules.rounds - 1, FALSE);
+            break;
+        case ROW_INNINGS:
+            drawNumberRow(y, matchRules.innings, 1, MODS_MOST_INNINGS);
+            break;
+        case ROW_MERCY:
+            drawNumberRow(y, matchRules.mercyRuns, 0, MODS_MOST_MERCY_RUNS);
+            break;
+        case ROW_EXTRA_INNINGS:
+            menuFrame_drawChoices(y, extraInnings, ARRAY_COUNT(extraInnings), matchRules.hasRunner, FALSE);
+            break;
+        case ROW_PLAYOFFS:
+            drawPlayoffKinds(y);
+            break;
+        case ROW_PLAYOFF_TEAMS:
+            drawPlayoffSizes(y);
+            break;
+        case ROW_FIRST_ROUNDS:
+        case ROW_SEMIFINALS:
+        case ROW_FINAL:
+            menuFrame_drawChoices(y, series, ARRAY_COUNT(series), matchRules.winsNeeded[which - ROW_FIRST_ROUNDS] - 1, FALSE);
+            break;
+        case ROW_PLAYOFF_INNINGS:
+            drawNumberRow(y, matchRules.playoffInnings, 1, MODS_MOST_INNINGS);
+            break;
+        case ROW_PLAYOFF_EXTRA_INNINGS:
+            menuFrame_drawChoices(y, extraInnings, ARRAY_COUNT(extraInnings), matchRules.hasPlayoffRunner, FALSE);
+            break;
+        case ROW_SOURCE:
+            menuFrame_drawChoices(y, sources, ARRAY_COUNT(sources), !rules.hasCards, FALSE);
+            break;
+        case ROW_FIRST_PACKS:
+            menuFrame_drawChoices(y, firstPacks, ARRAY_COUNT(firstPacks), rules.firstPacks - FEWEST_FIRST_PACKS, FALSE);
+            break;
+        case ROW_NEW_PACKS:
+            menuFrame_drawChoices(y, newPacks, ARRAY_COUNT(newPacks), rules.gamePacks, TRUE);
+            break;
+        case ROW_TRADES:
+            menuFrame_drawChoices(y, trades, ARRAY_COUNT(trades), season_getTrades(&rules), FALSE);
+            break;
     }
-    y += ROW_PITCH;
-    drawRow(ROW_FIRST_PACKS, "First Packs", y);
-    menuFrame_drawChoices(y, firstPacks, ARRAY_COUNT(firstPacks), rules.firstPacks - FEWEST_FIRST_PACKS, FALSE);
-    y += ROW_PITCH;
-    drawRow(ROW_NEW_PACKS, "Packs a Game", y);
-    menuFrame_drawChoices(y, newPacks, ARRAY_COUNT(newPacks), rules.gamePacks, TRUE);
-    y += ROW_PITCH;
-    drawRow(ROW_TRADES, "Trade Deadline", y);
-    menuFrame_drawChoices(y, trades, ARRAY_COUNT(trades), season_getTrades(&rules), FALSE);
+}
+
+static void drawRows(void) {
+    f32 pitch = (MOST_PANEL_HEIGHT - PANEL_MARGIN) / countRows();
+    f32 y;
+    int i;
+
+    if (pitch > ROW_PITCH) {
+        pitch = ROW_PITCH;
+    }
+    menuFrame_drawPanel(countRows() * pitch + PANEL_MARGIN);
+    y = MENU_PANEL_Y + 0.5f * (PANEL_MARGIN + pitch) + 4.0f;
+    for (i = firstRows[page]; i < firstRows[page + 1]; i++) {
+        if (isRowUsed(i)) {
+            menuFrame_drawRow(rowNames[i], y, i == getFirstRow(), row == i);
+            drawRowChoices(i, y);
+            y += pitch;
+        }
+    }
 }
 
 // ---- The help ----
@@ -528,6 +674,21 @@ char* seasonSetup_writePlayoffs(const SeasonRules* of, char* end) {
     return end;
 }
 
+void seasonSetup_writeGameRules(char* text) {
+    const SeasonMatchRules* of = &season.matchRules;
+
+    if (of->innings == 0) {
+        strcpy(text, "With the rules of the Mods menu");
+        return;
+    }
+    text = writeCount(text, season.isInPlayoffs ? of->playoffInnings : of->innings, "inning");
+    text = of->mercyRuns == 0 ? menuFrame_append(text, ", no mercy rule")
+                              : menuFrame_writeNumber(menuFrame_append(text, ", mercy rule at "), of->mercyRuns);
+    if (season.isInPlayoffs ? of->hasPlayoffRunner : of->hasRunner) {
+        menuFrame_append(text, ", runner on 2nd in extras");
+    }
+}
+
 static void writeGroupsHelp(char* end) {
     int most = season_getGroupSize(&rules, 0);
     int fewest = season_getGroupSize(&rules, rules.groups - 1);
@@ -544,10 +705,6 @@ static void writeGroupsHelp(char* end) {
 }
 
 static void drawRuleHelp(void) {
-    static const char* const titles[ROW_COUNT] = {
-        "Teams", "Groups", "Round Robins", "Playoffs", "Playoff Teams", "Playoff Series", "Teams From", "First Packs",
-        "Packs a Game", "Trade Deadline",
-    };
     static const char* const playoffHelp[SEASON_PLAYOFFS_COUNT] = {
         "The team with the best record wins the season.",
         "Losing one round knocks a team out.\nThe best team plays the last one that got in.",
@@ -581,9 +738,36 @@ static void drawRuleHelp(void) {
             menuFrame_append(writeCount(menuFrame_append(end, "The best "), rules.playoffTeams, "team"),
                              " of the season reach the playoffs.");
             break;
-        case ROW_SERIES:
-            menuFrame_append(writeCount(menuFrame_append(end, "It takes "), rules.winsNeeded, "win"),
-                             " to win a round of the playoffs.");
+        case ROW_FIRST_ROUNDS:
+        case ROW_SEMIFINALS:
+        case ROW_FINAL:
+            end = writeCount(menuFrame_append(end, "It takes "), matchRules.winsNeeded[row - ROW_FIRST_ROUNDS], "win");
+            menuFrame_append(end, row == ROW_FIRST_ROUNDS ? " to win each round before the semifinals."
+                                  : row == ROW_SEMIFINALS ? " to reach the final."
+                                                          : " to win the season.");
+            break;
+        case ROW_INNINGS:
+            writeCount(menuFrame_append(end, "Games before the playoffs last "), matchRules.innings, "inning");
+            strcat(text, ".");
+            break;
+        case ROW_PLAYOFF_INNINGS:
+            writeCount(menuFrame_append(end, "Games of the playoffs last "), matchRules.playoffInnings, "inning");
+            strcat(text, ".");
+            break;
+        case ROW_MERCY:
+            if (matchRules.mercyRuns == 0) {
+                strcpy(text, "Every game goes on to its last inning.");
+            } else {
+                writeCount(menuFrame_append(end, "A lead of "), matchRules.mercyRuns, "run");
+                strcat(text, " ends a game early, also in the playoffs.");
+            }
+            break;
+        case ROW_EXTRA_INNINGS:
+        case ROW_PLAYOFF_EXTRA_INNINGS:
+            strcpy(text, (row == ROW_EXTRA_INNINGS ? matchRules.hasRunner : matchRules.hasPlayoffRunner)
+                             ? "Each half inning after a tie starts with a runner on second."
+                             : "After a tie, the innings start with empty bases.");
+            strcat(text, row == ROW_EXTRA_INNINGS ? "\nThe playoffs have their own choice." : "\nThis is only for the playoffs.");
             break;
         case ROW_SOURCE:
             strcpy(text, rules.hasCards ? "Everyone opens packs and builds a team for each game.\nAt the end, everybody can keep one card in Ultimate Team."
@@ -616,7 +800,7 @@ static void drawRuleHelp(void) {
             }
             break;
     }
-    menuFrame_drawHelp(titles[row], text, note);
+    menuFrame_drawHelp(rowNames[row], text, note);
 }
 
 // ---- Drawing the players ----
@@ -682,6 +866,31 @@ static f32 drawFact(const char* title, const char* text, f32 y) {
     return y + 46.0f;
 }
 
+// Like "Best of 1, 3, 7 with 9 innings"
+static void writeSeries(char* text) {
+    char* end = menuFrame_append(text, "Best of ");
+    BOOL isSame = TRUE;
+    int last = 0;
+    int i;
+
+    for (i = 0; i < SEASON_ROUND_COUNT; i++) {
+        if (hasRound((SEASON_ROUND)i)) {
+            isSame &= last == 0 || matchRules.winsNeeded[i] == last;
+            last = matchRules.winsNeeded[i];
+        }
+    }
+    for (i = isSame ? SEASON_ROUND_FINAL : 0; i < SEASON_ROUND_COUNT; i++) {
+        if (hasRound((SEASON_ROUND)i)) {
+            end = menuFrame_writeNumber(end, 2 * matchRules.winsNeeded[i] - 1);
+            end = menuFrame_append(end, i < SEASON_ROUND_FINAL ? ", " : "");
+        }
+    }
+    if (isSame && last == 1) {
+        end = menuFrame_append(text, "1 game");
+    }
+    writeCount(menuFrame_append(end, ", "), matchRules.playoffInnings, "inning");
+}
+
 // The rules once more, before it begins
 static void drawSummary(void) {
     f32 y = WINDOW_Y + 52.0f;
@@ -695,16 +904,13 @@ static void drawSummary(void) {
         writeCount(menuFrame_append(end, " in "), rules.groups, "group");
     }
     y = drawFact("PLAYERS", text, y);
-    writeCount(text, countGames(), "game");
+    end = writeCount(text, countGames(), "game");
+    writeCount(menuFrame_append(end, " of "), matchRules.innings, "inning");
     y = drawFact("REGULAR SEASON", text, y);
     end = seasonSetup_writePlayoffs(&rules, text);
     y = drawFact("PLAYOFFS", text, y);
     if (rules.playoffs != SEASON_PLAYOFFS_NONE) {
-        if (rules.winsNeeded == 1) {
-            strcpy(text, "1 game");
-        } else {
-            menuFrame_writeNumber(menuFrame_append(text, "Best of "), 2 * rules.winsNeeded - 1);
-        }
+        writeSeries(text);
         y = drawFact("PLAYOFF SERIES", text, y);
     }
     if (rules.hasCards) {
@@ -717,8 +923,12 @@ static void drawSummary(void) {
 }
 
 void seasonSetup_draw(void) {
+    static const char* const titles[] = { "New Season", "Playoffs", "Teams and Cards" };
     static const FooterItem footer[] = {
         { FOOTER_UP_DOWN, "Move" }, { FOOTER_ARROWS, "Change" }, { FOOTER_A, "Next" }, { FOOTER_B, "Back" },
+    };
+    static const FooterItem changeFooter[] = {
+        { FOOTER_UP_DOWN, "Move" }, { FOOTER_ARROWS, "Change" }, { FOOTER_A, "Save" }, { FOOTER_B, "Back" },
     };
     static const FooterItem cardsFooter[] = {
         { FOOTER_ARROWS, "Player" }, { FOOTER_X, "Shuffle" }, { FOOTER_START, "Begin" }, { FOOTER_B, "Back" },
@@ -728,17 +938,13 @@ void seasonSetup_draw(void) {
     };
 
     switch (page) {
-        case PAGE_FORMAT:
-            menuFrame_drawHeader("New Season", ICON_TEAMS);
-            drawFormat();
-            drawRuleHelp();
-            menuFrame_drawFooter(footer, ARRAY_COUNT(footer));
-            break;
+        case PAGE_SEASON:
+        case PAGE_PLAYOFFS:
         case PAGE_CARDS:
-            menuFrame_drawHeader("Teams and Cards", ICON_TEAMS);
-            drawCards();
+            menuFrame_drawHeader(isChanging && page == PAGE_SEASON ? "Season Rules" : titles[page], ICON_TEAMS);
+            drawRows();
             drawRuleHelp();
-            menuFrame_drawFooter(footer, ARRAY_COUNT(footer));
+            menuFrame_drawFooter(page == getLastPage() ? changeFooter : footer, ARRAY_COUNT(footer));
             break;
         case PAGE_PLAYERS:
             menuFrame_drawHeader("Who Plays", ICON_TEAMS);

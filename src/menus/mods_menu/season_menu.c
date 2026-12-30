@@ -15,11 +15,14 @@
 #include "menus/mods_menu/card_packs_menu.h"
 #include "menus/mods_menu/mods_menu.h"
 #include "menus/mods_menu/placement_rewards.h"
+#include "menus/mods_menu/season_awards.h"
 #include "menus/mods_menu/season_clinch.h"
+#include "menus/mods_menu/season_history.h"
 #include "menus/mods_menu/season_keepsake.h"
 #include "menus/mods_menu/season_leaders.h"
 #include "menus/mods_menu/season_packs.h"
 #include "menus/mods_menu/season_schedule.h"
+#include "menus/mods_menu/season_settle.h"
 #include "menus/mods_menu/season_setup.h"
 #include "menus/mods_menu/team_owners.h"
 #include "menus/mods_menu/tournament_menu.h"
@@ -37,7 +40,7 @@ enum {
 
 typedef enum _STEP { STEP_ENTER, STEP_OPEN, STEP_SETUP, STEP_SEASON, STEP_LEAVE } STEP;
 
-typedef enum _PAGE { PAGE_TABLE, PAGE_SCHEDULE, PAGE_PLAYOFFS, PAGE_RESULTS, PAGE_LEADERS, PAGE_TEAM, PAGE_COUNT } PAGE;
+typedef enum _PAGE { PAGE_TABLE, PAGE_SCHEDULE, PAGE_PLAYOFFS, PAGE_RESULTS, PAGE_LEADERS, PAGE_AWARDS, PAGE_TEAM, PAGE_HISTORY, PAGE_COUNT } PAGE;
 
 static const MenuTextStyle quietText = { 0x9DB6CCFF, 0x86A0B8FF, FALSE, TRUE };
 static const MenuTextStyle titleText = { 0xFFFFFFFF, 0xFFD27AFF, FALSE, FALSE };
@@ -50,6 +53,7 @@ static int packTeam = TOURNAMENT_NOBODY; // whose packs the players went to open
 static BOOL isTrading;
 static BOOL isKeeping; // or picks a card to keep
 static BOOL isSetupShown;
+static BOOL isChangingRules; // of this season, in the setup
 static int page;
 static int shownTeam; // on the pages for one team
 static int playerPage; // of a team's players
@@ -72,7 +76,7 @@ static int countChampionGames(void) {
     for (i = 0; i < season_getPlayoffGames(); i++) {
         games += season_getPlayoffTeam(i, 0) == team || season_getPlayoffTeam(i, 1) == team;
     }
-    return games;
+    return games * season_getPlayedShare() / 100; // nobody earns packs by simulating a season
 }
 
 static void endSeason(void) {
@@ -90,6 +94,7 @@ static void endSeason(void) {
         placementRewards_give(placements, season.rules.teamCount, TRUE, countChampionGames());
         season_keep();
     }
+    seasonHistory_add();
 }
 
 // ---- Input ----
@@ -137,8 +142,13 @@ static void openKeepsakes(void) {
     isKeeping = TRUE;
 }
 
-static void showSetup(void) {
-    seasonSetup_open();
+static void showSetup(BOOL isChange) {
+    isChangingRules = isChange;
+    if (isChange) {
+        seasonSetup_openChange();
+    } else {
+        seasonSetup_open();
+    }
     isSetupShown = TRUE;
     step = STEP_SETUP;
 }
@@ -155,6 +165,7 @@ static void showSeason(void) {
         endSeason();
         shownTeam = 0;
     }
+    seasonHistory_open();
     isSetupShown = FALSE;
     step = STEP_SEASON;
 }
@@ -181,8 +192,13 @@ static void updateSetup(u16 pressed, u16 repeated) {
             }
             break;
         case SETUP_RESULT_BEGIN:
-            seasonSetup_createSeason();
+            if (!isChangingRules) {
+                seasonSetup_createSeason();
+            }
             showSeason();
+            if (isChangingRules) {
+                note = "The new rules count from the next game on.";
+            }
             playModsMenuSound(MENU_SFX_CONFIRM);
             break;
     }
@@ -199,15 +215,22 @@ static BOOL hasTrades(void) {
 }
 
 static BOOL hasPage(int which) {
-    return which != PAGE_PLAYOFFS || season.rules.playoffs != SEASON_PLAYOFFS_NONE;
+    return which == PAGE_PLAYOFFS  ? season.rules.playoffs != SEASON_PLAYOFFS_NONE
+           : which == PAGE_HISTORY ? seasonHistory_count() != 0
+                                   : TRUE;
 }
 
-static void play(void) {
+static void openGame(void) {
     if (page == PAGE_SCHEDULE && seasonSchedule_getProblem() != NULL) {
         note = seasonSchedule_getProblem();
         playModsMenuSound(MENU_SFX_DENIED);
         return;
     }
+    seasonSettle_open();
+    playModsMenuSound(MENU_SFX_OPEN);
+}
+
+static void play(void) {
     if (isHuman(season_getMatchTeam(1)) && g_PadInput[1].err == PAD_ERR_NO_CONTROLLER) {
         note = "Plug in controller 2 to play this game.";
         playModsMenuSound(MENU_SFX_DENIED);
@@ -216,12 +239,30 @@ static void play(void) {
     leave(TRUE);
 }
 
+static void updateSettle(u16 pressed, u16 repeated) {
+    switch (seasonSettle_update(pressed, repeated)) {
+        case SETTLE_PLAY:
+            play();
+            break;
+        case SETTLE_ENDED:
+            showSeason();
+            note = seasonSettle_getResult();
+            break;
+        case SETTLE_CHANGE_RULES:
+            showSetup(TRUE);
+            playModsMenuSound(MENU_SFX_OPEN);
+            break;
+    }
+}
+
 static void move(int direction) {
     if (page == PAGE_RESULTS || page == PAGE_TEAM) {
         shownTeam = (shownTeam + season.rules.teamCount + direction) % season.rules.teamCount;
         playerPage = 0;
     } else if (page == PAGE_SCHEDULE) {
         seasonSchedule_move(direction);
+    } else if (page == PAGE_HISTORY) {
+        seasonHistory_move(direction);
     } else if (page != PAGE_TABLE || !hasNextGame() || !season_moveChoice(direction)) {
         return;
     } else {
@@ -238,7 +279,7 @@ static void startOver(void) {
         playModsMenuSound(MENU_SFX_DENIED);
         return;
     }
-    showSetup(); // the old one stays until the new one begins
+    showSetup(FALSE); // the old one stays until the new one begins
     playModsMenuSound(MENU_SFX_OPEN);
 }
 
@@ -248,6 +289,8 @@ static void updateSeason(u16 pressed, u16 repeated) {
     }
     if (seasonPacks_isOpen()) {
         openPacks(seasonPacks_update(pressed, repeated));
+    } else if (seasonSettle_isOpen()) {
+        updateSettle(pressed, repeated);
     } else if (pressed & INPUT_BUTTON_B) {
         leave(FALSE);
     } else if ((pressed & INPUT_BUTTON_X) && seasonPacks_areWaiting()) {
@@ -281,7 +324,7 @@ static void updateSeason(u16 pressed, u16 repeated) {
     } else if ((pressed & INPUT_BUTTON_START) && hasTrades()) {
         openTrades();
     } else if (pressed & (INPUT_BUTTON_A | INPUT_BUTTON_START)) {
-        play();
+        openGame();
     }
 }
 
@@ -485,7 +528,7 @@ static void drawRound(void) {
     const SeasonPlayoffGame* game = &season.playoffs[season.game];
     char text[32];
 
-    if (season_getPhase() != SEASON_PHASE_PLAYOFFS || season.rules.winsNeeded == 1) {
+    if (season_getPhase() != SEASON_PHASE_PLAYOFFS || season_getWinsNeeded(season.game) == 1) {
         return;
     }
     menuFrame_writeNumber(
@@ -584,7 +627,7 @@ static void drawPlayoffSide(int game, int side, f32 x, f32 y, f32 width) {
     seasonSchedule_writePlayoffSide(game, side, text);
     menuDraw_text(text, x + 9.0f, y, 9.0f, style, MENU_TEXT_LEFT, width - (hasScore ? 34.0f : 16.0f));
     if (hasScore) {
-        drawNumber(season.rules.winsNeeded > 1 ? result->wins[side] : result->runs[side], x + width - 14.0f, y, 9.5f,
+        drawNumber(season_getWinsNeeded(game) > 1 ? result->wins[side] : result->runs[side], x + width - 14.0f, y, 9.5f,
                    winner == side ? &menuSelectedText : style);
     }
 }
@@ -718,6 +761,10 @@ static void drawSeasonHelp(void) {
         help = "The games before the playoffs, with this team's runs first.\nUp and down show the other teams.";
     } else if (page == PAGE_TEAM) {
         help = "Everybody who has played for this team before the playoffs.\nUp and down show the other teams, left and right more players.";
+    } else if (page == PAGE_AWARDS) {
+        help = "Hits, home runs, runs, steals and pitching all count.\nThe finals MVP comes from the champion's team.";
+    } else if (page == PAGE_HISTORY) {
+        help = "The seasons that are over. Up and down show the others.";
     } else if (page == PAGE_LEADERS) {
         help = "At the end, each leader earns their team an Ultimate Team pack.\nAverages need 2 at bats or 1 inning for each game of the team.";
     } else if (seasonKeepsake_areWaiting()) {
@@ -794,9 +841,19 @@ static void drawSeason(void) {
         case PAGE_LEADERS:
             seasonLeaders_draw();
             break;
+        case PAGE_AWARDS:
+            seasonAwards_draw();
+            break;
+        case PAGE_HISTORY:
+            seasonHistory_draw();
+            break;
         case PAGE_TEAM:
             seasonLeaders_drawTeam(shownTeam, playerPage);
             break;
+    }
+    if (seasonSettle_isOpen()) {
+        seasonSettle_draw();
+        return;
     }
     drawSeasonHelp();
     if (seasonPacks_isOpen()) {
@@ -859,6 +916,7 @@ static void startGame(void) {
         teams[i].team = team->u.fixed;
         teams[i].kinds = 0;
     }
+    season_useRules();
     tournamentScreen_prepareMatch(&teams[0], &teams[1], FALSE, season_getMatchStadium());
     g_d_GameSettings.home_AwaySetting = season_isAtHome(0);
     season_startMatch();
@@ -876,7 +934,7 @@ void seasonScreen(void) {
             isClosing = isStartingGame = isOpeningCards = FALSE;
             season_load();
             if (season_getPhase() == SEASON_PHASE_NONE) {
-                showSetup();
+                showSetup(FALSE);
             } else {
                 int lastPage = page;
                 int lastTeam = shownTeam;

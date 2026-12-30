@@ -1368,6 +1368,9 @@ static void prepareMatch(void) {
     BOOL isTwoPlayers = cardTeams[1].isHuman;
     int team;
 
+    if (isSeason) {
+        season_useRules();
+    }
     cardBox_startGame();
     makeTeam(&cardTeams[0], CHAR_ID_NONE, &teams[0], &kinds[0]);
     makeTeam(&cardTeams[1], SAVED_TEAM_CAPTAIN(&teams[0]), &teams[1], &kinds[1]);
