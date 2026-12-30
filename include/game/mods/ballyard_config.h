@@ -26,16 +26,16 @@
 #define YARD_FAN_WIDTH 3.0f        // to both sides, right in front of it
 #define YARD_FAN_TOP 9.0f
 #define YARD_FAN_SPREAD 0.25f      // so much wider and higher with every meter
-#define YARD_FAN_WIND 0.30f        // speed of the air
+#define YARD_FAN_WIND 0.18f        // speed of the air
 #define YARD_FAN_LINE_ROOM 26.0f   // this close to a foul line, it doesn't blow toward it
-#define YARD_FAN_PULL 0.1f         // share of the difference that the ball takes on in a frame
-#define YARD_FAN_ON_GROUND 0.25f    // once it has landed: slower than the players run, so that it can't get away from them
+#define YARD_FAN_PULL 0.07f        // share of the difference that the ball takes on in a frame
+#define YARD_FAN_ON_GROUND 0.42f    // once it has landed: slower than the players run, so that it can't get away from them
 #define YARD_FAN_BUSY_FRAMES 40
 #define YARD_FAN_DIZZY_FRAMES 200
 #define SWAT_LEAST_SPEED 0.045f    // of the ball after it has hit the cage
 #define SWAT_FRAMES_AHEAD 50.0f    // so long before, the air leaves a ball alone that flies right into the blades
 #define SWAT_DISTANCE 17.0f        // where the blades send it: a high pop fly in front of the fan
-#define SWAT_FRAMES 140
+#define SWAT_FRAMES 190
 #define HOP_DISTANCE 10.0f         // off the top of a fan
 #define HOP_FRAMES 90
 #define GUST_FRAMES 150            // the streaks of air

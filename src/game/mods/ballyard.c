@@ -511,10 +511,26 @@ static void moveYardFans(void) {
             continue;
         }
         facing = getFacing(number, &way);
-        CTRLSetTranslation(gusts[i], yardFans[number].x + distance * way.x + side * way.z,
-                           -(1.6f + 1.7f * (f32)(i / YARD_FAN_COUNT) + 0.5f * parkShow_sway(time + 40 * i, 90) + 0.04f * distance), yardFans[number].z + distance * way.z - side * way.x);
+        if (yardFanShows[number].busy == YARD_FAN_BUSY_FRAMES - 1) {
+            // Around a ball that it blows at, so that one sees why the ball turns.
+            const Vec* ball = (const Vec*)&g_Ball.ballPosition;
+            int row = i / YARD_FAN_COUNT;
+
+            time = (parkTime * 2 + 14 * row) % 42;
+            share = (f32)time / 42.0f;
+            size = 5.2f * share * (1.0f - share);
+            distance = 9.0f * share - 4.5f;
+            side = 0.8f * (f32)(row - 1);
+            CTRLSetTranslation(gusts[i], ball->x + distance * way.x + side * way.z, -(ball->y + (row == 1 ? 0.6f : -0.2f)),
+                               ball->z + distance * way.z - side * way.x);
+            CTRLSetScale(gusts[i], 0.5f + 0.7f * size, 1.6f * size, 1.6f * size);
+        } else {
+            CTRLSetTranslation(gusts[i], yardFans[number].x + distance * way.x + side * way.z,
+                               -(1.6f + 1.7f * (f32)(i / YARD_FAN_COUNT) + 0.5f * parkShow_sway(time + 40 * i, 90) + 0.04f * distance),
+                               yardFans[number].z + distance * way.z - side * way.x);
+            CTRLSetScale(gusts[i], 0.4f + 0.9f * size, 1.4f * size, 1.4f * size);
+        }
         CTRLSetRotation(gusts[i], 0.0f, facing, 0.0f);
-        CTRLSetScale(gusts[i], 0.4f + 0.9f * size, size, size);
     }
 }
 
