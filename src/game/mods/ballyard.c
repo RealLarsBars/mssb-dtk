@@ -104,13 +104,15 @@ static f32 flagTurn;
 #define SCOREBOARD_WIDTH 31.0f
 #define KEEPER_INNINGS 9
 #define SLATE_MIDDLE(slate) ((148.0f + 27.0f * (f32)(slate) + 11.5f) / 512.0f - 0.5f)
-#define KEEPER_POP_FRAMES 9
-#define KEEPER_FRAMES 95
+#define KEEPER_FRAMES 260
+#define KEEPER_REST 0.445f // of the board's width from its middle
+#define KEEPER_STEP 0.006f // so far in a frame
 
 static Control* keeper;
 static Vec keeperPlace; // on the edge under the middle of the board
 static s16 keeperTime;  // that is left
 static s16 keeperX;
+static f32 keeperWay;
 static u8 keeperRow;
 static s16 shownRuns[TEAMS_PER_GAME];
 
@@ -509,9 +511,12 @@ static void moveFan(void) {
 
 static void moveKeeper(void) {
     int team;
-    f32 height;
+    f32 goal, away;
     Vec place;
 
+    if (keeper == NULL) {
+        return;
+    }
     if (g_GameLogic.gameStatus != GAME_STATUS_HOMERUN_END && g_GameLogic.gameStatus != GAME_STATUS_HOMERUN_LAP) {
         // As the board, he waits while a home run is celebrated.
         for (team = 0; team < TEAMS_PER_GAME; team++) {
@@ -525,24 +530,24 @@ static void moveKeeper(void) {
             }
         }
     }
-    if (keeperTime <= 0) {
-        hide(keeper);
-        return;
+    // He stands at the end of the ledge, and runs over to the slate when a run comes in.
+    goal = KEEPER_REST;
+    if (keeperTime > 0) {
+        keeperTime--;
+        goal = SLATE_MIDDLE(keeperX);
     }
-    keeperTime--;
-    height = 1.0f;
-    if (keeperTime < KEEPER_POP_FRAMES) {
-        height = (f32)keeperTime / (f32)KEEPER_POP_FRAMES;
-    } else if (keeperTime > KEEPER_FRAMES - KEEPER_POP_FRAMES) {
-        height = (f32)(KEEPER_FRAMES - keeperTime) / (f32)KEEPER_POP_FRAMES;
-    }
+    away = goal - keeperWay;
+    keeperWay = absolute(away) <= KEEPER_STEP ? goal : keeperWay + (away > 0.0f ? KEEPER_STEP : -KEEPER_STEP);
     place = keeperPlace;
-    place.x += SCOREBOARD_WIDTH * SLATE_MIDDLE(keeperX);
-    if (height == 1.0f) {
-        // He jumps up to the slate, higher for the upper row.
-        place.y += (keeperRow == 0 ? 1.7f : 0.6f) * absolute(parkShow_sway(keeperTime, 50));
+    place.x += SCOREBOARD_WIDTH * keeperWay;
+    if (keeperWay != goal) {
+        place.y += 0.18f * absolute(parkShow_sway(parkTime, 24)); // his steps
+    } else if (keeperTime > 0) {
+        place.y += (keeperRow == 0 ? 1.7f : 0.6f) * absolute(parkShow_sway(keeperTime, 50)); // up to the slate
+    } else if (parkTime % 400 < 40) {
+        place.y += 0.25f * absolute(parkShow_sway(parkTime % 400, 40));
     }
-    showFlat(keeper, &place, 0.0f, height + 0.02f);
+    showFlat(keeper, &place, 0.0f, 1.0f);
 }
 
 // They show the wind if there is any, and else hang about in a light breeze.
@@ -603,7 +608,7 @@ static void moveModels(StadiumObject* object) {
 void ballyard_aimTestHit(void) {
     static const f32 goals[TEST_HITS][4] = {
         { -9.0f, 1.6f, 102.0f, 120.0f }, { 25.5f, 1.6f, 98.4f, 120.0f },  { -56.5f, 1.6f, 52.0f, 230.0f },
-        { 36.8f, 4.0f, 88.1f, 200.0f },  { -54.0f, 1.4f, 78.0f, 110.0f }, { 30.0f, 7.0f, 100.0f, 200.0f },
+        { 37.1f, 4.4f, 88.4f, 130.0f },  { -54.0f, 1.4f, 78.0f, 110.0f }, { 30.0f, 7.0f, 100.0f, 200.0f },
     };
     static int next;
     static int target;
@@ -648,6 +653,7 @@ void ballyard_load(void) {
         keeperPlace.y = -keeperPlace.y;
     }
     keeperTime = 0;
+    keeperWay = KEEPER_REST;
     for (i = 0; i < TEAMS_PER_GAME; i++) {
         shownRuns[i] = g_Scores.scores[i].total;
     }
