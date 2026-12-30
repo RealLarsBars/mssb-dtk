@@ -391,13 +391,14 @@ static u8 findStarSwing(const StatTable* stats, const CardBuild* build) {
     return build->strengths[0] == STRENGTH_POWER ? REGULAR_STAR_SWING_POPFLY : REGULAR_STAR_SWING_LINEDRIVE;
 }
 
-// The first baseman is a better fielder in every kind, but doesn't hit as hard as the catcher.
+// Both start out the same. From Foil on, the first baseman is a better fielder, but doesn't hit as hard as the catcher.
 #define FIELDER_BOWSER_ARM 10
 #define FIELDER_BOWSER_SPEED 15
 #define FIELDER_BOWSER_POWER 10
 
-static BOOL isFielderBowser(int number) {
-    return cardBox_getCharacter(number) == CHAR_ID_BOWSER && builds[number].position == FIELDING_POSITION_FIRST_BASE;
+static BOOL isFielderBowser(const Card* card) {
+    return card->kind != CARD_NORMAL && cardBox_getCharacter(card->number) == CHAR_ID_BOWSER &&
+           builds[card->number].position == FIELDING_POSITION_FIRST_BASE;
 }
 
 // Moves points to a strength until it is as good as it gets.
@@ -466,7 +467,7 @@ void cardBox_readBoost(const StatTable* stats, const Card* card, CardBoost* read
     read->amounts[need] = amounts[kind][1] * build->growth / 100;
     read->amounts[read->strengths[0]] = amounts[kind][0] * build->growth / 100;
     read->amounts[read->strengths[1]] = amounts[kind][1] * build->growth / 100;
-    if (isFielderBowser(card->number)) {
+    if (isFielderBowser(card)) {
         read->amounts[STRENGTH_GLOVE] += FIELDER_BOWSER_ARM;
         read->amounts[STRENGTH_SPEED] += FIELDER_BOWSER_SPEED;
     }
@@ -517,7 +518,7 @@ void cardBox_addBoost(StatTable* stats, const Card* card) {
     if (read.starSwing != REGULAR_STAR_SWING_NONE) {
         stats->NonCaptainStarSwing = read.starSwing;
     }
-    if (isFielderBowser(card->number)) {
+    if (isFielderBowser(card)) {
         stats->ChargeHitPower -= FIELDER_BOWSER_POWER;
     }
 }
@@ -535,7 +536,7 @@ int cardBox_rate(const Card* card, const StatTable* stats) {
 
     for (i = 0; i < ARRAY_COUNT(stars); i++) {
         if (stars[i] == character) {
-            return highest[card->kind] - i - isFielderBowser(card->number);
+            return highest[card->kind] - i - isFielderBowser(card);
         }
     }
     if (character == CHAR_ID_MONTY && card->kind == CARD_LEGEND) {
