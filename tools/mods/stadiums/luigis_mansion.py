@@ -345,6 +345,7 @@ FLOOR = HOUSE_TOP + 0.9  # above the carved band
 EAVES, RIDGE = 13.4, 21.5
 RIDGE_BACK = 12.5
 DORMERS = (-HALF * 0.62, 0.0, HALF * 0.62)
+TOWER = (78.5, 71.0)
 FRONT_YAW = math.atan2(HOUSE[1][0], HOUSE[1][1])
 
 
@@ -443,7 +444,8 @@ def build_mansion(b):
         way = np.array((HOUSE[2][0], 0, HOUSE[2][1])) * s + (0, 0.7, 0)
         c = tuple(np.array((235, 245, 240)) * b.light(way / np.linalg.norm(way)))
         middle = np.array(tops[k]) * 0.5 + (np.array(ends[k]) + ends[k + 2]) * 0.25 - (0, 1.0, 0)
-        for tri in ((ends[k], ends[k + 2], middle), (ends[k + 2], tops[k], middle), (tops[k], ends[k], middle)):
+        bend = np.array(tops[k]) * 0.5 + np.array(ends[k]) * 0.5 - (0, 1.0, 0)  # where the roof of the front bends too
+        for tri in ((ends[k], ends[k + 2], middle), (ends[k + 2], tops[k], middle), (tops[k], bend, middle), (bend, ends[k], middle)):
             b.triangle("shingles", tri, [(np.dot(p, (HOUSE[1][0], 0, HOUSE[1][1])) / 6, -p[1] / 6) for p in map(np.array, tri)], (c, c, c), normal=way)
         path = (flat_at(HOUSE, s * w, -UPPER_BACK), flat_at(HOUSE, s * w, back + 1))
         b.strip("siding", path if s > 0 else path[::-1], 0, EAVES - 1.2, 6.0, uv_v=(0, (EAVES - 1.2) / 6), dark=(0.7, 0.95))
@@ -460,6 +462,19 @@ def build_mansion(b):
         x, _, z = at_wall(HOUSE, s * ridge_half * 0.82, -RIDGE_BACK, 0)
         b.box("stones", (x, RIDGE - 1.0, z), (2.4, 3.0, 2.0), FRONT_YAW + 0.12 * s, tile=4)
         b.box("bone", (x, RIDGE + 2.0, z), (3.0, 0.55, 2.6), FRONT_YAW + 0.12 * s, tile=2)
+
+    # A round tower at its right end, over the walkway.
+    x, z = TOWER
+    b.lathe("stones", (x, 0, z), [(5.2, 0), (4.9, 7.0)], 12, (8, 3), (235, 245, 245))
+    b.lathe("bone", (x, 7.0, z), [(4.9, 0), (5.4, 0.1), (5.4, 0.6), (4.7, 0.8)], 12, (12, 0.4), (300, 305, 290))
+    b.lathe("siding", (x, 7.6, z), [(4.6, 0), (4.4, 6.6), (5.0, 9.0)], 12, (5, 1.5), (255, 262, 262))
+    b.lathe("trim", (x, 14.2, z), [(4.6, 0), (5.1, 2.4)], 12, (6, 1), (285, 290, 275))
+    b.lathe("shingles", (x, 16.4, z), [(6.4, 0), (4.4, 2.2), (2.6, 5.4), (1.2, 9.0), (0.03, 13.5)], 12, (6, 4), PALE)
+    b.lathe("bone", (x, 16.1, z), [(4.8, 0.1), (6.45, 0), (6.45, 0.45)], 12, (14, 0.3), (310, 315, 298))
+    for k, name in ((-1, "window_lit"), (0, "window"), (1, "window_lit")):
+        t = math.atan2(-x, 40 - z) + k * math.radians(60)
+        f = (math.sin(t), math.cos(t))
+        b.card(name, (x + 4.62 * f[0], 9.0, z + 4.62 * f[1]), 2.5, 3.6, f, color=(300, 290, 270) if name == "window_lit" else (235, 245, 245))
 
     # Each window of the front can light up: the game takes these from under the ground.
     b.part("light", origin=(0, 0, 0), copies=[(0, HIDDEN, 0)] * len(upper_windows()))
@@ -524,8 +539,8 @@ def dead_tree(b, x, y, z, height, seed, color=PALE):
 def wood_tree(b, x, z, height, seed, face=None, thick=0.07):
     """A black tree of the haunted wood: a thick twisted trunk on claws of roots, arms that reach forward, and on some a face."""
     rng = random.Random(seed)
-    y = garden_height(LineString(GARDEN).distance(Point(x, z)))
-    color = (74, 80, 112)
+    y = garden_height(LineString(GARDEN).distance(Point(x, z))) if -40 < x < 45 and z > 85 else 0.0
+    color = (236, 240, 290)
     home = np.array((-x, 0, -z)) / math.hypot(x, z)
     side = np.array((-home[2], 0, home[0]))
     lean, turn = rng.uniform(-0.1, 0.1), rng.uniform(0, 6)
@@ -594,7 +609,7 @@ def build_garden(b):
     """The haunted wood right behind the wall in center field, with a path into it, some graves and the fountain."""
     b.part("garden")
     for (d0, y0), (d1, y1) in zip(HILL, HILL[1:]):
-        b.band("grass", offset(GARDEN, d0), offset(GARDEN, d1), y0, y1, 6.0, (46, 64, 80))
+        b.band("grass", offset(GARDEN, d0), offset(GARDEN, d1), y0, y1, 6.0, (92, 134, 140))
     end = offset(GARDEN, HILL[-1][0])
     b.strip("stones", end[::-1], 0, HILL[-1][1], 6)
     for i in (0, -1):
@@ -649,16 +664,23 @@ def build_garden(b):
     b.part("wood")
     for x, z, height, seed, face in WOOD:
         wood_tree(b, x, z, height, seed, face)
-    # Behind them the same wood as a picture, twice, so that no gap shows what lies behind it.
-    for radius, low, tall, start, color in ((126.0, 3.0, 21.0, 0.3, (205, 210, 225)), (139.0, 3.0, 29.0, 0.0, (255, 255, 255))):
-        path = [(radius * math.sin(t), radius * math.cos(t)) for t in np.radians(np.linspace(29, -15, 7))]
-        b.strip("forest", path, low, low + tall, tall * 2.0, uv_v=(0.01, 0.995), color=color, start=start, lit=False, wrap=(1, 0))
 
 
-# x, z, height and face. In front of the scoreboard, further left, there are only graves.
+def build_far_wood(b):
+    """Around the whole park the same wood as a picture, twice, so that it has no end and no gap shows what lies behind it."""
+    b.part("far_wood")
+    for reach, tall, start, color in ((0.0, 21.0, 0.3, (225, 228, 240)), (14.0, 30.0, 0.0, (255, 255, 255))):
+        path = [((94.0 + reach) * math.sin(t), 38.0 + (94.0 + reach) * math.cos(t)) for t in np.radians(np.linspace(128, -128, 21))]
+        b.strip("forest", path, -0.3, tall, tall * 2.0, uv_v=(0.01, 0.995), color=color, start=start, lit=False, wrap=(1, 0))
+
+
+# x, z, height and face. Those in front of the scoreboard, further left, are low.
 WOOD = [(-15.0, 113.0, 17.0, 1, "face_green"), (-0.5, 112.6, 18.5, 2, "face_orange"), (-22.5, 111.5, 13.0, 3, None), (6.2, 111.0, 13.5, 4, None),
         (20.0, 112.0, 17.5, 5, "face_orange"), (27.5, 108.0, 14.5, 6, None), (33.0, 106.5, 18.0, 7, "face_green"), (39.0, 98.5, 13.0, 8, None),
-        (-19.5, 119.0, 20.0, 9, None), (-10.5, 121.0, 19.0, 10, None), (3.0, 121.0, 21.0, 11, None), (13.5, 124.0, 20.0, 12, None), (25.0, 118.5, 21.0, 13, None), (40.0, 108.5, 20.0, 14, None)]
+        (-19.5, 119.0, 20.0, 9, None), (-10.5, 121.0, 19.0, 10, None), (3.0, 121.0, 21.0, 11, None), (13.5, 124.0, 20.0, 12, None), (25.0, 118.5, 21.0, 13, None), (40.0, 108.5, 20.0, 14, None),
+        (-29.5, 107.0, 10.0, 15, "face_orange"), (-36.5, 102.0, 9.0, 16, None), (-28.0, 121.0, 18.0, 17, None),
+        (-68.0, 98.0, 16.0, 18, None), (-79.0, 87.0, 18.0, 19, "face_green"), (-86.0, 72.0, 16.0, 20, None), (-84.0, 52.0, 17.0, 21, "face_orange"),
+        (90.0, 84.0, 18.0, 22, "face_orange"), (92.0, 64.0, 16.0, 23, "face_green"), (84.0, 48.0, 17.0, 24, None), (72.0, 98.0, 19.0, 25, None)]
 
 
 def back_of_stand(b, top, y, high=2.0):
@@ -728,10 +750,10 @@ def build_stands(b):
 
     # The rows go on around both poles.
     for path, seed in ((FOUL[-2:], 11), (FOUL[:2], 12)):
-        top, y = stand(b, path, 5, 2.2, 0.95, 1.5, 0.6, 2.3, seed, aisles=(0.5,))
-        back_of_stand(b, top, y)
-        end = (path[-1], offset(top, 0.5)[-1]) if seed == 11 else (offset(top, 0.5)[0], path[0])
-        b.strip("siding", end[::-1], 0, (y + 2.0, 2.2) if seed == 11 else (2.2, y + 2.0), 6.0, both_sides=True)
+        # A little further than the corner, where the stands bend away from each other.
+        (px, pz), (qx, qz) = path if seed == 12 else path[::-1]
+        more = (qx + (qx - px) * 0.13, qz + (qz - pz) * 0.13)
+        stand(b, [path[0], more] if seed == 12 else [more, path[1]], 5, 2.2, 0.95, 1.5, 0.6, 2.3, seed, aisles=(0.5,))
 
     # The pavilion in left field.
     b.part("bleachers")
@@ -742,6 +764,52 @@ def build_stands(b):
     back_of_stand(b, top, y)
     for end, back, turn in ((path[0], offset(top, 0.5)[0], -1), (path[-1], offset(top, 0.5)[-1], 1)):
         b.strip("siding", (end, back) if turn > 0 else (back, end), 0, (WALL_TOP, y + 2.0)[::turn], 6.0, both_sides=True)
+
+
+# Where the stands go around a foul pole: the pole, and the ways out of the field on its two sides, in degrees from x to z.
+CORNERS = [(LEFT_POLE, 139.8, 202.6), (RIGHT_POLE, -23.3, 43.7)]
+CORNER_INNER, CORNER_FLOOR = 1.4, 2.2 + 0.95 * 4
+WALK_FRONT, WALK_BACK = 8.6, 13.4
+
+
+def corner_arc(corner, radius, steps=4):
+    """An arc around a pole, in the order of the stands' paths."""
+    (x, z), a0, a1 = corner
+    return [(x + radius * math.cos(t), z + radius * math.sin(t)) for t in np.radians(np.linspace(a0, a1, steps + 1))]
+
+
+def build_corners(b):
+    """The rows bend around the poles, and a walkway behind them leads from one stand to the next."""
+    b.part("corners")
+    for corner, seed in zip(CORNERS, (15, 16)):
+        path = corner_arc(corner, CORNER_INNER)
+        b.strip("bone", path, 0, 2.2, 3.0, both_sides=True)
+        stand(b, path, 5, 2.2, 0.95, 1.5, 0.0, 2.3, seed)
+        left = corner[0][0] < 0
+        # The floor of the walkway. It goes on behind the lower rows of the foul side as far as the upper deck.
+        inner, outer = corner_arc(corner, WALK_FRONT - 0.6), corner_arc(corner, WALK_BACK)
+        side = FOUL[:2] if left else FOUL[-2:]
+        inner = inner + [offset(side, WALK_FRONT - 0.6)[1]] if left else [offset(side, WALK_FRONT - 0.6)[0]] + inner
+        outer = outer + [offset(side, WALK_BACK)[1]] if left else [offset(side, WALK_BACK)[0]] + outer
+        b.band("stones", inner, outer, CORNER_FLOOR, CORNER_FLOOR, 5.0, (170, 186, 190))
+        b.strip("fence", offset(inner, 0.7), CORNER_FLOOR, CORNER_FLOOR + 1.3, 1.5, wrap=(1, 0), both_sides=True, lit=False, color=(225, 235, 245))
+        # The wall at its back has tall arches with a light in every other one.
+        high = CORNER_FLOOR + 3.4
+        b.strip("siding", outer, CORNER_FLOOR, high, 6.0, uv_v=(0, 0.6), color=(250, 255, 255))
+        b.band("bone", offset(outer, -0.15), offset(outer, 0.6), high, high, 3)
+        b.strip("bone", offset(outer, -0.15), high - 0.35, high, 2.5, uv_v=(0, 0.25), color=(300, 305, 290))
+        b.strip("fence", offset(outer, 0.25), high, high + 1.5, 1.5, wrap=(1, 0), both_sides=True, lit=False, color=(210, 220, 230))
+        b.strip("stones", offset(outer, 0.6)[::-1], 0, high, 5.0, uv_v=(0, high / 2.5), color=(200, 212, 214))
+        for i, (p, q) in enumerate(zip(resample(outer, 3.6), resample(outer, 3.6)[1:])):
+            n = np.array((-(q[1] - p[1]), q[0] - p[0])) / math.dist(p, q)
+            c = (np.array(p) + q) / 2 + n * 0.08
+            b.card("window_lit" if i % 2 else "window", (c[0], CORNER_FLOOR + 0.5, c[1]), 1.7, 2.3, n, color=(300, 290, 270) if i % 2 else (215, 225, 225))
+        # Some are on their way.
+        rng = random.Random(seed)
+        add_fans(b, offset(inner, 2.6), CORNER_FLOOR, 2.3, 250, rng, spacing=1.5)
+        for k in (1, 3):
+            x, z = corner_arc(corner, WALK_FRONT + 0.4)[k]
+            torch(b, x, CORNER_FLOOR, z, 2.9)
 
 
 def build_dugouts(b):
@@ -767,7 +835,7 @@ ROLL = math.radians(-2.5)
 
 
 def build_scoreboard(b):
-    """A crooked piece of the mansion on two dead trees, with an old screen in it that glows."""
+    """A crooked piece of the mansion on a gatehouse, with an old screen in it that glows."""
     b.part("scoreboard")
     f = -BOARD / np.linalg.norm(BOARD)
     right = np.array((-f[1], f[0]))  # as seen from home
@@ -818,12 +886,23 @@ def build_scoreboard(b):
     x0, x1 = -half - 1.4, half + 1.4
     b.quad("siding", at(x0, -edge, 2.4), at(x1, -edge, 2.4), at(x1, top + 0.5, 2.4), at(x0, top + 0.5, 2.4), (0, 0, 5, 3), (150, 160, 170), normal=-front)
     b.quad("siding", at(x0, -edge, -0.35), at(x1, -edge, -0.35), at(x1, -edge, 2.4), at(x0, -edge, 2.4), (0, 0, 5, 0.5), (90, 100, 110), normal=(0, -1, 0))
-    # It hangs in two dead trees, whose arms hold on to it.
+    # It stands on an old gatehouse of stone, between two dead trees that hold on to it.
+    low = -BOARD_BASE - 0.5
+    for x0, x1, front_at in ((-half - 0.6, half + 0.6, 0.5),):
+        b.quad("stones", at(x0, low, front_at), at(x1, low, front_at), at(x1, -edge, front_at), at(x0, -edge, front_at), (0, 0, 7, 3.4), (235, 245, 245), normal=front, wrap=(1, 1))
+        for s in (-1, 1):
+            b.quad("stones", at(s * x1, low, front_at), at(s * x1, low, 7.0), at(s * x1, -edge, 7.0), at(s * x1, -edge, front_at), (0, 0, 1.8, 3.4), (200, 210, 212), normal=way(s, 0), wrap=(1, 1))
+    b.quad("bone", at(-half - 1.2, -edge - 0.7, -0.2), at(half + 1.2, -edge - 0.7, -0.2), at(half + 1.2, -edge, -0.2), at(-half - 1.2, -edge, -0.2), (0, 0, 9, 0.3), (300, 305, 290), normal=front)
+    for x in (-half - 0.2, -4.6, 4.6, half + 0.2):
+        px, _, pz = at(x, 0, 0.1)
+        b.lathe("pillar", (px, 0, pz), [(1.5, 0), (1.3, 3.4), (0.85, 5.0), (0.8, 9.5), (1.25, BOARD_BASE - 1.8)], 8, (3, 4), (265, 272, 258))
+    for x in (-9.2, 9.2):
+        picture("window_lit", x - 1.9, -8.6, x + 1.9, -3.2, 0.4, (300, 290, 270))
+    picture("window_lit", -2.2, -7.6, 2.2, -2.6, 0.4, (300, 290, 270))
     for s, seed in ((-1, 3), (1, 8)):
         rng = random.Random(seed)
-        foot = half - 2.5
-        trunk = [(s * (foot + 1.5), -BOARD_BASE - 0.5, 1.6), (s * foot, -BOARD_BASE + 5, 1.4), (s * (foot + 1.2), -5.0, 1.8), (s * (half + 0.6), -1.0, 2.6), (s * (half + 1.6), 6.0, 3.0), (s * (half + 0.8), 13.0, 3.2), (s * (half + 3.0), 19.0, 3.0), (s * (half + 2.4), 23.5, 2.6)]
-        tube(b, "bark", [at(*p) for p in trunk], [2.3, 1.5, 1.25, 1.2, 1.0, 0.8, 0.45, 0.0], 7, (190, 196, 206), 4)
+        trunk = [(s * (half - 0.4), -4.5, 4.0), (s * (half + 0.6), -1.0, 3.2), (s * (half + 1.6), 6.0, 3.0), (s * (half + 0.8), 13.0, 3.2), (s * (half + 3.0), 19.0, 3.0), (s * (half + 2.4), 23.5, 2.6)]
+        tube(b, "bark", [at(*p) for p in trunk], [1.3, 1.15, 1.0, 0.8, 0.45, 0.0], 7, (190, 196, 206), 4)
         for y, reach, drop in ((-1.6, 5.0, 0.6), (3.6, 3.2, -1.6), (9.8, 3.8, -1.2)):
             x = s * (half + 1.7)
             claw = [at(x, y - 0.8, 2.2), at(s * (half + 2.6), y, 0.4), at(s * (half + 1.0), y + 0.3, -1.0), at(s * (half - reach * 0.5), y + 0.2 + drop * 0.4, -0.9), at(s * (half - reach), y + drop, -0.5)]
@@ -880,10 +959,10 @@ def flame_shape(b, base=(0, 0, 0), size=1.0):
 def build_surroundings(b):
     b.part("ground")
     area = Point(0, 45).buffer(190, 12).difference(FIELD)
-    b.ground([(area, "grass", 16.0, (34, 48, 58), -0.15)], shapely.Polygon())
+    b.ground([(area, "grass", 16.0, (84, 120, 130), -0.15)], shapely.Polygon())
     b.part("trees")
-    for x, z, height, seed in ((74, 40, 13, 31), (-76, 46, 14, 32), (-72, 84, 15, 33), (84, 92, 15, 34), (60, 108, 13, 37), (-60, -20, 14, 38), (60, -20, 13, 39)):
-        dead_tree(b, x, -0.2, z, 1.5 * height, seed, (58, 66, 88))
+    for x, z, height, seed in ((-60, -20, 14, 38), (60, -20, 13, 39)):
+        dead_tree(b, x, -0.2, z, 1.5 * height, seed, (150, 156, 190))
     b.part("poles")
     for x, z, low in ((RIGHT_POLE[0] + 0.15, RIGHT_POLE[1] + 0.15, 0), (LEFT_POLE[0] - 0.15, LEFT_POLE[1] + 0.15, 0)):
         b.lathe("white", (x, low, z), [(0.2, 0), (0.17, 20)], 7, color=(255, 214, 96))
@@ -1029,7 +1108,9 @@ def build(game):
     build_mansion(b)
     build_walls(b)
     build_garden(b)
+    build_far_wood(b)
     build_stands(b)
+    build_corners(b)
     build_dugouts(b)
     build_scoreboard(b)
     build_surroundings(b)

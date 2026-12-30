@@ -292,7 +292,7 @@ def fence():
 def forest():
     """The wood around the garden: black trees with crooked arms, close together. Something looks out between them."""
     w, h = 512, 256
-    s = Sheet(w, h, (5, 7, 16))
+    s = Sheet(w, h, (24, 28, 50))
     y = np.mgrid[0:s.size[0], 0:s.size[1]][0] / OVER
     rng = np.random.default_rng(111)
     total = np.zeros(s.size)
@@ -337,14 +337,14 @@ def forest():
 
     # Far trees, then a wall of brush, then the near ones.
     for k in range(13):
-        tree((k + rng.uniform(0.2, 0.8)) * w / 13, rng.uniform(58, 104), 7, (25, 31, 58))
+        tree((k + rng.uniform(0.2, 0.8)) * w / 13, rng.uniform(58, 104), 7, (54, 64, 112))
     brush = np.zeros(s.size)
     x = np.mgrid[0:s.size[0], 0:s.size[1]][1] / OVER
     edge = 172 + 12 * np.sin(2 * math.pi * x * 3 / w) + 7 * np.sin(2 * math.pi * x * 11 / w + 1) + 5 * np.sin(2 * math.pi * x * 29 / w)
     brush = np.clip((y - edge) * 2, 0, 1)
-    s.put(brush, (13, 17, 34))
+    s.put(brush, (32, 40, 70))
     total = np.maximum(total, brush)
-    near = [tree((k + rng.uniform(0.35, 0.65)) * w / 7, rng.uniform(20, 58), 19, (7, 9, 19)) for k in range(7)]
+    near = [tree((k + rng.uniform(0.35, 0.65)) * w / 7, rng.uniform(20, 58), 19, (26, 29, 52)) for k in range(7)]
 
     def dot(points, color):
         for shift in (-w, 0, w):
@@ -358,7 +358,7 @@ def forest():
         for way in (-1, 1):
             dot([(cx + way * 1.6 * r + r * math.cos(t), cy + 1.25 * r * math.sin(t)) for t in np.linspace(0, 2 * math.pi, 12)], color)
     s.alpha = total
-    return solid(s.done(0, 0), (12, 15, 30))
+    return solid(s.done(0, 0), (30, 35, 60))
 
 
 def tree_face(glow):
