@@ -14,8 +14,8 @@
 #include "menus/system/menu_screen.h"
 #include "static/menu_control.h"
 
-#define INPUT_PRIORITY 0x0F00 // before any screen looks at the controllers
-#define SWITCH_LAYER 2        // in front of the screens, but not of the fades between them
+#define INPUT_PRIORITY 0 // before any screen looks at the controllers: the Records menu does at 2
+#define SWITCH_LAYER 2   // in front of the screens, but not of the fades between them
 
 #define HOLD_FRAMES 24 // on the character screens
 #define OPEN_STEP 48   // of 255 a frame

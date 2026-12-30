@@ -20,7 +20,7 @@
 #define PICK_REACH_ABOVE_HEAD 1.0f
 #define PICK_NEVER 10000              // for a fielder who can't move
 #define PICK_ROW_FRAMES 45            // presses of R this close together go down the list, a later one starts again
-#define PICK_WORSE_FRAMES 100         // R leaves out fielders who get to the ball this much later than the first
+#define PICK_WORSE_FRAMES 45          // R leaves out fielders who get to the ball this much later than the first
 #define PICK_REACTION_FRAMES 12       // the game switched so shortly before R that the player hadn't seen it
 #define PICK_CLOSE_FRAMES 20          // for a ball between two fielders, who get to it this close together
 #define PICK_RUNS_BACK_FRAMES 60      // an infielder who has to chase the ball into the outfield counts as this much later
@@ -28,6 +28,8 @@
 #define PICK_AHEAD_FRAMES 30       // how far a rolling ball gets until a fielder has turned to it
 #define PICK_LOW_BALL 2.5f         // low enough to be caught
 #define PICK_FRAMES_PER_METER 5.0f // for the infield, where the distance counts
+#define PICK_WORSE_INFIELD 30      // 6 m farther away than the closest one
+#define PICK_CLOSE_INFIELD 10      // 2 m
 #define PICK_OLD_PATH_DISTANCE 2.0f
 
 static BOOL isPicked;
@@ -210,11 +212,15 @@ static int findNextFielder(void) {
     BOOL isFirstPress;
     BOOL isInfield;
     VecXYZ spot;
+    int worse;
+    int close;
     int first;
     int next;
     int i;
 
     isInfield = findInfieldSpot(&spot);
+    worse = isInfield ? PICK_WORSE_INFIELD : PICK_WORSE_FRAMES;
+    close = isInfield ? PICK_CLOSE_INFIELD : PICK_CLOSE_FRAMES;
     for (i = 0; i < PLAYERS_PER_TEAM; i++) {
         frames[i] = isInfield ? getInfieldFrames(i, &spot) : getFramesToBall(i);
     }
@@ -227,13 +233,16 @@ static int findNextFielder(void) {
     next = findFirstToBall(frames, triedFielders);
     // The first press asks for the fielder who gets there first, so it doesn't leave them for one who is much later.
     if (isFirstPress && selected == first &&
-        (framesSinceSwitch < PICK_REACTION_FRAMES || frames[next] > frames[first] + PICK_CLOSE_FRAMES)) {
+        (framesSinceSwitch < PICK_REACTION_FRAMES || frames[next] > frames[first] + close)) {
         return selected;
     }
-    if (next < 0 || frames[next] > frames[first] + PICK_WORSE_FRAMES) {
-        // Everyone who has a chance had a turn. The two best always take turns, however far the second one is.
+    if (next < 0 || frames[next] > frames[first] + worse) {
+        // Everyone who has a chance had a turn, so it starts again. If only one has, every press keeps that one.
         triedFielders = current;
         next = findFirstToBall(frames, current);
+        if (frames[next] > frames[first] + worse) {
+            next = first;
+        }
     }
     return next;
 }
