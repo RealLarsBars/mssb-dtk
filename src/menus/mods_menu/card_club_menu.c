@@ -125,6 +125,10 @@ void cardClubMenu_open(int number) {
     }
 }
 
+BOOL cardClubMenu_hasTeam(void) {
+    return hasTeam;
+}
+
 const char* cardClubMenu_getNews(void) {
     char* end = earned;
     int count = 0;
