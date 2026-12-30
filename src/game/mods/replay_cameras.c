@@ -486,13 +486,17 @@ static f32 ease(f32 part) {
 static void takePitchShot(SHOT shot, f32 side) {
     f32 open = getOpenSide();
     f32 closer = ease((f32)shotFrame / 150.0f);
+    f32 bigger;
     VecXYZ pitcher;
 
     getFielder(FIELDING_POSITION_PITCHER, &pitcher);
     switch (shot) {
         case SHOT_HOME_LOW:
-            // On the batter's own side, because the catcher would hide them from the other one
-            setVec(&wantedEye, -open * (3.2f - 0.2f * closer), 1.9f, -6.4f + 0.6f * closer);
+            // On the batter's own side, because the catcher would hide them from the other one. A big batter would hide the
+            // pitcher, so it's farther out and higher for them.
+            bigger = getBodyHeight(g_Runners[RUNNER_SLOT_BATTER].charID) - 2.0f;
+            bigger = bigger < 0.0f ? 0.0f : bigger > 1.0f ? 1.0f : bigger;
+            setVec(&wantedEye, -open * (3.2f + 2.0f * bigger - 0.2f * closer), 1.9f + 0.5f * bigger, -6.4f + 0.6f * closer);
             setVec(&wantedAim, 0.0f, 1.1f, 9.0f);
             break;
         case SHOT_CENTER_FIELD:
