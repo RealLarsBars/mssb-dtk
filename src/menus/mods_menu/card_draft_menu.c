@@ -1,6 +1,5 @@
 #include "menus/mods_menu/card_draft_menu.h"
 #include "main/frontend/mb_subfunc.h"
-#include "main/mods/card_binder.h"
 #include "main/mods/character_names.h"
 #include "main/mods/menu_frame.h"
 #include "main/mods/smart_random_teams.h"
@@ -144,9 +143,6 @@ static void takeCard(int index) {
     team->cards[team->count] = card->card;
     team->places[team->count] = card->place;
     team->count++;
-    if (team->profile != PROFILE_NONE) {
-        cardBinder_add(team->profile, &card->card);
-    }
     turn++;
     timer = 0;
     playModsMenuSound(MENU_SFX_CONFIRM);

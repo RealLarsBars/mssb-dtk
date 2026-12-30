@@ -1,19 +1,22 @@
 #include "menus/mods_menu/season_menu.h"
-#include "main/frontend/mb_subfunc.h"
-#include "main/team_management/orderchange.h"
 #include "main/mods/character_names.h"
 #include "main/mods/menu_frame.h"
-#include "main/mods/saved_teams.h"
-#include "main/mods/season.h"
+#include "menus/mods_menu/season.h"
 #include "main/mods/stadium_names.h"
+#include "main/mods/ultimate_team.h"
+#include "main/team_management/character_tables.h"
+#include "main/system/controller.h"
+#include "main/team_management/roster_data.h"
 #include "main/system/input_types.h"
 #include "main/system/scene_task_list.h"
-#include "main/team_management/character_tables.h"
-#include "main/team_management/roster_data.h"
 #include "main/ui/scene_transition.h"
 #include "main/ui/spani_default.h"
+#include "menus/mods_menu/card_packs_menu.h"
 #include "menus/mods_menu/mods_menu.h"
-#include "menus/mods_menu/rematch_teams.h"
+#include "menus/mods_menu/placement_rewards.h"
+#include "menus/mods_menu/season_leaders.h"
+#include "menus/mods_menu/season_setup.h"
+#include "menus/mods_menu/team_owners.h"
 #include "menus/mods_menu/tournament_menu.h"
 #include "menus/system/menu_screen.h"
 #include "menus/system/yd_step.h"
@@ -30,11 +33,7 @@ enum {
 
 typedef enum _STEP { STEP_ENTER, STEP_OPEN, STEP_SETUP, STEP_SEASON, STEP_LEAVE } STEP;
 
-typedef enum _PAGE { PAGE_TABLE, PAGE_RESULTS, PAGE_TEAM, PAGE_COUNT } PAGE;
-
-typedef enum _ROW { ROW_TEAM, ROW_LEVEL, ROW_DAYS, ROW_COUNT } ROW;
-
-#define LEVEL_MIXED 3 // after those of TOURNAMENT_PLAYER_CPU_*
+typedef enum _PAGE { PAGE_TABLE, PAGE_PLAYOFFS, PAGE_RESULTS, PAGE_LEADERS, PAGE_TEAM, PAGE_COUNT } PAGE;
 
 static const MenuTextStyle quietText = { 0x9DB6CCFF, 0x86A0B8FF, FALSE, TRUE };
 static const MenuTextStyle titleText = { 0xFFFFFFFF, 0xFFD27AFF, FALSE, FALSE };
@@ -42,182 +41,183 @@ static const MenuTextStyle titleText = { 0xFFFFFFFF, 0xFFD27AFF, FALSE, FALSE };
 static STEP step;
 static BOOL isClosing; // tells the drawing tasks to end
 static BOOL isStartingGame;
+static BOOL isOpeningCards; // the game starts from the pages with the teams' cards
 static BOOL isSetupShown;
 static int page;
-static int row;
-static int stadium; // of the next game
+static int shownTeam; // on the pages for one team
+static int stadium;   // of the chosen game
+static int playerPage; // of a team's players
+static const char* note;
 
-// Kept for the next season
-static int choice; // a captain with random teammates, or after them a saved team
-static u8 level = TOURNAMENT_PLAYER_CPU_NORMAL - TOURNAMENT_PLAYER_CPU_WEAK;
-static BOOL isLong;
+// ---- The end of the season ----
 
-// ---- Starting a season ----
+static Placement placements[SEASON_MOST_TEAMS]; // by place
 
-#define CHOICE_COUNT (NUM_CAPTAINS + SAVED_TEAM_COUNT)
-
-static int getCaptain(int index) {
-    return index < NUM_CAPTAINS ? captainIDOrderedOnCapSS[index] : savedTeams_getCaptain(index - NUM_CAPTAINS);
-}
-
-static const char* getChoiceName(void) {
-    return choice < NUM_CAPTAINS ? characterNames[getCaptain(choice)] : savedTeams[choice - NUM_CAPTAINS].name;
-}
-
-static void changeTeam(int direction) {
-    do {
-        choice = (choice + CHOICE_COUNT + direction) % CHOICE_COUNT;
-    } while (choice >= NUM_CAPTAINS && !savedTeams_isSaved(choice - NUM_CAPTAINS));
-}
-
-// The player's captain, then random other ones
-static void pickCaptains(int* captains) {
-    int count = 1;
+static int countChampionGames(void) {
+    u8 places[SEASON_MOST_TEAMS];
+    int team;
+    int games;
     int i;
 
-    captains[0] = getCaptain(choice);
-    while (count < SEASON_TEAMS) {
-        captains[count] = captainIDOrderedOnCapSS[randRangeInclusive(0, NUM_CAPTAINS - 1)];
-        for (i = 0; i < count && captains[i] != captains[count]; i++) {}
-        if (i == count) {
-            count++;
-        }
+    season_getPlaces(places);
+    team = places[0];
+    games = season.rules.rounds * (season_getGroupSize(&season.rules, season_getGroup(&season.rules, team)) - 1);
+    for (i = 0; i < season_getPlayoffGames(); i++) {
+        games += season_getPlayoffTeam(i, 0) == team || season_getPlayoffTeam(i, 1) == team;
     }
+    return games;
 }
 
-// Every captain's teammates are drafted now, two teams at a time as the game does.
-static void createSeason(void) {
-    int captains[SEASON_TEAMS];
+static void endSeason(void) {
+    u8 places[SEASON_MOST_TEAMS];
     int i;
-    int side;
 
-    pickCaptains(captains);
-    for (i = 0; i < SEASON_TEAMS; i += TEAMS_PER_GAME) {
-        for (side = 0; side < TEAMS_PER_GAME; side++) {
-            Static_Stats_Tables.captainSelectedID[side] = captains[i + side];
-        }
-        matchTeams_draft();
-        for (side = 0; side < TEAMS_PER_GAME; side++) {
-            TournamentTeam* team = &season.teams[i + side];
-
-            memset(team, 0, sizeof(*team));
-            team->player = level == LEVEL_MIXED
-                               ? randRangeInclusive(TOURNAMENT_PLAYER_CPU_WEAK, TOURNAMENT_PLAYER_CPU_STRONG)
-                               : TOURNAMENT_PLAYER_CPU_WEAK + level;
-            savedTeams_copyFromLineup(&team->team, side, characterNames[captains[i + side]]);
-        }
+    season_getPlaces(places);
+    for (i = 0; i < season.rules.teamCount; i++) {
+        placements[i].owner = season.teams[places[i]].owner;
+        placements[i].place = i;
+        placements[i].bonus = LEADER_PACKS * seasonLeaders_countWon(places[i]);
     }
-    season.teams[0].player = TOURNAMENT_PLAYER_HUMAN;
-    if (choice >= NUM_CAPTAINS) {
-        season.teams[0].team = savedTeams[choice - NUM_CAPTAINS];
+    if (!season.isRewarded) {
+        season.isRewarded = TRUE;
+        placementRewards_give(placements, season.rules.teamCount, countChampionGames());
+        season_keep();
     }
-    season_start(isLong ? SEASON_MOST_DAYS : SEASON_ROUND);
 }
 
 // ---- Input ----
+
+static BOOL isHuman(int team) {
+    return season.teams[team].player == TOURNAMENT_PLAYER_HUMAN;
+}
 
 static BOOL hasNextGame(void) {
     return season_getPhase() != SEASON_PHASE_OVER;
 }
 
 static void leave(BOOL isStarting) {
-    isStartingGame = isStarting;
+    isStartingGame = isStarting && !season.rules.hasCards;
+    isOpeningCards = isStarting && season.rules.hasCards;
     step = STEP_LEAVE;
     playModsMenuSound(isStarting ? MENU_SFX_CONFIRM : MENU_SFX_CANCEL);
-    changeScene(isStarting ? SCENE_TRANSITION_TO_MATCH : SCENE_TRANSITION_FADE_OUT, MENU_SCENE_DURATION);
+    changeScene(isStartingGame ? SCENE_TRANSITION_TO_MATCH : SCENE_TRANSITION_FADE_OUT, MENU_SCENE_DURATION);
 }
 
 static void showSetup(void) {
-    if (choice >= NUM_CAPTAINS && !savedTeams_isSaved(choice - NUM_CAPTAINS)) {
-        choice = 0;
-    }
-    row = ROW_TEAM;
+    seasonSetup_open();
     isSetupShown = TRUE;
     step = STEP_SETUP;
 }
 
 static void showSeason(void) {
     page = PAGE_TABLE;
+    note = "";
+    seasonLeaders_open();
     if (hasNextGame()) {
         stadium = season_getHomeStadium();
+        shownTeam = season_getMatchTeam(0);
+    } else {
+        endSeason();
+        shownTeam = 0;
     }
     isSetupShown = FALSE;
     step = STEP_SEASON;
 }
 
-static void changeNumber(int* number, int count, int direction) {
-    if (*number + direction >= 0 && *number + direction < count) {
-        *number += direction;
-        playModsMenuSound(MENU_SFX_CURSOR);
-    }
-}
-
-static void changeRow(int direction) {
-    int value = row == ROW_LEVEL ? level : isLong;
-
-    switch (row) {
-        case ROW_TEAM:
-            changeTeam(direction);
-            playModsMenuSound(MENU_SFX_CURSOR);
-            break;
-        case ROW_LEVEL:
-            changeNumber(&value, LEVEL_MIXED + 1, direction);
-            level = value;
-            break;
-        case ROW_DAYS:
-            changeNumber(&value, 2, direction);
-            isLong = value;
-            break;
-    }
-}
-
 static void updateSetup(u16 pressed, u16 repeated) {
-    if (pressed & INPUT_BUTTON_B) {
-        if (season_getPhase() != SEASON_PHASE_NONE) {
+    switch (seasonSetup_update(pressed, repeated)) {
+        case SETUP_RESULT_BACK:
+            if (season_getPhase() != SEASON_PHASE_NONE) {
+                showSeason();
+                playModsMenuSound(MENU_SFX_CANCEL);
+            } else {
+                leave(FALSE);
+            }
+            break;
+        case SETUP_RESULT_BEGIN:
+            seasonSetup_createSeason();
             showSeason();
-            playModsMenuSound(MENU_SFX_CANCEL);
-        } else {
-            leave(FALSE);
-        }
-    } else if (pressed & (INPUT_BUTTON_A | INPUT_BUTTON_START)) {
-        createSeason();
-        showSeason();
-        playModsMenuSound(MENU_SFX_CONFIRM);
-    } else if (repeated & (INPUT_BUTTON_UP | INPUT_BUTTON_DOWN)) {
-        row = (row + ROW_COUNT + ((repeated & INPUT_BUTTON_UP) ? -1 : 1)) % ROW_COUNT;
-        playModsMenuSound(MENU_SFX_CURSOR);
-    } else if (repeated & (INPUT_BUTTON_LEFT | INPUT_BUTTON_RIGHT)) {
-        changeRow((repeated & INPUT_BUTTON_LEFT) ? -1 : 1);
+            playModsMenuSound(MENU_SFX_CONFIRM);
+            break;
     }
+}
+
+static BOOL hasPage(int which) {
+    return which != PAGE_PLAYOFFS || season.rules.playoffs != SEASON_PLAYOFFS_NONE;
+}
+
+static void play(void) {
+    if (isHuman(season_getMatchTeam(1)) && g_PadInput[1].err == PAD_ERR_NO_CONTROLLER) {
+        note = "Plug in controller 2 to play this game.";
+        playModsMenuSound(MENU_SFX_DENIED);
+        return;
+    }
+    leave(TRUE);
+}
+
+static void move(int direction) {
+    if (page == PAGE_RESULTS || page == PAGE_TEAM) {
+        shownTeam = (shownTeam + season.rules.teamCount + direction) % season.rules.teamCount;
+        playerPage = 0;
+    } else if (page != PAGE_TABLE || !hasNextGame() || !season_moveChoice(direction)) {
+        return;
+    } else {
+        stadium = season_getHomeStadium();
+        shownTeam = season_getMatchTeam(0);
+    }
+    playModsMenuSound(MENU_SFX_CURSOR);
 }
 
 static void updateSeason(u16 pressed, u16 repeated) {
+    if (pressed != 0) {
+        note = "";
+    }
     if (pressed & INPUT_BUTTON_B) {
         leave(FALSE);
     } else if (pressed & INPUT_BUTTON_Y) {
         showSetup(); // the old one stays until the new one begins
         playModsMenuSound(MENU_SFX_OPEN);
     } else if (pressed & (INPUT_TRIGGER_L | INPUT_TRIGGER_R)) {
-        page = (page + PAGE_COUNT + ((pressed & INPUT_TRIGGER_L) ? -1 : 1)) % PAGE_COUNT;
+        do {
+            page = (page + PAGE_COUNT + ((pressed & INPUT_TRIGGER_L) ? -1 : 1)) % PAGE_COUNT;
+        } while (!hasPage(page));
+        playerPage = 0;
+        playModsMenuSound(MENU_SFX_CURSOR);
+    } else if (repeated & (INPUT_BUTTON_UP | INPUT_BUTTON_DOWN)) {
+        move((repeated & INPUT_BUTTON_UP) ? -1 : 1);
+    } else if ((repeated & (INPUT_BUTTON_LEFT | INPUT_BUTTON_RIGHT)) && page == PAGE_TEAM) {
+        int pages = seasonLeaders_countPages(shownTeam);
+
+        playerPage = (playerPage + pages + ((repeated & INPUT_BUTTON_LEFT) ? -1 : 1)) % pages;
         playModsMenuSound(MENU_SFX_CURSOR);
     } else if (!hasNextGame()) {
         return;
     } else if (pressed & (INPUT_BUTTON_A | INPUT_BUTTON_START)) {
-        leave(TRUE);
-    } else if ((repeated & (INPUT_BUTTON_LEFT | INPUT_BUTTON_RIGHT)) && page == PAGE_TABLE) {
+        play();
+    } else if ((repeated & (INPUT_BUTTON_LEFT | INPUT_BUTTON_RIGHT)) && page == PAGE_TABLE && !season.rules.hasCards) {
         stadium = stadiumNames_getNext(stadium, (repeated & INPUT_BUTTON_LEFT) ? -1 : 1);
         playModsMenuSound(MENU_SFX_CURSOR);
     }
 }
 
-// ---- Drawing ----
+// Everybody can work the screens.
+static void updateInput(void) {
+    u16 pressed = 0;
+    u16 repeated = 0;
+    int port;
 
-#define ROW_PITCH 44.0f
-#define FIRST_ROW_Y (MENU_PANEL_Y + 34.0f)
-#define PANEL_HEIGHT (ROW_COUNT * ROW_PITCH + 22.0f)
-#define VALUE_X 370.0f
-#define ARROW_DISTANCE 130.0f
-#define FACE_DISTANCE 98.0f
+    for (port = 0; port < PAD_MAX_CONTROLLERS; port++) {
+        pressed |= g_PadInput[port].trg;
+        repeated |= g_PadInput[port].rep;
+    }
+    if (step == STEP_SETUP) {
+        updateSetup(pressed, repeated);
+    } else {
+        updateSeason(pressed, repeated);
+    }
+}
+
+// ---- Drawing ----
 
 #define WINDOW_Y 44.0f
 #define WINDOW_HEIGHT 300.0f
@@ -228,8 +228,7 @@ static void updateSeason(u16 pressed, u16 repeated) {
 #define TEXT_SIZE 10.5f
 #define SMALL_SIZE 8.5f
 #define FACE_SIZE 25.0f
-#define PLAYER_COLOR 0xF2A02C60 // behind the player's own team
-#define LINE_COLOR 0x9DB6CCFF
+#define CHOSEN_COLOR 0xF2A02C60 // behind the teams of the chosen game
 
 #define LEFT_X 14.0f
 #define LEFT_WIDTH 336.0f
@@ -247,64 +246,13 @@ static void drawArrows(f32 x, f32 y, f32 distance) {
     screenDraw_icon(GLYPHS, ICON_ARROW_UP, x + distance, y, 16.0f, 1, COLOR_WHITE);
 }
 
-static void drawSetup(void) {
-    static const FooterItem footer[] = {
-        { FOOTER_UP_DOWN, "Move" },
-        { FOOTER_ARROWS, "Change" },
-        { FOOTER_A, "Begin" },
-        { FOOTER_B, "Back" },
-    };
-    static const char* const levels[] = { "WEAK", "NORMAL", "STRONG", "MIXED" };
-    static const char* const lengths[] = { "7 GAMES", "14 GAMES" };
-    const char* note =
-        season_getPhase() == SEASON_PHASE_NONE || !hasNextGame() ? "" : "This replaces the season you are playing.";
-    f32 y = FIRST_ROW_Y;
-
-    menuFrame_drawHeader("New Season", ICON_TEAMS);
-    menuFrame_drawPanel(PANEL_HEIGHT);
-    menuFrame_drawRow("Your Team", y, TRUE, row == ROW_TEAM);
-    if (row == ROW_TEAM) {
-        drawArrows(VALUE_X, y, ARROW_DISTANCE);
-    }
-    drawFace(getCaptain(choice), VALUE_X - FACE_DISTANCE, y, 30.0f);
-    menuDraw_text(getChoiceName(), VALUE_X + 10.0f, y, TEXT_SIZE, &menuValueText, MENU_TEXT_CENTER, 170.0f);
-    y += ROW_PITCH;
-    menuFrame_drawRow("CPU Level", y, FALSE, row == ROW_LEVEL);
-    menuFrame_drawChoices(y, levels, ARRAY_COUNT(levels), level, FALSE);
-    y += ROW_PITCH;
-    menuFrame_drawRow("Length", y, FALSE, row == ROW_DAYS);
-    menuFrame_drawChoices(y, lengths, ARRAY_COUNT(lengths), isLong, FALSE);
-    menuFrame_drawFooter(footer, ARRAY_COUNT(footer));
-    switch (row) {
-        case ROW_TEAM:
-            menuFrame_drawHelp("Your Team",
-                               choice < NUM_CAPTAINS
-                                   ? "This captain with random teammates.\nYou keep them for the whole season."
-                                   : "One of your saved teams.\nYou keep it for the whole season.",
-                               note);
-            break;
-        case ROW_LEVEL:
-            menuFrame_drawHelp("CPU Level",
-                               level == LEVEL_MIXED ? "Each of the 7 other teams is weak, normal or strong\nat random."
-                                                    : "How well the 7 other teams play.",
-                               note);
-            break;
-        default:
-            menuFrame_drawHelp(
-                "Length",
-                isLong ? "You play every team twice, at home and away.\nThen the best four teams play for the cup."
-                       : "You play every team once.\nThen the best four teams play for the cup.",
-                note);
-            break;
-    }
-}
-
 static const char* getTeamName(int team) {
-    return season.teams[team].team.name;
+    return season.teams[team].name;
 }
 
+// Only teams without cards have a captain for the whole season.
 static int getTeamFace(int team) {
-    return SAVED_TEAM_CAPTAIN(&season.teams[team].team);
+    return SAVED_TEAM_CAPTAIN(&season.teams[team].u.fixed);
 }
 
 static char* writeRecord(char* end, const SeasonRecord* record) {
@@ -318,263 +266,413 @@ static void drawStripe(int i, f32 x, f32 y, f32 width, f32 height) {
     }
 }
 
-static void drawNumber(int number, f32 x, f32 y, const MenuTextStyle* style) {
+static void drawNumber(int number, f32 x, f32 y, f32 size, const MenuTextStyle* style) {
     char text[8];
 
     menuFrame_writeNumber(text, number);
-    menuDraw_text(text, x, y, TEXT_SIZE, style, MENU_TEXT_CENTER, 0.0f);
+    menuDraw_text(text, x, y, size, style, MENU_TEXT_CENTER, 0.0f);
+}
+
+static void drawWindow(const char* title, f32 x, f32 width) {
+    menuDraw_window(x, WINDOW_Y, width, WINDOW_HEIGHT);
+    menuDraw_text(title, x + 22.0f, TITLE_Y, TITLE_SIZE, &titleText, MENU_TEXT_LEFT, 200.0f);
+}
+
+// ---- The standings ----
+
+#define MOST_TABLE_PITCH 32.0f
+
+// Whether a team would reach the playoffs now
+static BOOL isQualified(int team) {
+    u8 seeds[SEASON_MOST_TEAMS];
+    int i;
+
+    season_getSeeds(seeds);
+    for (i = 0; i < season.rules.playoffTeams; i++) {
+        if (seeds[i] == team) {
+            return TRUE;
+        }
+    }
+    return FALSE;
+}
+
+static BOOL isInChosenGame(int team) {
+    return hasNextGame() && (team == season_getMatchTeam(0) || team == season_getMatchTeam(1));
+}
+
+static void drawTeamRow(int team, int place, f32 y, f32 pitch) {
+    const MenuTextStyle* style = isHuman(team) ? &menuValueText : &quietText;
+    f32 size = pitch < 20.0f ? 9.0f : TEXT_SIZE;
+    f32 nameX = LEFT_X + 44.0f;
+    SeasonRecord record;
+    int runs;
+    char text[8];
+
+    if (isInChosenGame(team)) {
+        screenDraw_rect(LEFT_X + MENU_WINDOW_SIDE, y - 0.5f * pitch, LEFT_WIDTH - 2.0f * MENU_WINDOW_SIDE, pitch,
+                        CHOSEN_COLOR);
+    }
+    drawNumber(place + 1, LEFT_X + 27.0f, y, size, isQualified(team) ? &menuSelectedText : &quietText);
+    if (!season.rules.hasCards) {
+        drawFace(getTeamFace(team), LEFT_X + 54.0f, y, pitch < FACE_SIZE ? pitch : FACE_SIZE);
+        nameX = LEFT_X + 74.0f;
+    }
+    menuDraw_text(getTeamName(team), nameX, y, size, style, MENU_TEXT_LEFT, LEFT_X + 206.0f - nameX);
+    season_getRecord(team, &record);
+    drawNumber(record.wins, LEFT_X + 222.0f, y, size, &menuValueText);
+    drawNumber(record.losses, LEFT_X + 254.0f, y, size, &menuValueText);
+    runs = record.runsFor - record.runsAgainst;
+    text[0] = '-';
+    menuFrame_writeNumber(runs < 0 ? &text[1] : text, runs < 0 ? -runs : runs);
+    menuDraw_text(text, LEFT_X + 297.0f, y, size, &quietText, MENU_TEXT_CENTER, 0.0f);
 }
 
 static void drawTable(void) {
-    f32 pitch = ROWS_HEIGHT / SEASON_TEAMS;
-    u8 order[SEASON_TEAMS];
+    int groups = season.rules.groups;
+    f32 pitch = ROWS_HEIGHT / (season.rules.teamCount + (groups > 1 ? groups : 0));
+    f32 y;
+    int group;
     int i;
 
-    menuDraw_window(LEFT_X, WINDOW_Y, LEFT_WIDTH, WINDOW_HEIGHT);
-    menuDraw_text("Standings", LEFT_X + 22.0f, TITLE_Y, TITLE_SIZE, &titleText, MENU_TEXT_LEFT, 0.0f);
+    if (pitch > MOST_TABLE_PITCH) {
+        pitch = MOST_TABLE_PITCH;
+    }
+    y = ROWS_Y + 0.5f * pitch;
+    drawWindow("Standings", LEFT_X, LEFT_WIDTH);
     menuDraw_text("W", LEFT_X + 222.0f, TITLE_Y, SMALL_SIZE, &quietText, MENU_TEXT_CENTER, 0.0f);
     menuDraw_text("L", LEFT_X + 254.0f, TITLE_Y, SMALL_SIZE, &quietText, MENU_TEXT_CENTER, 0.0f);
     menuDraw_text("RUNS", LEFT_X + 297.0f, TITLE_Y, SMALL_SIZE, &quietText, MENU_TEXT_CENTER, 0.0f);
-    season_getOrder(order);
-    for (i = 0; i < SEASON_TEAMS; i++) {
-        f32 y = ROWS_Y + (i + 0.5f) * pitch;
-        int team = order[i];
-        SeasonRecord record;
-        int runs;
-        char text[8];
+    for (group = 0; group < groups; group++) {
+        u8 order[SEASON_MOST_TEAMS];
 
-        season_getRecord(team, &record);
-        drawStripe(i, LEFT_X, y, LEFT_WIDTH, pitch);
-        if (team == 0) {
-            screenDraw_rect(LEFT_X + MENU_WINDOW_SIDE, y - 0.5f * pitch, LEFT_WIDTH - 2.0f * MENU_WINDOW_SIDE, pitch,
-                            PLAYER_COLOR);
+        if (groups > 1) {
+            char text[8] = "GROUP A";
+
+            text[6] += group;
+            menuDraw_text(text, LEFT_X + 22.0f, y, SMALL_SIZE, &titleText, MENU_TEXT_LEFT, 0.0f);
+            y += pitch;
         }
-        drawNumber(i + 1, LEFT_X + 27.0f, y, i < SEASON_PLAYOFF_TEAMS ? &menuSelectedText : &quietText);
-        drawFace(getTeamFace(team), LEFT_X + 54.0f, y, FACE_SIZE);
-        menuDraw_text(getTeamName(team), LEFT_X + 74.0f, y, TEXT_SIZE, &menuValueText, MENU_TEXT_LEFT, 128.0f);
-        drawNumber(record.wins, LEFT_X + 222.0f, y, &menuValueText);
-        drawNumber(record.losses, LEFT_X + 254.0f, y, &menuValueText);
-        runs = record.runsFor - record.runsAgainst;
-        text[0] = '-';
-        menuFrame_writeNumber(runs < 0 ? &text[1] : text, runs < 0 ? -runs : runs);
-        menuDraw_text(text, LEFT_X + 297.0f, y, TEXT_SIZE, &quietText, MENU_TEXT_CENTER, 0.0f);
+        season_getGroupOrder(group, order);
+        for (i = 0; i < season_getGroupSize(&season.rules, group); i++) {
+            drawStripe(i, LEFT_X, y, LEFT_WIDTH, pitch);
+            drawTeamRow(order[i], i, y, pitch);
+            y += pitch;
+        }
     }
-    // The teams above the line reach the playoffs.
-    screenDraw_rect(LEFT_X + MENU_WINDOW_SIDE, ROWS_Y + SEASON_PLAYOFF_TEAMS * pitch - 1.0f,
-                    LEFT_WIDTH - 2.0f * MENU_WINDOW_SIDE, 2.0f, LINE_COLOR);
 }
 
-static void drawSide(int team, const char* label, f32 x) {
-    SeasonRecord record;
-    char text[12];
+// ---- The chosen game ----
 
-    season_getRecord(team, &record);
+static void writeGameName(char* text) {
+    if (season_getPhase() == SEASON_PHASE_PLAYOFFS) {
+        strcpy(text, "Playoff Game A");
+        text[13] += season.game;
+    } else {
+        menuFrame_writeNumber(menuFrame_append(menuFrame_writeNumber(menuFrame_append(text, "Day "), season.day + 1), " of "),
+                              season_getDays(&season.rules));
+    }
+}
+
+static void drawSide(int matchTeam, f32 x) {
+    static const char* const levels[] = { "Weak CPU", "Normal CPU", "Strong CPU" };
+    int number = season_getMatchTeam(matchTeam);
+    const SeasonTeam* team = &season.teams[number];
+    f32 y = WINDOW_Y + (season.rules.hasCards ? 100.0f : 154.0f);
+    SeasonRecord record;
+    char text[24];
+
+    if (!season.rules.hasCards) {
+        drawFace(getTeamFace(number), x, WINDOW_Y + 112.0f, 60.0f);
+    }
+    season_getRecord(number, &record);
     writeRecord(text, &record);
-    drawFace(getTeamFace(team), x, WINDOW_Y + 112.0f, 60.0f);
-    menuDraw_text(getTeamName(team), x, WINDOW_Y + 154.0f, TEXT_SIZE, &menuValueText, MENU_TEXT_CENTER, 104.0f);
-    menuDraw_text(text, x, WINDOW_Y + 173.0f, TEXT_SIZE, &menuSelectedText, MENU_TEXT_CENTER, 0.0f);
-    menuDraw_text(label, x, WINDOW_Y + 191.0f, SMALL_SIZE, &quietText, MENU_TEXT_CENTER, 0.0f);
+    menuDraw_text(getTeamName(number), x, y, 12.0f, &menuValueText, MENU_TEXT_CENTER, 104.0f);
+    menuDraw_text(text, x, y + 19.0f, TEXT_SIZE, &menuSelectedText, MENU_TEXT_CENTER, 0.0f);
+    menuDraw_text(season_isAtHome(matchTeam) ? "HOME" : "AWAY", x, y + 37.0f, SMALL_SIZE, &quietText, MENU_TEXT_CENTER, 0.0f);
+    if (!isHuman(number)) {
+        menuDraw_text(levels[team->player - TOURNAMENT_PLAYER_CPU_WEAK], x, y + 54.0f, SMALL_SIZE, &quietText,
+                      MENU_TEXT_CENTER, 0.0f);
+    } else if (season.rules.hasCards && team->newPacks != 0) {
+        menuFrame_append(menuFrame_writeNumber(text, team->newPacks), team->newPacks == 1 ? " new pack" : " new packs");
+        menuDraw_text(text, x, y + 58.0f, TEXT_SIZE, &menuSelectedText, MENU_TEXT_CENTER, 116.0f);
+    }
+}
+
+// How a round of the playoffs stands when it takes more than one win
+static void drawRound(void) {
+    const SeasonPlayoffGame* game = &season.playoffs[season.game];
+    char text[32];
+
+    if (season_getPhase() != SEASON_PHASE_PLAYOFFS || season.rules.winsNeeded == 1) {
+        return;
+    }
+    menuFrame_writeNumber(
+        menuFrame_append(menuFrame_writeNumber(menuFrame_append(text, "Wins  "), game->wins[season.firstSide]), " - "),
+        game->wins[season.firstSide ^ 1]);
+    menuDraw_text(text, RIGHT_CENTER, WINDOW_Y + 56.0f, TEXT_SIZE, &menuValueText, MENU_TEXT_CENTER, 0.0f);
 }
 
 static void drawNextGame(void) {
-    static const char* const levels[] = { "Weak CPU team", "Normal CPU team", "Strong CPU team" };
-    BOOL isAtHome = season_isAtHome();
-    int opponent = season_getOpponent();
-    SEASON_PHASE phase = season_getPhase();
     char text[24];
 
-    menuDraw_window(RIGHT_X, WINDOW_Y, RIGHT_WIDTH, WINDOW_HEIGHT);
-    if (phase == SEASON_PHASE_DAYS) {
-        menuFrame_writeNumber(
-            menuFrame_append(menuFrame_writeNumber(menuFrame_append(text, "Game "), season.day + 1), " of "),
-            season.dayCount);
-    } else {
-        strcpy(text, phase == SEASON_PHASE_FINAL ? "Final" : "Semifinal");
+    writeGameName(text);
+    drawWindow(text, RIGHT_X, RIGHT_WIDTH);
+    drawRound();
+    drawSide(0, RIGHT_CENTER - 62.0f);
+    drawSide(1, RIGHT_CENTER + 62.0f);
+    menuDraw_text("VS", RIGHT_CENTER, WINDOW_Y + (season.rules.hasCards ? 100.0f : 112.0f), 12.0f, &titleText,
+                  MENU_TEXT_CENTER, 0.0f);
+    if (!season.rules.hasCards) {
+        drawArrows(RIGHT_CENTER, WINDOW_Y + 240.0f, 112.0f);
+        menuDraw_text(stadiumNames_get(stadium), RIGHT_CENTER, WINDOW_Y + 240.0f, TEXT_SIZE, &menuValueText,
+                      MENU_TEXT_CENTER, 196.0f);
     }
-    menuDraw_text(text, RIGHT_X + 22.0f, TITLE_Y, TITLE_SIZE, &titleText, MENU_TEXT_LEFT, 0.0f);
-    drawSide(0, isAtHome ? "HOME" : "AWAY", RIGHT_CENTER - 62.0f);
-    drawSide(opponent, isAtHome ? "AWAY" : "HOME", RIGHT_CENTER + 62.0f);
-    menuDraw_text("VS", RIGHT_CENTER, WINDOW_Y + 112.0f, 12.0f, &titleText, MENU_TEXT_CENTER, 0.0f);
-    drawArrows(RIGHT_CENTER, WINDOW_Y + 232.0f, 112.0f);
-    menuDraw_text(stadiumNames_get(stadium), RIGHT_CENTER, WINDOW_Y + 232.0f, TEXT_SIZE, &menuValueText,
-                  MENU_TEXT_CENTER, 196.0f);
-    menuDraw_text(levels[season.teams[opponent].player - TOURNAMENT_PLAYER_CPU_WEAK], RIGHT_CENTER, WINDOW_Y + 258.0f,
-                  SMALL_SIZE, &quietText, MENU_TEXT_CENTER, 0.0f);
+    menuDraw_text("Up and down for the other games", RIGHT_CENTER, WINDOW_Y + 268.0f, SMALL_SIZE, &quietText,
+                  MENU_TEXT_CENTER, 0.0f);
 }
 
-static void drawChampion(void) {
-    int champion = season_getChampion();
+// Everybody's place, and what the profiles got for it
+static void drawPlaces(void) {
+    BOOL hasRewards = placementRewards_arePossible(placements, season.rules.teamCount);
+    int games = countChampionGames();
+    f32 pitch = (ROWS_HEIGHT - 72.0f) / season.rules.teamCount;
+    u8 places[SEASON_MOST_TEAMS];
+    f32 y = ROWS_Y + 26.0f;
+    int i;
 
-    menuDraw_window(RIGHT_X, WINDOW_Y, RIGHT_WIDTH, WINDOW_HEIGHT);
-    menuDraw_text("Champion", RIGHT_X + 22.0f, TITLE_Y, TITLE_SIZE, &titleText, MENU_TEXT_LEFT, 0.0f);
-    drawFace(getTeamFace(champion), RIGHT_CENTER, WINDOW_Y + 128.0f, 100.0f);
-    menuDraw_text(getTeamName(champion), RIGHT_CENTER, WINDOW_Y + 198.0f, 14.0f, &menuSelectedText, MENU_TEXT_CENTER,
-                  210.0f);
-    menuDraw_text(champion == 0 ? "You won the season" : "This team won the season", RIGHT_CENTER, WINDOW_Y + 222.0f,
-                  TEXT_SIZE, &menuValueText, MENU_TEXT_CENTER, 0.0f);
+    if (pitch > 26.0f) {
+        pitch = 26.0f;
+    }
+    season_getPlaces(places);
+    drawWindow("Champion", RIGHT_X, RIGHT_WIDTH);
+    if (season.rules.hasCards) {
+        menuDraw_text(getTeamName(places[0]), RIGHT_CENTER, y, 18.0f, &menuSelectedText, MENU_TEXT_CENTER, 220.0f);
+    } else {
+        drawFace(getTeamFace(places[0]), RIGHT_X + 56.0f, y, 52.0f);
+        menuDraw_text(getTeamName(places[0]), RIGHT_X + 92.0f, y, 15.0f, &menuSelectedText, MENU_TEXT_LEFT, 150.0f);
+    }
+    y = ROWS_Y + 66.0f;
+    for (i = 0; i < season.rules.teamCount; i++, y += pitch) {
+        char text[32];
+
+        drawStripe(i, RIGHT_X, y, RIGHT_WIDTH, pitch);
+        drawNumber(i + 1, RIGHT_X + 27.0f, y, 9.5f, &quietText);
+        menuDraw_text(getTeamName(places[i]), RIGHT_X + 44.0f, y, 9.5f, isHuman(places[i]) ? &menuValueText : &quietText,
+                      MENU_TEXT_LEFT, 94.0f);
+        if (hasRewards && placements[i].owner != 0) {
+            placementRewards_write(games, &placements[i], text);
+            menuDraw_text(text, RIGHT_X + RIGHT_WIDTH - 22.0f, y, 9.0f, &menuSelectedText, MENU_TEXT_RIGHT, 108.0f);
+        }
+    }
 }
 
-// A game of the player's in the list of results
-static void drawResult(const char* label, int opponent, BOOL isAtHome, const SeasonGame* game, f32 x, f32 y) {
+// ---- The playoffs ----
+
+#define BOX_HEIGHT 40.0f
+#define BOX_COLOR 0x10588EFF
+#define BOX_GAP 8.0f
+#define MOST_BOX_WIDTH 170.0f
+
+static BOOL isSourceGame(int source) {
+    return source >= SEASON_WINNER_OF;
+}
+
+// How many rounds a game has to wait for
+static int getDepth(int game) {
+    int depth = 0;
+    int side;
+
+    for (side = 0; side < 2; side++) {
+        int source = season_getPlayoffSource(game, side);
+
+        if (isSourceGame(source)) {
+            int earlier = getDepth(source % SEASON_WINNER_OF) + 1;
+
+            depth = earlier > depth ? earlier : depth;
+        }
+    }
+    return depth;
+}
+
+// Who plays there, or where they come from
+static void writePlayoffSide(int game, int side, char* text) {
+    int team = season.isInPlayoffs ? season_getPlayoffTeam(game, side) : TOURNAMENT_NOBODY;
+    int source = season_getPlayoffSource(game, side);
+
+    if (team != TOURNAMENT_NOBODY) {
+        strcpy(text, getTeamName(team));
+    } else if (!isSourceGame(source)) {
+        menuFrame_writeNumber(menuFrame_append(text, "Seed "), source + 1);
+    } else {
+        text = menuFrame_append(text, source < SEASON_LOSER_OF ? "Winner of " : "Loser of ");
+        text[0] = 'A' + source % SEASON_WINNER_OF;
+        text[1] = '\0';
+    }
+}
+
+static void drawPlayoffSide(int game, int side, f32 x, f32 y, f32 width) {
+    const SeasonPlayoffGame* result = &season.playoffs[game];
+    int winner = season.isInPlayoffs ? season_getPlayoffWinner(game) : TOURNAMENT_NOBODY;
+    BOOL isKnown = season.isInPlayoffs && season_getPlayoffTeam(game, side) != TOURNAMENT_NOBODY;
+    BOOL hasScore = season.isInPlayoffs && result->wins[0] + result->wins[1] != 0;
+    const MenuTextStyle* style = !isKnown || winner == !side ? &quietText : &menuValueText;
+    char text[24];
+
+    writePlayoffSide(game, side, text);
+    menuDraw_text(text, x + 9.0f, y, 9.0f, style, MENU_TEXT_LEFT, width - (hasScore ? 34.0f : 16.0f));
+    if (hasScore) {
+        drawNumber(season.rules.winsNeeded > 1 ? result->wins[side] : result->runs[side], x + width - 14.0f, y, 9.5f,
+                   winner == side ? &menuSelectedText : style);
+    }
+}
+
+static void drawPlayoffGame(int game, f32 x, f32 y, f32 width) {
+    char letter[2] = "A";
+
+    letter[0] += game;
+    if (season_getPhase() == SEASON_PHASE_PLAYOFFS && season.game == game) {
+        screenDraw_rect(x - 2.0f, y - 0.5f * BOX_HEIGHT - 2.0f, width + 4.0f, BOX_HEIGHT + 4.0f, 0xFF9A20FF);
+    }
+    screenDraw_rect(x, y - 0.5f * BOX_HEIGHT, width, BOX_HEIGHT, BOX_COLOR);
+    menuDraw_text(letter, x + 0.5f * width, y - 0.5f * BOX_HEIGHT - 9.0f, 9.0f, &titleText, MENU_TEXT_CENTER, 0.0f);
+    drawPlayoffSide(game, 1, x, y - 9.0f, width);
+    drawPlayoffSide(game, 0, x, y + 9.0f, width);
+}
+
+// A column for each round. The letters tell where the teams of a game come from.
+static void drawPlayoffs(void) {
+    int games = season_getPlayoffGames();
+    int columns = 0;
+    int column;
+    f32 pitch;
+    f32 width;
+    char text[40];
+    int i;
+
+    for (i = 0; i < games; i++) {
+        if (getDepth(i) >= columns) {
+            columns = getDepth(i) + 1;
+        }
+    }
+    pitch = (FULL_WIDTH - 2.0f * MENU_WINDOW_SIDE - 8.0f) / columns;
+    width = pitch - BOX_GAP > MOST_BOX_WIDTH ? MOST_BOX_WIDTH : pitch - BOX_GAP;
+    seasonSetup_writePlayoffs(&season.rules, text);
+    menuDraw_window(LEFT_X, WINDOW_Y, FULL_WIDTH, WINDOW_HEIGHT);
+    menuDraw_text(text, LEFT_X + 22.0f, TITLE_Y, TITLE_SIZE, &titleText, MENU_TEXT_LEFT, 300.0f);
+    for (column = 0; column < columns; column++) {
+        f32 x = LEFT_X + 0.5f * FULL_WIDTH + (column - 0.5f * (columns - 1)) * pitch - 0.5f * width;
+        int count = 0;
+        int k = 0;
+
+        for (i = 0; i < games; i++) {
+            count += getDepth(i) == column;
+        }
+        for (i = 0; i < games; i++) {
+            if (getDepth(i) == column) {
+                drawPlayoffGame(i, x, ROWS_Y + 6.0f + ROWS_HEIGHT * (k++ + 0.5f) / count, width);
+            }
+        }
+    }
+}
+
+// ---- The games of a team ----
+
+#define RESULT_ROWS 11
+
+static void drawResult(int day, int opponent, BOOL isAtHome, const SeasonGame* game, f32 x, f32 y) {
     BOOL isPlayed = game->runs[0] != SEASON_NOT_PLAYED;
     int own = isAtHome;
     char text[16];
 
-    menuDraw_text(label, x + 18.0f, y, TEXT_SIZE, &quietText, MENU_TEXT_CENTER, 30.0f);
-    menuDraw_text(isAtHome ? "vs" : "at", x + 46.0f, y, SMALL_SIZE, &quietText, MENU_TEXT_CENTER, 0.0f);
-    drawFace(getTeamFace(opponent), x + 70.0f, y, FACE_SIZE);
-    menuDraw_text(getTeamName(opponent), x + 88.0f, y, TEXT_SIZE, isPlayed ? &menuValueText : &quietText,
-                  MENU_TEXT_LEFT, 116.0f);
+    drawNumber(day + 1, x + 12.0f, y, 9.5f, &quietText);
+    menuDraw_text(isAtHome ? "vs" : "at", x + 32.0f, y, SMALL_SIZE, &quietText, MENU_TEXT_CENTER, 0.0f);
+    menuDraw_text(getTeamName(opponent), x + 44.0f, y, 9.5f, isPlayed ? &menuValueText : &quietText, MENU_TEXT_LEFT, 90.0f);
     if (isPlayed) {
         BOOL hasWon = game->runs[own] > game->runs[own ^ 1];
 
         menuFrame_writeNumber(
             menuFrame_append(menuFrame_writeNumber(menuFrame_append(text, hasWon ? "W " : "L "), game->runs[own]), "-"),
             game->runs[own ^ 1]);
-        menuDraw_text(text, x + 280.0f, y, TEXT_SIZE, hasWon ? &menuSelectedText : &quietText, MENU_TEXT_RIGHT, 0.0f);
+        menuDraw_text(text, x + 186.0f, y, 9.5f, hasWon ? &menuSelectedText : &quietText, MENU_TEXT_RIGHT, 0.0f);
     }
 }
 
 static void drawResults(void) {
-    f32 pitch = ROWS_HEIGHT / (SEASON_ROUND + 1);
-    f32 bottomY = ROWS_Y + (SEASON_ROUND + 0.5f) * pitch;
-    BOOL isInPlayoffs = FALSE;
+    f32 pitch = ROWS_HEIGHT / RESULT_ROWS;
+    int days = season_getDays(&season.rules);
+    int columns = (days + RESULT_ROWS - 1) / RESULT_ROWS;
+    int rows = (days + columns - 1) / columns; // the same in each column
+    f32 firstX = LEFT_X + 0.5f * FULL_WIDTH - 98.0f * columns;
     int day;
-    int i;
-    int x = 0;
+    int game;
 
-    menuDraw_window(LEFT_X, WINDOW_Y, FULL_WIDTH, WINDOW_HEIGHT);
-    menuDraw_text("Your Games", LEFT_X + 22.0f, TITLE_Y, TITLE_SIZE, &titleText, MENU_TEXT_LEFT, 0.0f);
-    for (day = 0; day < SEASON_ROUND + 1; day++) {
+    drawWindow(getTeamName(shownTeam), LEFT_X, FULL_WIDTH);
+    for (day = 0; day < RESULT_ROWS; day++) {
         drawStripe(day, LEFT_X, ROWS_Y + (day + 0.5f) * pitch, FULL_WIDTH, pitch);
     }
-    for (day = 0; day < season.dayCount; day++) {
-        int game = season_getGame(day);
-        BOOL isAtHome = season_getTeam(day, game, 1) == 0;
-        char label[4];
+    for (day = 0; day < days; day++) {
+        f32 x = firstX + day / rows * 196.0f;
+        f32 y = ROWS_Y + (day % rows + 0.5f) * pitch;
+        BOOL isPlaying = FALSE;
 
-        menuFrame_writeNumber(label, day + 1);
-        drawResult(label, season_getTeam(day, game, !isAtHome), isAtHome, &season.games[day][game],
-                   LEFT_X + 10.0f + day / SEASON_ROUND * 294.0f, ROWS_Y + (day % SEASON_ROUND + 0.5f) * pitch);
-    }
-    // The last row is for the playoffs.
-    for (i = 0; i < SEASON_PLAYOFF_GAMES; i++) {
-        BOOL isAtHome = season_getPlayoffTeam(i, 1) == 0;
-        int opponent = season_getPlayoffTeam(i, !isAtHome);
+        for (game = 0; game < SEASON_MOST_GAMES_PER_DAY; game++) {
+            int away = season_getTeam(day, game, 0);
+            int home = season_getTeam(day, game, 1);
 
-        if ((isAtHome || season_getPlayoffTeam(i, 0) == 0)) {
-            isInPlayoffs = TRUE;
-            if (opponent != TOURNAMENT_NOBODY) {
-                drawResult(i == SEASON_PLAYOFF_GAMES - 1 ? "FINAL" : "SEMI", opponent, isAtHome, &season.playoffs[i],
-                           LEFT_X + 10.0f + x++ * 294.0f, bottomY);
+            if (away != TOURNAMENT_NOBODY && home != TOURNAMENT_NOBODY && (away == shownTeam || home == shownTeam)) {
+                isPlaying = TRUE;
+                drawResult(day, home == shownTeam ? away : home, home == shownTeam, &season.games[day][game], x, y);
             }
         }
-    }
-    if (!isInPlayoffs) {
-        menuDraw_text(season.day < season.dayCount ? "The playoffs come after these games."
-                                                   : "Your team didn't reach the playoffs.",
-                      LEFT_X + 0.5f * FULL_WIDTH, bottomY, TEXT_SIZE, &quietText, MENU_TEXT_CENTER, 0.0f);
-    }
-}
-
-// Like .333, or 1.000
-static void drawAverage(int hits, int atBats, f32 x, f32 y) {
-    char text[8];
-    int average;
-
-    if (atBats == 0) {
-        menuDraw_text("-", x, y, TEXT_SIZE, &quietText, MENU_TEXT_CENTER, 0.0f);
-        return;
-    }
-    average = (hits * 1000 + atBats / 2) / atBats;
-    text[0] = '1';
-    text[1] = '.';
-    text[2] = '0' + average / 100 % 10;
-    text[3] = '0' + average / 10 % 10;
-    text[4] = '0' + average % 10;
-    text[5] = '\0';
-    menuDraw_text(average >= 1000 ? text : &text[1], x, y, TEXT_SIZE, &menuValueText, MENU_TEXT_CENTER, 0.0f);
-}
-
-static void drawEarnedRunAverage(const SeasonStats* stats, f32 x, f32 y) {
-    char text[12];
-    char* end;
-    int hundredths = (stats->earnedRuns * 27 * 100 + stats->outsPitched / 2) / stats->outsPitched;
-
-    if (hundredths > 9999) {
-        hundredths = 9999;
-    }
-    end = menuFrame_append(menuFrame_writeNumber(text, hundredths / 100), ".");
-    end = menuFrame_writeNumber(end, hundredths / 10 % 10);
-    menuFrame_writeNumber(end, hundredths % 10);
-    menuDraw_text(text, x, y, TEXT_SIZE, &menuValueText, MENU_TEXT_CENTER, 0.0f);
-}
-
-static void drawTeam(void) {
-    static const char* const titles[] = { "AVG", "H", "HR", "RBI", "ERA", "IP", "SO" };
-    static const f32 columns[] = { 290.0f, 340.0f, 384.0f, 428.0f, 482.0f, 534.0f, 576.0f };
-    const SavedTeam* team = &season.teams[0].team;
-    f32 pitch = ROWS_HEIGHT / PLAYERS_PER_TEAM;
-    int i;
-
-    menuDraw_window(LEFT_X, WINDOW_Y, FULL_WIDTH, WINDOW_HEIGHT);
-    menuDraw_text(team->name, LEFT_X + 22.0f, TITLE_Y, TITLE_SIZE, &titleText, MENU_TEXT_LEFT, 200.0f);
-    for (i = 0; i < ARRAY_COUNT(titles); i++) {
-        menuDraw_text(titles[i], LEFT_X + columns[i], TITLE_Y, SMALL_SIZE, &quietText, MENU_TEXT_CENTER, 0.0f);
-    }
-    for (i = 0; i < PLAYERS_PER_TEAM; i++) {
-        const SavedPlayer* player = &team->players[i];
-        const SeasonStats* stats = &season.stats[i];
-        f32 y = ROWS_Y + (i + 0.5f) * pitch;
-
-        drawStripe(i, LEFT_X, y, FULL_WIDTH, pitch);
-        drawNumber(i + 1, LEFT_X + 28.0f, y, &menuSelectedText);
-        drawFace(player->character, LEFT_X + 54.0f, y, FACE_SIZE);
-        menuDraw_text(characterNames[player->character], LEFT_X + 74.0f, y, TEXT_SIZE, &menuValueText, MENU_TEXT_LEFT,
-                      140.0f);
-        menuDraw_text(positionNames[player->position], LEFT_X + 240.0f, y, TEXT_SIZE, &quietText, MENU_TEXT_CENTER,
-                      0.0f);
-        drawAverage(stats->hits, stats->atBats, LEFT_X + columns[0], y);
-        drawNumber(stats->hits, LEFT_X + columns[1], y, &menuValueText);
-        drawNumber(stats->homeRuns, LEFT_X + columns[2], y, &menuValueText);
-        drawNumber(stats->runsBattedIn, LEFT_X + columns[3], y, &menuValueText);
-        if (stats->outsPitched != 0) {
-            char innings[12];
-
-            drawEarnedRunAverage(stats, LEFT_X + columns[4], y);
-            menuFrame_writeNumber(menuFrame_append(menuFrame_writeNumber(innings, stats->outsPitched / 3), "."),
-                                  stats->outsPitched % 3);
-            menuDraw_text(innings, LEFT_X + columns[5], y, TEXT_SIZE, &menuValueText, MENU_TEXT_CENTER, 0.0f);
-            drawNumber(stats->strikeouts, LEFT_X + columns[6], y, &menuValueText);
+        if (!isPlaying) {
+            drawNumber(day + 1, x + 12.0f, y, 9.5f, &quietText);
+            menuDraw_text("rests", x + 44.0f, y, 9.5f, &quietText, MENU_TEXT_LEFT, 0.0f);
         }
     }
 }
 
-static const char* getSeasonHelp(void) {
-    switch (page) {
-        case PAGE_RESULTS:
-            return "All your games this season, with your runs first.";
-        case PAGE_TEAM:
-            return "Your players in batting order, with their stats\nof this season.";
+static void writeControllers(char* text) {
+    text = menuFrame_append(menuFrame_append(text, getTeamName(season_getMatchTeam(0))), " uses controller 1");
+    if (isHuman(season_getMatchTeam(1))) {
+        text = menuFrame_append(menuFrame_append(text, " and "), getTeamName(season_getMatchTeam(1)));
+        text = menuFrame_append(text, " controller 2");
     }
-    switch (season_getPhase()) {
-        case SEASON_PHASE_DAYS:
-            return "The four teams above the line reach the playoffs.\nTeams with the same wins go by runs.";
-        case SEASON_PHASE_SEMIFINAL:
-            return "Win this game to play for the cup.\nLosing it ends your season.";
-        case SEASON_PHASE_FINAL:
-            return "This game is for the cup.";
-        default:
-            return "The season is over.";
+    menuFrame_append(text, ".");
+}
+
+static void drawSeasonHelp(void) {
+    static char text[128];
+    const char* help = text;
+
+    text[0] = '\0';
+    if (page == PAGE_PLAYOFFS) {
+        help = season.isInPlayoffs ? "The letters tell where the next teams come from."
+                                   : "The best teams of the season play here.\nThe letters tell where the next teams come from.";
+    } else if (page == PAGE_RESULTS) {
+        help = "The games before the playoffs, with this team's runs first.\nUp and down show the other teams.";
+    } else if (page == PAGE_TEAM) {
+        help = "Everybody who has played for this team before the playoffs.\nUp and down show the other teams, left and right more players.";
+    } else if (page == PAGE_LEADERS) {
+        help = "At the end, each leader earns their team an Ultimate Team pack.\nAverages need 2 at bats or 1 inning for each game of the team.";
+    } else if (!hasNextGame()) {
+        help = placementRewards_arePossible(placements, season.rules.teamCount)
+                   ? "Packs are for the place and one for each category led.\nThey are in everybody's Ultimate Team Pack Store."
+                   : "The season is over.";
+    } else {
+        writeControllers(text);
+        if (season_getPhase() == SEASON_PHASE_GAMES && season.rules.playoffs != SEASON_PLAYOFFS_NONE) {
+            strcat(text, "\nTeams with an orange number would reach the playoffs now.");
+        }
     }
+    menuFrame_drawHelpLines(help, note);
 }
 
 static void drawSeason(void) {
-    static const FooterItem tableFooter[] = {
-        { FOOTER_ARROWS, "Stadium" },
-        { FOOTER_A, "Play" },
-        { FOOTER_Y, "New Season" },
-        { FOOTER_B, "Back" },
+    static const FooterItem captainsFooter[] = {
+        { FOOTER_UP_DOWN, "Game" }, { FOOTER_ARROWS, "Stadium" }, { FOOTER_A, "Play" }, { FOOTER_Y, "New" }, { FOOTER_B, "Back" },
+    };
+    static const FooterItem cardsFooter[] = {
+        { FOOTER_UP_DOWN, "Game" }, { FOOTER_A, "Play" }, { FOOTER_Y, "New Season" }, { FOOTER_B, "Back" },
     };
     static const FooterItem overFooter[] = { { FOOTER_Y, "New Season" }, { FOOTER_B, "Back" } };
 
@@ -586,23 +684,31 @@ static void drawSeason(void) {
             if (hasNextGame()) {
                 drawNextGame();
             } else {
-                drawChampion();
+                drawPlaces();
             }
+            break;
+        case PAGE_PLAYOFFS:
+            drawPlayoffs();
             break;
         case PAGE_RESULTS:
             drawResults();
             break;
+        case PAGE_LEADERS:
+            seasonLeaders_draw();
+            break;
         case PAGE_TEAM:
-            drawTeam();
+            seasonLeaders_drawTeam(shownTeam, playerPage);
             break;
     }
-    menuFrame_drawHelpLines(getSeasonHelp(), "");
+    drawSeasonHelp();
     if (!hasNextGame()) {
         menuFrame_drawFooter(overFooter, ARRAY_COUNT(overFooter));
-    } else if (page == PAGE_TABLE) {
-        menuFrame_drawFooter(tableFooter, ARRAY_COUNT(tableFooter));
+    } else if (page != PAGE_TABLE) {
+        menuFrame_drawFooter(&cardsFooter[1], ARRAY_COUNT(cardsFooter) - 1);
+    } else if (season.rules.hasCards) {
+        menuFrame_drawFooter(cardsFooter, ARRAY_COUNT(cardsFooter));
     } else {
-        menuFrame_drawFooter(&tableFooter[1], ARRAY_COUNT(tableFooter) - 1);
+        menuFrame_drawFooter(captainsFooter, ARRAY_COUNT(captainsFooter));
     }
 }
 
@@ -613,7 +719,7 @@ static void drawTask(void) {
     }
     screenDraw_begin(MENU_DRAW_LAYER);
     if (isSetupShown) {
-        drawSetup();
+        seasonSetup_draw();
     } else {
         drawSeason();
     }
@@ -633,9 +739,39 @@ static void openBackgroundTask(void) {
 
 // ---- The screen ----
 
-void seasonScreen(void) {
-    const controllerInputStruct* input = &Static_Stats_Tables.controllerInputs[0];
+static void getOwner(int matchTeam, TeamOwner* owner) {
+    const SeasonTeam* team = &season.teams[season_getMatchTeam(matchTeam)];
 
+    owner->player = team->player;
+    owner->profile = team->owner;
+}
+
+static void pickProfiles(void) {
+    TeamOwner owners[TEAMS_PER_GAME];
+
+    getOwner(0, &owners[0]);
+    getOwner(1, &owners[1]);
+    teamOwners_pickProfiles(&owners[0], &owners[1]);
+}
+
+static void startGame(void) {
+    TournamentTeam teams[TEAMS_PER_GAME];
+    int i;
+
+    for (i = 0; i < TEAMS_PER_GAME; i++) {
+        const SeasonTeam* team = &season.teams[season_getMatchTeam(i)];
+
+        teams[i].player = team->player;
+        teams[i].team = team->u.fixed;
+        teams[i].kinds = 0;
+    }
+    tournamentScreen_prepareMatch(&teams[0], &teams[1], FALSE, stadium);
+    g_d_GameSettings.home_AwaySetting = season_isAtHome(0);
+    season_startMatch();
+    tournament_startGame();
+}
+
+void seasonScreen(void) {
     switch (step) {
         case STEP_ENTER:
             if (sceneTransition.covered) {
@@ -643,11 +779,15 @@ void seasonScreen(void) {
             }
             break;
         case STEP_OPEN:
-            isClosing = isStartingGame = FALSE;
+            isClosing = isStartingGame = isOpeningCards = FALSE;
+            season_load();
             if (season_getPhase() == SEASON_PHASE_NONE) {
                 showSetup();
             } else {
                 showSeason();
+                if (ultimateTeam_takeStoredPack()) {
+                    note = "Your last game sent an Ultimate Team pack to your Pack Store.";
+                }
             }
             menuDraw_init();
             insertSceneTask(openBackgroundTask, 0x3000);
@@ -655,26 +795,27 @@ void seasonScreen(void) {
             changeScene(SCENE_TRANSITION_FADE_IN, MENU_SCENE_DURATION);
             break;
         case STEP_SETUP:
-            if (sceneTransition.state == SCENE_TRANSITION_NONE) {
-                updateSetup(input->newInput, input->processedInput);
-            }
-            break;
         case STEP_SEASON:
             if (sceneTransition.state == SCENE_TRANSITION_NONE) {
-                updateSeason(input->newInput, input->processedInput);
+                updateInput();
             }
             break;
         case STEP_LEAVE:
             if (sceneTransition.covered) {
+                if (isStartingGame || isOpeningCards) {
+                    pickProfiles();
+                }
                 if (isStartingGame) {
-                    tournamentScreen_prepareMatch(&season.teams[0], &season.teams[season_getOpponent()], FALSE,
-                                                  stadium);
-                    g_d_GameSettings.home_AwaySetting = season_isAtHome();
-                    tournament_startGame();
+                    startGame();
                 }
                 isClosing = TRUE;
                 step = STEP_ENTER;
-                changeScreenVariables(MENU_SCREEN_MAIN_MENU);
+                if (isOpeningCards) {
+                    cardPacksScreen_openForSeason();
+                    changeScreenVariables(MENU_SCREEN_CARD_PACKS);
+                } else {
+                    changeScreenVariables(MENU_SCREEN_MAIN_MENU);
+                }
             }
             break;
     }

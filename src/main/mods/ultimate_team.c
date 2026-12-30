@@ -19,6 +19,7 @@ typedef struct ClubCopies {
 static ClubSave clubs[PROFILE_COUNT];
 static ClubCopies copies[PROFILE_COUNT];
 static BOOL hasReward;
+static BOOL hasStoredPack;
 static u8 earnedDust; // from the last match
 static Card players[TEAMS_PER_GAME][PLAYERS_PER_TEAM]; // of the match, by their place in the roster
 
@@ -278,13 +279,26 @@ void ultimateTeam_endGame(const s8* earners, int count, int innings) {
         }
     }
     // The menus only know whose packs to open after Ultimate Team. All others wait in the club.
-    if (count != 0 && earnedDust == 0 && cardBox_isUltimate()) {
-        hasReward = TRUE;
+    if (count != 0 && earnedDust == 0) {
+        hasReward = cardBox_isUltimate();
+        hasStoredPack = !hasReward;
     }
+}
+
+void ultimateTeam_give(int profile, int packs, int dust) {
+    addPacks(profile, packs);
+    addDust(profile, dust);
 }
 
 int ultimateTeam_getEarnedDust(void) {
     return earnedDust;
+}
+
+BOOL ultimateTeam_takeStoredPack(void) {
+    BOOL result = hasStoredPack;
+
+    hasStoredPack = FALSE;
+    return result;
 }
 
 BOOL ultimateTeam_takeReward(void) {

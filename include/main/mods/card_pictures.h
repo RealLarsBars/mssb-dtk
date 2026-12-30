@@ -8,6 +8,7 @@
 // time while the screens go on, into memory that the screen gives them.
 
 #define WRAPPER_KINDS 6
+#define SEASON_WRAPPER_KINDS 3
 #define WRAPPERS_SHOWN 3
 
 // The cards under the characters. Bowser has his own, and so has every kind from CARD_IN_FORM on.
@@ -31,13 +32,14 @@ typedef enum _CARD_BASE {
 // `room` is where the pictures go, from a multiple of 32 on: CARD_PICTURES_BYTES for all, or ONE_CARD_BYTES for one card at
 // a time, which is place 0.
 void cardPictures_open(void* room);
+void cardPictures_useSeason(void); // after cardPictures_open: the season has its own wrappers and its own back of the cards
 void cardPictures_openForOne(void* room);
 void cardPictures_update(void); // every frame
 BOOL cardPictures_close(void); // FALSE while the last picture is still coming in: call it again
 
 // Each asks for a picture. The poster is a card's art for the whole screen, which only home runs have. It takes the memory
 // of the wrappers.
-void cardPictures_loadWrappers(const u8* kinds);
+void cardPictures_loadWrappers(const u8* kinds); // of WRAPPER_KINDS, or of SEASON_WRAPPER_KINDS
 void cardPictures_loadCard(int place, int number);
 void cardPictures_loadPoster(int number);
 

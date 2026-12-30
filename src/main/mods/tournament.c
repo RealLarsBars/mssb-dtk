@@ -2,7 +2,7 @@
 #include "main/frontend/mb_subfunc.h"
 #include "main/mcard/mcard.h"
 #include "main/mods/save_layout.h"
-#include "main/mods/season.h"
+#include "main/mods/season_store.h"
 #include "main/mods/series.h"
 #include "string.h"
 
@@ -58,7 +58,7 @@ void tournament_changeCardPacks(void) {
 
 BOOL tournament_isOpen(void) {
     if (tournament_isSeason()) {
-        return season_getPhase() != SEASON_PHASE_NONE;
+        return seasonStore_exists();
     }
     return tournament.teamCount != 0 && tournament.teamCount == tournament_getWantedTeams() &&
            tournament.hasCardPacks == areCardPacksWanted;
@@ -69,6 +69,7 @@ void tournament_start(int teamCount) {
 
     tournament.teamCount = teamCount;
     tournament.hasCardPacks = areCardPacksWanted;
+    tournament.isRewarded = FALSE;
     memset(tournament.games, 0, sizeof(tournament.games));
     for (i = 0; i < TOURNAMENT_MOST_GAMES; i++) {
         tournament.games[i].winner = TOURNAMENT_NOBODY;
@@ -154,6 +155,10 @@ int tournament_getMatchTeam(int matchTeam) {
     return tournament_getTeam(game, getFirstSide(game) ^ matchTeam);
 }
 
+void tournament_noteChange(void) {
+    hasChanged = TRUE;
+}
+
 void tournament_startGame(void) {
     isPlaying = TRUE;
 }
@@ -171,7 +176,7 @@ void tournament_endGame(int winner, int runs0, int runs1) {
         return;
     }
     if (tournament_isSeason()) {
-        season_endGame(winner, runs0, runs1);
+        seasonStore_endMatch(winner, runs0, runs1);
         return;
     }
     scores[0] = runs0;

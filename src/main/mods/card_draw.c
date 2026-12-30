@@ -688,7 +688,7 @@ static void drawTearLight(const CardPose* pose, f32 torn, u32 light) {
     screenDraw_shape(points, colors, NULL);
 }
 
-void cardDraw_wrapper(int index, const CardPose* pose, f32 torn, u32 light) {
+void cardDraw_wrapper(int index, const CardPose* pose, f32 torn, u32 light, const char* name) {
     const SpriteTexObj* texture = cardPictures_getWrapper(index);
     PicturePart part;
     Vec points[4];
@@ -717,7 +717,7 @@ void cardDraw_wrapper(int index, const CardPose* pose, f32 torn, u32 light) {
         f32 scale = pose->height / WRAPPER_HEIGHT;
         f32 top = pose->y - 0.5f * pose->height;
 
-        menuDraw_text("Superstar Pack", pose->x, top + 367.0f * scale, 18.0f * scale, &titleText, MENU_TEXT_CENTER, 270.0f * scale);
+        menuDraw_text(name, pose->x, top + 367.0f * scale, 18.0f * scale, &titleText, MENU_TEXT_CENTER, 270.0f * scale);
         menuDraw_text("5 CARDS", pose->x, top + 391.0f * scale, 11.0f * scale, &positionText, MENU_TEXT_CENTER, 0.0f);
     }
     if (torn > 0.0f) {

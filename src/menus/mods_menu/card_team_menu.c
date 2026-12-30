@@ -4,7 +4,7 @@
 #include "main/mods/smart_batting_order.h"
 #include "main/mods/smart_random_teams.h"
 #include "main/mods/stat_bars.h"
-#include "main/mods/ultimate_team.h"
+#include "menus/mods_menu/card_club.h"
 #include "main/system/input_types.h"
 #include "main/team_management/character_tables.h"
 #include "main/ui/spani_default.h"
@@ -228,7 +228,7 @@ void cardTeamMenu_pickBestOfClub(CardTeam* cards) {
     cards->count = 0;
     for (kind = 0; kind < CARD_KIND_COUNT; kind++) {
         for (i = 0; i < CARD_COUNT; i++) {
-            int copies = ultimateTeam_getCopies(cards->profile, i, (CARD_KIND)kind);
+            int copies = cardClub_getCopies(cards - cardTeams, i, (CARD_KIND)kind);
             Card card;
             int rating;
 

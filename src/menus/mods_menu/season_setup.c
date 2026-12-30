@@ -45,7 +45,7 @@ typedef enum _ROW {
 static const MenuTextStyle quietText = { 0x9DB6CCFF, 0x86A0B8FF, FALSE, TRUE };
 static const MenuTextStyle titleText = { 0xFFFFFFFF, 0xFFD27AFF, FALSE, FALSE };
 
-static const u8 packGames[] = { 0, 1, 2, 3, 5 };
+#define MOST_GAME_PACKS 5
 
 // Kept for the next season
 static SeasonRules rules = { 4, 1, 2, SEASON_PLAYOFFS_KNOCKOUT, 4, 1, TRUE, FEWEST_FIRST_PACKS, 1 };
@@ -120,15 +120,6 @@ static void fixRules(void) {
     fixPlayoffSize();
 }
 
-static int getPackChoice(void) {
-    int i = 0;
-
-    while (packGames[i] != rules.packGames) {
-        i++;
-    }
-    return i;
-}
-
 static BOOL isRowUsed(int which) {
     switch (which) {
         case ROW_PLAYOFF_TEAMS:
@@ -184,11 +175,7 @@ static BOOL changeRow(int direction) {
         case ROW_FIRST_PACKS:
             return move(rules.firstPacks, FEWEST_FIRST_PACKS, 4, direction, &rules.firstPacks);
         default:
-            if (!move(getPackChoice(), 0, ARRAY_COUNT(packGames), direction, &value)) {
-                return FALSE;
-            }
-            rules.packGames = packGames[value];
-            return TRUE;
+            return move(rules.gamePacks, 0, MOST_GAME_PACKS + 1, direction, &rules.gamePacks);
     }
 }
 
@@ -250,7 +237,7 @@ static void draftTeams(void) {
         matchTeams_draft();
         for (side = 0; side < TEAMS_PER_GAME && i + side < rules.teamCount; side++) {
             int choice = captains[i + side];
-            SavedTeam* saved = &season.teams[i + side].u.fixed.team;
+            SavedTeam* saved = &season.teams[i + side].u.fixed;
 
             if (choice >= NUM_CAPTAINS) {
                 *saved = savedTeams[choice - NUM_CAPTAINS];
@@ -484,7 +471,7 @@ static void drawFormat(void) {
 static void drawCards(void) {
     static const char* const sources[] = { "CARD PACKS", "PICK CAPTAINS" };
     static const char* const firstPacks[] = { "3 PACKS", "4 PACKS", "5 PACKS", "6 PACKS" };
-    static const char* const newPacks[] = { "NEVER", "1 GAME", "2 GAMES", "3 GAMES", "5 GAMES" };
+    static const char* const newPacks[] = { "NONE", "1", "2", "3", "4", "5" };
     f32 y = FIRST_ROW_Y;
 
     menuFrame_drawPanel((ROW_COUNT - FORMAT_ROWS) * ROW_PITCH + 22.0f);
@@ -497,8 +484,8 @@ static void drawCards(void) {
     drawRow(ROW_FIRST_PACKS, "First Packs", y);
     menuFrame_drawChoices(y, firstPacks, ARRAY_COUNT(firstPacks), rules.firstPacks - FEWEST_FIRST_PACKS, FALSE);
     y += ROW_PITCH;
-    drawRow(ROW_NEW_PACKS, "New Pack After", y);
-    menuFrame_drawChoices(y, newPacks, ARRAY_COUNT(newPacks), getPackChoice(), FALSE);
+    drawRow(ROW_NEW_PACKS, "Packs a Game", y);
+    menuFrame_drawChoices(y, newPacks, ARRAY_COUNT(newPacks), rules.gamePacks, TRUE);
 }
 
 // ---- The help ----
@@ -551,7 +538,7 @@ static void writeGroupsHelp(char* end) {
 static void drawRuleHelp(void) {
     static const char* const titles[ROW_COUNT] = {
         "Teams", "Groups", "Round Robins", "Playoffs", "Playoff Teams", "Playoff Series", "Teams From", "First Packs",
-        "New Packs",
+        "Packs a Game",
     };
     static const char* const playoffHelp[SEASON_PLAYOFFS_COUNT] = {
         "The team with the best record wins the season.",
@@ -599,12 +586,11 @@ static void drawRuleHelp(void) {
                              " for everyone before their first game.");
             break;
         case ROW_NEW_PACKS:
-            if (rules.packGames == 0) {
+            if (rules.gamePacks == 0) {
                 strcpy(text, "Everyone plays with the cards of their first packs.");
             } else {
-                menuFrame_append(writeCount(menuFrame_append(end, "Everyone gets a new pack each time they have played\n"),
-                                            rules.packGames, "more game"),
-                                 ". Playoff games don't count.");
+                menuFrame_append(writeCount(menuFrame_append(end, "Both teams open "), rules.gamePacks, "new pack"),
+                                 " after each game,\nwin or lose. The playoffs have no new packs.");
             }
             break;
     }
@@ -671,12 +657,12 @@ static void drawPlayers(void) {
 static f32 drawFact(const char* title, const char* text, f32 y) {
     menuDraw_text(title, RIGHT_CENTER, y, 9.0f, &quietText, MENU_TEXT_CENTER, 0.0f);
     menuDraw_text(text, RIGHT_CENTER, y + 18.0f, 11.5f, &menuValueText, MENU_TEXT_CENTER, RIGHT_WIDTH - 36.0f);
-    return y + 50.0f;
+    return y + 46.0f;
 }
 
 // The rules once more, before it begins
 static void drawSummary(void) {
-    f32 y = WINDOW_Y + 58.0f;
+    f32 y = WINDOW_Y + 52.0f;
     char text[64];
     char* end;
 
@@ -701,10 +687,8 @@ static void drawSummary(void) {
     }
     if (rules.hasCards) {
         end = writeCount(text, rules.firstPacks, "pack");
-        if (rules.packGames == 1) {
-            menuFrame_append(end, ", then 1 each game");
-        } else if (rules.packGames != 0) {
-            writeCount(menuFrame_append(end, ", then 1 every "), rules.packGames, "game");
+        if (rules.gamePacks != 0) {
+            menuFrame_append(menuFrame_writeNumber(menuFrame_append(end, ", then "), rules.gamePacks), " a game");
         }
         drawFact("CARDS", text, y);
     }

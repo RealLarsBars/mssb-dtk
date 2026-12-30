@@ -13,7 +13,7 @@
 #include "main/mods/save_store.h"
 #include "main/mods/saved_teams.h"
 #include "main/mods/stat_edits.h"
-#include "main/mods/season.h"
+#include "main/mods/season_store.h"
 #include "main/mods/tournament.h"
 #include "main/sound/sound_setup.h"
 #include "main/system/scene_task_list.h"

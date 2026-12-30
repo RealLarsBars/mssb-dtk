@@ -25,7 +25,7 @@ void cardDraw_setPose(CardPose* pose, f32 x, f32 y, f32 height);
 void cardDraw_card(const Card* card, int place, const CardPose* pose, int frame, int details);
 
 // `torn` is how far the top is torn off, from 0 to 1. Up to 2 it flies away.
-void cardDraw_wrapper(int index, const CardPose* pose, f32 torn, u32 light);
+void cardDraw_wrapper(int index, const CardPose* pose, f32 torn, u32 light, const char* name);
 
 CARD_BASE cardDraw_getBase(const Card* card); // the picture under the character
 

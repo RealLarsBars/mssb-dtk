@@ -1,13 +1,14 @@
 #include "menus/mods_menu/card_binder_menu.h"
-#include "main/mods/card_binder.h"
 #include "main/mods/character_names.h"
 #include "main/mods/menu_frame.h"
+#include "menus/mods_menu/season.h"
 #include "main/mods/ultimate_team.h"
 #include "main/system/input_types.h"
 #include "main/ui/spani_default.h"
 #include "main/mods/card_draw.h"
 #include "main/mods/card_look.h"
 #include "main/mods/card_pictures.h"
+#include "menus/mods_menu/card_club.h"
 #include "menus/mods_menu/card_team_menu.h"
 #include "menus/mods_menu/mods_menu.h"
 #include "string.h"
@@ -15,7 +16,6 @@
 #define ICON_TEAMS 30 // a picture of UI_TAG_GLYPH_SHEETS
 
 #define PAGE_CARDS TEAM_CARDS
-#define PAGE_COUNT ((CARD_COUNT + PAGE_CARDS - 1) / PAGE_CARDS) // the last one isn't full
 #define COLUMNS 5
 #define COLUMN_PITCH 100.0f
 #define ROW_PITCH 102.0f
@@ -29,38 +29,75 @@
 // What the player has to confirm
 typedef enum _QUESTION { QUESTION_NONE, QUESTION_UPGRADE, QUESTION_GIVE_UP } QUESTION;
 
+static CardTeam* team;
+static int teamNumber;
 static int profile;
-static int firstPlace;
-static int cursor; // the number of a card
-static CARD_KIND kind; // the cards on the page. Every kind has its own pages
+static int cursor; // the number of a card, or its place in `owned`
+static CARD_KIND kind; // the cards on the page. In Ultimate Team every kind has its own pages
 static BOOL isLooking;
-static CardTeam* team; // of Ultimate Team, whose cards these are then, or NULL for the binder
 static QUESTION question; // the same button again is the yes
 static const char* warning;
 
-static BOOL hasCard(int number) {
-    if (number >= CARD_COUNT) {
-        return FALSE;
+// The season only shows the cards that the team has, the better kinds first.
+#define MOST_OWNED (SEASON_MOST_PACKS * SEASON_PACK_CARDS)
+static Card owned[MOST_OWNED];
+static int ownedCount;
+
+static void listOwned(void) {
+    int i;
+    int k;
+
+    ownedCount = 0;
+    for (k = CARD_KIND_COUNT - 1; k >= 0; k--) {
+        for (i = 0; i < CARD_COUNT && ownedCount < MOST_OWNED; i++) {
+            if (cardClub_getCopies(teamNumber, i, (CARD_KIND)k) != 0) {
+                owned[ownedCount].number = i;
+                owned[ownedCount++].kind = k;
+            }
+        }
     }
-    return team != NULL ? ultimateTeam_has(profile, number, kind) : cardBinder_has(profile, number, kind);
 }
 
-static int countCards(CARD_KIND ofKind) {
-    return team != NULL ? ultimateTeam_count(profile, ofKind) : cardBinder_count(profile, ofKind);
+static int countShown(void) {
+    return cardClub_isSeason() ? ownedCount : CARD_COUNT;
 }
 
-static void getCard(int number, Card* card) {
-    card->number = number;
-    card->kind = kind;
+static int countPages(void) {
+    return (countShown() + PAGE_CARDS - 1) / PAGE_CARDS; // the last one isn't full
 }
 
-// How many copies of a card, in the kind of the page, are on the team
-static int countOnTeam(int number) {
+static void getCard(int index, Card* card) {
+    if (cardClub_isSeason()) {
+        *card = owned[index];
+    } else {
+        card->number = index;
+        card->kind = kind;
+    }
+}
+
+static int getCopies(int index) {
+    Card card;
+
+    if (index >= countShown()) {
+        return 0;
+    }
+    getCard(index, &card);
+    return cardClub_getCopies(teamNumber, card.number, (CARD_KIND)card.kind);
+}
+
+static BOOL hasCard(int index) {
+    return getCopies(index) != 0;
+}
+
+// How many copies of a card are on the team
+static int countOnTeam(int index) {
+    Card card;
     int count = 0;
     int i;
 
-    for (i = 0; team != NULL && i < TEAM_CARDS; i++) {
-        count += team->cards[i].number == number && team->cards[i].kind == kind;
+    getCard(index, &card);
+    for (i = 0; i < TEAM_CARDS; i++) {
+        count += team->cards[i].number == card.number && team->cards[i].kind == card.kind;
     }
     return count;
 }
@@ -71,31 +108,26 @@ static void loadPage(void) {
 
     for (i = 0; i < PAGE_CARDS; i++) {
         if (hasCard(first + i)) {
-            cardPictures_loadCard(firstPlace + i, first + i);
+            Card card;
+
+            getCard(first + i, &card);
+            cardPictures_loadCard(CARD_PLACE(teamNumber, i), card.number);
         }
     }
 }
 
-static void open(int number, int place) {
-    profile = number;
-    firstPlace = place;
+void cardBinderMenu_open(int number) {
+    teamNumber = number;
+    team = &cardTeams[number];
+    profile = team->profile;
     cursor = 0;
     kind = CARD_NORMAL;
     isLooking = FALSE;
     question = QUESTION_NONE;
     warning = NULL;
+    listOwned();
     loadPage();
     playModsMenuSound(MENU_SFX_OPEN);
-}
-
-void cardBinderMenu_open(int number, int place) {
-    team = NULL;
-    open(number, place);
-}
-
-void cardBinderMenu_openClub(int number) {
-    team = &cardTeams[number];
-    open(team->profile, CARD_PLACE(number, 0));
 }
 
 static void setKind(CARD_KIND shown) {
@@ -103,12 +135,12 @@ static void setKind(CARD_KIND shown) {
     loadPage();
 }
 
-// ---- Ultimate Team ----
+// ---- Changing the team and its cards ----
 
 // The card goes to the front of the bench, and the one at its end leaves the team.
 static void putOnTeam(void) {
     int slot = team->spots[TEAM_CARDS - 1];
-    int copies = ultimateTeam_getCopies(profile, cursor, kind);
+    int copies = getCopies(cursor);
     int i;
 
     if (countOnTeam(cursor) >= copies) {
@@ -121,14 +153,14 @@ static void putOnTeam(void) {
         team->spots[i] = team->spots[i - 1];
     }
     team->spots[PLAYERS_PER_TEAM] = slot;
-    ultimateTeam_keepTeam(profile, team);
+    cardClub_keepTeam(teamNumber);
     warning = "It is on your bench. The last card left.";
     playModsMenuSound(MENU_SFX_CONFIRM);
 }
 
 // Turns a copy that isn't on the team into dust. The last one of a card always stays.
 static void giveUp(void) {
-    int copies = ultimateTeam_getCopies(profile, cursor, kind);
+    int copies = getCopies(cursor);
 
     if (copies == 1) {
         warning = "This is your only copy, so you keep it.";
@@ -173,7 +205,12 @@ static void upgrade(void) {
 static void moveCursor(int distance) {
     int page = cursor / PAGE_CARDS;
 
-    cursor = (cursor + distance + CARD_COUNT) % CARD_COUNT;
+    cursor += distance;
+    if (cursor < 0) {
+        cursor = countShown() - 1;
+    } else if (cursor >= countShown()) {
+        cursor = 0;
+    }
     if (cursor / PAGE_CARDS != page) {
         loadPage();
     }
@@ -194,15 +231,17 @@ BOOL cardBinderMenu_update(u16 pressed, u16 repeated) {
     } else if (pressed & INPUT_BUTTON_B) {
         playModsMenuSound(MENU_SFX_CANCEL);
         return TRUE;
-    } else if ((pressed & INPUT_BUTTON_X) && team != NULL && hasCard(cursor)) {
+    } else if ((pressed & INPUT_BUTTON_X) && !cardClub_isSeason() && hasCard(cursor)) {
         upgrade();
-    } else if ((pressed & INPUT_BUTTON_START) && team != NULL && hasCard(cursor)) {
+    } else if ((pressed & INPUT_BUTTON_START) && !cardClub_isSeason() && hasCard(cursor)) {
         giveUp();
-    } else if ((pressed & INPUT_BUTTON_A) && team != NULL && hasCard(cursor)) {
+    } else if ((pressed & INPUT_BUTTON_A) && hasCard(cursor)) {
         putOnTeam();
-    } else if ((pressed & (INPUT_BUTTON_A | INPUT_BUTTON_Y)) && hasCard(cursor)) {
+    } else if ((pressed & INPUT_BUTTON_Y) && hasCard(cursor)) {
         isLooking = TRUE;
         cardLook_open();
+    } else if (cardClub_isSeason() && (pressed & (INPUT_TRIGGER_L | INPUT_TRIGGER_R))) {
+        moveCursor((pressed & INPUT_TRIGGER_L) ? -PAGE_CARDS : PAGE_CARDS);
     } else if (pressed & (INPUT_TRIGGER_L | INPUT_TRIGGER_R)) {
         setKind((CARD_KIND)((kind + CARD_KIND_COUNT + ((pressed & INPUT_TRIGGER_L) ? -1 : 1)) % CARD_KIND_COUNT));
         playModsMenuSound(MENU_SFX_CURSOR);
@@ -229,7 +268,7 @@ static void drawKinds(void) {
         if (i == kind) {
             menuDraw_orangePill(x - 0.5f * KIND_PITCH + 3.0f, KINDS_Y, KIND_PITCH - 6.0f, 18.0f);
         }
-        menuFrame_writeNumber(menuFrame_append(menuFrame_append(text, cardDraw_getKindName((CARD_KIND)i)), " "), countCards((CARD_KIND)i));
+        menuFrame_writeNumber(menuFrame_append(menuFrame_append(text, cardDraw_getKindName((CARD_KIND)i)), " "), ultimateTeam_count(profile, (CARD_KIND)i));
         menuDraw_text(text, x, KINDS_Y, 10.0f, &menuValueText, MENU_TEXT_CENTER, KIND_PITCH - 18.0f);
     }
 }
@@ -237,21 +276,16 @@ static void drawKinds(void) {
 static void drawTitles(void) {
     char text[48];
     char* end;
-    int count = 0;
-    int i;
 
-    for (i = 0; i < CARD_KIND_COUNT; i++) {
-        count += countCards((CARD_KIND)i);
+    end = menuFrame_append(menuFrame_append(text, team->name), " - ");
+    if (cardClub_isSeason()) {
+        menuFrame_append(menuFrame_writeNumber(end, cardClub_countForTeam(teamNumber)), " cards this season");
+        menuDraw_text(text, 320.0f, 0.5f * (TITLES_Y + KINDS_Y), 12.0f, &menuSelectedText, MENU_TEXT_CENTER, 560.0f);
+        return;
     }
-    end = menuFrame_append(menuFrame_append(text, profiles_getName(profile)), " - ");
-    menuFrame_append(menuFrame_writeNumber(end, count), " of 490 cards");
+    menuFrame_append(menuFrame_writeNumber(end, ultimateTeam_countAll(profile)), " of 490 cards");
     menuDraw_text(text, 30.0f, TITLES_Y, 11.0f, &menuSelectedText, MENU_TEXT_LEFT, 300.0f);
-    if (team != NULL) {
-        menuFrame_append(menuFrame_writeNumber(text, ultimateTeam_getDust(profile)), " dust");
-    } else {
-        end = menuFrame_append(menuFrame_writeNumber(text, cardBinder_getWins(profile)), " wins - ");
-        menuFrame_append(menuFrame_writeNumber(end, cardBinder_getLosses(profile)), " losses");
-    }
+    menuFrame_append(menuFrame_writeNumber(text, ultimateTeam_getDust(profile)), " dust");
     menuDraw_text(text, 610.0f, TITLES_Y, 11.0f, &menuValueText, MENU_TEXT_RIGHT, 210.0f);
     drawKinds();
 }
@@ -263,9 +297,14 @@ static void drawHelp(void) {
     Card card;
     int price;
 
-    end = menuFrame_append(menuFrame_append(text, hasCard(cursor) ? characterNames[cardBox_getCharacter(cursor)] : "Not pulled yet"), " - ");
-    end = menuFrame_append(end, cardDraw_getRarityName(cardBox_getRarity(cursor)));
-    if (team != NULL && hasCard(cursor)) {
+    getCard(cursor, &card);
+    end = menuFrame_append(menuFrame_append(text, hasCard(cursor) ? characterNames[cardBox_getCharacter(card.number)] : "Not pulled yet"), " - ");
+    end = menuFrame_append(end, cardDraw_getRarityName(cardBox_getRarity(card.number)));
+    if (cardClub_isSeason()) {
+        if (card.kind != CARD_NORMAL) {
+            menuFrame_append(menuFrame_append(end, " - "), cardDraw_getKindName((CARD_KIND)card.kind));
+        }
+    } else if (hasCard(cursor)) {
         price = ultimateTeam_getUpgradePrice(profile, cursor, kind);
         if (question == QUESTION_GIVE_UP) {
             end = menuFrame_append(text, "Press START again to turn a copy into ");
@@ -278,20 +317,19 @@ static void drawHelp(void) {
         }
     }
     if (!hasCard(cursor)) {
-        getCard(cursor, &card);
         cardDraw_writeOdds(&card, menuFrame_append(end, " - "));
     }
     menuDraw_text(warning != NULL ? warning : text, 290.0f, 396.0f, 11.0f, warning != NULL || question != QUESTION_NONE ? &menuSelectedText : &menuValueText,
                   MENU_TEXT_CENTER, 500.0f);
     end = menuFrame_append(menuFrame_writeNumber(menuFrame_append(text, "Page "), cursor / PAGE_CARDS + 1), " of ");
-    menuFrame_writeNumber(end, PAGE_COUNT);
+    menuFrame_writeNumber(end, countPages());
     menuDraw_text(text, 610.0f, 396.0f, 10.0f, &menuValueText, MENU_TEXT_RIGHT, 0.0f);
 }
 
 // How many copies there are, and how many of them are on the team
-static void drawCopies(int number, f32 x, f32 y) {
-    int copies = ultimateTeam_getCopies(profile, number, kind);
-    int onTeam = countOnTeam(number);
+static void drawCopies(int index, f32 x, f32 y) {
+    int copies = getCopies(index);
+    int onTeam = countOnTeam(index);
     char text[16];
 
     if (copies > 1) {
@@ -310,18 +348,20 @@ static void drawCopies(int number, f32 x, f32 y) {
 }
 
 void cardBinderMenu_draw(int frame) {
-    static const FooterItem footer[] = { { FOOTER_ARROWS, "Turn pages" }, { FOOTER_A, "Look" }, { FOOTER_B, "Back" } };
-    static const FooterItem clubFooter[] = {
+    static const FooterItem seasonFooter[] = {
+        { FOOTER_ARROWS, "Move" }, { FOOTER_A, "Use" }, { FOOTER_Y, "Look" }, { FOOTER_B, "Back" },
+    };
+    static const FooterItem footer[] = {
         { FOOTER_A, "Use" }, { FOOTER_Y, "Look" }, { FOOTER_X, "Upgrade" }, { FOOTER_START, "Dust" }, { FOOTER_B, "Back" },
     };
     int first = cursor / PAGE_CARDS * PAGE_CARDS;
     Card card;
     int i;
 
-    menuFrame_drawHeader(team != NULL ? "My Cards" : "Card Binder", ICON_TEAMS);
+    menuFrame_drawHeader("My Cards", ICON_TEAMS);
     menuFrame_drawPageArrows();
     drawTitles();
-    for (i = 0; i < PAGE_CARDS && first + i < CARD_COUNT; i++) {
+    for (i = 0; i < PAGE_CARDS && first + i < countShown(); i++) {
         f32 x = FIRST_X + COLUMN_PITCH * (i % COLUMNS);
         f32 y = FIRST_Y + ROW_PITCH * (i / COLUMNS);
         CardPose pose;
@@ -334,21 +374,21 @@ void cardBinderMenu_draw(int frame) {
         if (!hasCard(first + i)) {
             pose.turn = PI;
         }
-        cardDraw_card(&card, firstPlace + i, &pose, frame, 0);
+        cardDraw_card(&card, CARD_PLACE(teamNumber, i), &pose, frame, 0);
         if (!hasCard(first + i)) {
             screenDraw_rect(x - 33.6f, y - 47.0f, 67.2f, 94.0f, 0x02040CB4);
-        } else if (team != NULL) {
+        } else {
             drawCopies(first + i, x, y);
         }
     }
     drawHelp();
-    if (team != NULL) {
-        menuFrame_drawFooter(clubFooter, ARRAY_COUNT(clubFooter));
+    if (cardClub_isSeason()) {
+        menuFrame_drawFooter(seasonFooter, ARRAY_COUNT(seasonFooter));
     } else {
         menuFrame_drawFooter(footer, ARRAY_COUNT(footer));
     }
     if (isLooking) {
         getCard(cursor, &card);
-        cardLook_draw(&card, firstPlace + cursor % PAGE_CARDS, team != NULL ? profile : PROFILE_NONE, frame);
+        cardLook_draw(&card, CARD_PLACE(teamNumber, cursor % PAGE_CARDS), cardClub_isSeason() ? PROFILE_NONE : profile, frame);
     }
 }

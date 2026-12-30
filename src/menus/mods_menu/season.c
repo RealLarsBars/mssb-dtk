@@ -1,15 +1,15 @@
-#include "main/mods/season.h"
+#include "menus/mods_menu/season.h"
 #include "main/frontend/mb_subfunc.h"
+#include "main/team_management/orderchange.h"
 #include "main/mods/profiles.h"
 #include "main/mods/stadium_names.h"
 #include "string.h"
 
-#define SEASON_MAGIC 'SSN2'
+#define MOST_NEW_PACKS 99
 #define MOST_SIMULATED_RUNS 6
-#define MOST_RUNS (SEASON_NOT_PLAYED - 1)
 
-Season season;
-static BOOL hasChanged; // since it was saved
+Season season ATTRIBUTE_ALIGN(32);
+static int loadedVersion;
 
 // ---- The rules ----
 
@@ -242,8 +242,9 @@ static void choose(int day, int game) {
 }
 
 BOOL season_chooseGame(int day, int game) {
-    if (season.rules.teamCount == 0 || day >= SEASON_MOST_DAYS || game >= (season.isInPlayoffs ? season_getPlayoffGames() : SEASON_MOST_GAMES_PER_DAY) ||
-        !isWaiting(day, game) || !isForPeople(day, game)) {
+    int games = season.isInPlayoffs ? season_getPlayoffGames() : SEASON_MOST_GAMES_PER_DAY;
+
+    if (season.rules.teamCount == 0 || day >= SEASON_MOST_DAYS || game >= games || !isWaiting(day, game) || !isForPeople(day, game)) {
         return FALSE;
     }
     choose(day, game);
@@ -312,7 +313,7 @@ int season_getHomeStadium(void) {
     if (season.rules.hasCards) {
         return STADIUM_RANDOM;
     }
-    switch (SAVED_TEAM_CAPTAIN(&team->u.fixed.team)) {
+    switch (SAVED_TEAM_CAPTAIN(&team->u.fixed)) {
         case CHAR_ID_PEACH:
         case CHAR_ID_DAISY:
             return STADIUM_ID_PEACH_GARDEN;
@@ -451,23 +452,16 @@ void season_getPlaces(u8* teams) {
 
 static void givePacks(int number, int count) {
     SeasonTeam* team = &season.teams[number];
-    int room = SEASON_MOST_PACKS - team->packs - team->newPacks;
 
-    team->newPacks += count < room ? count : room;
+    team->newPacks = team->newPacks + count > MOST_NEW_PACKS ? MOST_NEW_PACKS : team->newPacks + count;
 }
 
 // Both teams may have earned a pack.
 static void finishGame(int day, int game) {
     int side;
 
-    for (side = 0; side < 2 && season.rules.hasCards && season.rules.packGames != 0; side++) {
-        int team = season_getTeam(day, game, side);
-        SeasonRecord record;
-
-        season_getRecord(team, &record);
-        if ((record.wins + record.losses) % season.rules.packGames == 0) {
-            givePacks(team, 1);
-        }
+    for (side = 0; side < 2 && season.rules.hasCards; side++) {
+        givePacks(season_getTeam(day, game, side), season.rules.gamePacks);
     }
 }
 
@@ -526,7 +520,7 @@ static void goOn(void) {
         simulatePlayoffs();
     }
     findGame(0, 1);
-    season_noteChange();
+    season_keep();
 }
 
 void season_start(void) {
@@ -535,17 +529,14 @@ void season_start(void) {
     season.isInPlayoffs = season.isRewarded = FALSE;
     memset(season.games, SEASON_NOT_PLAYED, sizeof(season.games));
     memset(season.playoffs, 0, sizeof(season.playoffs));
+    memset(season.stats, 0, sizeof(season.stats));
     for (i = 0; i < season.rules.teamCount && season.rules.hasCards; i++) {
         givePacks(i, season.rules.firstPacks);
     }
     goOn();
 }
 
-static u8 capRuns(int runs) {
-    return runs > MOST_RUNS ? MOST_RUNS : runs;
-}
-
-void season_endGame(int winner, int runs0, int runs1) {
+static void endGame(int winner, int runs0, int runs1) {
     SEASON_PHASE phase = season_getPhase();
     u8* runs;
 
@@ -553,8 +544,8 @@ void season_endGame(int winner, int runs0, int runs1) {
         return;
     }
     runs = phase == SEASON_PHASE_GAMES ? season.games[season.day][season.game].runs : season.playoffs[season.game].runs;
-    runs[season.firstSide] = capRuns(runs0);
-    runs[season.firstSide ^ 1] = capRuns(runs1);
+    runs[season.firstSide] = runs0;
+    runs[season.firstSide ^ 1] = runs1;
     if (phase == SEASON_PHASE_GAMES) {
         finishGame(season.day, season.game);
     } else {
@@ -563,67 +554,91 @@ void season_endGame(int winner, int runs0, int runs1) {
     goOn();
 }
 
-static void add(u16* total, int amount) {
-    int sum = *total + amount;
+static u32 add(u32 total, u32 amount, int bits) {
+    u32 most = (1 << bits) - 1;
 
-    *total = sum < 0xFFFF ? sum : 0xFFFF;
+    return total + amount > most ? most : total + amount;
+}
+
+// The room of a player, or that of whoever has played the fewest games if there is none left. A person's players stay as
+// long as there are others.
+static SeasonStats* findStats(int team, int player) {
+    SeasonStats* found = NULL;
+    int fewest = 0;
+    int i;
+
+    for (i = 0; i < SEASON_MOST_STATS; i++) {
+        SeasonStats* stats = &season.stats[i];
+        int games = stats->player == 0 ? -1 : stats->games + (isHuman(stats->team) ? SEASON_MOST_DAYS : 0);
+
+        if (stats->player == player && stats->team == team) {
+            return stats;
+        }
+        if (found == NULL || games < fewest) {
+            found = stats;
+            fewest = games;
+        }
+    }
+    memset(found, 0, sizeof(*found));
+    found->player = player;
+    found->team = team;
+    return found;
 }
 
 // With the same character twice on the team, the first one gets the stats of both.
-void season_addStats(int matchTeam, int character, const SeasonStats* stats) {
-    SeasonTeam* team = &season.teams[season_getMatchTeam(matchTeam)];
+static void addStats(int matchTeam, const SeasonStats* game) {
+    SeasonStats* total;
+
+    if (season_getPhase() != SEASON_PHASE_GAMES || game->player == 0) {
+        return;
+    }
+    total = findStats(season_getMatchTeam(matchTeam), game->player);
+    total->games = add(total->games, game->games, 6);
+    total->pitchingWins = add(total->pitchingWins, game->pitchingWins, 6);
+    total->steals = add(total->steals, game->steals, 7);
+    total->atBats = add(total->atBats, game->atBats, 10);
+    total->hits = add(total->hits, game->hits, 9);
+    total->homeRuns = add(total->homeRuns, game->homeRuns, 8);
+    total->runsBattedIn = add(total->runsBattedIn, game->runsBattedIn, 9);
+    total->runs = add(total->runs, game->runs, 9);
+    total->outsPitched = add(total->outsPitched, game->outsPitched, 11);
+    total->earnedRuns = add(total->earnedRuns, game->earnedRuns, 9);
+    total->strikeouts = add(total->strikeouts, game->strikeouts, 10);
+}
+
+// ---- Between the menus and a match ----
+
+void season_keep(void) {
+    seasonStore_put(&season);
+    loadedVersion = seasonStore_getVersion();
+    season_noteChange();
+}
+
+void season_startMatch(void) {
+    seasonStore_put(&season);
+    loadedVersion = seasonStore_getVersion();
+    memset(&seasonMatch, 0, sizeof(seasonMatch));
+    seasonMatch.day = season.day;
+    seasonMatch.game = season.game;
+    seasonMatch.hasCards = season.rules.hasCards;
+}
+
+void season_load(void) {
+    int team;
     int i;
 
-    for (i = 0; i < PLAYERS_PER_TEAM && !season.rules.hasCards; i++) {
-        if (team->u.fixed.team.players[i].character == character) {
-            SeasonStats* total = &team->u.fixed.stats[i];
-
-            add(&total->atBats, stats->atBats);
-            add(&total->hits, stats->hits);
-            add(&total->homeRuns, stats->homeRuns);
-            add(&total->runsBattedIn, stats->runsBattedIn);
-            add(&total->outsPitched, stats->outsPitched);
-            add(&total->earnedRuns, stats->earnedRuns);
-            add(&total->strikeouts, stats->strikeouts);
-            return;
+    if (loadedVersion != seasonStore_getVersion()) {
+        seasonStore_take(&season);
+        loadedVersion = seasonStore_getVersion();
+    }
+    if (!seasonMatch.isOver) {
+        return;
+    }
+    seasonMatch.isOver = FALSE;
+    for (team = 0; team < TEAMS_PER_GAME; team++) {
+        for (i = 0; i < PLAYERS_PER_TEAM; i++) {
+            addStats(team, &seasonMatch.stats[team][i]);
         }
     }
-}
-
-// ---- The save file ----
-
-void season_noteChange(void) {
-    hasChanged = TRUE;
-}
-
-BOOL season_isSaveNeeded(void) {
-    return hasChanged;
-}
-
-void season_noteSaved(void) {
-    hasChanged = FALSE;
-}
-
-typedef struct SeasonSave {
-    u32 magic;
-    Season season;
-} SeasonSave;
-
-int season_write(u8* bytes, int size) {
-    SeasonSave* save = (SeasonSave*)bytes;
-
-    if (season.rules.teamCount == 0 || size < sizeof(*save)) {
-        return 0;
-    }
-    save->magic = SEASON_MAGIC;
-    save->season = season;
-    return sizeof(*save);
-}
-
-void season_read(const u8* bytes, int size) {
-    const SeasonSave* save = (const SeasonSave*)bytes;
-
-    if (size >= sizeof(*save) && save->magic == SEASON_MAGIC) {
-        season = save->season;
-    }
+    endGame(seasonMatch.winner, seasonMatch.runs[0], seasonMatch.runs[1]);
 }

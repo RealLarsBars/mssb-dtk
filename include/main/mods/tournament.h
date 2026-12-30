@@ -21,7 +21,7 @@ typedef enum _TOURNAMENT_PLAYER {
 
 typedef struct TournamentTeam {
     u8 player; // TOURNAMENT_PLAYER
-    u8 spare;
+    u8 owner; // the profile plus 1, or 0 for a guest
     u32 kinds; // with card packs, as cardPacks_getTeam gives them
     SavedTeam team;
 } TournamentTeam;
@@ -36,7 +36,8 @@ typedef struct TournamentGame {
 typedef struct Tournament {
     u8 teamCount;   // 0: there is none
     u8 hasCardPacks; // the teams are from card packs
-    u8 spare[2];
+    u8 isRewarded; // the profiles have what they won
+    u8 spare;
     TournamentTeam teams[TOURNAMENT_MOST_TEAMS];
     TournamentGame games[TOURNAMENT_MOST_GAMES];
 } Tournament;
@@ -77,6 +78,7 @@ int tournament_getChampion(void);
 
 // The next game between two sides, as the match has them. A player is always the match's first team.
 int tournament_getMatchTeam(int matchTeam);
+void tournament_noteChange(void);
 void tournament_startGame(void);
 BOOL tournament_isPlaying(void); // from then on until the players are back in the menus
 void tournament_endGame(int winner, int runs0, int runs1); // by the match's teams

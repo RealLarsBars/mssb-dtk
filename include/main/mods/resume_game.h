@@ -43,7 +43,7 @@ typedef struct UnfinishedGame {
     u8 isDoubles;
     u8 isTournament; // 2: of a season
     u8 seriesLength;
-    u8 seriesWins[TEAMS_PER_GAME];
+    u8 seriesWins[TEAMS_PER_GAME]; // or the day and the number of a season's game, which has no series
     s8 doublesTeams[PAD_MAX_CONTROLLERS];
     s8 pickedProfiles[PAD_MAX_CONTROLLERS];
     s8 ports[PAD_MAX_CONTROLLERS]; // playerNumberByPort

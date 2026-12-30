@@ -19,19 +19,6 @@ BOOL cardBinder_has(int profile, int number, CARD_KIND kind) {
     return cardSet_has(binders[profile].cards, number, kind);
 }
 
-int cardBinder_count(int profile, CARD_KIND kind) {
-    return cardSet_count(binders[profile].cards, kind);
-}
-
-void cardBinder_endGame(int profile, BOOL isWon) {
-    u16* total = isWon ? &binders[profile].wins : &binders[profile].losses;
-
-    if (*total < 0xFFFF) {
-        (*total)++;
-    }
-    profiles_noteChange();
-}
-
 int cardBinder_getWins(int profile) {
     return binders[profile].wins;
 }

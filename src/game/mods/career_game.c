@@ -4,10 +4,9 @@
 #include "game/mods/match_mods.h"
 #include "game/replay/replay_inputs.h"
 #include "game/stats/result_stats.h"
-#include "main/mods/card_binder.h"
 #include "main/mods/card_stats.h"
 #include "main/mods/profiles.h"
-#include "main/mods/season.h"
+#include "main/mods/season_store.h"
 #include "main/mods/ultimate_team.h"
 #include "main/team_management/roster_data.h"
 
@@ -112,22 +111,34 @@ static int getProfiles(int team, s8* found) {
 }
 
 // The player's team is the first one.
-static void addSeasonStats(void) {
+static void addSeasonStats(int team) {
     int i;
 
     for (i = 0; i < PLAYERS_PER_TEAM; i++) {
-        const StatisticsBatter* batting = &BatterStats_P1_P2[0][i];
-        const StatisticsPitcher* pitching = &PitcherStats_P1_P2[0][i];
-        SeasonStats stats;
+        const StatisticsBatter* batting = &BatterStats_P1_P2[team][i];
+        const StatisticsPitcher* pitching = &PitcherStats_P1_P2[team][i];
+        int player = inMemRoster[team][i].stats.CharID;
+        SeasonStats game;
 
-        stats.atBats = batting->AtBats;
-        stats.hits = batting->Hits;
-        stats.homeRuns = batting->HomeRuns;
-        stats.runsBattedIn = batting->RBI;
-        stats.outsPitched = pitching->outsAsPitcher;
-        stats.earnedRuns = pitching->earnedRunsAllowed;
-        stats.strikeouts = pitching->strikeouts;
-        season_addStats(inMemRoster[0][i].stats.CharID, &stats);
+        if (seasonMatch.hasCards) {
+            const Card* card = cardBox_getPlayer(team, i);
+
+            // A game that was loaded from the memory card only knows the characters.
+            player = card != NULL ? SEASON_CARD(card->number, card->kind) : cardBox_getFirst(player);
+        }
+        game.player = player + 1;
+        game.games = 1;
+        game.pitchingWins = pitching->wins;
+        game.steals = batting->BasesStolen;
+        game.atBats = batting->AtBats;
+        game.hits = batting->Hits;
+        game.homeRuns = batting->HomeRuns;
+        game.runsBattedIn = batting->RBI;
+        game.runs = batting->runs;
+        game.outsPitched = pitching->outsAsPitcher;
+        game.earnedRuns = pitching->earnedRunsAllowed;
+        game.strikeouts = pitching->strikeouts;
+        seasonMatch.stats[team][i] = game;
     }
 }
 
@@ -214,14 +225,13 @@ void mods_addGameToCareers(void) {
                     addResult(index, index, team); // guests
                 }
             }
-            if (cardBox_isPlaying()) {
-                cardBinder_endGame(index, StatsScreenScores.winnerSlot == team);
-            }
             achievementGame_add(index, team);
             profiles_noteChange();
         }
     }
     if (tournament_isPlaying() && tournament_isSeason()) {
-        addSeasonStats();
+        for (team = 0; team < TEAMS_PER_GAME; team++) {
+            addSeasonStats(team);
+        }
     }
 }

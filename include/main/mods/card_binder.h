@@ -7,9 +7,7 @@
 
 void cardBinder_add(int profile, const Card* card);
 BOOL cardBinder_has(int profile, int number, CARD_KIND kind);
-int cardBinder_count(int profile, CARD_KIND kind);
 
-void cardBinder_endGame(int profile, BOOL isWon);
 int cardBinder_getWins(int profile);
 int cardBinder_getLosses(int profile);
 

@@ -15,7 +15,7 @@ BOOL cardTeamMenu_takesBack(void); // B only goes back a step on this page
 // Picks the strongest nine for a team, everyone at their best position, and their batting order.
 void cardTeamMenu_pickBest(CardTeam* team);
 
-// The same with the best 15 of all cards that the team's profile has in Ultimate Team
+// The same with the best 15 of all cards that the team keeps (card_club.h)
 void cardTeamMenu_pickBestOfClub(CardTeam* team);
 
 // The FIELDING_POSITION of a card, or NO_CARD on the bench

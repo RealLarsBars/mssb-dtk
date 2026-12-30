@@ -14,6 +14,7 @@
 #include "main/mods/rematch.h"
 #include "main/mods/resume_game.h"
 #include "main/mods/series.h"
+#include "main/mods/season_store.h"
 #include "main/mods/tournament.h"
 #include "main/team_management/character_tables.h"
 #include "string.h"
@@ -105,6 +106,10 @@ static void keepSetup(void) {
     unfinishedGame.seriesLength = series_getLength();
     unfinishedGame.seriesWins[0] = series_getWins(0);
     unfinishedGame.seriesWins[1] = series_getWins(1);
+    if (unfinishedGame.isTournament == 2) {
+        unfinishedGame.seriesWins[0] = seasonMatch.day;
+        unfinishedGame.seriesWins[1] = seasonMatch.game;
+    }
     for (i = 0; i < PAD_MAX_CONTROLLERS; i++) {
         unfinishedGame.pickedProfiles[i] = profiles_getPicked(i);
         unfinishedGame.ports[i] = Static_Stats_Tables.playerNumberByPort[i];

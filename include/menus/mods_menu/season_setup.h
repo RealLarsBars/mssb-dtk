@@ -1,7 +1,7 @@
 #ifndef __MENUS_MODS_MENU_SEASON_SETUP_H_
 #define __MENUS_MODS_MENU_SEASON_SETUP_H_
 
-#include "main/mods/season.h"
+#include "menus/mods_menu/season.h"
 
 // The pages where a new season gets its rules and its teams (menus/mods_menu/season_menu.h).
 
