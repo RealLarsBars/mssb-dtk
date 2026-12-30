@@ -20,7 +20,6 @@
 #define YARD_FAN_FOOT_HEIGHT 0.6f
 #define YARD_FAN_ROOM 1.9f         // how close a player gets
 #define YARD_FAN_REST_FRAMES 20    // before it can hit the ball again
-#define YARD_FAN_PERIOD 540        // from one side to the other and back
 #define YARD_FAN_SWEEP 40.0f       // degrees to both sides
 #define YARD_FAN_REACH 18.0f       // short, so that the air of two fans never meets
 #define YARD_FAN_WIDTH 3.0f        // to both sides, right in front of it
@@ -38,8 +37,13 @@
 #define YARD_FAN_PULL_GROUND 0.10f
 #define YARD_FAN_ON_GROUND 0.38f    // once it has landed: slower than the players run, so that it can't get away from them
 #define YARD_FAN_BUSY_FRAMES 40
-#define YARD_FAN_SPIN 3.0f         // degrees that the blades turn in a frame: slow, so that they don't distract the batter
-#define YARD_FAN_SPIN_BUSY 6.0f    // while they blow at a ball
+#define YARD_FAN_SPIN 6.0f         // degrees that the blades turn in a frame, once they run
+#define YARD_FAN_SIGHT 26.0f       // a fan starts when a hit is this close,
+#define YARD_FAN_SIGHT_HEIGHT 14.0f // and not higher than this
+#define YARD_FAN_START_FRAMES 20.0f
+#define YARD_FAN_STOP_FRAMES 100.0f
+#define YARD_FAN_TURN_SPEED 2.0f   // degrees in a frame that the head turns after the ball
+#define YARD_FAN_RETURN_SPEED 0.6f
 #define YARD_FAN_LOOK_FRAMES 30    // how often the computer's fielders look again where a blown ball is going
 #define YARD_FAN_DIZZY_FRAMES 200
 #define SWAT_LEAST_SPEED 0.045f    // of the ball after it has hit the cage

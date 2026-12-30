@@ -98,14 +98,14 @@ typedef struct _YardFanShow {
     Control* head;
     Control* blades;
     f32 spin;    // of the blades, in degrees
+    f32 power;   // 0 while it stands still, 1 when it blows with all it has
+    f32 turned;  // how far the head has turned after the ball, in degrees
     s16 busy;    // frames that they still go faster because of the ball
     s16 dizzy;   // frames left after a ball has hit it
     s16 rest;    // frames until it can hit the ball again
 } YardFanShow;
 
 static YardFanShow yardFanShows[YARD_FAN_COUNT];
-static int sweepTime;    // for how far the heads have turned
-static int sweepAtHit;   // so that a replay has the same wind
 static BOOL areFansAway; // without hazards, nothing stands in the field
 static s16 blownTime;    // frames since a fan first moved the ball, or -1
 static f32 bent;         // how much speed the fans have given a ball in the air
@@ -306,7 +306,7 @@ static void moveLeaves(void) {
 
 // The way that its air goes: x and z, and how many degrees that is for the model.
 static f32 getFacing(int i, VecXZ* way) {
-    f32 facing = yardFans[i].facing + YARD_FAN_SWEEP * parkShow_sway(sweepTime + i * YARD_FAN_PERIOD / YARD_FAN_COUNT, YARD_FAN_PERIOD);
+    f32 facing = yardFans[i].facing + yardFanShows[i].turned;
 
     getComponentsFromRad(facing / TO_DEGREES, &way->x, &way->z);
     way->z = -way->z;
@@ -316,6 +316,47 @@ static f32 getFacing(int i, VecXZ* way) {
 static BOOL isLiveHit(void) {
     return g_Ball.ballState == BALL_STATE_HIT && g_Ball.fielderWBallIndex < 0 && g_Ball.deadBallReason == DEAD_BALL_REASON_NONE &&
            g_Ball.hitStadiumObjectInd == 0;
+}
+
+// How far to turn from where a head looks, so that it looks at the ball: -180 to 180 degrees.
+static f32 getTurnToBall(int i) {
+    const Vec* ball = (const Vec*)&g_Ball.ballPosition;
+    f32 x = ball->x - yardFans[i].x;
+    f32 z = ball->z - yardFans[i].z;
+    VecXZ way;
+
+    getFacing(i, &way);
+    return TO_DEGREES * game_atan2(x * way.x + z * way.z, x * way.z - z * way.x); // cosine first
+}
+
+static void approach(f32* value, f32 goal, f32 step) {
+    if (*value < goal - step) {
+        *value += step;
+    } else if (*value > goal + step) {
+        *value -= step;
+    } else {
+        *value = goal;
+    }
+}
+
+// The fans stand still until a hit comes near. Then they start, and turn after the ball. Every hit finds them the same, so a replay does too.
+static void runYardFans(BOOL isBallLive) {
+    const Vec* ball = (const Vec*)&g_Ball.ballPosition;
+    int i;
+
+    for (i = 0; i < YARD_FAN_COUNT; i++) {
+        YardFanShow* show = &yardFanShows[i];
+        f32 x = ball->x - yardFans[i].x;
+        f32 z = ball->z - yardFans[i].z;
+
+        if (isBallLive && x * x + z * z < YARD_FAN_SIGHT * YARD_FAN_SIGHT && ball->y < YARD_FAN_SIGHT_HEIGHT) {
+            approach(&show->power, 1.0f, 1.0f / YARD_FAN_START_FRAMES);
+            approach(&show->turned, clamp(show->turned + getTurnToBall(i), -YARD_FAN_SWEEP, YARD_FAN_SWEEP), YARD_FAN_TURN_SPEED);
+        } else {
+            approach(&show->power, 0.0f, 1.0f / YARD_FAN_STOP_FRAMES);
+            approach(&show->turned, 0.0f, YARD_FAN_RETURN_SPEED);
+        }
+    }
 }
 
 // The air doesn't throw the ball: it only brings it closer to its own speed, which gets less with the distance.
@@ -360,7 +401,7 @@ static void blowBall(void) {
             missing = 0.0f;
         }
         if (missing > 0.0f) {
-            f32 push = pull * missing;
+            f32 push = pull * missing * yardFanShows[i].power;
 
             if (!isOnGround) {
                 // A fly bends and goes on. It never stops in the air, hangs there or turns around.
@@ -486,13 +527,15 @@ static void moveYardFans(void) {
     if (areFansAway) {
         return;
     }
-    sweepTime++;
+    if (!isLiveHit()) {
+        runYardFans(FALSE);
+    }
     for (i = 0; i < YARD_FAN_COUNT; i++) {
         YardFanShow* show = &yardFanShows[i];
         VecXZ way;
         f32 facing = getFacing(i, &way);
         f32 tilt = -4.0f; // up a little
-        f32 speed = show->busy > 0 ? YARD_FAN_SPIN_BUSY : YARD_FAN_SPIN;
+        f32 speed = YARD_FAN_SPIN * show->power;
         Quaternion turn;
 
         if (show->busy > 0) {
@@ -520,18 +563,18 @@ static void moveYardFans(void) {
     // Streaks of air show where it goes.
     for (i = 0; i < GUST_COUNT; i++) {
         int number = i % YARD_FAN_COUNT;
-        int time = (sweepTime + i * GUST_FRAMES / GUST_COUNT) % GUST_FRAMES;
+        int time = (parkTime + i * GUST_FRAMES / GUST_COUNT) % GUST_FRAMES;
         f32 share = (f32)time / (f32)GUST_FRAMES;
         f32 distance = 2.0f + (GUST_REACH - 2.0f) * share;
         f32 side = (f32)(i / YARD_FAN_COUNT - 1) * (0.7f + 0.09f * distance) + 0.3f * parkShow_sway(time, 50);
-        f32 size = 4.0f * share * (1.0f - share);
+        f32 size = 4.0f * share * (1.0f - share) * yardFanShows[number].power;
         VecXZ way;
         f32 facing;
 
         if (gusts[i] == NULL) {
             continue;
         }
-        if (yardFanShows[number].dizzy > 0 || time < 2) {
+        if (yardFanShows[number].dizzy > 0 || yardFanShows[number].power < 0.2f || time < 2) {
             hide(gusts[i]);
             continue;
         }
@@ -706,14 +749,13 @@ void ballyard_updateBall(void) {
         for (i = 0; i < YARD_FAN_COUNT; i++) {
             yardFanShows[i].dizzy = 0;
             yardFanShows[i].rest = 0;
+            yardFanShows[i].power = 0.0f;
+            yardFanShows[i].turned = 0.0f;
         }
         isSwatted = FALSE;
         blownTime = -1;
         bent = 0.0f;
         highest = 0.0f;
-        if (g_Stats.replayInd == 0) {
-            sweepAtHit = sweepTime;
-        }
         if (g_Stats.replayInd == 0) {
             isFanAwake = !mods_areHazardsOff() && isFoulFly() && findFoulFly() && fan.framesLeft >= getFramesToGoal() &&
                          (PARK_TEST || RandomInt_Game(100) < FAN_CHANCE);
@@ -726,8 +768,8 @@ void ballyard_updateBall(void) {
     }
     ruin();
     if (!mods_areHazardsOff()) {
-        sweepTime = sweepAtHit + g_Ball.framesSinceHit;
         if (isLiveHit()) {
+            runYardFans(TRUE);
             if (!isSwatted && !isTestOfWall && g_Ball.currentStarSwing == CAPTAIN_STAR_TYPE_NONE) {
                 blowBall();
             }
@@ -756,16 +798,6 @@ static void showFlat(Control* model, const Vec* place, f32 lean, f32 height) {
     CTRLSetTranslation(model, place->x, -place->y, place->z);
     CTRLSetQuat(model, turn.x, turn.y, turn.z, turn.w);
     CTRLSetScale(model, 1.0f, height, 1.0f);
-}
-
-static void approach(f32* value, f32 goal, f32 step) {
-    if (*value < goal - step) {
-        *value += step;
-    } else if (*value > goal + step) {
-        *value -= step;
-    } else {
-        *value = goal;
-    }
 }
 
 static void moveFan(void) {
@@ -985,8 +1017,6 @@ void ballyard_load(void) {
         gusts[i] = parkShow_findModel("gust", i);
         hide(gusts[i]);
     }
-    sweepTime = 0;
-    sweepAtHit = 0;
     isSwatted = FALSE;
     blownTime = -1;
     for (i = 0; i < FLAG_COUNT; i++) {
