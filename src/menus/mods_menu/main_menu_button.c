@@ -5,6 +5,7 @@
 #include "main/text/text.h"
 #include "menus/mods_menu/auto_share.h"
 #include "menus/mods_menu/mods_menu.h"
+#include "menus/mods_menu/profile_switch.h"
 
 // REC_MAIN_MENU_BUTTONS starts to fade a button in at these frames.
 #define PLAY_BALL_FADE_START 15
@@ -78,6 +79,7 @@ static void drawTask(void) {
     drawName(MAIN_MENU_ULTIMATE_ROW, ULTIMATE_FADE_START);
     drawPreview(shownOldRow, REC_MAIN_MENU_OLD_PICTURE);
     drawPreview(shownRow, REC_MAIN_MENU_PICTURE);
+    profileSwitch_drawHint();
     autoShare_draw();
 }
 

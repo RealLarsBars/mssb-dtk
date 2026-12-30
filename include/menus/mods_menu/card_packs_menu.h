@@ -18,6 +18,9 @@ BOOL cardPacksScreen_isReturning(void);
 
 // The page of Ultimate Team, for one profile at a time. Call this just before the screen opens.
 void cardPacksScreen_openHome(void);
+BOOL cardPacks_isHome(void);           // it is open
+BOOL cardPacks_canChangeProfile(void); // now
+void cardPacks_changeProfile(int profile);
 
 // For a tournament, 1 or 2 players only open their packs and build their teams. Call this just before the screen opens; it
 // goes on to MENU_SCREEN_TOURNAMENT, also when they leave early.

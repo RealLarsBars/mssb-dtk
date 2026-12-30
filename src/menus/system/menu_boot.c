@@ -10,6 +10,7 @@
 #include "main/system/scene_task_list.h"
 #include "main/frontend/game_set_up_step.h"
 #include "menus/system/menu_screen.h"
+#include "menus/mods_menu/profile_switch.h"
 #include "main/file/assets.h"
 #include "main/system/system_state.h"
 #include "main/file/character_files.h"
@@ -139,6 +140,7 @@ void menuRel_init(void) {
     menuControlVariables->rel = MENU_REL_STEP_INIT;
     BOOT_STEP(node) = BOOT_STEP_LOAD_SOUNDS;
     insertSceneTask(menuInput_updatePortInputs, 0x1000);
+    profileSwitch_start();
     currentDrawingItem->func = menuRel_bootStep;
 }
 

@@ -451,6 +451,22 @@ static void changeHomeProfile(int direction) {
     openHome();
 }
 
+BOOL cardPacks_isHome(void) {
+    return isHome;
+}
+
+// Only on the first page of Ultimate Team: the others are in the middle of something with their profile's cards.
+BOOL cardPacks_canChangeProfile(void) {
+    return isHome && (step == CARD_PACKS_STEP_CLUB || step == CARD_PACKS_STEP_NO_PROFILE);
+}
+
+void cardPacks_changeProfile(int profile) {
+    if (profile != homeProfile) {
+        homeProfile = profile;
+        openHome();
+    }
+}
+
 // The first controller plays as the profile of the page, unless another one does already.
 static void playFromHome(void) {
     int port;
