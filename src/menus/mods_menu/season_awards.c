@@ -103,7 +103,7 @@ void seasonAwards_writeStats(const SeasonAward* award, char* text) {
         seasonLeaders_writeEarnedRunAverage(award->average, text);
         text = menuFrame_append(text + strlen(text), " ERA, ");
         text = menuFrame_append(menuFrame_writeNumber(text, award->first), award->first == 1 ? " win, " : " wins, ");
-        menuFrame_append(menuFrame_writeNumber(text, award->second), " SO");
+        menuFrame_append(menuFrame_writeNumber(text, award->second), award->second == 1 ? " K" : " Ks");
     } else {
         seasonLeaders_writeAverage(award->average, text);
         text = menuFrame_append(text + strlen(text), ", ");

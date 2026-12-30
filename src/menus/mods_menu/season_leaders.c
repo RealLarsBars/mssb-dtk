@@ -316,7 +316,7 @@ static BOOL writeColumn(const SeasonStats* stats, COLUMN column, char* text) {
 }
 
 void seasonLeaders_drawTeam(int team, int page) {
-    static const char* const titles[COLUMN_COUNT] = { "G", "AVG", "H", "HR", "RBI", "R", "SB", "W", "ERA", "IP", "SO" };
+    static const char* const titles[COLUMN_COUNT] = { "G", "AVG", "H", "HR", "RBI", "R", "SB", "W", "ERA", "IP", "K" };
     static const f32 columns[COLUMN_COUNT] = { 206.0f, 244.0f, 284.0f, 318.0f, 354.0f, 388.0f, 420.0f, 454.0f, 494.0f, 540.0f, 580.0f };
     f32 pitch = ROWS_HEIGHT / PLAYERS_PER_TEAM;
     int first = page * PLAYERS_PER_TEAM;

@@ -243,7 +243,7 @@ static const StatColumn detailColumns[] = {
     { "3B", "Triples", "Triples hit." MOST, getTriples, STAT_FORMAT_NUMBER },
     { "TB", "Total Bases", "A single is 1, a double 2, a triple 3, a home run 4." MOST, getTotalBases, STAT_FORMAT_NUMBER },
     { "BB", "Walks", "Walks on four balls." MOST, getWalks, STAT_FORMAT_NUMBER },
-    { "SO", "Strikeouts", "Times this batter struck out." MOST, getStrikeouts, STAT_FORMAT_NUMBER },
+    { "K", "Strikeouts", "Times this batter struck out." MOST, getStrikeouts, STAT_FORMAT_NUMBER },
     { "HBP", "Hit by Pitch", "Times a pitch hit this batter." MOST, getHitByPitch, STAT_FORMAT_NUMBER },
     { "GDP", "Double Plays", "Times this batter hit into a double play." MOST, getDoublePlays, STAT_FORMAT_NUMBER },
 };
