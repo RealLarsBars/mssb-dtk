@@ -59,18 +59,18 @@ CARDS = [
      ("gkoopa", 1), ("rpara", 1), ("peach", 2), ("bshyguy", 1)],
 ]  # fmt: skip
 
-# The cards under the characters, in the order of card_pictures.h: one for each rarity, then one for each of the better
-# kinds. Each has the corners of its outline, the colors of its frame, of what is behind the character and of the panel.
+# The cards under the characters, in the order of card_pictures.h: wood, bronze, silver and gold for the rarities, then one for each
+# of the better kinds. Each has the corners of its outline, the colors of its frame, of what is behind the character and of the panel.
 PLAIN = [(24, 4), (276, 4), (296, 24), (296, 366), (270, 388), (150, 416), (30, 388), (4, 366), (4, 24)]
 ANGULAR = [(4, 22), (92, 22), (108, 4), (192, 4), (208, 22), (296, 22), (296, 360), (262, 392), (150, 417), (38, 392), (4, 360)]
 STARRED = [(4, 36), (62, 19), (122, 19), (150, 2), (178, 19), (238, 19), (296, 36), (296, 350), (276, 386), (196, 398), (150, 418), (104, 398), (24, 386), (4, 350)]
 CROWNED = [(4, 44), (28, 38), (38, 13), (110, 17), (150, 2), (190, 17), (262, 13), (272, 38), (296, 44), (296, 354), (272, 366), (262, 394), (190, 401), (150, 418), (110, 401), (38, 394), (28, 366), (4, 354)]
 BASES = [
-    ("slabs", PLAIN, ("f2f5fa", "68748a"), ("aab6c8", "3c465a"), ("39435a", "151b2a")),
-    ("chevrons", PLAIN, ("d6efff", "2470c0"), ("58b4f0", "0f3c80"), ("124488", "071a3c")),
-    ("facets", PLAIN, ("d8ffe4", "168050"), ("4cd890", "08492e"), ("0a5a3a", "042418")),
-    ("rays", PLAIN, ("fff6c8", "c87c10"), ("ffd860", "a85a08"), ("6a3c08", "281404")),
-    ("rays", CROWNED, ("ffe890", "b04008"), ("ff7038", "640810"), ("5c0c14", "200408")),
+    ("wood", PLAIN, ("c08a50", "54300f"), ("dcae74", "8e5c30"), ("4a3018", "1e1208")),
+    ("bronze", PLAIN, ("ffbe88", "8a3208"), ("f08c48", "7a2c08"), ("6a280a", "260b02")),
+    ("silver", PLAIN, ("ffffff", "76808e"), ("f2f6fa", "8892a0"), ("4c5562", "181c24")),
+    ("rays", PLAIN, ("fff6b0", "c88a08"), ("ffe45c", "c07c04"), ("6e4a04", "2a1a02")),
+    ("foil", PLAIN, ("ffffff", "8c96d8"), ("ffffff", "8090ff"), ("2a1c5c", "0c0826")),
     ("shards", ANGULAR, ("ffec90", "c08808"), ("3a3020", "050506"), ("1a160e", "040405")),
     ("stars", STARRED, ("ffffff", "a8b8d8"), ("2c6cff", "081c70"), ("0e2a94", "050f3c")),
     ("pearl", CROWNED, ("fffbe0", "d09c30"), ("ffffff", "d8c4f0"), ("40205c", "180a28")),
@@ -225,20 +225,42 @@ def draw_pattern(kind, image, random):
     x, y = grid(size)
     across, down = x * CARD[0] - 168, y * CARD[1] - 140
     reach, angle = np.hypot(across, down), np.arctan2(down, across)
-    if kind == "slabs":
-        for at, width, light in ((40, 60, 34), (130, 26, 50), (190, 90, 28), (310, 40, 44)):
-            shade(image, [(at, 0), (at + width, 0), (at + width - 150, 420), (at - 150, 420)], (255, 255, 255, light))
-    elif kind == "chevrons":
-        for i in range(9):
-            top = -120 + 56 * i
-            points = [(0, top + 110), (150, top), (300, top + 110), (300, top + 132), (150, top + 22), (0, top + 132)]
-            shade(image, points, (190, 236, 255, 26 + 9 * (i % 3)))
-    elif kind == "facets":
-        for row in range(8):
-            for column in range(-1, 7):
-                left, top = 60 * column + 30 * (row % 2), 60 * row - 20
-                shade(image, [(left, top), (left + 60, top), (left + 30, top + 60)], (220, 255, 230, int(random.integers(4, 60))))
-                shade(image, [(left + 60, top), (left + 90, top + 60), (left + 30, top + 60)], (0, 30, 20, int(random.integers(4, 60))))
+    if kind == "wood":
+        plank = np.floor(x * CARD[0] / 60)
+        shift = random.uniform(0, 400, 5)[plank.astype(int).clip(0, 4)]
+        knot_x, knot_y = plank * 60 + 14 + shift % 32, 40 + shift % 190
+        bend = 20 * np.exp(-(((y * CARD[1] - knot_y) / 26) ** 2)) * np.sign(x * CARD[0] - knot_x)
+        lines = x * CARD[0] + bend + 5 * np.sin(y * 9 + shift) + 2 * np.sin(y * 31 + shift)
+        grain = np.clip(0.5 + 0.5 * np.sin(lines * 1.15 + shift), 0, 1) ** 3
+        image.alpha_composite(mix((62, 30, 8, 0), (62, 30, 8, 120), grain))
+        tone = random.uniform(0, 1, 5)[plank.astype(int).clip(0, 4)]
+        image.alpha_composite(mix((40, 18, 4, 0), (40, 18, 4, 90), tone))
+        knot = np.hypot((x * CARD[0] - knot_x) / 7, (y * CARD[1] - knot_y) / 12)
+        image.alpha_composite(mix((44, 20, 6, 190), (44, 20, 6, 0), (knot - 0.5) * 2))
+        seam = x * CARD[0] % 60
+        image.alpha_composite(mix((24, 10, 2, 230), (24, 10, 2, 0), seam / 2.2))
+        image.alpha_composite(mix((255, 220, 170, 90), (255, 220, 170, 0), np.abs(seam - 3.4) / 1.4))
+    elif kind in ("bronze", "silver"):
+        # Brushed metal: fine lines, and light that is bright in some directions
+        lines = ndimage.gaussian_filter1d(random.uniform(-1, 1, (size[1], size[0])), 40 * f, axis=1)
+        lines = np.clip(lines / lines.std() * 0.25 + 0.5, 0, 1)
+        image.alpha_composite(mix((0, 0, 0, 60), (255, 255, 255, 60), lines))
+        for at, width, light in ((40, 46, 120), (118, 14, 90), (236, 70, 130), (352, 24, 90)):
+            shine = 1 - np.abs(x * CARD[0] + 0.55 * y * CARD[1] - at) / width
+            image.alpha_composite(mix((255, 255, 255, 0), (255, 255, 255, light), shine))
+        for at, width in ((82, 36), (165, 30), (310, 30)):
+            shadow = 1 - np.abs(x * CARD[0] + 0.55 * y * CARD[1] - at) / width
+            image.alpha_composite(mix((20, 10, 10, 0), (20, 10, 10, 90), shadow))
+    elif kind == "foil":
+        # A hologram: every small triangle has the color of its own direction
+        for row in range(11):
+            for column in range(-1, 9):
+                left, top = 40 * column + 20 * (row % 2), 40 * row - 16
+                for points, side in (([(left, top), (left + 40, top), (left + 20, top + 40)], 0), ([(left + 40, top), (left + 60, top + 40), (left + 20, top + 40)], 1)):
+                    hue = 0.0022 * (left + 1.2 * top) + 0.09 * side + random.uniform(-0.07, 0.07)
+                    fill = [int(150 + 105 * np.cos(2 * np.pi * (hue + part))) for part in (0, 0.33, 0.67)]
+                    shade(image, points, (*fill, int(random.integers(190, 256))))
+        image.alpha_composite(mix((255, 255, 255, 130), (255, 255, 255, 0), reach / 150))
     elif kind == "rays":
         light = np.clip(4 * np.sin(14 * angle), 0, 1) * np.clip(1.1 - reach / 330, 0, 1)
         image.alpha_composite(mix((255, 250, 200, 0), (255, 250, 200, 130), light))
@@ -292,6 +314,9 @@ def draw_base(number):
     shine = np.clip(1 - np.abs(x - 0.35 + 0.5 * (y - 0.8)) / 0.16, 0, 1)
     lower.alpha_composite(mix((255, 255, 255, 0), (255, 255, 255, 34), shine))
     metal = mix(color(frame[0]), color(frame[1]), 0.5 + 0.5 * np.sin(5.4 * (x + 1.4 * y) - 1.2))
+    if kind == "foil":
+        light = [195 + 60 * np.cos(2 * np.pi * (1.3 * (x + 1.4 * y) + part)) for part in (0, 0.33, 0.67)]
+        metal = Image.fromarray(np.uint8(np.dstack([*light, np.full_like(x, 255)])), "RGBA")
 
     card = Image.new("RGBA", size)
 

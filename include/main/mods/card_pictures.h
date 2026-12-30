@@ -11,13 +11,13 @@
 #define SEASON_WRAPPER_KINDS 3
 #define WRAPPERS_SHOWN 3
 
-// The cards under the characters. Bowser has his own, and so has every kind from CARD_IN_FORM on.
+// The cards under the characters. The first four are for the rarities, and every better kind has its own.
 typedef enum _CARD_BASE {
-    CARD_BASE_SINGLE,
-    CARD_BASE_DOUBLE,
-    CARD_BASE_TRIPLE,
-    CARD_BASE_HOME_RUN,
-    CARD_BASE_GRAND_SLAM,
+    CARD_BASE_WOOD,
+    CARD_BASE_BRONZE,
+    CARD_BASE_SILVER,
+    CARD_BASE_GOLD, // also for Bowser
+    CARD_BASE_FOIL,
     CARD_BASE_IN_FORM,
     CARD_BASE_ALL_STAR,
     CARD_BASE_LEGEND,

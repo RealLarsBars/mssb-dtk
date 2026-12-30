@@ -89,6 +89,7 @@ static char news[96]; // what the last press did, or empty
 
 #define POSITION_SETS (1 << PLAYERS_PER_TEAM) // every set of taken positions, one bit each
 #define RATING_SCALE 16.0f
+#define OVERALL_WEIGHT 0.3f // of the big number on the card, so that a much better card isn't left out for a small detail
 
 // The best way to fill each set with the first cards, and where the last of those plays
 typedef struct TeamSearch {
@@ -98,6 +99,14 @@ typedef struct TeamSearch {
 
 static int ratePosition(const u8* ratings, int position) {
     return (int)RATING_SCALE * (position == FIELDING_POSITION_PITCHER ? PITCHER_WEIGHT * ratings[position] : ratings[position]);
+}
+
+// What a card is worth wherever it plays
+static int rateAnywhere(const Card* card) {
+    StatTable stats;
+
+    cardDraw_getStats(card, &stats);
+    return (int)(RATING_SCALE * (BATTING_WEIGHT * statBars_rateBatting(&stats) + OVERALL_WEIGHT * cardBox_rate(card, &stats)));
 }
 
 // The strongest batting order
@@ -130,7 +139,8 @@ int cardTeamMenu_getPosition(const CardTeam* cards, int card) {
     return NO_CARD;
 }
 
-void cardTeamMenu_pickBest(CardTeam* cards) {
+// The best nine of the cards and where they play. The others follow them in `spots`.
+static void chooseNine(CardTeam* cards) {
     static TeamSearch search;
     int left = POSITION_SETS - 1;
     int bench = PLAYERS_PER_TEAM;
@@ -140,19 +150,17 @@ void cardTeamMenu_pickBest(CardTeam* cards) {
 
     memset(search.best[0], -1, sizeof(search.best[0]));
     search.best[0][0] = 0;
-    for (i = 0; i < TEAM_CARDS; i++) {
+    for (i = 0; i < cards->count; i++) {
         const Card* card = &cards->cards[i];
-        StatTable stats;
         u8 ratings[PLAYERS_PER_TEAM];
-        int batting;
+        int anywhere;
 
         memcpy(search.best[i + 1], search.best[i], sizeof(search.best[0]));
         memset(search.positions[i + 1], NO_CARD, sizeof(search.positions[0]));
-        cardDraw_getStats(card, &stats);
         cardDraw_ratePositions(card, ratings);
-        batting = RATING_SCALE * BATTING_WEIGHT * statBars_rateBatting(&stats);
+        anywhere = rateAnywhere(card);
         for (position = 0; position < PLAYERS_PER_TEAM; position++) {
-            int value = batting + ratePosition(ratings, position);
+            int value = anywhere + ratePosition(ratings, position);
 
             for (set = 0; set < POSITION_SETS; set++) {
                 int filled = set | 1 << position;
@@ -164,18 +172,22 @@ void cardTeamMenu_pickBest(CardTeam* cards) {
             }
         }
     }
-    for (i = TEAM_CARDS; i > 0; i--) {
+    for (i = cards->count; i > 0; i--) {
         position = search.positions[i][left];
         if (position != NO_CARD) {
             cards->spots[position] = i - 1;
             left &= ~(1 << position);
         }
     }
-    for (i = 0; i < TEAM_CARDS; i++) {
+    for (i = 0; i < cards->count; i++) {
         if (cardTeamMenu_getPosition(cards, i) == NO_CARD) {
             cards->spots[bench++] = i;
         }
     }
+}
+
+void cardTeamMenu_pickBest(CardTeam* cards) {
+    chooseNine(cards);
     chooseOrder(cards);
     cards->isOrdered = FALSE;
 }
@@ -183,7 +195,6 @@ void cardTeamMenu_pickBest(CardTeam* cards) {
 // How much a card helps a team that has a place for it. Pitching has no more weight than the other positions here, as a
 // team needs just one pitcher.
 static int rateForTeam(const Card* card) {
-    StatTable stats;
     u8 ratings[PLAYERS_PER_TEAM];
     int best = 0;
     int i;
@@ -194,19 +205,11 @@ static int rateForTeam(const Card* card) {
             best = ratings[i];
         }
     }
-    cardDraw_getStats(card, &stats);
-    return (int)(RATING_SCALE * (best + BATTING_WEIGHT * statBars_rateBatting(&stats)));
+    return (int)RATING_SCALE * best + rateAnywhere(card);
 }
 
-static int ratePitcher(const Card* card) {
-    u8 ratings[PLAYERS_PER_TEAM];
-
-    cardDraw_ratePositions(card, ratings);
-    return ratings[FIELDING_POSITION_PITCHER];
-}
-
-// Puts a card in its place among the best ones so far, unless there are enough better ones.
-static void addIfGood(CardTeam* cards, int* ratings, const Card* card, int rating) {
+// Puts a card in its place among the best ones behind the nine, unless there are enough better ones.
+static void addToBench(CardTeam* cards, int* ratings, const Card* card, int rating) {
     int at;
 
     if (cards->count < TEAM_CARDS) {
@@ -214,7 +217,7 @@ static void addIfGood(CardTeam* cards, int* ratings, const Card* card, int ratin
     } else if (rating <= ratings[TEAM_CARDS - 1]) {
         return;
     }
-    for (at = cards->count - 1; at > 0 && ratings[at - 1] < rating; at--) {
+    for (at = cards->count - 1; at > PLAYERS_PER_TEAM && ratings[at - 1] < rating; at--) {
         ratings[at] = ratings[at - 1];
         cards->cards[at] = cards->cards[at - 1];
     }
@@ -222,44 +225,67 @@ static void addIfGood(CardTeam* cards, int* ratings, const Card* card, int ratin
     cards->cards[at] = *card;
 }
 
+// Leaves only the best nine of the cards, in the order of their positions.
+static void keepNine(CardTeam* cards) {
+    Card nine[PLAYERS_PER_TEAM];
+    int i;
+
+    chooseNine(cards);
+    for (i = 0; i < PLAYERS_PER_TEAM; i++) {
+        nine[i] = cards->cards[cards->spots[i]];
+    }
+    memcpy(cards->cards, nine, sizeof(nine));
+    cards->count = PLAYERS_PER_TEAM;
+}
+
+static int countAmongNine(const CardTeam* cards, const Card* card) {
+    int count = 0;
+    int i;
+
+    for (i = 0; i < PLAYERS_PER_TEAM; i++) {
+        count += cards->cards[i].number == card->number && cards->cards[i].kind == card->kind;
+    }
+    return count;
+}
+
+// A card that isn't among the best nine of some of the cards isn't among the best nine of all of them either. So a few at a
+// time can try for a place, and what is left at the end is the best team.
 void cardTeamMenu_pickBestOfClub(CardTeam* cards) {
     int ratings[TEAM_CARDS];
-    Card pitcher;
-    int bestPitching = 0;
-    int teamPitching = 0;
+    int copies;
     int kind;
     int i;
+    Card card;
 
     cards->count = 0;
     for (kind = 0; kind < CARD_KIND_COUNT; kind++) {
         for (i = 0; i < CARD_COUNT; i++) {
-            int copies = cardClub_getCopies(cards - cardTeams, i, (CARD_KIND)kind);
-            Card card;
+            card.number = i;
+            card.kind = kind;
+            for (copies = cardClub_getCopies(cards - cardTeams, i, (CARD_KIND)kind); copies > 0; copies--) {
+                if (cards->count == TEAM_CARDS) {
+                    keepNine(cards);
+                }
+                cards->cards[cards->count++] = card;
+            }
+        }
+    }
+    keepNine(cards);
+    for (kind = 0; kind < CARD_KIND_COUNT; kind++) {
+        for (i = 0; i < CARD_COUNT; i++) {
             int rating;
 
+            copies = cardClub_getCopies(cards - cardTeams, i, (CARD_KIND)kind);
             if (copies == 0) {
                 continue;
             }
             card.number = i;
             card.kind = kind;
             rating = rateForTeam(&card);
-            for (; copies > 0; copies--) {
-                addIfGood(cards, ratings, &card, rating);
-            }
-            if (ratePitcher(&card) > bestPitching) {
-                bestPitching = ratePitcher(&card);
-                pitcher = card;
+            for (copies -= countAmongNine(cards, &card); copies > 0; copies--) {
+                addToBench(cards, ratings, &card, rating);
             }
         }
-    }
-    // The best pitcher is always on the team.
-    for (i = 0; i < cards->count; i++) {
-        if (ratePitcher(&cards->cards[i]) > teamPitching) {
-            teamPitching = ratePitcher(&cards->cards[i]);
-        }
-    }
-    if (bestPitching > teamPitching) {
-        cards->cards[cards->count - 1] = pitcher;
     }
     cardTeamMenu_pickBest(cards);
 }
@@ -339,15 +365,13 @@ void cardTeamMenu_loadPictures(const CardTeam* cards) {
 }
 
 static int rateForSpot(const Card* card, int spot) {
-    StatTable stats;
     u8 ratings[PLAYERS_PER_TEAM];
 
     if (spot >= PLAYERS_PER_TEAM) {
         return rateForTeam(card);
     }
-    cardDraw_getStats(card, &stats);
     cardDraw_ratePositions(card, ratings);
-    return (int)(RATING_SCALE * BATTING_WEIGHT * statBars_rateBatting(&stats)) + ratePosition(ratings, spot);
+    return rateAnywhere(card) + ratePosition(ratings, spot);
 }
 
 int cardTeamMenu_findPlace(const CardTeam* cards, const Card* card) {

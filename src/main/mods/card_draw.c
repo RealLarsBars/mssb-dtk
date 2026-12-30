@@ -65,7 +65,7 @@ const char* cardDraw_getRarityName(CARD_RARITY rarity) {
 }
 
 u32 cardDraw_getRarityColor(CARD_RARITY rarity) {
-    static const u32 colors[] = { 0x9AA4B6FF, 0x4F9BD8FF, 0x3FBF83FF, 0xFFB545FF, 0xFFE07AFF };
+    static const u32 colors[] = { 0xB07840FF, 0xE08A54FF, 0xC8D4E4FF, 0xFFC83CFF, 0xFFE07AFF };
 
     return colors[rarity - CARD_SINGLE];
 }
@@ -580,10 +580,12 @@ static void drawDetails(const Card* card, const CardPose* pose, const CardRating
 }
 
 CARD_BASE cardDraw_getBase(const Card* card) {
-    if (card->kind >= CARD_IN_FORM) {
-        return (CARD_BASE)(CARD_BASE_IN_FORM + card->kind - CARD_IN_FORM);
+    CARD_RARITY rarity = cardBox_getRarity(card->number);
+
+    if (card->kind != CARD_NORMAL) {
+        return (CARD_BASE)(CARD_BASE_FOIL + card->kind - CARD_FOIL);
     }
-    return (CARD_BASE)(CARD_BASE_SINGLE + cardBox_getRarity(card->number) - CARD_SINGLE);
+    return rarity >= CARD_HOME_RUN ? CARD_BASE_GOLD : (CARD_BASE)(CARD_BASE_WOOD + rarity - CARD_SINGLE);
 }
 
 static void drawShadow(const CardPose* pose) {
