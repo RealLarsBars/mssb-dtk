@@ -19,4 +19,7 @@ BOOL profileSwitch_ask(int port, int profile);
 // Everyone's profile and what Z does, below the big buttons of a page. Call it while drawing.
 void profileSwitch_drawPlayers(void);
 
+// The Z button. `x` is its center.
+void profileSwitch_drawZ(f32 x, f32 y, f32 height);
+
 #endif // !__MENUS_MODS_MENU_PROFILE_SWITCH_H_

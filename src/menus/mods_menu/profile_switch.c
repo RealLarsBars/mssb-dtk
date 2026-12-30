@@ -56,22 +56,28 @@ enum {
 #define PLAYERS_Y 409.0f
 #define PLAYER_ICON_WIDTH 27.0f
 
+#define Z_COLOR 0x6450D2FF // like the button of the controller
+#define Z_SHAPE 1.45f      // its width for a height
+#define Z_HEIGHT 16.0f
+#define Z_GAP 6.0f // to the text beside it
+
 // The same for one controller, in the left end of a page's footer
-#define FOOTER_X 30.0f
-#define FOOTER_NAME_X 43.0f
-#define FOOTER_NAME_WIDTH 56.0f
-#define FOOTER_Z_X 105.0f
+#define FOOTER_Z_X 22.0f
+#define FOOTER_TEXT_X 37.0f
+#define FOOTER_PLAYER_X 110.0f
+#define FOOTER_NAME_X 124.0f
+#define FOOTER_NAME_WIDTH 54.0f
 #define FOOTER_Y_CENTER 425.0f
 #define FOOTER_TURN_FRAMES 180 // for each controller
 
-// The game's own screens have no room for that, so they say it for a moment when they open.
-#define TIP_FIRST_FRAME 30
-#define TIP_LAST_FRAME 270
+// The game's own screens have no room for the name, so they only say what Z does.
+#define TIP_FIRST_FRAME 12
 #define TIP_FADE_FRAMES 12
 #define TIP_X 358.0f // between the page's name and "Back"
 #define TIP_Y 24.5f
 #define CHARACTER_TIP_X 320.0f // the character screens have more buttons up there, so below the help text
-#define CHARACTER_TIP_Y 441.5f
+#define CHARACTER_TIP_Y 441.0f
+#define CHARACTER_TIP_HEIGHT 12.0f
 
 #define NOBODY (-1)
 
@@ -407,6 +413,11 @@ static void updateTask(void) {
 
 // ---- Drawing ----
 
+void profileSwitch_drawZ(f32 x, f32 y, f32 height) {
+    menuDraw_pill(x - 0.5f * Z_SHAPE * height, y, Z_SHAPE * height, height, Z_COLOR);
+    menuDraw_text("Z", x, y, 0.6f * height, &menuValueText, MENU_TEXT_CENTER, 0.0f);
+}
+
 static const char* getNote(void) {
     if (choice == ROW_GUEST) {
         return "Guest games don't count for any profile.";
@@ -505,6 +516,8 @@ static const char* getPickedName(int port) {
 }
 
 void profileSwitch_drawPlayers(void) {
+    const char* text;
+    BOOL hasProfile = FALSE; // any of them
     int count = 0;
     int port;
     f32 right;
@@ -512,12 +525,19 @@ void profileSwitch_drawPlayers(void) {
     f32 x = PLAYERS_X;
 
     for (port = 0; port < PAD_MAX_CONTROLLERS; port++) {
-        count += isPluggedIn(port);
+        if (isPluggedIn(port)) {
+            count++;
+            hasProfile |= profiles_getPicked(port) != PROFILE_NONE;
+        }
     }
-    right = PLAYERS_RIGHT - menuDraw_text(count > 2 ? "Change" : "Change Profile", PLAYERS_RIGHT, PLAYERS_Y, 9.0f, &menuValueText,
-                                          MENU_TEXT_RIGHT, 0.0f);
-    menuDraw_text("Z", right - 6.0f, PLAYERS_Y, 9.0f, &menuSelectedText, MENU_TEXT_RIGHT, 0.0f);
-    width = count != 0 ? (right - 22.0f - PLAYERS_X) / count : 0.0f;
+    text = hasProfile ? count > 2 ? "Profile" : "Change Profile" : "Choose Your Profile";
+    right = PLAYERS_RIGHT - menuDraw_textWidth(text, 9.0f, &menuValueText) - Z_GAP - Z_SHAPE * Z_HEIGHT;
+    if (!hasProfile) { // nothing would be saved
+        menuDraw_orangePill(right - 9.0f, PLAYERS_Y, PLAYERS_RIGHT - right + 18.0f, 22.0f);
+    }
+    menuDraw_text(text, PLAYERS_RIGHT, PLAYERS_Y, 9.0f, &menuValueText, MENU_TEXT_RIGHT, 0.0f);
+    profileSwitch_drawZ(right + 0.5f * Z_SHAPE * Z_HEIGHT, PLAYERS_Y, Z_HEIGHT);
+    width = count != 0 ? (right - 16.0f - PLAYERS_X) / count : 0.0f;
     for (port = 0; port < PAD_MAX_CONTROLLERS; port++) {
         if (isPluggedIn(port)) {
             screenDraw_icon(GLYPHS, ICON_PLAYER_1 + port, x + 0.5f * PLAYER_ICON_WIDTH, PLAYERS_Y, 15.0f, 0, COLOR_WHITE);
@@ -538,10 +558,10 @@ static void drawFooterPlayer(void) {
         }
         footerFrames = port * FOOTER_TURN_FRAMES;
     }
-    screenDraw_icon(GLYPHS, ICON_PLAYER_1 + port, FOOTER_X, FOOTER_Y_CENTER, 15.0f, 0, COLOR_WHITE);
+    profileSwitch_drawZ(FOOTER_Z_X, FOOTER_Y_CENTER, Z_HEIGHT);
+    menuDraw_text("Profile", FOOTER_TEXT_X, FOOTER_Y_CENTER, 9.0f, &menuValueText, MENU_TEXT_LEFT, 0.0f);
+    screenDraw_icon(GLYPHS, ICON_PLAYER_1 + port, FOOTER_PLAYER_X, FOOTER_Y_CENTER, 15.0f, 0, COLOR_WHITE);
     menuDraw_text(getPickedName(port), FOOTER_NAME_X, FOOTER_Y_CENTER, 9.0f, &menuValueText, MENU_TEXT_LEFT, FOOTER_NAME_WIDTH);
-    menuDraw_text("Z", FOOTER_Z_X, FOOTER_Y_CENTER, 9.0f, &menuSelectedText, MENU_TEXT_LEFT, 0.0f);
-    menuDraw_text("Change", FOOTER_Z_X + 13.0f, FOOTER_Y_CENTER, 9.0f, &menuValueText, MENU_TEXT_LEFT, 0.0f);
 }
 
 static BOOL hasTip(void) {
@@ -558,11 +578,11 @@ static BOOL hasTip(void) {
 
 static void drawTip(void) {
     BOOL isBelow = isCharacterScreen();
-    const char* key = isBelow ? "Hold Z" : "Z";
-    f32 x = isBelow ? CHARACTER_TIP_X : TIP_X;
     f32 y = isBelow ? CHARACTER_TIP_Y : TIP_Y;
-    f32 keyWidth;
+    f32 height = isBelow ? CHARACTER_TIP_HEIGHT : Z_HEIGHT;
+    f32 holdWidth;
     f32 width;
+    f32 x;
     int fade;
 
     if (tipScreen != menuControlVariables->currentScreen) {
@@ -572,22 +592,28 @@ static void drawTip(void) {
             menuDraw_init();
         }
     }
-    if (!hasTip() || tipFrames > TIP_LAST_FRAME || !canOpen()) {
+    if (!hasTip() || !canOpen()) {
         return;
     }
-    tipFrames++;
-    fade = tipFrames - TIP_FIRST_FRAME < TIP_LAST_FRAME - tipFrames ? tipFrames - TIP_FIRST_FRAME : TIP_LAST_FRAME - tipFrames;
+    if (tipFrames < TIP_FIRST_FRAME + TIP_FADE_FRAMES) {
+        tipFrames++;
+    }
+    fade = tipFrames - TIP_FIRST_FRAME;
     if (fade <= 0) {
         return;
     }
-    keyWidth = menuDraw_textWidth(key, 9.0f, &menuSelectedText);
-    width = keyWidth + 7.0f + menuDraw_textWidth("Change Profile", 9.0f, &menuValueText);
-    screenDraw_setAlpha(fade >= TIP_FADE_FRAMES ? 255 : 255 * fade / TIP_FADE_FRAMES);
-    if (!isBelow) {
-        menuDraw_pill(x - 0.5f * width - 12.0f, y, width + 24.0f, 20.0f, 0x0A2250E0);
+    holdWidth = isBelow ? menuDraw_textWidth("Hold", 9.0f, &menuValueText) + Z_GAP : 0.0f;
+    width = holdWidth + Z_SHAPE * height + Z_GAP + menuDraw_textWidth("Change Profile", 9.0f, &menuValueText);
+    x = (isBelow ? CHARACTER_TIP_X : TIP_X) - 0.5f * width;
+    screenDraw_setAlpha(255 * fade / TIP_FADE_FRAMES);
+    if (isBelow) {
+        menuDraw_text("Hold", x, y, 9.0f, &menuValueText, MENU_TEXT_LEFT, 0.0f);
+    } else {
+        menuDraw_pill(x - 8.0f, y, width + 18.0f, 20.0f, 0x0A2250E0);
     }
-    menuDraw_text(key, x - 0.5f * width, y, 9.0f, &menuSelectedText, MENU_TEXT_LEFT, 0.0f);
-    menuDraw_text("Change Profile", x + 0.5f * width, y, 9.0f, &menuValueText, MENU_TEXT_RIGHT, 0.0f);
+    profileSwitch_drawZ(x + holdWidth + 0.5f * Z_SHAPE * height, y, height);
+    menuDraw_text("Change Profile", x + width, y, 9.0f, &menuValueText, MENU_TEXT_RIGHT, 0.0f);
+    screenDraw_setAlpha(255);
 }
 
 static void drawTask(void) {

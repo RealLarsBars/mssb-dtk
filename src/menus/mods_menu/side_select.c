@@ -40,7 +40,8 @@ enum {
 #define ROWS_HEIGHT 151.0f // from the first to the last row at most, so that the start button stays above the help
 #define PANEL_BOTTOM 24.0f    // below the last row
 #define NAME_X 72.0f
-#define NAME_WIDTH 112.0f
+#define NAME_WIDTH 84.0f
+#define Z_X 177.0f // beside each name
 #define PLAYER_X 236.0f // without sides
 #define RECORD_X 376.0f
 #define COUNT_X 494.0f
@@ -443,6 +444,7 @@ static void drawRow(int port, f32 y, BOOL isFirst) {
         menuDraw_text(name, NAME_X, y, 11.5f, hasSides() && getSide(port) == SIDE_NONE ? &titleText : &menuValueText,
                       MENU_TEXT_LEFT, NAME_WIDTH);
     }
+    profileSwitch_drawZ(Z_X, y, 18.0f);
     if (hasSides()) {
         drawSide(port, y);
     } else {
@@ -527,10 +529,10 @@ static void drawSideHelp(const char* note) {
 
 static void drawProfileHelp(int port) {
     if (profiles_getPicked(port) == PROFILE_NONE) {
-        menuFrame_drawHelp("Guest", "Nothing is saved for a guest.\nPress A to pick a profile or make a new one.",
+        menuFrame_drawHelp("Guest", "Nothing is saved for a guest.\nPress Z to pick a profile or make a new one.",
                            "");
     } else {
-        menuFrame_drawHelp("Profile", "Your stats, wins and achievements are saved\nto this profile. Press A to change it.", "");
+        menuFrame_drawHelp("Profile", "Your stats, wins and achievements are saved\nto this profile. Press Z to change it.", "");
     }
 }
 
@@ -560,6 +562,7 @@ static void drawHelp(void) {
     int port = isShown(lastPort) ? lastPort : 0;
     char series[120];
     const char* note = "";
+    const char* profileNote;
 
     if (modSettings[MOD_SERIES] == 0) {
         menuFrame_append(series, isTournament() ? "Every round is one game." : "You play a single game.");
@@ -572,6 +575,15 @@ static void drawHelp(void) {
         note = "This goes on with your last bracket.";
     } else if (hasSides() && (countPlayers(SIDE_LEFT) == 0) != (countPlayers(SIDE_RIGHT) == 0)) {
         note = "The computer plays the other team.";
+    }
+    profileNote = profiles_getPicked(port) == PROFILE_NONE ? "You are a guest. Press Z to pick your profile."
+                                                           : "Press Z to change your profile.";
+    if (stops[port] == STOP_START && note[0] != '\0') { // there is room for both
+        menuFrame_append(menuFrame_append(series + strlen(series), "\n"), note);
+        note = "";
+    }
+    if (note[0] == '\0') {
+        note = profileNote;
     }
     switch (stops[port]) {
         case STOP_PROFILE:
