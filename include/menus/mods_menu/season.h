@@ -48,6 +48,8 @@ int season_getPlayoffTeam(int game, int side); // or TOURNAMENT_NOBODY while an 
 int season_getPlayoffWinner(int game);         // a side, or TOURNAMENT_NOBODY
 SEASON_ROUND season_getRound(int game);
 int season_getWinsNeeded(int game);
+int season_getPlayoffWins(int game, int side); // SeasonPlayoffGame can have more for the winner
+int season_countPlayoffGames(int game);        // that they have played so far
 
 #define SEASON_WINNER_OF 0x10 // + a game. A lower number is a place in `seeds`
 #define SEASON_LOSER_OF 0x20

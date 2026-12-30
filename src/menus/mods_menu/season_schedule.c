@@ -161,13 +161,14 @@ static void drawSide(const ScheduleRow* row, int side, int winner, f32 y) {
 
 static void drawResult(const ScheduleRow* row, f32 y) {
     const u8* result = season.games[row->day % SEASON_MOST_DAYS][row->game].runs;
+    u8 wins[2];
     char text[16];
 
     if (row->day == PLAYOFFS) {
-        const SeasonPlayoffGame* game = &season.playoffs[row->game];
-
-        result = season_getWinsNeeded(row->game) > 1 ? game->wins : game->runs;
-        if (!season.isInPlayoffs || game->wins[0] + game->wins[1] == 0) {
+        wins[0] = season_getPlayoffWins(row->game, 0);
+        wins[1] = season_getPlayoffWins(row->game, 1);
+        result = season_getWinsNeeded(row->game) > 1 ? wins : season.playoffs[row->game].runs;
+        if (!season.isInPlayoffs || season_countPlayoffGames(row->game) == 0) {
             return;
         }
     } else if (!isPlayed(row)) {

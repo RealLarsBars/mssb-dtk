@@ -525,15 +525,14 @@ static void drawSide(int matchTeam, f32 x) {
 
 // How a round of the playoffs stands when it takes more than one win
 static void drawRound(void) {
-    const SeasonPlayoffGame* game = &season.playoffs[season.game];
     char text[32];
 
     if (season_getPhase() != SEASON_PHASE_PLAYOFFS || season_getWinsNeeded(season.game) == 1) {
         return;
     }
     menuFrame_writeNumber(
-        menuFrame_append(menuFrame_writeNumber(menuFrame_append(text, "Wins  "), game->wins[season.firstSide]), " - "),
-        game->wins[season.firstSide ^ 1]);
+        menuFrame_append(menuFrame_writeNumber(menuFrame_append(text, "Wins  "), season_getPlayoffWins(season.game, season.firstSide)), " - "),
+        season_getPlayoffWins(season.game, season.firstSide ^ 1));
     menuDraw_text(text, RIGHT_CENTER, WINDOW_Y + 56.0f, TEXT_SIZE, &menuValueText, MENU_TEXT_CENTER, 0.0f);
 }
 
@@ -617,17 +616,16 @@ static int getDepth(int game) {
 }
 
 static void drawPlayoffSide(int game, int side, f32 x, f32 y, f32 width) {
-    const SeasonPlayoffGame* result = &season.playoffs[game];
     int winner = season.isInPlayoffs ? season_getPlayoffWinner(game) : TOURNAMENT_NOBODY;
     BOOL isKnown = season.isInPlayoffs && season_getPlayoffTeam(game, side) != TOURNAMENT_NOBODY;
-    BOOL hasScore = season.isInPlayoffs && result->wins[0] + result->wins[1] != 0;
+    BOOL hasScore = season.isInPlayoffs && season_countPlayoffGames(game) != 0;
     const MenuTextStyle* style = !isKnown || winner == !side ? &quietText : &menuValueText;
     char text[24];
 
     seasonSchedule_writePlayoffSide(game, side, text);
     menuDraw_text(text, x + 9.0f, y, 9.0f, style, MENU_TEXT_LEFT, width - (hasScore ? 34.0f : 16.0f));
     if (hasScore) {
-        drawNumber(season_getWinsNeeded(game) > 1 ? result->wins[side] : result->runs[side], x + width - 14.0f, y, 9.5f,
+        drawNumber(season_getWinsNeeded(game) > 1 ? season_getPlayoffWins(game, side) : season.playoffs[game].runs[side], x + width - 14.0f, y, 9.5f,
                    winner == side ? &menuSelectedText : style);
     }
 }

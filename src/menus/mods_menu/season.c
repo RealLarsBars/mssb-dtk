@@ -206,14 +206,46 @@ int season_getWinsNeeded(int game) {
 }
 
 int season_getPlayoffWinner(int game) {
+    const u8* wins = season.playoffs[game].wins;
     int side;
 
     for (side = 0; side < 2; side++) {
-        if (season.playoffs[game].wins[side] >= season_getWinsNeeded(game)) {
+        if (wins[side] >= season_getWinsNeeded(game) && wins[side] > wins[side ^ 1]) {
             return side;
         }
     }
     return TOURNAMENT_NOBODY;
+}
+
+int season_getPlayoffWins(int game, int side) {
+    int wins = season.playoffs[game].wins[side];
+
+    return season_getPlayoffWinner(game) == side ? season_getWinsNeeded(game) : wins;
+}
+
+int season_countPlayoffGames(int game) {
+    return season_getPlayoffWins(game, 0) + season_getPlayoffWins(game, 1);
+}
+
+// v1.3.0 and older read this save file too, and to them each round takes SeasonRules.winsNeeded. If the winner of a shorter
+// one had fewer wins than that, they would search forever for the teams of the next round. So each winner has that many.
+static void fillWins(void) {
+    int needed = 1;
+    int i;
+
+    for (i = 0; i < season_getPlayoffGames(); i++) {
+        if (season_getWinsNeeded(i) > needed) {
+            needed = season_getWinsNeeded(i);
+        }
+    }
+    season.rules.winsNeeded = needed;
+    for (i = 0; i < season_getPlayoffGames(); i++) {
+        int winner = season_getPlayoffWinner(i);
+
+        if (winner != TOURNAMENT_NOBODY) {
+            season.playoffs[i].wins[winner] = needed;
+        }
+    }
 }
 
 int season_getPlayoffTeam(int game, int side) {
@@ -271,10 +303,8 @@ int season_getStadium(BOOL isPlayoff, int day, int game) {
     int place;
 
     if (isPlayoff) {
-        const u8* wins = season.playoffs[game].wins;
-
         // The next game of the round, or the last one if it is over
-        day = season_getDays(&season.rules) + wins[0] + wins[1] - (season_getPlayoffWinner(game) != TOURNAMENT_NOBODY);
+        day = season_getDays(&season.rules) + season_countPlayoffGames(game) - (season_getPlayoffWinner(game) != TOURNAMENT_NOBODY);
     }
     shuffleStadiums(places, count);
     // With these steps, no two games of a day are in the same stadium, and no team stays in one for two days.
@@ -377,7 +407,7 @@ BOOL season_isAtHome(int matchTeam) {
     int side = season.firstSide ^ matchTeam;
 
     if (season.isInPlayoffs) {
-        side ^= (season.playoffs[season.game].wins[0] + season.playoffs[season.game].wins[1]) & 1;
+        side ^= season_countPlayoffGames(season.game) & 1;
     }
     return side;
 }
@@ -689,7 +719,7 @@ int season_getPlayedShare(void) {
     for (i = 0; i < season_getPlayoffGames(); i++) {
         if (season_getPlayoffTeam(i, 0) != TOURNAMENT_NOBODY && season_getPlayoffTeam(i, 1) != TOURNAMENT_NOBODY &&
             (isHuman(season_getPlayoffTeam(i, 0)) || isHuman(season_getPlayoffTeam(i, 1)))) {
-            count += season.playoffs[i].wins[0] + season.playoffs[i].wins[1];
+            count += season_countPlayoffGames(i);
         }
     }
     return count == 0 ? 100 : (count - season.skipped) * 100 / count;
@@ -798,6 +828,7 @@ void season_importGame(const RecentGame* game, BOOL isSwapped) {
 // ---- Between the menus and a match ----
 
 void season_keep(void) {
+    fillWins();
     seasonStore_put(&season);
     seasonStore_putExtras(&seasonExtras);
     loadedVersion = seasonStore_getVersion();

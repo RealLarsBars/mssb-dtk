@@ -46,7 +46,7 @@ typedef struct SeasonRules {
     u8 rounds;       // how often everyone plays everyone in their group
     u8 playoffs;     // SEASON_PLAYOFFS
     u8 playoffTeams; // one of season_getPlayoffSizes
-    u8 winsNeeded;   // in each round of the playoffs, if SeasonMatchRules has nothing else
+    u8 winsNeeded;   // the most that a round of the playoffs takes. All of them, if SeasonMatchRules has nothing else
     u8 hasCards;
     u8 firstPacks; // before the first game
     u8 gamePacks;  // after each game of a team before the playoffs
