@@ -17,42 +17,11 @@
 #include "string.h"
 
 #define GLYPHS UI_TAG_GLYPH_SHEETS
-#define PICTURES MENU_UI_TAG_COMMON_TEXTURES
-#define LAST_FRAME 9999 // of a layout element: its final state
-
-// Pictures and layout elements of PICTURES
-enum {
-    PICTURE_SIDE_TITLE = 45,
-    PICTURE_TAB = 48,
-    PICTURE_FRAME = 60,
-    ELEMENT_BUTTON_SHADE = 41,
-    ELEMENT_SELECTED_BUTTON = 55,
-    ELEMENT_BUTTON = 59,
-};
-
-// ELEMENT_SELECTED_BUTTON: it flashes on, then glows between these frames, then plays the press.
-#define BUTTON_GLOW_START 14
-#define BUTTON_PRESS_START 55
-#define BUTTON_LAST_FRAME 72
-
-// The name of the selected button grows, then bobs up and down for as long as it is selected.
-#define NAME_GROW_FRAMES 6
-#define NAME_UP_FRAME 22
-#define NAME_LOOP_FRAMES 40
-
-#define BUTTON_FIRST_Y 100.0f
-#define BUTTON_PITCH 37.6f
-#define BUTTON_CENTER_X 143.0f
-#define PREVIEW_X 262.0f
-#define PREVIEW_Y 94.0f
-#define PREVIEW_FADE_FRAMES 10
+#define ICON_DISC 232 // of GLYPHS
 
 #define HELP_LENGTH 128
 #define ROW_PITCH 30.0f
-
-static const MenuTextStyle buttonText = { 0xDCC9B7FF, 0xC2B1A6FF, TRUE, TRUE };
-static const MenuTextStyle tabText = { 0xFAE1AAFF, 0xEBCD96FF, TRUE, FALSE };
-static const MenuTextStyle aboutText = { 0xE4DED2FF, 0xC8C3B9FF, FALSE, TRUE };
+#define CHANGED_MARK_X 65.5f // left of a row's name
 
 // The rows of the Presets page: one per MOD_PRESET, then the code.
 enum {
@@ -86,22 +55,15 @@ typedef struct ModsMenu {
     MENU_KEYBOARD keyboard;
     BOOL isLeaving;    // for the main menu, once the save is done
     BOOL isClosing;    // tells the drawing task to end
-    int page;          // MOD_PAGE_*
+    ButtonPage home;   // MOD_PAGE_* is selected
     int row;           // of the page
     int column;        // LOAD or SAVE of the Presets page
-    int buttonFrame;   // of ELEMENT_SELECTED_BUTTON
-    int nameFrame;     // of its name
-    int previewFrame;  // since the picture changed
     const char* message; // instead of the row's help
     char note[80];     // below the help, in orange
 } ModsMenu;
 
 static ModsMenu menu;
-
-static UIRecordDescriptor homeBackground[] = {
-    UI_DESC(52, UI_DESC_PLAYING, 20, UI_NO_PARENT, MENU_UI_TAG_COMMON_TEXTURES, 0),
-    { UI_DESC_END },
-};
+static BOOL isFromPlayBall;
 
 // ---- Text ----
 
@@ -146,6 +108,37 @@ static void describeSettings(char* out, const u8* settings) {
     menuFrame_append(out, changed == 1 ? " mod on." : " mods on.");
 }
 
+// How many of a page's mods aren't the way they are in a normal game.
+static int countChanged(int page) {
+    int changed = 0;
+    int i;
+
+    for (i = 0; i < modPages[page].count; i++) {
+        changed += modSettings[modPages[page].mods[i]] != mods_getNormalChoice((MOD)modPages[page].mods[i]);
+    }
+    return changed;
+}
+
+void modsMenu_describeRules(char* out) {
+    int changed = 0;
+    int i;
+
+    for (i = 0; i < MOD_COUNT; i++) {
+        if (i != MOD_INNINGS && i != MOD_MERCY && i != MOD_SERIES && modSettings[i] != mods_getNormalChoice((MOD)i)) {
+            changed++;
+        }
+    }
+    out = appendInnings(out, modSettings);
+    if (modSettings[MOD_MERCY] != 0) {
+        out = menuFrame_writeNumber(menuFrame_append(out, ", mercy at "), modSettings[MOD_MERCY]);
+    } else {
+        out = menuFrame_append(out, ", no mercy rule");
+    }
+    if (changed != 0) {
+        menuFrame_append(menuFrame_writeNumber(menuFrame_append(out, ", "), changed), " changed");
+    }
+}
+
 static const char* getPresetName(int preset) {
     static const char* const names[MOD_PRESET_COUNT] = {
         "Normal Game", "Competitive", "Preset 1", "Preset 2", "Preset 3", "Preset 4",
@@ -159,8 +152,23 @@ static const char* getPresetName(int preset) {
 
 // ---- Changing things ----
 
+// The Players page has one more row, which opens the stat editor.
 static int getRowCount(void) {
-    return menu.page == MOD_PAGE_PRESETS ? PRESETS_ROW_COUNT : modPages[menu.page].modCount;
+    switch (menu.home.selected) {
+    case MOD_PAGE_PRESETS:
+        return PRESETS_ROW_COUNT;
+    case MOD_PAGE_PLAYERS:
+        return modPages[MOD_PAGE_PLAYERS].count + 1;
+    default:
+        return modPages[menu.home.selected].count;
+    }
+}
+
+// The mod of a row, or MOD_NONE.
+static int getMod(int row) {
+    const ModPage* page = &modPages[menu.home.selected];
+
+    return row < page->count ? page->mods[row] : MOD_NONE;
 }
 
 static void clearMessage(void) {
@@ -246,14 +254,17 @@ static void moveRow(int step) {
 }
 
 static void movePage(int step) {
-    menu.page = (menu.page + MOD_PAGE_COUNT + step) % MOD_PAGE_COUNT;
+    buttonPage_move(&menu.home, step);
     menu.row = 0;
     menu.column = 0;
-    menu.buttonFrame = BUTTON_GLOW_START;
-    menu.nameFrame = 0;
-    menu.previewFrame = 0;
     clearMessage();
     playModsMenuSound(MENU_SFX_CURSOR);
+}
+
+static void openStats(void) {
+    statEditor_open();
+    playModsMenuSound(MENU_SFX_OPEN);
+    goToView(MODS_VIEW_STATS);
 }
 
 static void updatePage(u16 pressed, u16 repeated) {
@@ -270,11 +281,7 @@ static void updatePage(u16 pressed, u16 repeated) {
         moveRow(-1);
     } else if (repeated & INPUT_BUTTON_DOWN) {
         moveRow(1);
-    } else if (menu.page == MOD_PAGE_TEAMS && (pressed & INPUT_BUTTON_Y)) {
-        statEditor_open();
-        playModsMenuSound(MENU_SFX_OPEN);
-        goToView(MODS_VIEW_STATS);
-    } else if (menu.page == MOD_PAGE_PRESETS) {
+    } else if (menu.home.selected == MOD_PAGE_PRESETS) {
         if (pressed & INPUT_BUTTON_A) {
             pressPresetsRow();
         } else if (step != 0 && menu.column != (step > 0) && menu.row >= MOD_PRESET_SLOT_1 && menu.row != PRESETS_ROW_CODE) {
@@ -283,9 +290,17 @@ static void updatePage(u16 pressed, u16 repeated) {
             playModsMenuSound(MENU_SFX_CURSOR);
         }
     } else {
-        int mod = modPages[menu.page].firstMod + menu.row;
+        int mod = getMod(menu.row);
 
-        if (pressed & INPUT_BUTTON_A) {
+        if (mod == MOD_NONE) {
+            if (pressed & INPUT_BUTTON_A) {
+                openStats();
+            }
+        } else if (pressed & INPUT_BUTTON_Y) {
+            if (modSettings[mod] != mods_getNormalChoice((MOD)mod)) {
+                changeMod(mod, mods_getNormalChoice((MOD)mod));
+            }
+        } else if (pressed & INPUT_BUTTON_A) {
             changeMod(mod, (modSettings[mod] + 1) % mods_getChoiceCount((MOD)mod));
         } else if (step != 0) {
             changeMod(mod, modSettings[mod] + step);
@@ -302,7 +317,7 @@ static void updateHome(u16 pressed, u16 repeated) {
     if (pressed & INPUT_BUTTON_A) {
         menu.row = 0;
         menu.column = 0;
-        menu.buttonFrame = BUTTON_PRESS_START;
+        buttonPage_press(&menu.home);
         clearMessage();
         playModsMenuSound(MENU_SFX_CONFIRM);
         goToView(MODS_VIEW_PAGE);
@@ -316,7 +331,6 @@ static void updateHome(u16 pressed, u16 repeated) {
         }
     } else if (repeated & (INPUT_BUTTON_UP | INPUT_BUTTON_DOWN)) {
         movePage((repeated & INPUT_BUTTON_UP) ? -1 : 1);
-        menu.buttonFrame = 0;
     }
 }
 
@@ -373,79 +387,15 @@ static void updateKeyboard(u16 pressed) {
 
 // ---- Drawing ----
 
-void modsMenu_drawButtonName(const char* name, f32 y, int frame, u8 alpha) {
-    f32 growth = 1.0f;
-
-    y += 16.0f; // the middle of the button
-    if (frame >= NAME_LOOP_FRAMES) {
-        frame = NAME_GROW_FRAMES + (frame - NAME_GROW_FRAMES) % (NAME_LOOP_FRAMES - NAME_GROW_FRAMES);
-    }
-    if (frame < NAME_GROW_FRAMES) {
-        growth = (f32)frame / NAME_GROW_FRAMES;
-    } else if (frame < NAME_UP_FRAME) {
-        y -= 3.0f * (frame - NAME_GROW_FRAMES) / (NAME_UP_FRAME - NAME_GROW_FRAMES);
-    } else {
-        y -= 3.0f * (NAME_LOOP_FRAMES - frame) / (NAME_LOOP_FRAMES - NAME_UP_FRAME);
-    }
-    screenDraw_setAlpha(alpha * (153 + (int)(51.0f * growth)) / 255);
-    menuDraw_text(name, BUTTON_CENTER_X, y, 12.5f * (1.0f + 0.15f * growth), &buttonText, MENU_TEXT_CENTER, 0.0f);
-    screenDraw_setAlpha(255);
-}
-
-static void drawButton(int i, const char* name) {
-    f32 y = BUTTON_FIRST_Y + i * BUTTON_PITCH;
-    BOOL isSelected = i == menu.page;
-
-    if (isSelected) {
-        screenDraw_element(PICTURES, ELEMENT_SELECTED_BUTTON, menu.buttonFrame, 34.0f, y + 1.0f, 1.0f, 1.0f, COLOR_WHITE);
-    } else {
-        screenDraw_element(PICTURES, ELEMENT_BUTTON, 0, 41.0f, y, 1.0f, 1.0f, COLOR_WHITE);
-    }
-    modsMenu_drawButtonName(name, y, isSelected ? menu.nameFrame : 0, 255);
-}
-
-void modsMenu_drawPreview(const ModPage* page, u8 alpha) {
-    static const PicturePart backdropPart = { 90, 0, 498, 209 };
-    MenuTextStyle titleText;
-    int i;
-
-    titleText.top = page->topColor;
-    titleText.bottom = page->bottomColor;
-    titleText.isSlanted = titleText.hasOutline = TRUE;
-
-    screenDraw_setAlpha(alpha);
-    screenDraw_icon(GLYPHS, page->icon, PREVIEW_X + 27.0f, PREVIEW_Y + 20.0f, 18.0f, 0, page->bottomColor);
-    menuDraw_text(page->name, PREVIEW_X + 182.0f, PREVIEW_Y + 20.0f, 14.0f, &titleText, MENU_TEXT_CENTER, 0.0f);
-    screenDraw_picturePart(PICTURES, page->backdrop, &backdropPart, PREVIEW_X + 14.0f, PREVIEW_Y + 40.0f, 326.0f, 167.0f,
-                         COLOR_WHITE);
-    if (page->character != MOD_PAGE_NO_CHARACTER) {
-        screenDraw_picture(PICTURES, page->character, PREVIEW_X + 14.0f + page->characterX, PREVIEW_Y + 40.0f, 218.0f, 167.0f,
-                         COLOR_WHITE);
-    }
-    for (i = 0; i < ARRAY_COUNT(page->about); i++) {
-        menuDraw_text(page->about[i], PREVIEW_X + 178.0f, PREVIEW_Y + 246.0f + 18.0f * i, 10.5f, &aboutText,
-                      MENU_TEXT_CENTER, 310.0f);
-    }
-    screenDraw_setAlpha(255);
-}
-
 static void drawHome(void) {
-    int i;
+    int changed = countChanged(menu.home.selected);
+    char tag[24];
 
-    screenDraw_rect(623.0f, 0.0f, 1.0f, 448.0f, 0xFFFFFF80);
-    screenDraw_rect(0.0f, 35.0f, 640.0f, 1.0f, 0xFFFFFF80);
-    screenDraw_rect(4.0f, 0.0f, 1.0f, 448.0f, 0xFFFFFF80);
-    screenDraw_element(PICTURES, ELEMENT_BUTTON_SHADE, LAST_FRAME, 5.0f, 77.0f, 1.0f, 1.0f, 0x000000FF);
-    screenDraw_rect(5.0f, 77.0f, 25.0f, 333.0f, 0xFFFFFF33);
-    screenDraw_picture(PICTURES, PICTURE_FRAME, 262.0f, 93.0f, 357.0f, 302.0f, 0xFFFFFFBF);
-    screenDraw_picture(PICTURES, PICTURE_SIDE_TITLE, 8.0f, 109.0f, 20.0f, 270.0f, COLOR_WHITE);
-    screenDraw_picture(PICTURES, PICTURE_TAB, 462.0f, 16.0f, 185.0f, 30.0f, COLOR_WHITE);
-    menuDraw_text("Mods", 482.0f, 30.0f, 12.0f, &tabText, MENU_TEXT_LEFT, 0.0f);
-    for (i = 0; i < MOD_PAGE_COUNT; i++) {
-        drawButton(i, modPages[i].name);
+    tag[0] = '\0';
+    if (changed != 0) {
+        menuFrame_append(menuFrame_writeNumber(tag, changed), " changed");
     }
-    modsMenu_drawPreview(&modPages[menu.page],
-                         menu.previewFrame < PREVIEW_FADE_FRAMES ? menu.previewFrame * 255 / PREVIEW_FADE_FRAMES : 255);
+    buttonPage_draw(&menu.home, tag);
 }
 
 static void drawModSlider(f32 y, int mod) {
@@ -477,21 +427,31 @@ static void drawPresetsRow(int row, f32 y) {
 }
 
 static void drawRow(int row) {
+    static const char* const editorChoices[] = { "OPEN" };
     f32 y = MENU_PANEL_Y + 20.0f + row * ROW_PITCH;
-    int mod = modPages[menu.page].firstMod + row;
+    int mod = getMod(row);
     const char* name;
 
-    if (menu.page != MOD_PAGE_PRESETS) {
-        name = modTexts[mod].name;
+    if (menu.home.selected != MOD_PAGE_PRESETS) {
+        name = mod == MOD_NONE ? "Edit Stats" : modTexts[mod].name;
     } else if (row == PRESETS_ROW_CODE) {
         name = "Share Code";
     } else {
         name = getPresetName(row);
     }
     menuFrame_drawRow(name, y, row == 0, row == menu.row);
-    if (menu.page == MOD_PAGE_PRESETS) {
+    if (menu.home.selected == MOD_PAGE_PRESETS) {
         drawPresetsRow(row, y);
-    } else if (MOD_IS_SLIDER(mod)) {
+        return;
+    }
+    if (mod == MOD_NONE) {
+        menuFrame_drawChoices(y, editorChoices, 1, row == menu.row ? 0 : -1, FALSE);
+        return;
+    }
+    if (modSettings[mod] != mods_getNormalChoice((MOD)mod)) {
+        screenDraw_icon(GLYPHS, ICON_DISC, CHANGED_MARK_X, y, 7.0f, 0, 0xF08C1EFF);
+    }
+    if (MOD_IS_SLIDER(mod)) {
         drawModSlider(y, mod);
     } else {
         menuFrame_drawChoices(y, modTexts[mod].choices, mods_getChoiceCount((MOD)mod), modSettings[mod], FALSE);
@@ -519,11 +479,29 @@ static void drawPresetsHelp(void) {
     menuFrame_drawHelp(title, menu.message != NULL ? menu.message : help, menu.note);
 }
 
+// What a changed mod was, and how to get that back.
+static void writeNormal(char* note, int mod) {
+    int normal = mods_getNormalChoice((MOD)mod);
+
+    note = menuFrame_append(note, "Changed. Y puts it back to ");
+    if (!MOD_IS_SLIDER(mod)) {
+        note = menuFrame_append(note, modTexts[mod].choices[normal]);
+    } else {
+        note = menuFrame_writeNumber(note, mod == MOD_INNINGS ? normal + 1 : normal);
+    }
+    menuFrame_append(note, ".");
+}
+
 static void drawModHelp(void) {
-    int mod = modPages[menu.page].firstMod + menu.row;
+    int mod = getMod(menu.row);
     char help[HELP_LENGTH];
+    char note[HELP_LENGTH];
     char* end;
 
+    if (mod == MOD_NONE) {
+        menuFrame_drawHelp("Edit Stats", "Change how well each character bats, pitches, fields\nand runs, and who they get along with.", "");
+        return;
+    }
     if (mod == MOD_INNINGS) {
         end = appendInnings(menuFrame_append(help, "A game has "), modSettings);
         menuFrame_append(end, ".\nIf it's tied after that, it goes to extra innings.");
@@ -535,26 +513,43 @@ static void drawModHelp(void) {
     } else {
         menuFrame_append(help, modTexts[mod].help[modSettings[mod]]);
     }
-    menuFrame_drawHelp(modTexts[mod].name, help, menu.note);
+    if (menu.note[0] != '\0') {
+        strcpy(note, menu.note);
+    } else if (modSettings[mod] != mods_getNormalChoice((MOD)mod)) {
+        writeNormal(note, mod);
+    } else {
+        note[0] = '\0';
+    }
+    menuFrame_drawHelp(modTexts[mod].name, help, note);
 }
 
 static void drawPage(void) {
     static const FooterItem footer[] = {
-        { FOOTER_ARROWS, "Change" }, { FOOTER_A, "Select" }, { FOOTER_B, "Back" }, { FOOTER_Y, "Edit Stats" },
+        { FOOTER_UP_DOWN, "Move" }, { FOOTER_ARROWS, "Change" }, { FOOTER_B, "Back" }, { FOOTER_Y, "Normal" },
     };
+    static const FooterItem openFooter[] = { { FOOTER_UP_DOWN, "Move" }, { FOOTER_A, "Open" }, { FOOTER_B, "Back" } };
+    static const FooterItem presetsFooter[] = {
+        { FOOTER_UP_DOWN, "Move" }, { FOOTER_ARROWS, "Load or Save" }, { FOOTER_A, "Select" }, { FOOTER_B, "Back" }
+    };
+    const ButtonPicture* picture = &modPages[menu.home.selected].picture;
+    int mod = getMod(menu.row);
     int rows = getRowCount();
     int i;
 
-    menuFrame_drawHeader(modPages[menu.page].name, modPages[menu.page].icon);
+    menuFrame_drawHeader(picture->name, picture->icon);
     menuFrame_drawPageArrows();
     menuFrame_drawPanel(rows * ROW_PITCH + 10.0f);
     for (i = 0; i < rows; i++) {
         drawRow(i);
     }
-    menuFrame_drawFooter(footer, menu.page == MOD_PAGE_TEAMS ? ARRAY_COUNT(footer) : ARRAY_COUNT(footer) - 1);
-    if (menu.page == MOD_PAGE_PRESETS) {
+    if (menu.home.selected == MOD_PAGE_PRESETS) {
+        menuFrame_drawFooter(presetsFooter, ARRAY_COUNT(presetsFooter));
         drawPresetsHelp();
+    } else if (mod == MOD_NONE) {
+        menuFrame_drawFooter(openFooter, ARRAY_COUNT(openFooter));
+        drawModHelp();
     } else {
+        menuFrame_drawFooter(footer, ARRAY_COUNT(footer) - (modSettings[mod] == mods_getNormalChoice((MOD)mod)));
         drawModHelp();
     }
 }
@@ -562,7 +557,7 @@ static void drawPage(void) {
 static void drawKeyboardView(void) {
     static const FooterItem footer[] = { { FOOTER_A, "Type" }, { FOOTER_B, "Delete" }, { FOOTER_START, "Done" } };
 
-    menuFrame_drawHeader(menu.keyboard == MENU_KEYBOARD_NAME ? "Name Your Preset" : "Enter a Code", modPages[MOD_PAGE_PRESETS].icon);
+    menuFrame_drawHeader(menu.keyboard == MENU_KEYBOARD_NAME ? "Name Your Preset" : "Enter a Code", modPages[MOD_PAGE_PRESETS].picture.icon);
     menuKeyboard_draw();
     menuFrame_drawFooter(footer, ARRAY_COUNT(footer));
     if (menu.keyboard == MENU_KEYBOARD_NAME) {
@@ -590,26 +585,12 @@ static void drawMenu(void) {
     }
 }
 
-static void advanceFrames(void) {
-    menu.previewFrame++;
-    if (++menu.nameFrame == NAME_LOOP_FRAMES) {
-        menu.nameFrame = NAME_GROW_FRAMES;
-    }
-    menu.buttonFrame++;
-    if (menu.buttonFrame == BUTTON_PRESS_START && menu.step == MODS_STEP_INPUT) {
-        menu.buttonFrame = BUTTON_GLOW_START;
-    } else if (menu.buttonFrame > BUTTON_LAST_FRAME) {
-        menu.buttonFrame = BUTTON_LAST_FRAME;
-    }
-}
-
 static void drawTask(void) {
     if (menu.isClosing) {
         removeCurrentDrawingItem();
         return;
     }
     drawMenu();
-    advanceFrames();
 }
 
 static void updateBackgroundTask(void) {
@@ -621,20 +602,26 @@ static void updateBackgroundTask(void) {
     if (currentDrawingItem->state != (menu.view == MODS_VIEW_HOME)) {
         removeGraphicsElementFromScene(currentDrawingItem);
         currentDrawingItem->state = menu.view == MODS_VIEW_HOME;
-        addGraphicsElementToScene(currentDrawingItem, currentDrawingItem->state ? homeBackground : menuFrame_background);
+        addGraphicsElementToScene(currentDrawingItem, currentDrawingItem->state ? buttonPage_background : menuFrame_background);
     }
 }
 
 static void openBackgroundTask(void) {
-    addGraphicsElementToScene(currentDrawingItem, homeBackground);
+    addGraphicsElementToScene(currentDrawingItem, buttonPage_background);
     currentDrawingItem->state = TRUE;
     currentDrawingItem->func = updateBackgroundTask;
 }
 
 // ---- The screen ----
 
+void modsMenu_openForPlayBall(void) {
+    isFromPlayBall = TRUE;
+}
+
 void modsMenuScreen(void) {
+    static const ButtonPicture* pictures[MOD_PAGE_COUNT];
     controllerInputStruct* input = &Static_Stats_Tables.controllerInputs[0];
+    int i;
 
     switch (menu.step) {
     case MODS_STEP_ENTER:
@@ -644,6 +631,10 @@ void modsMenuScreen(void) {
         break;
     case MODS_STEP_OPEN:
         memset(&menu, 0, sizeof(menu));
+        for (i = 0; i < MOD_PAGE_COUNT; i++) {
+            pictures[i] = &modPages[i].picture;
+        }
+        buttonPage_open(&menu.home, isFromPlayBall ? "Rules" : "Mods", pictures, MOD_PAGE_COUNT, isFromPlayBall ? MOD_PAGE_RULES : 0);
         menuDraw_init();
         insertSceneTask(openBackgroundTask, 0x3000);
         insertSceneTask(drawTask, SCREEN_DRAW_PRIORITY);
@@ -674,7 +665,7 @@ void modsMenuScreen(void) {
     case MODS_STEP_CHANGE_VIEW:
         if (sceneTransition.covered) {
             menu.view = menu.nextView;
-            menu.buttonFrame = BUTTON_GLOW_START;
+            buttonPage_open(&menu.home, menu.home.title, menu.home.buttons, menu.home.count, menu.home.selected);
             clearMessage();
             changeScene(SCENE_TRANSITION_FADE_IN, MENU_SCENE_DURATION);
             menu.step = MODS_STEP_INPUT;
@@ -708,7 +699,9 @@ void modsMenuScreen(void) {
         if (sceneTransition.covered) {
             menu.isClosing = TRUE;
             menu.step = MODS_STEP_ENTER;
-            changeScreenVariables(MENU_SCREEN_MAIN_MENU);
+            Static_Stats_Tables.gameSettingsInitialized = 0; // the last page before a game starts with these rules
+            changeScreenVariables(isFromPlayBall ? MENU_SCREEN_SIDES : MENU_SCREEN_MAIN_MENU);
+            isFromPlayBall = FALSE;
         }
         break;
     }

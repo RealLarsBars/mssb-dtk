@@ -53,6 +53,7 @@ void menuFrame_drawMore(f32 x, f32 topY, f32 bottomY, BOOL hasAbove, BOOL hasBel
 
 void menuFrame_drawHeader(const char* title, int icon);
 void menuFrame_drawFooter(const FooterItem* items, int count);
+BOOL menuFrame_takeFooter(void); // whether one was drawn since the last call
 
 // The help has one or two lines. The orange note below it can be empty; if it isn't, it moves them up.
 void menuFrame_drawHelp(const char* title, const char* help, const char* note);

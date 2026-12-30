@@ -14,11 +14,11 @@
 // The Mods screen (MENU_SCREEN_MODS).
 void modsMenuScreen(void);
 
-// A button's name, the way layout element 53 of MENU_UI_TAG_COMMON_TEXTURES shows the game's own. `frame` is that element's: 0
-// until the button is selected, then it counts up. y: of the button's top.
-void modsMenu_drawButtonName(const char* name, f32 y, int frame, u8 alpha);
+// Call it before the screen opens from the Play Ball page, to go back there.
+void modsMenu_openForPlayBall(void);
 
-// The picture beside the buttons. `alpha` doesn't fade its frame, which isn't drawn here.
-void modsMenu_drawPreview(const ModPage* page, u8 alpha);
+// The rules in a few words, such as "9 innings, mercy at 10, 2 changed".
+#define MODS_MENU_SUMMARY_LENGTH 64
+void modsMenu_describeRules(char* out);
 
 #endif // !__MENUS_MODS_MENU_MODS_MENU_H_

@@ -38,6 +38,8 @@ int savedTeams_getCaptain(int index);
 
 // Keeps a team as it is on Select Batting Order.
 void savedTeams_keep(int index, int team, const char* name);
+void savedTeams_rename(int index, const char* name);
+void savedTeams_erase(int index);
 void savedTeams_copyFromLineup(SavedTeam* saved, int team, const char* name);
 
 // The saved team that a team started from, or SAVED_TEAM_NONE. Picking a captain by hand is SAVED_TEAM_NONE too.

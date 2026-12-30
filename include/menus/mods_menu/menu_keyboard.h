@@ -18,6 +18,10 @@ void menuKeyboard_open(MENU_KEYBOARD type, const char* text);
 
 // Handles a player's input for a frame. `port` is the one of controllerInputs.
 MENU_KEYBOARD_RESULT menuKeyboard_update(int port);
+MENU_KEYBOARD_RESULT menuKeyboard_updateInput(u16 pressed, u16 repeated);
+
+// Until menuKeyboard_update has said that it is done or cancelled.
+BOOL menuKeyboard_isOpen(void);
 void menuKeyboard_draw(void);
 const char* menuKeyboard_getText(void);
 

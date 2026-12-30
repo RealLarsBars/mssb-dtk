@@ -154,16 +154,26 @@ void menuFrame_drawHeader(const char* title, int icon) {
     menuDraw_text(title, 330.0f, 13.0f, 13.0f, &pageTitleText, MENU_TEXT_CENTER, 0.0f);
 }
 
+static BOOL hasNewFooter;
+
+BOOL menuFrame_takeFooter(void) {
+    BOOL hasOne = hasNewFooter;
+
+    hasNewFooter = FALSE;
+    return hasOne;
+}
+
+#define FOOTER_ITEMS_X 200.0f // to the left of it is who plays (profile_switch.h)
+
 void menuFrame_drawFooter(const FooterItem* items, int count) {
-    f32 x = 196.0f;
+    f32 x = FOOTER_ITEMS_X;
     int i;
 
+    hasNewFooter = TRUE;
     screenDraw_element(GLYPHS, ELEMENT_FOOTER, LAST_FRAME, 0.0f, 0.0f, 1.0f, 1.0f, COLOR_WHITE);
     for (i = 0; i < count; i++) {
         if (items[i].icon == FOOTER_ARROWS) {
-            if (i != 0) {
-                x += 14.0f;
-            }
+            x += 14.0f;
             screenDraw_icon(GLYPHS, ICON_ARROW_UP, x - 24.0f, 425.0f, 16.0f, 3, COLOR_WHITE);
             screenDraw_icon(GLYPHS, ICON_ARROW_UP, x - 9.0f, 425.0f, 16.0f, 1, COLOR_WHITE);
             x += 5.0f;
@@ -179,7 +189,7 @@ void menuFrame_drawFooter(const FooterItem* items, int count) {
             screenDraw_icon(GLYPHS, items[i].icon == FOOTER_A ? ICON_A : ICON_B, x, 425.0f, 17.0f, 0, COLOR_WHITE);
             x += 13.0f;
         }
-        x += menuDraw_text(items[i].text, x, 425.0f, 9.0f, &menuValueText, MENU_TEXT_LEFT, 0.0f) + 22.0f;
+        x += menuDraw_text(items[i].text, x, 425.0f, 9.0f, &menuValueText, MENU_TEXT_LEFT, 0.0f) + (count > 4 ? 16.0f : 22.0f);
     }
 }
 

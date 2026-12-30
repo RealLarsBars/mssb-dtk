@@ -15,6 +15,7 @@
 #include "main/mods/menu_frame.h"
 #include "menus/mods_menu/menu_keyboard.h"
 #include "menus/mods_menu/mods_menu.h"
+#include "menus/mods_menu/profile_switch.h"
 #include "menus/system/menu_screen.h"
 #include "menus/system/yd_step.h"
 #include "string.h"
@@ -36,9 +37,9 @@ enum {
 #define NAME_X 74.0f
 #define NAME_WIDTH 116.0f
 
-// The list, and the card in Slot B below it
+// The list, and the page of the card in Slot B
 #define LIST_Y 48.0f
-#define LIST_HEIGHT 158.0f
+#define LIST_HEIGHT 262.0f
 #define LIST_FIRST_ROW_Y 92.0f
 #define LIST_ROW_PITCH 26.0f
 #define LIST_ROW_X (WINDOW_X + MENU_WINDOW_SIDE)
@@ -47,14 +48,12 @@ enum {
 #define PLAYERS_X 330.0f
 #define PLAYER_PITCH 30.0f
 #define RECORD_X 496.0f
-#define SHARE_Y 208.0f
-#define SHARE_HEIGHT 102.0f
-#define SHARE_ROW_Y 251.0f
-#define SEASON_ROW_Y (SHARE_ROW_Y + LIST_ROW_PITCH)
-#define SHARE_ROW PROFILE_COUNT // in `profile`: the rows below the others
-#define SEASON_ROW (SHARE_ROW + 1)
-#define SHOWN_ROWS 4
+#define SHOWN_ROWS 8
 #define MORE_X 564.0f
+#define CARDS_Y 76.0f
+#define CARDS_HEIGHT 96.0f
+#define CARDS_PITCH 104.0f // from one window to the next
+#define CARDS_ROW_Y 126.0f
 
 // The window with what to do with a profile
 #define CHOICES_WIDTH 240.0f
@@ -79,6 +78,7 @@ typedef enum _PROFILES_STEP {
     PROFILES_STEP_ERASE, // waits for an answer
     PROFILES_STEP_NAME,
     PROFILES_STEP_PAGES,
+    PROFILES_STEP_CARDS,
     PROFILES_STEP_SHARE,
     PROFILES_STEP_CLOSE,
     PROFILES_STEP_SAVE,
@@ -108,7 +108,9 @@ static const MenuTextStyle quietText = { 0x9DB6CCFF, 0x86A0B8FF, FALSE, TRUE };
 
 static PROFILES_STEP step;
 static BOOL isClosing; // tells the drawing tasks to end
-static int profile;    // the chosen one, SHARE_ROW or SEASON_ROW
+static PROFILES_SECTION section;
+static int profile;    // the chosen one
+static BOOL isSeasonRow; // of the memory cards, or else the row of the games
 static int firstRow;   // that the list shows
 static int firstRecord;
 static int choice;     // of the window that is open
@@ -120,7 +122,7 @@ static BOOL isPluggedIn(int port) {
 
 // ---- The list ----
 
-// The profiles, then a place for a new one, then the card in Slot B and the season. Returns how many rows there are.
+// The profiles, then a place for a new one. Returns how many rows there are.
 static int listRows(s8* rows) {
     int count = 0;
     int i;
@@ -133,25 +135,23 @@ static int listRows(s8* rows) {
     if (profiles_getFree() != PROFILE_NONE) {
         rows[count++] = profiles_getFree();
     }
-    rows[count++] = SHARE_ROW;
-    rows[count++] = SEASON_ROW;
     return count;
 }
 
-static int findRow(const s8* rows) {
+static int findRow(const s8* rows, int count) {
     int row = 0;
 
-    while (rows[row] != profile && rows[row] != SEASON_ROW) {
+    while (row < count - 1 && rows[row] != profile) {
         row++;
     }
     return row;
 }
 
 static void moveInList(int direction) {
-    s8 rows[PROFILE_COUNT + 3];
+    s8 rows[PROFILE_COUNT + 1];
     int count = listRows(rows);
 
-    profile = rows[(findRow(rows) + count + direction) % count];
+    profile = rows[(findRow(rows, count) + count + direction) % count];
 }
 
 static void leaveScreen(void) {
@@ -166,7 +166,11 @@ static BOOL pickForControllers(void) {
 
     for (port = 0; port < PAD_MAX_CONTROLLERS; port++) {
         if (isPluggedIn(port) && (g_RealPads[port].trg & INPUT_BUTTON_A)) {
-            profiles_pick(port, profiles_getPicked(port) == profile ? PROFILE_NONE : profile);
+            if (profiles_getPicked(port) == profile) {
+                profiles_pick(port, PROFILE_NONE);
+            } else if (!profileSwitch_ask(port, profile)) {
+                profiles_takeOver(port, profile);
+            }
             isPressed = TRUE;
         }
     }
@@ -193,14 +197,7 @@ static void updateList(const controllerInputStruct* input) {
         playModsMenuSound(MENU_SFX_CANCEL);
         step = PROFILES_STEP_CLOSE;
     } else if (input->newInput & INPUT_BUTTON_A) {
-        if (profile >= SHARE_ROW) {
-            if (profile == SHARE_ROW ? cardMerge_open() : cardMerge_openSeason()) {
-                step = PROFILES_STEP_SHARE;
-                playModsMenuSound(MENU_SFX_OPEN);
-            } else {
-                playModsMenuSound(MENU_SFX_DENIED);
-            }
-        } else if (profiles_isMade(profile)) {
+        if (profiles_isMade(profile)) {
             choice = PROFILE_CHOICE_PLAY;
             step = PROFILES_STEP_CHOICES;
             playModsMenuSound(MENU_SFX_OPEN);
@@ -264,7 +261,6 @@ static void updateErase(const controllerInputStruct* input) {
     if (!updateWindow(input, 2) && (input->newInput & INPUT_BUTTON_A)) {
         if (choice != 0) {
             profiles_erase(profile);
-            cardMerge_noteChange();
             profile = profiles_getFree();
         }
         playModsMenuSound(MENU_SFX_CONFIRM);
@@ -278,7 +274,6 @@ static void updateName(void) {
             break;
         case MENU_KEYBOARD_DONE:
             profiles_rename(profile, menuKeyboard_getText());
-            cardMerge_noteChange();
             playModsMenuSound(MENU_SFX_CONFIRM);
             /* fall through */
         case MENU_KEYBOARD_CANCELLED:
@@ -300,15 +295,38 @@ static int countRecords(void) {
     return count;
 }
 
-static void updatePages(const controllerInputStruct* input) {
+// The pages that L and R go through. The Stats section leaves out the achievements, which have their own.
+static void movePage(int direction) {
     int pageCount = PROFILE_PAGE_STATS + lifetimeStats_getPageCount();
 
+    if (section == PROFILES_SECTION_ACHIEVEMENTS) {
+        return;
+    }
+    do {
+        page = (page + pageCount + direction) % pageCount;
+    } while (section == PROFILES_SECTION_STATS && page == PROFILE_PAGE_ACHIEVEMENTS);
+    openPage(page);
+    playModsMenuSound(MENU_SFX_CURSOR);
+}
+
+static void showNextProfile(void) {
+    int last = profile;
+
+    do {
+        profile = (profile + 1) % PROFILE_COUNT;
+    } while (!profiles_isMade(profile));
+    openPage(page);
+    playModsMenuSound(profile == last ? MENU_SFX_DENIED : MENU_SFX_CURSOR);
+}
+
+static void updatePages(const controllerInputStruct* input) {
     if (input->newInput & INPUT_BUTTON_B) {
         playModsMenuSound(MENU_SFX_CANCEL);
-        step = PROFILES_STEP_LIST;
+        step = section == PROFILES_SECTION_LIST ? PROFILES_STEP_LIST : PROFILES_STEP_CLOSE;
+    } else if (input->newInput & INPUT_BUTTON_X) {
+        showNextProfile();
     } else if (input->newInput & (INPUT_TRIGGER_L | INPUT_TRIGGER_R)) {
-        openPage((page + (input->newInput & INPUT_TRIGGER_L ? pageCount - 1 : 1)) % pageCount);
-        playModsMenuSound(MENU_SFX_CURSOR);
+        movePage((input->newInput & INPUT_TRIGGER_L) ? -1 : 1);
     } else if (page >= PROFILE_PAGE_STATS) {
         lifetimeStats_update(input->processedInput);
     } else if (page == PROFILE_PAGE_RECORDS) {
@@ -323,6 +341,25 @@ static void updatePages(const controllerInputStruct* input) {
         }
     } else if (page == PROFILE_PAGE_ACHIEVEMENTS) {
         achievementsPage_update(input->processedInput);
+    }
+}
+
+// ---- The memory cards ----
+
+static void updateCards(const controllerInputStruct* input) {
+    if (input->newInput & INPUT_BUTTON_B) {
+        playModsMenuSound(MENU_SFX_CANCEL);
+        step = PROFILES_STEP_CLOSE;
+    } else if (input->newInput & INPUT_BUTTON_A) {
+        if (isSeasonRow ? cardMerge_openSeason() : cardMerge_open()) {
+            step = PROFILES_STEP_SHARE;
+            playModsMenuSound(MENU_SFX_OPEN);
+        } else {
+            playModsMenuSound(MENU_SFX_DENIED);
+        }
+    } else if (input->processedInput & (INPUT_BUTTON_UP | INPUT_BUTTON_DOWN)) {
+        isSeasonRow = !isSeasonRow;
+        playModsMenuSound(MENU_SFX_CURSOR);
     }
 }
 
@@ -361,19 +398,17 @@ static void drawSelection(f32 y) {
 }
 
 static void drawList(void) {
-    s8 rows[PROFILE_COUNT + 3];
+    s8 rows[PROFILE_COUNT + 1];
     char text[TEXT_LENGTH];
     int count;
     int row;
 
     menuDraw_window(WINDOW_X, LIST_Y, WINDOW_WIDTH, LIST_HEIGHT);
-    menuDraw_text("CARD IN SLOT A", WINDOW_X + 22.0f, LIST_Y + 15.0f, 11.0f, &titleText, MENU_TEXT_LEFT, 0.0f);
+    menuDraw_text("PROFILE", WINDOW_X + 22.0f, LIST_Y + 15.0f, 11.0f, &titleText, MENU_TEXT_LEFT, 0.0f);
     menuDraw_text("PLAYED BY", PLAYERS_X, LIST_Y + 15.0f, 9.0f, &titleText, MENU_TEXT_CENTER, 0.0f);
     menuDraw_text("WON-LOST", RECORD_X, LIST_Y + 15.0f, 9.0f, &titleText, MENU_TEXT_CENTER, 0.0f);
-    count = listRows(rows) - 2;
-    if (profile < SHARE_ROW) {
-        firstRow = menuFrame_scroll(firstRow, findRow(rows), SHOWN_ROWS);
-    }
+    count = listRows(rows);
+    firstRow = menuFrame_scroll(firstRow, findRow(rows, count), SHOWN_ROWS);
     if (firstRow + SHOWN_ROWS > count) {
         firstRow = count > SHOWN_ROWS ? count - SHOWN_ROWS : 0;
     }
@@ -398,27 +433,38 @@ static void drawList(void) {
     }
     menuFrame_drawMore(MORE_X, LIST_FIRST_ROW_Y - 4.0f, LIST_FIRST_ROW_Y + LIST_ROW_PITCH * (SHOWN_ROWS - 1) + 4.0f, firstRow > 0,
                        firstRow + SHOWN_ROWS < count);
+}
 
-    menuDraw_window(WINDOW_X, SHARE_Y, WINDOW_WIDTH, SHARE_HEIGHT);
-    menuDraw_text("SHARE WITH SLOT B", WINDOW_X + 22.0f, SHARE_Y + 15.0f, 11.0f, &titleText, MENU_TEXT_LEFT, 0.0f);
-    if (profile == SHARE_ROW) {
-        drawSelection(SHARE_ROW_Y);
+static void drawCards(void) {
+    static const char* const titles[] = { "SHARE GAMES WITH THE CARD IN SLOT B", "MOVE THE SEASON" };
+    int i;
+
+    for (i = 0; i < ARRAY_COUNT(titles); i++) {
+        f32 y = CARDS_PITCH * i;
+        BOOL isSelected = isSeasonRow == i;
+
+        menuDraw_window(WINDOW_X, CARDS_Y + y, WINDOW_WIDTH, CARDS_HEIGHT);
+        menuDraw_text(titles[i], WINDOW_X + 22.0f, CARDS_Y + y + 15.0f, 11.0f, &titleText, MENU_TEXT_LEFT, 0.0f);
+        if (isSelected) {
+            drawSelection(CARDS_ROW_Y + y);
+        }
+        if (i == 0) {
+            cardMerge_drawStatus(LIST_NAME_X, 552.0f, CARDS_ROW_Y + y, isSelected);
+        } else {
+            cardMerge_drawSeason(LIST_NAME_X, 552.0f, CARDS_ROW_Y + y, isSelected);
+        }
     }
-    cardMerge_drawStatus(LIST_NAME_X, 552.0f, SHARE_ROW_Y, profile == SHARE_ROW);
-    if (profile == SEASON_ROW) {
-        drawSelection(SEASON_ROW_Y);
+    if (isSeasonRow) {
+        cardMerge_drawSeasonHelp();
+    } else {
+        cardMerge_drawStatusHelp();
     }
-    cardMerge_drawSeason(LIST_NAME_X, 552.0f, SEASON_ROW_Y, profile == SEASON_ROW);
 }
 
 static void drawListHelp(void) {
     char text[TEXT_LENGTH];
 
-    if (profile == SHARE_ROW) {
-        cardMerge_drawStatusHelp();
-    } else if (profile == SEASON_ROW) {
-        cardMerge_drawSeasonHelp();
-    } else if (!profiles_isMade(profile)) {
+    if (!profiles_isMade(profile)) {
         menuFrame_drawHelp("New Profile",
                            "Press A to name it. Your stats, wins and achievements\nare kept in your profile.", "");
     } else {
@@ -464,7 +510,7 @@ static void drawChoices(void) {
                 menuFrame_append(menuFrame_append(menuFrame_append(text, "Your games count for "), name),
                                  " until you choose someone else.");
             }
-            menuFrame_append(text + strlen(text), "\nTo pick for controller 2, 3 or 4, press A on that one.");
+            menuFrame_append(text + strlen(text), "\nControllers 2, 3 and 4 press A on their own.");
             menuFrame_drawHelp(play, text, "");
             break;
         case PROFILE_CHOICE_STATS:
@@ -475,7 +521,7 @@ static void drawChoices(void) {
             menuFrame_drawHelp("Rename", "Only the name changes. All stats stay.", "");
             break;
         case PROFILE_CHOICE_ERASE:
-            menuFrame_drawHelp("Erase", "Deletes this profile from the card in Slot A.\nYou get asked first.", "");
+            menuFrame_drawHelp("Erase", "Deletes this profile and everything in it.\nYou get asked first.", "");
             break;
     }
 }
@@ -542,10 +588,10 @@ static void drawRecords(void) {
 }
 
 static void drawPages(void) {
-    static const FooterItem footers[][2] = {
-        { { FOOTER_B, "Back" } },
-        { { FOOTER_ARROWS, "Move" }, { FOOTER_B, "Back" } },
-        { { FOOTER_ARROWS, "Sort by" }, { FOOTER_B, "Back" } },
+    static const FooterItem footers[][3] = {
+        { { FOOTER_X, "Next Player" }, { FOOTER_B, "Back" } },
+        { { FOOTER_ARROWS, "Move" }, { FOOTER_X, "Next Player" }, { FOOTER_B, "Back" } },
+        { { FOOTER_ARROWS, "Sort by" }, { FOOTER_X, "Next Player" }, { FOOTER_B, "Back" } },
     };
     char title[TEXT_LENGTH];
     char* end = menuFrame_append(menuFrame_append(title, profiles_getName(profile)), " - ");
@@ -560,7 +606,9 @@ static void drawPages(void) {
     }
     menuFrame_drawHeader(title,
                          page < PROFILE_PAGE_STATS ? ICON_TEAMS : lifetimeStats_getIcon(page - PROFILE_PAGE_STATS));
-    menuFrame_drawPageArrows();
+    if (section != PROFILES_SECTION_ACHIEVEMENTS) {
+        menuFrame_drawPageArrows();
+    }
     if (page == PROFILE_PAGE_RECORDS) {
         menuFrame_drawPanel(PANEL_HEIGHT);
         drawRecords();
@@ -569,7 +617,7 @@ static void drawPages(void) {
     } else {
         lifetimeStats_draw();
     }
-    menuFrame_drawFooter(footers[kind], kind == PROFILE_PAGE_RECORDS ? 1 : 2);
+    menuFrame_drawFooter(footers[kind], kind == PROFILE_PAGE_RECORDS ? 2 : 3);
 }
 
 static void drawKeyboard(void) {
@@ -582,7 +630,7 @@ static void drawKeyboard(void) {
 }
 
 static void drawTask(void) {
-    static const FooterItem listFooter[] = { { FOOTER_A, "Choose" }, { FOOTER_B, "Back" } };
+    static const FooterItem listFooter[] = { { FOOTER_UP_DOWN, "Move" }, { FOOTER_A, "Choose" }, { FOOTER_B, "Back" } };
 
     if (isClosing) {
         removeCurrentDrawingItem();
@@ -596,7 +644,12 @@ static void drawTask(void) {
     } else if (step == PROFILES_STEP_NAME) {
         drawKeyboard();
     } else {
-        menuFrame_drawHeader("Profiles", ICON_TEAMS);
+        menuFrame_drawHeader(section == PROFILES_SECTION_MEMORY_CARDS ? "Memory Cards" : "Players", ICON_TEAMS);
+        menuFrame_drawFooter(listFooter, ARRAY_COUNT(listFooter));
+        if (section == PROFILES_SECTION_MEMORY_CARDS) {
+            drawCards();
+            return;
+        }
         drawList();
         if (step == PROFILES_STEP_CHOICES) {
             drawChoices();
@@ -605,7 +658,6 @@ static void drawTask(void) {
         } else {
             drawListHelp();
         }
-        menuFrame_drawFooter(listFooter, ARRAY_COUNT(listFooter));
     }
 }
 
@@ -623,13 +675,44 @@ static void openBackgroundTask(void) {
 
 // ---- The screen ----
 
+void profilesScreen_open(PROFILES_SECTION opened) {
+    section = opened;
+}
+
+BOOL profilesScreen_canChangeProfile(void) {
+    return step == PROFILES_STEP_LIST || step == PROFILES_STEP_PAGES || step == PROFILES_STEP_CARDS;
+}
+
+void profilesScreen_changeProfile(int port, int picked) {
+    if (port == 0 && picked != PROFILE_NONE && (step == PROFILES_STEP_LIST || step == PROFILES_STEP_PAGES)) {
+        profile = picked;
+        openPage(page);
+    }
+}
+
+// The section's first page
+static void openSection(void) {
+    page = PROFILE_PAGE_RECORDS;
+    if (section == PROFILES_SECTION_MEMORY_CARDS) {
+        isSeasonRow = FALSE;
+        cardMerge_start();
+        step = PROFILES_STEP_CARDS;
+    } else if (section == PROFILES_SECTION_LIST || !profiles_isMade(profile)) {
+        section = PROFILES_SECTION_LIST;
+        step = PROFILES_STEP_LIST;
+    } else {
+        openPage(section == PROFILES_SECTION_STATS ? PROFILE_PAGE_STATS : PROFILE_PAGE_ACHIEVEMENTS);
+        step = PROFILES_STEP_PAGES;
+    }
+}
+
 void profilesScreen(void) {
     const controllerInputStruct* input = &Static_Stats_Tables.controllerInputs[0];
 
     if (step >= PROFILES_STEP_LIST && step <= PROFILES_STEP_SHARE && sceneTransition.state != SCENE_TRANSITION_NONE) {
         return;
     }
-    if (step >= PROFILES_STEP_LIST && step <= PROFILES_STEP_PAGES) {
+    if (step == PROFILES_STEP_CARDS) {
         cardMerge_watch();
     }
     switch (step) {
@@ -642,14 +725,17 @@ void profilesScreen(void) {
             isClosing = FALSE;
             profile = profiles_getPicked(0);
             if (profile == PROFILE_NONE || !profiles_isMade(profile)) {
-                profile = profiles_isMade(0) ? 0 : profiles_getFree();
+                for (profile = 0; profile < PROFILE_COUNT - 1 && !profiles_isMade(profile); profile++) {
+                }
+                if (!profiles_isMade(profile)) {
+                    profile = profiles_getFree();
+                }
             }
-            cardMerge_start();
             menuDraw_init();
             insertSceneTask(openBackgroundTask, 0x3000);
             insertSceneTask(drawTask, SCREEN_DRAW_PRIORITY);
             changeScene(SCENE_TRANSITION_FADE_IN, MENU_SCENE_DURATION);
-            step = PROFILES_STEP_LIST;
+            openSection();
             break;
         case PROFILES_STEP_LIST:
             updateList(input);
@@ -666,13 +752,16 @@ void profilesScreen(void) {
         case PROFILES_STEP_PAGES:
             updatePages(input);
             break;
+        case PROFILES_STEP_CARDS:
+            updateCards(input);
+            break;
         case PROFILES_STEP_SHARE:
             switch (cardMerge_update(input)) {
                 case CARD_MERGE_SAVE:
                     step = PROFILES_STEP_SHARE_SAVE;
                     break;
                 case CARD_MERGE_CLOSED:
-                    step = PROFILES_STEP_LIST;
+                    step = PROFILES_STEP_CARDS;
                     break;
             }
             break;
@@ -688,7 +777,7 @@ void profilesScreen(void) {
             }
             break;
         case PROFILES_STEP_CLOSE:
-            if (cardMerge_finish()) {
+            if (section != PROFILES_SECTION_MEMORY_CARDS || cardMerge_finish()) {
                 if (modSave_isNeeded()) {
                     step = PROFILES_STEP_SAVE;
                 } else {
@@ -718,7 +807,7 @@ void profilesScreen(void) {
             if (sceneTransition.covered) {
                 isClosing = TRUE;
                 step = PROFILES_STEP_ENTER;
-                changeScreenVariables(MENU_SCREEN_RECORDS);
+                changeScreenVariables(MENU_SCREEN_MAIN_MENU);
             }
             break;
     }
