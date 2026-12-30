@@ -256,8 +256,8 @@ const ModText modTexts[MOD_COUNT] = {
     // Extras
     { "Replays",
       { "ON", "OFF" },
-      { "Big plays are shown again, with the speed,\n"
-          "launch angle and distance of the hit.",
+      { "Big plays and strikeouts for the third out are shown\n"
+          "again, hits with their speed, angle and distance.",
         "The game goes on right after a big play,\n"
           "with no replay." } },
     { "Ball Trail",

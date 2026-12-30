@@ -32,6 +32,7 @@
 #include "Dolphin/stl.h"
 #include "musyx/musyx.h"
 #include "main/model/model.h"
+#include "game/mods/match_mods.h"
 #include "main/mods/mod_settings.h"
 #include "main/mods/practice_lab.h"
 
@@ -380,7 +381,7 @@ void determineIfReplayShouldPlay(void) {
 #else
         if (result >= DETAILED_RESULT_STRIKEOUT_SWINGING && result <= DETAILED_RESULT_STRIKEOUT_MISSED_BUNT && g_pCamera->scripts[0].outsBeforePlay == OUTS_PER_HALF_INNING - 1) {
 #endif
-            if (g_GameLogic.EventTriggers_EndOfGame) {
+            if (g_GameLogic.EventTriggers_EndOfGame || mods_isMatch()) {
                 reason = REPLAY_REASON_STRIKEOUT;
             } else {
                 runnersOn = 0;
