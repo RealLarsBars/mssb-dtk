@@ -54,6 +54,9 @@ MERGE_CHECK profileMerge_check(u8* padding, Profile* inSlotB, const Snapshot* sn
 // choice.
 BOOL profileMerge_changeTarget(int from, int direction);
 
+// The same person's place on the other card, for one that is on both of them now. Otherwise PROFILE_NONE.
+int profileMerge_findSame(int place, BOOL isInSlotB);
+
 // TRUE: the card in Slot B is the main card. Then the names of the lines and the snapshots are those of the card in
 // Slot A, and the targets are profiles in Slot B.
 BOOL profileMerge_isReversed(void);

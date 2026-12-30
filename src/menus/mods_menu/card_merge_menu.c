@@ -12,6 +12,7 @@
 #include "main/ui/spani_default.h"
 #include "menus/mods_menu/mods_menu.h"
 #include "menus/mods_menu/profile_merge.h"
+#include "menus/mods_menu/season_move.h"
 #include "string.h"
 
 #define SLOT_A 0
@@ -38,6 +39,11 @@
 #define ARROW_X 194.0f
 #define PILL_X 250.0f
 #define PILL_WIDTH 170.0f
+
+// The people of a season, on the page that moves it
+#define PEOPLE_NAME_X 126.0f
+#define PEOPLE_ARROW_X 260.0f
+#define PEOPLE_PILL_X 340.0f
 #define RIGHT_X 554.0f
 #define BUTTON_WIDTH 300.0f
 #define BUTTON_Y 254.0f
@@ -52,6 +58,9 @@ typedef enum PAGE_STEP {
     PAGE_STEP_ADD,  // to the main card in Slot B
     PAGE_STEP_SAVE, // waits for the save file in Slot A
     PAGE_STEP_GIVE,
+    PAGE_STEP_MOVE, // the page of the season
+    PAGE_STEP_WRITE_SEASON,
+    PAGE_STEP_CLEAR_SEASON,
     PAGE_STEP_MESSAGE,
     PAGE_STEP_DONE,
 } PAGE_STEP;
@@ -100,6 +109,15 @@ static const Message noMainMessage = {
     "No Card in Slot A", "To share games, both slots need a memory card\nwith a save file of this game."
 };
 static const Message notSavedMessage = { "Not Saved", "Slot A wasn't saved, so Slot B stays as it was." };
+static const Message movedMessage = { "Season Moved", "Go on with it on the other card from now on." };
+static const Message clearedMessage = { "All Done", "The old copy is gone. The season goes on on the other card." };
+static const Message seasonNotSavedMessage = { "Not Saved", "Slot A wasn't saved, so the season stays in Slot B." };
+static const Message leftInSlotAMessage = {
+    "Slot A Not Finished", "The season is in Slot B now, but Slot A still has an old copy.\nCome back to this page to remove it."
+};
+static const Message leftInSlotBMessage = {
+    "Slot B Not Finished", "The season is in Slot A now, but Slot B still has an old copy.\nCome back to this page to remove it."
+};
 static const Message readingMessage = { "Reading Slot B", "Looking for new games on the other memory card." };
 static const Message checkMessages[] = {
     { "", "" },
@@ -128,6 +146,8 @@ static CARD_STEP cardStep;
 static int probeFrames;
 static BOOL hasOldFile;
 static BOOL isUnreadable; // a profile of it
+static BOOL isSeasonUnreadable;
+static BOOL isSeasonPage; // the page that is open is the one of the season
 static BOOL isMounted;
 static u64 serial; // of the card that was read
 static PAGE_STEP afterSave;
@@ -197,7 +217,9 @@ static void fail(s32 result) {
         isCardIn = result != CARD_RESULT_NOCARD;
         page = PAGE_STEP_WATCH;
     } else {
-        show(page == PAGE_STEP_GIVE ? &notGivenMessage : findMessage(result));
+        show(page == PAGE_STEP_GIVE           ? &notGivenMessage
+             : page == PAGE_STEP_CLEAR_SEASON ? &leftInSlotBMessage
+                                              : findMessage(result));
     }
 }
 
@@ -225,7 +247,11 @@ static s32 openSave(void) {
 
 static void takeObject(int object, const u8* bytes, int size) {
     if (object == STORE_SEASON) {
-        return; // it stays on its card
+        if (page == PAGE_STEP_READ) {
+            seasonMove_readSlotB(bytes, size);
+            isSeasonUnreadable = size == 0; // moving one there would write over it
+        }
+        return;
     }
     if (object >= STORE_FIRST_SNAPSHOT) {
         profileMerge_unpackSnapshot(&snapshots[object - STORE_FIRST_SNAPSHOT], bytes, size);
@@ -239,7 +265,13 @@ static void takeObject(int object, const u8* bytes, int size) {
 }
 
 static int giveObject(int object, u8** bytes, int size) {
-    if (object == STORE_SEASON) {
+    if (page == PAGE_STEP_WRITE_SEASON && object == STORE_SEASON) {
+        return seasonMove_prepare(*bytes);
+    }
+    if (page == PAGE_STEP_CLEAR_SEASON && object == STORE_SEASON) {
+        return 0;
+    }
+    if (object == STORE_SEASON || page == PAGE_STEP_WRITE_SEASON || page == PAGE_STEP_CLEAR_SEASON) {
         return STORE_KEEP;
     }
     if (object >= STORE_FIRST_SNAPSHOT) {
@@ -280,7 +312,8 @@ static s32 startStore(void) {
     } else {
         memset(theirProfiles, 0, sizeof(theirProfiles));
         memset(theirSizes, 0, sizeof(theirSizes));
-        isUnreadable = FALSE;
+        seasonMove_readSlotB(NULL, 0);
+        isUnreadable = isSeasonUnreadable = FALSE;
     }
     return saveStore_startRead(&store);
 }
@@ -353,6 +386,7 @@ static BOOL updateJob(void) {
 // ---- Before the page opens ----
 
 void cardMerge_start(void) {
+    seasonMove_readSlotA();
     page = PAGE_STEP_WATCH;
     watchFrames = 0;
     isCardIn = FALSE;
@@ -390,6 +424,7 @@ BOOL cardMerge_isReading(void) {
 }
 
 static void readAgain(void) {
+    seasonMove_readSlotA();
     isReady = FALSE;
     problem = NULL;
     startJob(PAGE_STEP_READ);
@@ -408,6 +443,7 @@ void cardMerge_watch(void) {
             problem = &noCardMessage;
             isCardIn = FALSE;
             isReady = FALSE;
+            seasonMove_readSlotB(NULL, 0);
         } else if (!isCardIn) {
             readAgain();
         }
@@ -489,6 +525,56 @@ void cardMerge_drawStatusHelp(void) {
     }
 }
 
+// ---- The season ----
+
+static BOOL canMove(void) {
+    return isReady && !isUnreadable && !isSeasonUnreadable;
+}
+
+void cardMerge_drawSeason(f32 leftX, f32 rightX, f32 y, BOOL isSelected) {
+    static const char* const places[] = { "", "IN SLOT A", "IN SLOT B", "IN SLOT B", "IN SLOT A", "ON BOTH", "ON BOTH" };
+    SEASON_MOVE move = seasonMove_find();
+    const MenuTextStyle* style = isSelected ? &menuSelectedText : move == SEASON_MOVE_NONE ? &quietText : &menuValueText;
+    char text[32];
+
+    seasonMove_write(text);
+    menuDraw_text("Season", leftX, y, 12.0f, style, MENU_TEXT_LEFT, 0.0f);
+    menuDraw_text(text, 320.0f, y, 12.0f, style, MENU_TEXT_CENTER, 0.0f);
+    menuDraw_text(places[move], rightX, y, 12.0f, &quietText, MENU_TEXT_RIGHT, 0.0f);
+}
+
+void cardMerge_drawSeasonHelp(void) {
+    static const Message helps[] = {
+        { "Season", "There is no season on these cards.\nTournament in the main menu starts one." },
+        { "Move Season", "Press A to take the season to the card in Slot B.\nIt goes on there with the same players." },
+        { "Move Season", "Press A to take the season to the card in Slot A.\nIt goes on there with the same players." },
+        { "Old Copy in Slot A", "The season has moved to Slot B already.\nPress A to remove the old copy." },
+        { "Old Copy in Slot B", "The season has moved to Slot A already.\nPress A to remove the old copy." },
+        { "Two Seasons", "Each card can only have one season.\nFinish one of them first." },
+        { "Same Season", "One card is a copy of the other,\nso both have this season already." },
+    };
+    const Message* help = &badCardMessage;
+
+    if (canMove()) {
+        help = &helps[seasonMove_find()];
+    } else if (!isReady) {
+        help = problem != NULL ? problem : &readingMessage;
+    }
+    menuFrame_drawHelp(help->title, help->text, "");
+}
+
+BOOL cardMerge_openSeason(void) {
+    SEASON_MOVE move = seasonMove_find();
+
+    if (!canMove() || move == SEASON_MOVE_NONE || move >= SEASON_MOVE_TWO_SEASONS) {
+        return FALSE;
+    }
+    page = PAGE_STEP_MOVE;
+    isSeasonPage = TRUE;
+    firstLine = 0;
+    return TRUE;
+}
+
 // ---- The page ----
 
 BOOL cardMerge_open(void) {
@@ -496,6 +582,7 @@ BOOL cardMerge_open(void) {
         return FALSE;
     }
     page = PAGE_STEP_CONFIRM;
+    isSeasonPage = FALSE;
     row = SHARE_ROW;
     firstLine = 0;
     return TRUE;
@@ -505,6 +592,13 @@ static void showDone(void) {
     messageFrames = 0;
     firstLine = 0;
     page = PAGE_STEP_DONE;
+    playModsMenuSound(MENU_SFX_CONFIRM);
+}
+
+static void showGood(const Message* newMessage) {
+    message = newMessage;
+    messageFrames = 0;
+    page = PAGE_STEP_MESSAGE;
     playModsMenuSound(MENU_SFX_CONFIRM);
 }
 
@@ -557,7 +651,20 @@ static CARD_MERGE_RESULT startSharing(void) {
 
 void cardMerge_noteSaved(BOOL isSaved) {
     dropSnapshots();
-    if (!isSaved) {
+    if (afterSave == PAGE_STEP_CLEAR_SEASON) {
+        if (isSaved) {
+            startJob(PAGE_STEP_CLEAR_SEASON);
+        } else {
+            seasonMove_undo();
+            show(&seasonNotSavedMessage);
+        }
+    } else if (afterSave == PAGE_STEP_MESSAGE) {
+        if (isSaved) {
+            showGood(seasonMove_find() == SEASON_MOVE_CLEAR_SLOT_A ? &clearedMessage : &movedMessage);
+        } else {
+            show(&leftInSlotAMessage);
+        }
+    } else if (!isSaved) {
         if (afterSave == PAGE_STEP_DONE) {
             profileMerge_undoGiveBack();
         }
@@ -582,6 +689,7 @@ BOOL cardMerge_openAlone(void) {
         return FALSE;
     }
     isAlone = TRUE;
+    isSeasonPage = FALSE;
     return TRUE;
 }
 
@@ -630,6 +738,53 @@ static CARD_MERGE_RESULT updateConfirm(const controllerInputStruct* input) {
     return CARD_MERGE_OPEN;
 }
 
+static int countPeople(void) {
+    const char* name;
+    int target;
+    int count = 0;
+    int i;
+
+    for (i = 0; i < SEASON_MOST_TEAMS; i++) {
+        count += seasonMove_getPerson(i, &name, &target);
+    }
+    return count;
+}
+
+static CARD_MERGE_RESULT startMoving(void) {
+    playModsMenuSound(MENU_SFX_CONFIRM);
+    switch (seasonMove_find()) {
+        case SEASON_MOVE_TO_SLOT_B:
+            startJob(PAGE_STEP_WRITE_SEASON);
+            return CARD_MERGE_OPEN;
+        case SEASON_MOVE_TO_SLOT_A:
+            seasonMove_putInGame();
+            return saveSlotA(PAGE_STEP_CLEAR_SEASON);
+        case SEASON_MOVE_CLEAR_SLOT_A:
+            seasonMove_clearGame();
+            return saveSlotA(PAGE_STEP_MESSAGE);
+        default:
+            startJob(PAGE_STEP_CLEAR_SEASON);
+            return CARD_MERGE_OPEN;
+    }
+}
+
+static CARD_MERGE_RESULT updateMove(const controllerInputStruct* input) {
+    if (input->newInput & INPUT_BUTTON_B) {
+        playModsMenuSound(MENU_SFX_CANCEL);
+        page = PAGE_STEP_WATCH;
+        return CARD_MERGE_CLOSED;
+    }
+    if (input->newInput & INPUT_BUTTON_A) {
+        return startMoving();
+    }
+    if ((input->processedInput & INPUT_BUTTON_UP) && firstLine > 0) {
+        firstLine--;
+    } else if ((input->processedInput & INPUT_BUTTON_DOWN) && firstLine + SHOWN_LINES < countPeople()) {
+        firstLine++;
+    }
+    return CARD_MERGE_OPEN;
+}
+
 CARD_MERGE_RESULT cardMerge_update(const controllerInputStruct* input) {
     if (isAlone) {
         isAlone = FALSE;
@@ -659,6 +814,19 @@ CARD_MERGE_RESULT cardMerge_update(const controllerInputStruct* input) {
         case PAGE_STEP_GIVE:
             if (updateJob()) {
                 showDone();
+            }
+            break;
+        case PAGE_STEP_MOVE:
+            return updateMove(input);
+        case PAGE_STEP_WRITE_SEASON:
+            if (updateJob()) {
+                seasonMove_clearGame();
+                return saveSlotA(PAGE_STEP_MESSAGE);
+            }
+            break;
+        case PAGE_STEP_CLEAR_SEASON:
+            if (updateJob()) {
+                showGood(seasonMove_find() == SEASON_MOVE_CLEAR_SLOT_B ? &clearedMessage : &movedMessage);
             }
             break;
         case PAGE_STEP_MESSAGE:
@@ -712,12 +880,12 @@ static void drawMore(f32 pitch, int count) {
     menuFrame_drawMore(MORE_X, ROWS_Y + 4.0f, ROWS_Y + SHOWN_LINES * pitch, firstLine > 0, firstLine + SHOWN_LINES < count);
 }
 
-static void drawArrow(f32 y) {
+static void drawArrow(f32 x, f32 y) {
     int i;
 
-    screenDraw_rect(ARROW_X, y - 1.0f, 38.0f, 3.0f, 0x9DB6CCFF);
+    screenDraw_rect(x, y - 1.0f, 38.0f, 3.0f, 0x9DB6CCFF);
     for (i = 0; i < 7; i++) {
-        screenDraw_rect(ARROW_X + 38.0f + i, y - 6.5f + i, 1.3f, 14.0f - 2 * i, 0x9DB6CCFF);
+        screenDraw_rect(x + 38.0f + i, y - 6.5f + i, 1.3f, 14.0f - 2 * i, 0x9DB6CCFF);
     }
 }
 
@@ -753,7 +921,7 @@ static void drawLines(void) {
                       : i == row   ? &menuSelectedText
                                    : &menuValueText,
                       MENU_TEXT_LEFT, NAME_WIDTH);
-        drawArrow(y);
+        drawArrow(ARROW_X, y);
         menuDraw_pill(PILL_X, y, PILL_WIDTH, pitch < 30.0f ? pitch - 3.0f : 27.0f, 0x0A2250A0);
         menuDraw_text(!hasRoom      ? "NO ROOM"
                       : line->isNew ? "NEW PROFILE"
@@ -859,10 +1027,88 @@ static void drawDone(void) {
     menuFrame_drawFooter(doneFooter, ARRAY_COUNT(doneFooter));
 }
 
+// The people of the season, and who they are on the other card
+static BOOL drawPeople(void) {
+    int count = countPeople();
+    f32 pitch = findPitch(SHARE_WINDOW_HEIGHT, count != 0 ? count : 1);
+    f32 y = ROWS_Y + 2.0f + 0.5f * pitch;
+    SEASON_MOVE move = seasonMove_find();
+    BOOL isToSlotB = move == SEASON_MOVE_TO_SLOT_B || move == SEASON_MOVE_CLEAR_SLOT_A;
+    BOOL hasEverybody = TRUE;
+    int place = 0;
+    int i;
+
+    menuDraw_window(WINDOW_X, MENU_PANEL_Y, WINDOW_WIDTH, SHARE_WINDOW_HEIGHT);
+    menuDraw_text(isToSlotB ? "IN SLOT A" : "IN SLOT B", PEOPLE_NAME_X, TITLE_Y, 11.0f, &titleText, MENU_TEXT_LEFT, 0.0f);
+    menuDraw_text(isToSlotB ? "PROFILE IN SLOT B" : "PROFILE IN SLOT A", PEOPLE_PILL_X + 0.5f * PILL_WIDTH, TITLE_Y, 9.0f, &titleText,
+                  MENU_TEXT_CENTER, 0.0f);
+    for (i = 0; i < SEASON_MOST_TEAMS; i++) {
+        const char* name;
+        int target;
+
+        if (!seasonMove_getPerson(i, &name, &target)) {
+            continue;
+        }
+        hasEverybody = hasEverybody && target != PROFILE_NONE;
+        if (!isShown(place++)) {
+            continue;
+        }
+        menuDraw_text(name, PEOPLE_NAME_X, y, 12.0f, &menuValueText, MENU_TEXT_LEFT, NAME_WIDTH);
+        drawArrow(PEOPLE_ARROW_X, y);
+        menuDraw_pill(PEOPLE_PILL_X, y, PILL_WIDTH, pitch < 30.0f ? pitch - 3.0f : 27.0f, 0x0A2250A0);
+        menuDraw_text(target == PROFILE_NONE ? "GUEST"
+                      : isToSlotB            ? profiles_getNameOf(&theirProfiles[target], target)
+                                             : profiles_getName(target),
+                      PEOPLE_PILL_X + 0.5f * PILL_WIDTH, y, 12.0f, target != PROFILE_NONE ? &menuSelectedText : &quietText, MENU_TEXT_CENTER,
+                      PILL_WIDTH - 20.0f);
+        y += pitch;
+    }
+    if (count == 0) {
+        menuDraw_text("Nobody in this season has a profile.", 320.0f, y, 12.0f, &quietText, MENU_TEXT_CENTER, 0.0f);
+    }
+    drawMore(pitch, count);
+    return hasEverybody;
+}
+
+static void drawMove(void) {
+    static const FooterItem footer[] = { { FOOTER_UP_DOWN, "Move" }, { FOOTER_A, "Move Season" }, { FOOTER_B, "Back" } };
+    static const FooterItem clearFooter[] = { { FOOTER_A, "Remove" }, { FOOTER_B, "Back" } };
+    SEASON_MOVE move = seasonMove_find();
+    BOOL hasEverybody = drawPeople();
+    BOOL isMove = move == SEASON_MOVE_TO_SLOT_A || move == SEASON_MOVE_TO_SLOT_B;
+    BOOL isScrolled = countPeople() > SHOWN_LINES;
+
+    menuDraw_orangePill(320.0f - 0.5f * BUTTON_WIDTH, BUTTON_Y, BUTTON_WIDTH, 40.0f);
+    menuDraw_text(!isMove                         ? "Remove the Old Copy"
+                  : move == SEASON_MOVE_TO_SLOT_B ? "Move to Slot B"
+                                                  : "Move to Slot A",
+                  320.0f, BUTTON_Y, 16.0f, &menuValueText, MENU_TEXT_CENTER, 0.0f);
+    if (!isMove) {
+        menuFrame_drawHelp("Old Copy", "The last move broke off after the season was on both cards.\nThe other card has the right one.", "");
+        menuFrame_drawFooter(clearFooter, ARRAY_COUNT(clearFooter));
+        return;
+    }
+    menuFrame_drawHelp("Move Season",
+                       hasEverybody && seasonMove_isReplacing()
+                           ? "Everything comes along: games, stats, cards and packs.\nIt takes the place of the finished season there."
+                       : hasEverybody ? "Everything comes along: games, stats, cards and packs.\nIt doesn't stay on this card."
+                                    : "Guests get no rewards at the end. To take their profiles\nalong, go back and share games first.",
+                       "");
+    menuFrame_drawFooter(&footer[!isScrolled], ARRAY_COUNT(footer) - !isScrolled);
+}
+
+static void drawBehind(void) {
+    if (isSeasonPage) {
+        drawPeople();
+    } else {
+        drawLines();
+    }
+}
+
 void cardMerge_draw(void) {
     static const FooterItem messageFooter[] = { { FOOTER_B, "Back" } };
 
-    menuFrame_drawHeader("Share Games", ICON_TEAMS);
+    menuFrame_drawHeader(isSeasonPage ? "Move Season" : "Share Games", ICON_TEAMS);
     switch (page) {
         case PAGE_STEP_WATCH: // it closes
         case PAGE_STEP_READ:
@@ -873,14 +1119,17 @@ void cardMerge_draw(void) {
         case PAGE_STEP_DONE:
             drawDone();
             break;
+        case PAGE_STEP_MOVE:
+            drawMove();
+            break;
         case PAGE_STEP_MESSAGE:
-            drawLines();
+            drawBehind();
             menuFrame_drawHelp(message->title, message->text, "");
             menuFrame_drawFooter(messageFooter, ARRAY_COUNT(messageFooter));
             break;
         default:
-            drawLines();
-            menuFrame_drawHelp("Sharing", "Leave both memory cards in and the power on.", "");
+            drawBehind();
+            menuFrame_drawHelp(isSeasonPage ? "Moving" : "Sharing", "Leave both memory cards in and the power on.", "");
             menuFrame_drawFooter(messageFooter, 0);
             break;
     }

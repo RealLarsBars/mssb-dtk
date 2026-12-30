@@ -1,6 +1,7 @@
 #include "menus/mods_menu/season.h"
 #include "main/frontend/mb_subfunc.h"
 #include "main/team_management/orderchange.h"
+#include "main/mods/card_sharing.h"
 #include "main/mods/profiles.h"
 #include "main/mods/stadium_names.h"
 #include "string.h"
@@ -527,6 +528,8 @@ void season_start(void) {
     int i;
 
     season.isInPlayoffs = season.isRewarded = FALSE;
+    season.moves = 0;
+    season.id = cardSharing_makeID() | 1;
     memset(season.games, SEASON_NOT_PLAYED, sizeof(season.games));
     memset(season.playoffs, 0, sizeof(season.playoffs));
     memset(season.stats, 0, sizeof(season.stats));

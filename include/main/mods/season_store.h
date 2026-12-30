@@ -111,7 +111,8 @@ typedef struct Season {
     u8 firstSide;    // the side of it that is the match's first team
     u8 isInPlayoffs; // or they are over
     u8 isRewarded;   // the profiles have what they won
-    u8 spare[3];
+    u8 moves;        // how often it went to another memory card
+    u16 id;          // so that two copies of it aren't taken for two seasons
     u8 seeds[SEASON_MOST_TEAMS]; // the teams from the best down, once the playoffs begin
     SeasonGame games[SEASON_MOST_DAYS][SEASON_MOST_GAMES_PER_DAY];
     SeasonPlayoffGame playoffs[SEASON_MOST_PLAYOFF_GAMES];
@@ -142,6 +143,15 @@ void seasonStore_take(Season* season);
 void seasonStore_put(Season* season);
 
 // ---- The save file ----
+
+#define SEASON_MAGIC 'SSN3'
+
+typedef struct SeasonSave {
+    u32 magic;
+    u8 spare[28]; // the next one starts on a multiple of 32, for the copying
+    Season season;
+    SeasonMatch match; // if the season doesn't have it yet
+} SeasonSave;
 
 void season_noteChange(void); // seasonStore_put doesn't
 BOOL season_isSaveNeeded(void);
