@@ -59,7 +59,7 @@ typedef struct ShotStyle {
 } ShotStyle;
 
 static const ShotStyle shotStyles[SHOT_COUNT] = {
-    { 48.0f, 0.20f, 0.10f }, // SHOT_HOME_LOW
+    { 43.0f, 0.20f, 0.10f }, // SHOT_HOME_LOW
     { 27.0f, 0.20f, 0.10f }, // SHOT_CENTER_FIELD
     { 46.0f, 0.20f, 0.10f }, // SHOT_HOME_HIGH
     { 66.0f, 0.20f, 0.10f }, // SHOT_SIDELINE
@@ -488,7 +488,7 @@ static void takePitchShot(SHOT shot, f32 side) {
     f32 closer = ease((f32)shotFrame / 150.0f);
     VecXYZ pitcher;
 
-    getPitcher(&pitcher);
+    getFielder(FIELDING_POSITION_PITCHER, &pitcher);
     switch (shot) {
         case SHOT_HOME_LOW:
             // On the batter's own side, because the catcher would hide them from the other one
@@ -508,8 +508,8 @@ static void takePitchShot(SHOT shot, f32 side) {
             setVec(&wantedAim, 0.0f, 0.8f, 8.6f);
             break;
         default:
-            orbit(&pitcher, 2.0f * QUARTER_TURN + side * (0.75f - 0.004f * shotFrame), 7.5f, 0.8f + pitcher.y);
-            wantedAim = pitcher;
+            orbit(&pitcher, 2.0f * QUARTER_TURN + side * (0.75f - 0.004f * shotFrame), 8.0f, 1.6f);
+            getPitcher(&wantedAim);
             break;
     }
 }
