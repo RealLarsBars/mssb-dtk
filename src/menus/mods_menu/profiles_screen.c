@@ -37,7 +37,7 @@ enum {
 
 // The list, and the card in Slot B below it
 #define LIST_Y 48.0f
-#define LIST_HEIGHT 184.0f
+#define LIST_HEIGHT 158.0f
 #define LIST_FIRST_ROW_Y 92.0f
 #define LIST_ROW_PITCH 26.0f
 #define LIST_ROW_X (WINDOW_X + MENU_WINDOW_SIDE)
@@ -46,11 +46,13 @@ enum {
 #define PLAYERS_X 330.0f
 #define PLAYER_PITCH 30.0f
 #define RECORD_X 496.0f
-#define SHARE_Y 234.0f
-#define SHARE_HEIGHT 76.0f
-#define SHARE_ROW_Y 277.0f
-#define SHARE_ROW PROFILE_COUNT // in `profile`: the row below the others
-#define SHOWN_ROWS 5
+#define SHARE_Y 208.0f
+#define SHARE_HEIGHT 102.0f
+#define SHARE_ROW_Y 251.0f
+#define SEASON_ROW_Y (SHARE_ROW_Y + LIST_ROW_PITCH)
+#define SHARE_ROW PROFILE_COUNT // in `profile`: the rows below the others
+#define SEASON_ROW (SHARE_ROW + 1)
+#define SHOWN_ROWS 4
 #define MORE_X 564.0f
 
 // The window with what to do with a profile
@@ -110,7 +112,7 @@ static const MenuTextStyle quietText = { 0x9DB6CCFF, 0x86A0B8FF, FALSE, TRUE };
 
 static PROFILES_STEP step;
 static BOOL isClosing; // tells the drawing tasks to end
-static int profile;    // the chosen one, or SHARE_ROW
+static int profile;    // the chosen one, SHARE_ROW or SEASON_ROW
 static int firstRow;   // that the list shows
 static int firstRecord;
 static int choice;     // of the window that is open
@@ -123,7 +125,7 @@ static BOOL isPluggedIn(int port) {
 
 // ---- The list ----
 
-// The profiles, then a place for a new one, then the card in Slot B. Returns how many rows there are.
+// The profiles, then a place for a new one, then the card in Slot B and the season. Returns how many rows there are.
 static int listRows(s8* rows) {
     int count = 0;
     int i;
@@ -137,20 +139,21 @@ static int listRows(s8* rows) {
         rows[count++] = profiles_getFree();
     }
     rows[count++] = SHARE_ROW;
+    rows[count++] = SEASON_ROW;
     return count;
 }
 
 static int findRow(const s8* rows) {
     int row = 0;
 
-    while (rows[row] != profile && rows[row] != SHARE_ROW) {
+    while (rows[row] != profile && rows[row] != SEASON_ROW) {
         row++;
     }
     return row;
 }
 
 static void moveInList(int direction) {
-    s8 rows[PROFILE_COUNT + 2];
+    s8 rows[PROFILE_COUNT + 3];
     int count = listRows(rows);
 
     profile = rows[(findRow(rows) + count + direction) % count];
@@ -195,8 +198,8 @@ static void updateList(const controllerInputStruct* input) {
         playModsMenuSound(MENU_SFX_CANCEL);
         step = PROFILES_STEP_CLOSE;
     } else if (input->newInput & INPUT_BUTTON_A) {
-        if (profile == SHARE_ROW) {
-            if (cardMerge_open()) {
+        if (profile >= SHARE_ROW) {
+            if (profile == SHARE_ROW ? cardMerge_open() : cardMerge_openSeason()) {
                 step = PROFILES_STEP_SHARE;
                 playModsMenuSound(MENU_SFX_OPEN);
             } else {
@@ -375,7 +378,7 @@ static void drawSelection(f32 y) {
 }
 
 static void drawList(void) {
-    s8 rows[PROFILE_COUNT + 2];
+    s8 rows[PROFILE_COUNT + 3];
     char text[TEXT_LENGTH];
     int count;
     int row;
@@ -384,8 +387,8 @@ static void drawList(void) {
     menuDraw_text("CARD IN SLOT A", WINDOW_X + 22.0f, LIST_Y + 15.0f, 11.0f, &titleText, MENU_TEXT_LEFT, 0.0f);
     menuDraw_text("PLAYED BY", PLAYERS_X, LIST_Y + 15.0f, 9.0f, &titleText, MENU_TEXT_CENTER, 0.0f);
     menuDraw_text("WON-LOST", RECORD_X, LIST_Y + 15.0f, 9.0f, &titleText, MENU_TEXT_CENTER, 0.0f);
-    count = listRows(rows) - 1;
-    if (profile != SHARE_ROW) {
+    count = listRows(rows) - 2;
+    if (profile < SHARE_ROW) {
         firstRow = menuFrame_scroll(firstRow, findRow(rows), SHOWN_ROWS);
     }
     if (firstRow + SHOWN_ROWS > count) {
@@ -414,11 +417,15 @@ static void drawList(void) {
                        firstRow + SHOWN_ROWS < count);
 
     menuDraw_window(WINDOW_X, SHARE_Y, WINDOW_WIDTH, SHARE_HEIGHT);
-    menuDraw_text("CARD IN SLOT B", WINDOW_X + 22.0f, SHARE_Y + 15.0f, 11.0f, &titleText, MENU_TEXT_LEFT, 0.0f);
+    menuDraw_text("SHARE WITH SLOT B", WINDOW_X + 22.0f, SHARE_Y + 15.0f, 11.0f, &titleText, MENU_TEXT_LEFT, 0.0f);
     if (profile == SHARE_ROW) {
         drawSelection(SHARE_ROW_Y);
     }
     cardMerge_drawStatus(LIST_NAME_X, 552.0f, SHARE_ROW_Y, profile == SHARE_ROW);
+    if (profile == SEASON_ROW) {
+        drawSelection(SEASON_ROW_Y);
+    }
+    cardMerge_drawSeason(LIST_NAME_X, 552.0f, SEASON_ROW_Y, profile == SEASON_ROW);
 }
 
 static void drawListHelp(void) {
@@ -426,6 +433,8 @@ static void drawListHelp(void) {
 
     if (profile == SHARE_ROW) {
         cardMerge_drawStatusHelp();
+    } else if (profile == SEASON_ROW) {
+        cardMerge_drawSeasonHelp();
     } else if (!profiles_isMade(profile)) {
         menuFrame_drawHelp("New Profile",
                            "Press A to name it. Your stats, wins and achievements\nare kept in your profile.", "");

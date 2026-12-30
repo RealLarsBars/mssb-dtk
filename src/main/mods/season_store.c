@@ -4,16 +4,6 @@
 #include "main/file/aram_stack.h"
 #include "string.h"
 
-#define SEASON_MAGIC 'SSN3'
-
-// The season in the save file
-typedef struct SeasonSave {
-    u32 magic;
-    u8 spare[28]; // the next one starts on a multiple of 32, for the copying
-    Season season;
-    SeasonMatch match;
-} SeasonSave;
-
 typedef char SeasonIsCopiedWhole[sizeof(Season) % 32 == 0 ? 1 : -1];
 typedef char SeasonFitsInAram[sizeof(Season) <= ARAM_SEASON_BYTES ? 1 : -1];
 typedef char SeasonFitsInItsBlock[sizeof(SeasonSave) <= 0x2000 ? 1 : -1];

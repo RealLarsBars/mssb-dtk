@@ -11,6 +11,9 @@ int mergeTeams;
 
 // The main card gets the games of the other one, and gives it the totals. It is the one here, or the one in Slot B.
 static BOOL isReversed;
+static BOOL isPlanned; // the lines are about these two cards
+static BOOL isSameCard;
+static const Profile* profilesInSlotB;
 static Profile* mine; // on the main card
 static CardSharing* hub;
 static CardSharing hubInSlotB;
@@ -395,9 +398,11 @@ MERGE_CHECK profileMerge_check(u8* padding, Profile* inSlotB, const Snapshot* sn
     CardSharing sharing;
     int i;
 
-    isReversed = FALSE;
+    isReversed = isPlanned = isSameCard = FALSE;
+    profilesInSlotB = inSlotB;
     cardSharing_read(padding, &sharing);
     if (sharing.cardID != 0 && sharing.cardID == cardSharing.cardID) {
+        isSameCard = TRUE;
         return MERGE_CHECK_SAME_CARD;
     }
     if (cardSharing.mainCardID != 0 && cardSharing.mainCardID != sharing.cardID) {
@@ -428,6 +433,7 @@ MERGE_CHECK profileMerge_check(u8* padding, Profile* inSlotB, const Snapshot* sn
     }
     findBaseline(snapshots);
     planProfiles();
+    isPlanned = TRUE;
     planTeams(padding);
     for (i = 0; i < PROFILE_COUNT; i++) {
         if (mergeLines[i].name != NULL) {
@@ -450,6 +456,44 @@ BOOL profileMerge_isSure(void) {
 
 BOOL profileMerge_isReversed(void) {
     return isReversed;
+}
+
+// Cards that can't share have no lines.
+static int findSameName(int place, BOOL isInSlotB) {
+    const Profile* from = isInSlotB ? profilesInSlotB : profiles;
+    const Profile* to = isInSlotB ? profiles : profilesInSlotB;
+    const char* name = profiles_getNameOf(&from[place], place);
+    int i;
+
+    if (isSameCard) {
+        return profiles_isUsed(&to[place]) ? place : PROFILE_NONE;
+    }
+    for (i = 0; i < PROFILE_COUNT && !profiles_isFirstName(name); i++) {
+        if (profiles_isUsed(&to[i]) && strcmp(profiles_getNameOf(&to[i], i), name) == 0) {
+            return i;
+        }
+    }
+    return PROFILE_NONE;
+}
+
+int profileMerge_findSame(int place, BOOL isInSlotB) {
+    int i;
+
+    if (!isPlanned) {
+        return findSameName(place, isInSlotB);
+    }
+    for (i = 0; i < PROFILE_COUNT; i++) {
+        const MergeLine* line = &mergeLines[i];
+
+        if (line->name == NULL || line->target == PROFILE_NONE || line->isNew || line->isSent) {
+            continue;
+        }
+        // The lines are the places of the card that isn't the main card.
+        if (isInSlotB != isReversed ? i == place : line->target == place) {
+            return isInSlotB != isReversed ? line->target : i;
+        }
+    }
+    return PROFILE_NONE;
 }
 
 // ---- Merging ----

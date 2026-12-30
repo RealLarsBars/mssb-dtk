@@ -20,6 +20,11 @@ BOOL cardMerge_finish(void);     // instead of cardMerge_watch before anything e
 void cardMerge_drawStatus(f32 leftX, f32 rightX, f32 y, BOOL isSelected);
 void cardMerge_drawStatusHelp(void);
 
+// The row of the season, which can move to the other card (season_move.h), and its page. FALSE: it can't move now.
+void cardMerge_drawSeason(f32 leftX, f32 rightX, f32 y, BOOL isSelected);
+void cardMerge_drawSeasonHelp(void);
+BOOL cardMerge_openSeason(void);
+
 // The page. FALSE: there is nothing to share, and the help of the row says why.
 BOOL cardMerge_open(void);
 
