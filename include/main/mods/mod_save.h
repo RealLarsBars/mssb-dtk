@@ -38,6 +38,7 @@ typedef enum SAVE_OWNER {
     SAVE_OWNER_OTHER,   // a good save, but not the one of this session
     SAVE_OWNER_DAMAGED, // on a card that isn't the one of this session
     SAVE_OWNER_NONE,    // there is no file on it, and there was one on the card of this session
+    SAVE_OWNER_FULL,    // there is no file on it, and no room for one. modSave_findOwner doesn't tell
 } SAVE_OWNER;
 
 SAVE_OWNER modSave_findOwner(BOOL hasFile);

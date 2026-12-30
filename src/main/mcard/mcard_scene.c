@@ -1261,6 +1261,8 @@ static inline void retryOrQuit(SceneNode* task) {
 }
 #endif
 
+#define CARD_IS_FULL 2 // in the place of askWhoseCard's hasFile
+
 // TRUE if the save can't go on without the player.
 static inline BOOL askWhoseCard(SceneNode* task, BOOL hasFile) {
     if (task->chan != 0 || modSave_findOwner(hasFile) == SAVE_OWNER_OURS) {
@@ -1556,8 +1558,9 @@ void memoryCardTask(void) {
                 task->step = CARD_TASK_SHOW_ERROR;
                 break;
             case MCARD_STATUS_NO_SPACE:
-                mcardShowMessage(&cardCheck, task->slot, MCARD_MESSAGE_NO_SPACE, 0, 0);
-                task->step = CARD_TASK_SHOW_NO_SPACE;
+                // The game's message asks for the 10 blocks of the original save.
+                task->result = CARD_IS_FULL;
+                task->step = CARD_TASK_ASK_WHOSE_CARD;
                 break;
             case MCARD_STATUS_OTHER_CARD:
                 mcardShowMessage(&cardCheck, task->slot, MCARD_MESSAGE_OTHER_CARD, 0, 0);
@@ -2331,7 +2334,7 @@ void memoryCardTask(void) {
             return;
         }
         g_System.resetAllowed = 1;
-        cardNotice_openForOwner(modSave_findOwner(task->result));
+        cardNotice_openForOwner(task->result == CARD_IS_FULL ? SAVE_OWNER_FULL : modSave_findOwner(task->result));
         task->step = CARD_TASK_WHOSE_CARD_ANSWER;
         return;
     case CARD_TASK_WHOSE_CARD_ANSWER:

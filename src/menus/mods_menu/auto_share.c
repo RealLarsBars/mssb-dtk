@@ -148,7 +148,7 @@ BOOL autoShare_update(void) {
         break;
     case AUTO_SHARE_STEP_WAIT_KEEP:
         if (currentDrawingItem->state != 0) {
-            end(modSave_isCardDeclined() ? "Not saved. Another card is in Slot A." : NULL);
+            end(modSave_isCardDeclined() ? "Not saved to the card in Slot A." : NULL);
         }
         break;
     }

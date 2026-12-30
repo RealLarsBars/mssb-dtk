@@ -106,7 +106,8 @@ static void look(void) {
     if (modSave_getProblem() == SAVE_PROBLEM_NONE) {
         end(modSave_countDamaged() != 0 ? "Part of your save is damaged and didn't load. The rest is fine." : NULL);
     } else if (modSave_getProblem() == SAVE_PROBLEM_NO_CARD) {
-        end(CARDProbeEx(SLOT_B, NULL, &sectorSize) != CARD_RESULT_NOCARD
+        end(CARDProbeEx(SLOT_A, NULL, &sectorSize) != CARD_RESULT_NOCARD ? NULL // cardProblem_watch asks
+            : CARDProbeEx(SLOT_B, NULL, &sectorSize) != CARD_RESULT_NOCARD
                 ? "Nothing gets saved. Put your card in Slot A."
                 : "No memory card in Slot A, so nothing gets saved.");
     } else {
@@ -177,7 +178,7 @@ static void confirm(void) {
 }
 
 BOOL cardProblem_startAgain(void) {
-    if (wasAsked || modSave_getProblem() == SAVE_PROBLEM_NONE || modSave_getProblem() == SAVE_PROBLEM_NO_CARD) {
+    if (wasAsked || modSave_getProblem() == SAVE_PROBLEM_NONE) {
         return FALSE;
     }
     cardProblem_start();
