@@ -163,11 +163,6 @@ static u8 broCount;
 
 enum { ARM_LEFT, ARM_RIGHT, ARM_COUNT };
 
-typedef struct _Frame {
-    Quaternion turn;
-    Vec place;
-} Frame;
-
 typedef struct _Kayak {
     Control* boat;
     Control* body;
@@ -231,8 +226,6 @@ static BOOL isCelebrating(void) {
     return g_GameLogic.gameStatus == GAME_STATUS_HOMERUN_END || g_GameLogic.gameStatus == GAME_STATUS_HOMERUN_LAP ||
            g_GameLogic.gameStatus == GAME_STATUS_CHAMPIONSHIP || stretch_isOn();
 }
-
-static void makeTurn(f32 roll, f32 pitch, f32 yaw, Quaternion* out);
 
 static f32 absolute(f32 value) {
     return value < 0.0f ? -value : value;
@@ -320,7 +313,7 @@ static void showPaper(const WorkingBro* bro, const Vec* place, const PaperPose* 
     Quaternion q;
 
     // The models' y is down.
-    makeTurn(0.0f, pose->lean, turn, &q);
+    parkShow_makeTurn(0.0f, pose->lean, turn, &q);
     CTRLSetTranslation(bro->body, place->x, -place->y, place->z);
     CTRLSetQuat(bro->body, q.x, q.y, q.z, q.w);
     CTRLSetScale(bro->body, 2.0f - pose->height, pose->height, 1.0f);
@@ -329,7 +322,7 @@ static void showPaper(const WorkingBro* bro, const Vec* place, const PaperPose* 
     getComponentsFromRad(turn / TO_DEGREES, &across, &away);
     side = pose->handX * ahead + pose->handY * pose->height * up;
     down = pose->handX * up - pose->handY * pose->height * ahead;
-    makeTurn(0.0f, pose->handAngle, turn, &q);
+    parkShow_makeTurn(0.0f, pose->handAngle, turn, &q);
     CTRLSetTranslation(bro->hand, place->x + side * across - HAND_BEFORE * place->x / distance, -place->y + down,
                        place->z - side * away - HAND_BEFORE * place->z / distance);
     CTRLSetQuat(bro->hand, q.x, q.y, q.z, q.w);
@@ -455,29 +448,6 @@ static void showSplashHits(void) {
     }
 }
 
-static void multiplyTurns(const Quaternion* a, const Quaternion* b, Quaternion* out) {
-    Quaternion q;
-
-    q.x = a->w * b->x + a->x * b->w + a->y * b->z - a->z * b->y;
-    q.y = a->w * b->y - a->x * b->z + a->y * b->w + a->z * b->x;
-    q.z = a->w * b->z + a->x * b->y - a->y * b->x + a->z * b->w;
-    q.w = a->w * b->w - a->x * b->x - a->y * b->y - a->z * b->z;
-    *out = q;
-}
-
-// What turning around x (the left side up), then z (the front down), then y (to the right) makes, in degrees.
-static void makeTurn(f32 roll, f32 pitch, f32 yaw, Quaternion* out) {
-    Quaternion x = { 0.0f, 0.0f, 0.0f, 1.0f };
-    Quaternion y = { 0.0f, 0.0f, 0.0f, 1.0f };
-    Quaternion z = { 0.0f, 0.0f, 0.0f, 1.0f };
-
-    getComponentsFromRad(0.5f * roll / TO_DEGREES, &x.w, &x.x);
-    getComponentsFromRad(0.5f * yaw / TO_DEGREES, &y.w, &y.y);
-    getComponentsFromRad(0.5f * pitch / TO_DEGREES, &z.w, &z.z);
-    multiplyTurns(&z, &x, &x);
-    multiplyTurns(&y, &x, out);
-}
-
 // The turn that brings the arm from where it is in the model to a direction.
 static void aimArm(const Vec* rest, const Vec* aim, Quaternion* out) {
     f32 size;
@@ -496,25 +466,6 @@ static void aimArm(const Vec* rest, const Vec* aim, Quaternion* out) {
     out->y /= size;
     out->z /= size;
     out->w /= size;
-}
-
-// Puts a model on another one, at a place and with a turn that are as seen from that one.
-static void hang(Control* model, const Frame* parent, f32 x, f32 y, f32 z, const Quaternion* turn, Frame* out) {
-    const Quaternion* q = &parent->turn;
-    f32 a = 2.0f * (q->y * z - q->z * y);
-    f32 b = 2.0f * (q->z * x - q->x * z);
-    f32 c = 2.0f * (q->x * y - q->y * x);
-    Frame frame;
-
-    frame.place.x = parent->place.x + x + q->w * a + q->y * c - q->z * b;
-    frame.place.y = parent->place.y + y + q->w * b + q->z * a - q->x * c;
-    frame.place.z = parent->place.z + z + q->w * c + q->x * b - q->y * a;
-    multiplyTurns(q, turn, &frame.turn);
-    CTRLSetTranslation(model, frame.place.x, frame.place.y, frame.place.z);
-    CTRLSetQuat(model, frame.turn.x, frame.turn.y, frame.turn.z, frame.turn.w);
-    if (out != NULL) {
-        *out = frame;
-    }
 }
 
 static f32 keepAngle(f32 angle) {
@@ -545,7 +496,7 @@ static void poseKayaker(Kayak* kayak, int time) {
     f32 paddling = pull * (1.0f - wave);
     f32 up, ahead, paddleTurn, paddleRoll, holdAhead, holdDown, holdSide, holdWidth;
     f32 bounce = wave * parkShow_sway(time, 34);
-    Frame boat, body;
+    ParkFrame boat, body;
     Quaternion turn;
     Vec aim;
     int i;
@@ -555,17 +506,17 @@ static void poseKayaker(Kayak* kayak, int time) {
     boat.turn.x = boat.turn.y = boat.turn.z = 0.0f;
     boat.turn.w = 1.0f;
     boat.place.x = boat.place.y = boat.place.z = 0.0f;
-    makeTurn(3.0f * parkShow_sway(time, 210) + 4.0f * paddling * up + kayak->lean + 3.0f * bounce,
+    parkShow_makeTurn(3.0f * parkShow_sway(time, 210) + 4.0f * paddling * up + kayak->lean + 3.0f * bounce,
              1.5f * parkShow_sway(time, 170) - 3.0f * kayak->effort, kayak->heading, &turn);
-    hang(kayak->boat, &boat, kayak->place.x, kayak->height + 0.06f * parkShow_sway(time, 170), kayak->place.z, &turn, &boat);
+    parkShow_hang(kayak->boat, &boat, kayak->place.x, kayak->height + 0.06f * parkShow_sway(time, 170), kayak->place.z, &turn, &boat);
 
-    makeTurn(-5.0f * paddling * up - kayak->lean, 3.0f + 11.0f * kayak->effort - 8.0f * wave, -20.0f * paddling * ahead, &turn);
-    hang(kayak->body, &boat, 0.0f, -SEAT_HEIGHT + 0.03f * bounce, 0.0f, &turn, &body);
+    parkShow_makeTurn(-5.0f * paddling * up - kayak->lean, 3.0f + 11.0f * kayak->effort - 8.0f * wave, -20.0f * paddling * ahead, &turn);
+    parkShow_hang(kayak->body, &boat, 0.0f, -SEAT_HEIGHT + 0.03f * bounce, 0.0f, &turn, &body);
 
     // The head turns back what the body turns.
-    makeTurn(5.0f * parkShow_sway(time, 130) + 7.0f * bounce, -8.0f * kayak->effort + 3.0f * parkShow_sway(time, STROKE_FRAMES / 2),
+    parkShow_makeTurn(5.0f * parkShow_sway(time, 130) + 7.0f * bounce, -8.0f * kayak->effort + 3.0f * parkShow_sway(time, STROKE_FRAMES / 2),
              kayak->lookTurn + 20.0f * paddling * ahead, &turn);
-    hang(kayak->head, &body, 0.0f, -NECK_HEIGHT, 0.0f, &turn, NULL);
+    parkShow_hang(kayak->head, &body, 0.0f, -NECK_HEIGHT, 0.0f, &turn, NULL);
 
     // To wave, the left hand takes the paddle in the middle and holds it upright.
     paddleTurn = -18.0f * paddling * ahead;
@@ -574,8 +525,8 @@ static void poseKayaker(Kayak* kayak, int time) {
     holdDown = -GRIP_HEIGHT - 0.05f * paddling * up * up;
     holdSide = wave * (GRIP_SIDE + 0.08f);
     holdWidth = GRIP_SIDE * (1.0f - wave);
-    makeTurn(paddleRoll, 0.0f, paddleTurn, &turn);
-    hang(kayak->paddle, &body, holdAhead, holdDown, holdSide, &turn, NULL);
+    parkShow_makeTurn(paddleRoll, 0.0f, paddleTurn, &turn);
+    parkShow_hang(kayak->paddle, &body, holdAhead, holdDown, holdSide, &turn, NULL);
 
     for (i = 0; i < ARM_COUNT; i++) {
         f32 side = i == ARM_LEFT ? 1.0f : -1.0f;
@@ -592,7 +543,7 @@ static void poseKayaker(Kayak* kayak, int time) {
             aim.z += wave * (-0.42f + 0.3f * parkShow_sway(time, 34) - aim.z);
         }
         aimArm(&rests[i], &aim, &turn);
-        hang(kayak->arms[i], &body, 0.0f, -SHOULDER_HEIGHT, side * SHOULDER_SIDE, &turn, NULL);
+        parkShow_hang(kayak->arms[i], &body, 0.0f, -SHOULDER_HEIGHT, side * SHOULDER_SIDE, &turn, NULL);
     }
 }
 

@@ -398,5 +398,10 @@ def build(b, places):
     # What is left of a piece that breaks: boards that fly apart.
     b.part("haunt_splinter", origin=(0, 0, 0), copies=[(0, -30, 0)] * SPLINTERS)
     block(b, "walnut", (-0.75, -0.3, 0.3, -0.09, 0.09), (0.75, -0.2, 0.34, -0.07, 0.07), tile=1.5)
+    # And what flies when a home run breaks into the house.
+    b.part("haunt_glass", origin=(0, 0, 0), copies=[(0, -30, 0)] * SPLINTERS)
+    b.triangle("white", [(-0.34, -0.2, 0), (0.3, -0.12, 0), (-0.05, 0.42, 0)], [(0, 0), (1, 0), (0, 1)], ((190, 232, 255), (240, 250, 255), (150, 206, 246)))
+    b.part("haunt_shingle", origin=(0, 0, 0), copies=[(0, -30, 0)] * SPLINTERS)
+    block(b, "shingles", (-0.5, -0.4, 0.4, -0.07, 0.07), (0.5, -0.4, 0.4, -0.07, 0.07), tile=3.0)
     b.part("haunt_shadow", origin=(0, 0, 0), copies=[(x, 0.06, z) for x, _, z in places])
     b.quad("haunt_shadow", (-1, 0, -1), (1, 0, -1), (1, 0, 1), (-1, 0, 1), wrap=(0, 0), lit=False, normal=(0, 1, 0))

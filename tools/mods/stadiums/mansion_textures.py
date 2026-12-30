@@ -405,6 +405,21 @@ def root_line():
     return solid(s.done(0.6, 0), tuple(int(0.6 * c) for c in ROOT))
 
 
+def hole():
+    """What a home run leaves in the boards: splinters around the dark."""
+    s = Sheet(64, 64)
+    rng = np.random.default_rng(151)
+    ring = [(2 * math.pi * k / 22, (15.0 if k % 2 else 24.0) + rng.uniform(-3, 5)) for k in range(22)]
+    boards = s.mask(shape([(32 + r * math.cos(t), 32 + 0.86 * r * math.sin(t)) for t, r in ring]))
+    dark = s.mask(shape([(32 + (0.62 * r + 1) * math.cos(t + 0.08), 32 + 0.55 * r * math.sin(t + 0.08)) for t, r in ring]))
+    n = s.noise(6, 24, 152)
+    s.color = np.array((150, 122, 92)) * (0.6 + 0.6 * n)[..., None]
+    s.high = 3 * boards
+    s.put(dark, (14, 16, 34), -2)
+    s.alpha = boards
+    return solid(s.done(0.8, 0, wrap=False), (84, 68, 58))
+
+
 def slab():
     """The stone of the great grave under the scoreboard: worn gray with stains."""
     w, h = 128, 128
@@ -595,7 +610,7 @@ def own_textures():
     return {
         "siding": siding(), "shingles": shingles(), "trim": trim(), "window": window(False), "window_lit": window(True), "eye": window(True, evil=True),
         "dormer": dormer(), "door": door(), "pillar": pillar(), "bone": bone_wood(), "seat": seat(), "purple": purple(), "stones": stones(), "tomb": tomb(),
-        "bark": bark(), "fence": fence(), "forest": forest(), "night": night(), "root": root_bark(), "root_line": root_line(), "slab": slab(), "moon": moon(), "ghost_flame": ghost_flame(), "water": water(), "falls": falls(),
+        "bark": bark(), "fence": fence(), "forest": forest(), "night": night(), "root": root_bark(), "root_line": root_line(), "slab": slab(), "hole": hole(), "moon": moon(), "ghost_flame": ghost_flame(), "water": water(), "falls": falls(),
         "dirt": dirt(), "base_stone": base_stone(), "scoreboard": scoreboard(), "dugout": dugout(), "grass_edge": grass_edge(),
         "tombstone": plain((128, 142, 124), 3), "iron": plain((66, 78, 84), 4), "white": Image.new("RGBA", (8, 8), (255, 255, 255, 255)),
     }

@@ -1,5 +1,5 @@
 """Luigi's Mansion: Coors Field's walls at 85% of their distance, in the garden of the haunted house at night. The front of the
-mansion is the tall wall in right field, and the scoreboard hangs in two dead trees."""
+mansion is the tall wall in right field, and the scoreboard is a gravestone in the wood."""
 
 import math
 import os
@@ -7,13 +7,14 @@ import random
 
 import numpy as np
 import shapely
-from PIL import Image
+from PIL import Image, ImageDraw
+from scipy.ndimage import binary_erosion
 from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import unary_union
 
 import haunted_furniture
 import paper_fans
-from mansion_textures import DIGIT_HEIGHT, LCD, LCD_DARK, LCD_LIGHT, SCOREBOARD, own_textures
+from mansion_textures import DIGIT_HEIGHT, LCD, LCD_DARK, SCOREBOARD, SLATE, SLATE_ROWS, SLATES, own_textures, pixel_text
 from mesh import Builder, offset, resample
 from pinthouse import soften
 from stadium_file import CI8, CMPR, DIRT, FOUL as FOUL_SIDE, FOUL_LINE, GRASS, STRUCTURE, UNCLIMBABLE, WALL, Collision
@@ -63,7 +64,7 @@ SINK = 0.02  # how far the field is drawn under the floor that players stand on,
 MOONLIGHT = (0.86, 0.95, 1.0)  # on the crowd
 PALE = (255, 255, 250)
 LOWER_ROWS, UPPER_ROWS, BLEACHER_ROWS = 6, 5, 7
-HIDDEN = -30.0
+HIDDEN = 60.0  # how far under its place a model waits that the game brings up
 
 
 def frame(a, c, share):
@@ -224,12 +225,17 @@ def textures(game):
 CREST = 256
 
 
-def grass_crest(folder):
-    """The field paint in center field: Luigi's silhouette with the Poltergust raised, in one coat of white."""
+def luigi_shape(folder):
+    """Luigi's silhouette with the Poltergust raised, white on black."""
     art = Image.open(os.path.join(folder, "LMDM_Luigi_and_King_Boo_Silhouette.png")).convert("RGBA").getchannel("A")
     art.paste(0, (0, 0, 1500, 1250))  # King Boo's fingers
     art = art.crop((1105, 1110, 1995, 2166))  # without King Boo and the floor
-    paint = art.crop(art.point(lambda v: 255 * (v > 128)).getbbox())
+    return art.crop(art.point(lambda v: 255 * (v > 128)).getbbox())
+
+
+def grass_crest(folder):
+    """The field paint in center field: Luigi in one coat of white."""
+    paint = luigi_shape(folder)
     border = 24
     sheet = Image.new("L", (paint.width + 2 * border, paint.height + 2 * border))
     sheet.paste(paint, (border, border))
@@ -483,10 +489,13 @@ def build_mansion(b):
         b.card(name, (x + 4.62 * f[0], 9.0, z + 4.62 * f[1]), 2.5, 3.6, f, color=(300, 290, 270) if name == "window_lit" else (235, 245, 245))
 
     # Each window of the front can light up: the game takes these from under the ground.
-    b.part("light", origin=(0, 0, 0), copies=[(0, HIDDEN, 0)] * len(upper_windows()))
+    b.part("light", origin=(0, 0, 0), copies=[tuple(np.subtract(at_wall(HOUSE, -s, -UPPER_BACK + 0.07, HOUSE_TOP + 1.35), (0, HIDDEN, 0))) for s in sorted(upper_windows())])
     f = np.array((HOUSE[1][0], 0, HOUSE[1][1]))
     r = np.array((-f[2], 0, f[0]))
     b.quad("window_lit", -r * 1.08, r * 1.08, r * 1.08 + (0, 2.9, 0), -r * 1.08 + (0, 2.9, 0), color=(300, 290, 270), lit=False, wrap=(0, 0), normal=f, both_sides=True)
+    # Where a home run breaks through the boards.
+    b.part("hole", origin=(0, 0, 0), copies=[(0, -HIDDEN, 0)])
+    b.quad("hole", -r * 1.7 - (0, 1.7, 0), r * 1.7 - (0, 1.7, 0), r * 1.7 + (0, 1.7, 0), -r * 1.7 + (0, 1.7, 0), color=(255, 255, 255), lit=False, wrap=(0, 0), normal=f, both_sides=True)
 
 
 def turned_square():
@@ -649,7 +658,7 @@ def build_garden(b):
                    (0, 0, 0.5, 1), (300, 300, 300), lit=False, both_sides=True)
 
     # It shoots up after a home run.
-    b.part("jet", origin=(0, 0, 0), copies=[(fx, HIDDEN, fz)])
+    b.part("jet", origin=(0, 0, 0), copies=[(fx, y + 5.0 - HIDDEN, fz)])
     for t in (0, math.pi / 2):
         c, s = math.cos(t), math.sin(t)
         b.quad("falls", (-0.7 * c, 0, -0.7 * s), (0.7 * c, 0, 0.7 * s), (0.45 * c, 9, 0.45 * s), (-0.45 * c, 9, -0.45 * s), (0, 0, 0.5, 2), (310, 310, 310), lit=False, both_sides=True)
@@ -832,7 +841,9 @@ def build_dugouts(b):
 
 BOARD = np.array((-47.0, 113.5))
 BOARD_WIDTH, BOARD_BASE = 27.0, 14.5
-STRIP, PANEL = BOARD_WIDTH / 4, BOARD_WIDTH / 2  # how high the score is, and the picture over it
+BOARD_TOP, STRIP = 20.25, 8.3  # how high the screen is, and the innings in it
+PANEL = BOARD_TOP - STRIP  # the picture over them
+SCORE_X, SCORE_Y, SCORE_SIZE = 9.05, 11.35, (4.6, 5.0)  # the runs of the two teams in it
 ROLL = math.radians(-2.5)
 
 
@@ -854,17 +865,25 @@ def build_scoreboard(b):
 
     def picture(name, x0, y0, x1, y1, uv=(0, 0, 1, 1)):
         b.quad(name, at(x0, y0), at(x1, y0), at(x1, y1), at(x0, y1), uv, (270, 270, 270), lit=False, wrap=(0, 0), normal=front)
-    half, top, low = BOARD_WIDTH / 2, STRIP + PANEL, -BOARD_BASE - 0.5
+    half, top, low = BOARD_WIDTH / 2, BOARD_TOP, -BOARD_BASE - 0.5
     picture("scoreboard", -half, 0, half, STRIP, (0, 0, 1, SCOREBOARD[1] / (SCOREBOARD[1] + DIGIT_HEIGHT)))
     # The screen goes up into the round head of the stone, with the same edge of stone all around it.
-    edge, start = 1.7, STRIP + 4.6
+    edge, start = 1.7, 11.35
     curve = [(math.cos(t), math.sin(t)) for t in np.linspace(0, math.pi, 15)]
     screen = [(-half, 0), (half, 0)] + [(half * x, start + (top - start) * y) for x, y in curve]
     hole = [(-half - 0.4, -0.4), (half + 0.4, -0.4)] + [((half + 0.4) * x, start + (top - start + 0.4) * y) for x, y in curve]
     wide = half + edge
     outline = [(-wide, low), (wide, low)] + [(wide * x, start + (top - start + edge) * y) for x, y in curve]
     face = [(-wide + 0.6, low), (wide - 0.6, low)] + [((wide - 0.6) * x, start + (top - start + edge - 0.6) * y) for x, y in curve]
-    for t in shapely.constrained_delaunay_triangles(Polygon([(-half, STRIP), (half, STRIP)] + screen[2:])).geoms:
+    # The runs once more, large: the same slates of the texture as at the end of the innings.
+    picture_area = Polygon([(-half, STRIP), (half, STRIP)] + screen[2:])
+    for s, row in zip((-1, 1), SLATE_ROWS):
+        x0, x1 = s * SCORE_X - SCORE_SIZE[0] / 2, s * SCORE_X + SCORE_SIZE[0] / 2
+        y0, y1 = SCORE_Y - SCORE_SIZE[1] / 2, SCORE_Y + SCORE_SIZE[1] / 2
+        u, v, all_rows = SLATES[9], row, SCOREBOARD[1] + DIGIT_HEIGHT
+        picture("scoreboard", x0, y0, x1, y1, ((u + 0.5) / SCOREBOARD[0], (v + 0.5) / all_rows, (u + SLATE[0] - 0.5) / SCOREBOARD[0], (v + SLATE[1] - 0.5) / all_rows))
+        picture_area = picture_area.difference(shapely.box(x0, y0, x1, y1))
+    for t in shapely.constrained_delaunay_triangles(picture_area).geoms:
         pts = list(t.exterior.coords)[:3]
         b.triangle("haunted_screen", [at(x, y) for x, y in pts], [((x + half) / BOARD_WIDTH, (top - y) / PANEL) for x, y in pts], ((270, 270, 270),) * 3, (0, 0), front)
 
@@ -934,31 +953,28 @@ def build_scoreboard(b):
 
 
 def haunted_screen(folder):
-    """What the upper half of the screen shows: a Boo over the logo of the game, in the four shades of an old handheld."""
+    """What the upper part of the screen shows between the two scores: the outline of Luigi with the Poltergust, in big green pixels."""
     wide, tall = 256, 128
-    shades = np.array((LCD, (30, 72, 66), (62, 146, 100), LCD_DARK))
-    index = np.zeros((tall, wide), int)
+    across, up = wide / BOARD_WIDTH, tall / PANEL  # pixels to a meter
+    shades = np.array((LCD, (24, 54, 54), (62, 146, 100), LCD_DARK))
     y, x = np.mgrid[0:tall, 0:wide]
-    for cx, cy, r in ((66, 34, 1), (84, 16, 1), (176, 18, 1), (196, 40, 1), (30, 62, 1), (228, 58, 1), (212, 74, 1)):
-        index[(abs(x - cx) + abs(y - cy)) <= r] = 2
-    for name, size, left, top in (("Boo_2D_shaded.png", 58, 100, 4), ("Luigis_Mansion_logo.png", 150, 53, 53)):
-        img = Image.open(os.path.join(folder, name)).convert("RGBA")
-        img = img.crop(img.getchannel("A").getbbox())
-        if "logo" in name:
-            # Only its blue letters, without their glow and the eyes in them.
-            a = np.asarray(img).astype(float)
-            letters = (a[..., 2] - a[..., 0] > 70) & (a[..., 3] > 200)
-            img = Image.fromarray(np.dstack([np.full((*letters.shape, 3), 255), letters * 255]).astype(np.uint8), "RGBA")
-        img = img.resize((size, round(img.height * size / img.width)), Image.BOX)
-        a = np.asarray(img).astype(float)
-        gray = a[..., :3] @ (0.3, 0.59, 0.11)
-        shade = np.where(gray > 150, 1, np.where(gray > 70, 2, 3)) if "Boo" in name else np.full(gray.shape, 3)
-        for v in range(img.height):
-            for h in range(img.width):
-                if a[v, h, 3] > 135 and 0 <= top + v < tall:
-                    index[top + v, left + h] = shade[v, h]
+    index = np.zeros((tall, wide), int)
+    img = luigi_shape(folder)
+    high = 10.4
+    size = round(high * img.width / img.height * across), round(high * up)
+    shape = np.zeros((tall, wide), bool)
+    left, top = (wide - size[0]) // 2, round(0.95 * up)
+    shape[top:top + size[1], left:left + size[0]] = np.asarray(img.resize(size, Image.BOX)) > 127
+    inner = binary_erosion(shape, iterations=2)
+    index[inner] = 1
+    index[shape & ~inner] = 3
     lines = np.where(y % 2 == 0, 1.0, 0.9)[..., None]
-    return Image.fromarray((shades[index] * lines).astype(np.uint8)).resize((2 * wide, 2 * tall), Image.NEAREST).convert("RGBA")
+    out = Image.fromarray((shades[index] * lines).astype(np.uint8)).resize((2 * wide, 2 * tall), Image.NEAREST).convert("RGBA")
+    pen = ImageDraw.Draw(out)
+    for s, name in zip((-1, 1), ("GUEST", "HOME")):
+        x, y = wide + 2 * s * SCORE_X * across, 2 * (BOARD_TOP - SCORE_Y - SCORE_SIZE[1] / 2 - 1.3) * up
+        pixel_text(pen, name, round(x) + 0.5, round(y) + 0.5, 3, (*LCD_DARK, 255))
+    return out
 
 
 # Around the park
@@ -1105,7 +1121,7 @@ def build_collision():
 FURNITURE = [(27.0, 16.5, 76.0), (34.0, 15.0, 62.0), (0.0, 18.0, 88.0), (11.0, 14.0, 60.0), (-14.0, 14.5, 62.0), (-40.0, 15.5, 62.0), (47.0, 16.5, 57.0)]
 
 
-FORMATS = {name: (CI8, False) for name in ("scoreboard", "crowd0", "crowd1", "crowd2", "fans", "grass_edge", "chalk", "plate", "ghost_flame", "window", "window_lit", "eye", "fence", "haunt_eyes", "haunt_shadow", "mirror", "root_line")}
+FORMATS = {name: (CI8, False) for name in ("scoreboard", "crowd0", "crowd1", "crowd2", "fans", "grass_edge", "chalk", "plate", "ghost_flame", "window", "window_lit", "eye", "fence", "haunt_eyes", "haunt_shadow", "mirror", "root_line", "hole")}
 MIPMAPS = ("grass", "dirt", "siding", "shingles", "trim", "stones", "seat", "purple", "bone", "pillar", "bark", "root", "slab", "crest", "walnut", "dark_walnut", "velvet", "quilt")
 
 # The pictures that the game changes come first in the file (src/game/mods/park_show.c).

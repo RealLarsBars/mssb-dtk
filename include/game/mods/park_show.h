@@ -28,6 +28,18 @@ f32 parkShow_sway(int time, int period);
 void parkShow_poseFigure(Control* body, Control* arm, const Vec* place, f32 lookX, f32 lookZ, f32 shoulderSide, f32 shoulderHeight,
                          f32 armAngle);
 
+// Where a model is and how it is turned, y down as in the models.
+typedef struct _ParkFrame {
+    Quaternion turn;
+    Vec place;
+} ParkFrame;
+
+// What turning around x (the left side up), then z (the front down), then y (to the right) makes, in degrees.
+void parkShow_makeTurn(f32 roll, f32 pitch, f32 yaw, Quaternion* out);
+
+// Puts a model on another one, at a place and with a turn that are as seen from that one. out: where it is then, or NULL.
+void parkShow_hang(Control* model, const ParkFrame* parent, f32 x, f32 y, f32 z, const Quaternion* turn, ParkFrame* out);
+
 // How much of its speed the ball keeps in a frame.
 f32 parkShow_getAirFactor(void);
 
