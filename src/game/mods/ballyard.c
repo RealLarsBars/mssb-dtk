@@ -107,6 +107,7 @@ static YardFanShow yardFanShows[YARD_FAN_COUNT];
 static int sweepTime;    // for how far the heads have turned
 static int sweepAtHit;   // so that a replay has the same wind
 static BOOL areFansAway; // without hazards, nothing stands in the field
+static s16 blownTime;    // frames since a fan first moved the ball, or -1
 static BOOL isSwatted;   // the ball got into the blades, and flies as they sent it
 
 #define GUST_COUNT 9 // as GUSTS in ballyard.py
@@ -354,6 +355,9 @@ static void blowBall(void) {
         if (missing > 0.0f) {
             speed->x += YARD_FAN_PULL * missing * way.x;
             speed->z += YARD_FAN_PULL * missing * way.z;
+            if (blownTime < 0) {
+                blownTime = 0;
+            }
         }
         yardFanShows[i].busy = YARD_FAN_BUSY_FRAMES;
     }
@@ -404,6 +408,7 @@ static void hitYardFans(void) {
             speed->z = flight.z;
             show->dizzy = YARD_FAN_DIZZY_FRAMES;
             isSwatted = TRUE;
+            blownTime = 0;
             spawnDust(&dust);
             playAt(isOnTop ? SFX_WALL_HIT_YOSHI_PARK : SFX_BAT_CONTACT_NICE, ball);
         } else {
@@ -683,6 +688,7 @@ void ballyard_updateBall(void) {
             yardFanShows[i].rest = 0;
         }
         isSwatted = FALSE;
+        blownTime = -1;
         if (g_Stats.replayInd == 0) {
             sweepAtHit = sweepTime;
         }
@@ -704,6 +710,10 @@ void ballyard_updateBall(void) {
                 blowBall();
             }
             hitYardFans();
+            // The computer's fielders go to where a ball was going to land, and wait there. Whoever plays himself sees the ball.
+            if (blownTime >= 0 && ++blownTime % YARD_FAN_LOOK_FRAMES == 0 && g_GameLogic.fieldingAIInd[g_GameLogic.fieldingTeamIsHome]) {
+                g_FieldingLogic.fieldersNeedReassignInd = 1;
+            }
         }
     }
 }
@@ -954,6 +964,7 @@ void ballyard_load(void) {
     sweepTime = 0;
     sweepAtHit = 0;
     isSwatted = FALSE;
+    blownTime = -1;
     for (i = 0; i < FLAG_COUNT; i++) {
         flags[i] = parkShow_findModel("flag", i);
     }

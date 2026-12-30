@@ -31,6 +31,7 @@
 #define YARD_FAN_PULL 0.07f        // share of the difference that the ball takes on in a frame
 #define YARD_FAN_ON_GROUND 0.42f    // once it has landed: slower than the players run, so that it can't get away from them
 #define YARD_FAN_BUSY_FRAMES 40
+#define YARD_FAN_LOOK_FRAMES 30    // how often the computer's fielders look again where a blown ball is going
 #define YARD_FAN_DIZZY_FRAMES 200
 #define SWAT_LEAST_SPEED 0.045f    // of the ball after it has hit the cage
 #define SWAT_FRAMES_AHEAD 50.0f    // so long before, the air leaves a ball alone that flies right into the blades
