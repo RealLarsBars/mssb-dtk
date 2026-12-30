@@ -46,7 +46,7 @@ void ultimateTeam_keepTeam(int profile, const CardTeam* team);
 void ultimateTeam_endGame(const s8* earners, int count, int innings);
 void ultimateTeam_give(int profile, int packs, int dust); // for a place in a tournament or a season
 int ultimateTeam_getEarnedDust(void); // by each of them, or 0 if it was a pack
-BOOL ultimateTeam_takeStoredPack(void); // TRUE once after a game of another mode that earned a pack
+BOOL ultimateTeam_takeNews(void); // TRUE once after a game of another mode that earned something
 BOOL ultimateTeam_takeReward(void); // TRUE once after such a game, for the menus to open the packs
 
 void ultimateTeam_erase(int profile);

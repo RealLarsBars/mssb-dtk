@@ -13,6 +13,7 @@
 #include "main/ui/spani_default.h"
 #include "menus/main_menu/main_menu.h"
 #include "main/mods/menu_frame.h"
+#include "menus/mods_menu/card_packs_menu.h"
 #include "menus/mods_menu/menu_keyboard.h"
 #include "menus/mods_menu/mods_menu.h"
 #include "menus/mods_menu/resume_menu.h"
@@ -100,6 +101,7 @@ typedef enum _TEAMS_FROM {
     TEAMS_FROM_COUNT
 } TEAMS_FROM;
 static u8 teamsFrom; // kept for the next game
+static BOOL isFromClub; // the page of Ultimate Team opened this one
 
 // Kept for the next game.
 static u8 sides[PAD_MAX_CONTROLLERS] = { SIDE_LEFT, SIDE_NONE, SIDE_NONE, SIDE_NONE };
@@ -828,7 +830,13 @@ void sideSelectScreen(void) {
                 }
                 isClosing = TRUE;
                 step = SIDE_SELECT_STEP_ENTER;
-                changeScreenVariables(MENU_SCREEN_MAIN_MENU);
+                if (isFromClub && !isDone && !isResuming) {
+                    cardPacksScreen_openHome();
+                    changeScreenVariables(MENU_SCREEN_CARD_PACKS);
+                } else {
+                    changeScreenVariables(MENU_SCREEN_MAIN_MENU);
+                }
+                isFromClub = FALSE;
             }
             break;
     }
@@ -848,6 +856,11 @@ BOOL sideSelect_hasCardPacks(void) {
 
 BOOL sideSelect_isUltimateTeam(void) {
     return teamsFrom == TEAMS_FROM_CLUB;
+}
+
+void sideSelect_openForUltimateTeam(void) {
+    teamsFrom = TEAMS_FROM_CLUB;
+    isFromClub = TRUE;
 }
 
 BOOL sideSelect_isCardDraft(void) {

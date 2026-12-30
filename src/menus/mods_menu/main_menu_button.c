@@ -9,6 +9,7 @@
 // REC_MAIN_MENU_BUTTONS starts to fade a button in at these frames.
 #define PLAY_BALL_FADE_START 15
 #define TOURNAMENT_FADE_START 16
+#define ULTIMATE_FADE_START 17
 #define MODS_FADE_START 21
 #define FADE_FRAMES 20
 
@@ -37,6 +38,8 @@ static const ModPage* getPage(int row) {
         return &playBallMainMenuPage;
     case MAIN_MENU_TOURNAMENT_ROW:
         return &tournamentMainMenuPage;
+    case MAIN_MENU_ULTIMATE_ROW:
+        return &ultimateTeamMainMenuPage;
     case MAIN_MENU_MODS_ROW:
         return &modsMainMenuPage;
     default:
@@ -72,6 +75,7 @@ static void drawTask(void) {
     drawName(MAIN_MENU_MODS_ROW, MODS_FADE_START);
     drawName(MAIN_MENU_PLAY_BALL_ROW, PLAY_BALL_FADE_START);
     drawName(MAIN_MENU_TOURNAMENT_ROW, TOURNAMENT_FADE_START);
+    drawName(MAIN_MENU_ULTIMATE_ROW, ULTIMATE_FADE_START);
     drawPreview(shownOldRow, REC_MAIN_MENU_OLD_PICTURE);
     drawPreview(shownRow, REC_MAIN_MENU_PICTURE);
     autoShare_draw();
@@ -84,12 +88,13 @@ void mainMenuMods_start(MenuScene* scene) {
     hideIfDrawn(scene, REC_MAIN_MENU_LABEL + MAIN_MENU_MODS_ROW, MAIN_MENU_MODS_ROW);
     hideIfDrawn(scene, REC_MAIN_MENU_LABEL + MAIN_MENU_PLAY_BALL_ROW, MAIN_MENU_PLAY_BALL_ROW);
     hideIfDrawn(scene, REC_MAIN_MENU_LABEL + MAIN_MENU_TOURNAMENT_ROW, MAIN_MENU_TOURNAMENT_ROW);
+    hideIfDrawn(scene, REC_MAIN_MENU_LABEL + MAIN_MENU_ULTIMATE_ROW, MAIN_MENU_ULTIMATE_ROW);
     mainMenuMods_setPictures(scene, 0, 0);
     insertSceneTask(drawTask, SCREEN_DRAW_PRIORITY);
 }
 
 int mainMenuMods_getGameRow(int row) {
-    return row < MAIN_MENU_TOURNAMENT_ROW ? row : row - 1;
+    return row <= MAIN_MENU_ULTIMATE_ROW ? 0 : row - MAIN_MENU_ULTIMATE_ROW;
 }
 
 void mainMenuMods_stop(void) {

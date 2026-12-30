@@ -5,11 +5,12 @@
 
 // Two pages: the nine cards of a team on the field with the others on the bench, then its batting order (menus/mods_menu/card_packs_menu.h).
 
-void cardTeamMenu_open(int team, BOOL hasClub); // whether its cards are from Ultimate Team
+void cardTeamMenu_open(int team, BOOL hasClub); // whether it can pick from all cards that it keeps (card_club.h)
 
 // TRUE when the team is done.
 BOOL cardTeamMenu_update(u16 pressed, u16 repeated);
 void cardTeamMenu_draw(int frame, const char* note);
+void cardTeamMenu_loadPictures(const CardTeam* team); // of all its cards
 BOOL cardTeamMenu_takesBack(void); // B only goes back a step on this page
 
 // Picks the strongest nine for a team, everyone at their best position, and their batting order.

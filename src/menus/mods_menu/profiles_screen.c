@@ -9,6 +9,7 @@
 #include "main/team_management/roster_data.h"
 #include "main/ui/scene_transition.h"
 #include "main/ui/spani_default.h"
+#include "menus/mods_menu/achievements_page.h"
 #include "menus/mods_menu/card_merge_menu.h"
 #include "menus/mods_menu/lifetime_stats.h"
 #include "main/mods/menu_frame.h"
@@ -65,11 +66,6 @@ enum {
 #define RECORDS_PITCH 88.0f
 #define SHOWN_RECORDS 5
 
-#define ACHIEVEMENT_ROWS 8
-#define ACHIEVEMENT_PITCH ((PANEL_HEIGHT - MENU_WINDOW_TOP - MENU_WINDOW_BOTTOM) / ACHIEVEMENT_ROWS)
-#define ACHIEVEMENT_X (WINDOW_X + MENU_WINDOW_SIDE)
-#define ACHIEVEMENT_WIDTH (0.5f * WINDOW_WIDTH - MENU_WINDOW_SIDE)
-#define ACHIEVEMENT_FIRST_Y (MENU_PANEL_Y + MENU_WINDOW_TOP + 0.5f * ACHIEVEMENT_PITCH)
 #define WINDOW_X 60.0f
 #define WINDOW_WIDTH 520.0f
 
@@ -117,7 +113,6 @@ static int firstRow;   // that the list shows
 static int firstRecord;
 static int choice;     // of the window that is open
 static int page;
-static int achievement;
 
 static BOOL isPluggedIn(int port) {
     return g_RealPads[port].err != PAD_ERR_NO_CONTROLLER;
@@ -180,7 +175,7 @@ static BOOL pickForControllers(void) {
 
 static void openPage(int newPage) {
     page = newPage;
-    achievement = 0;
+    achievementsPage_open(profile);
     firstRecord = 0;
     if (page >= PROFILE_PAGE_STATS) {
         lifetimeStats_open(profile, page - PROFILE_PAGE_STATS);
@@ -327,19 +322,7 @@ static void updatePages(const controllerInputStruct* input) {
             playModsMenuSound(MENU_SFX_CURSOR);
         }
     } else if (page == PROFILE_PAGE_ACHIEVEMENTS) {
-        int moved = 0;
-
-        if (input->processedInput & (INPUT_BUTTON_LEFT | INPUT_BUTTON_RIGHT)) {
-            moved = ACHIEVEMENT_ROWS;
-        } else if (input->processedInput & INPUT_BUTTON_UP) {
-            moved = ACHIEVEMENT_COUNT - 1;
-        } else if (input->processedInput & INPUT_BUTTON_DOWN) {
-            moved = 1;
-        }
-        if (moved != 0) {
-            achievement = (achievement + moved) % ACHIEVEMENT_COUNT;
-            playModsMenuSound(MENU_SFX_CURSOR);
-        }
+        achievementsPage_update(input->processedInput);
     }
 }
 
@@ -558,35 +541,6 @@ static void drawRecords(void) {
         "All finished games against each of the other profiles.\nGames against the computer don't count.", "");
 }
 
-static void drawAchievements(void) {
-    char text[TEXT_LENGTH];
-    int i;
-
-    menuDraw_window(WINDOW_X, MENU_PANEL_Y, WINDOW_WIDTH, PANEL_HEIGHT);
-    menuFrame_writeNumber(menuFrame_append(menuFrame_writeNumber(text, achievements_count(profile)), " of "),
-                          ACHIEVEMENT_COUNT);
-    menuDraw_text(text, WINDOW_X + 22.0f, MENU_PANEL_Y + 15.0f, 11.0f, &titleText, MENU_TEXT_LEFT, 0.0f);
-
-    for (i = 0; i < ACHIEVEMENT_COUNT; i++) {
-        BOOL isDone = achievements_has(profile, (ACHIEVEMENT)i);
-        f32 x = ACHIEVEMENT_X + ACHIEVEMENT_WIDTH * (i / ACHIEVEMENT_ROWS);
-        f32 y = ACHIEVEMENT_FIRST_Y + ACHIEVEMENT_PITCH * (i % ACHIEVEMENT_ROWS);
-
-        if (i == achievement) {
-            screenDraw_rect(x, y - 0.5f * ACHIEVEMENT_PITCH, ACHIEVEMENT_WIDTH, ACHIEVEMENT_PITCH, 0xFFFFFF6B);
-        }
-        if (isDone) {
-            menuDraw_orangePill(x + 12.0f, y, 17.0f, 17.0f);
-        } else {
-            menuDraw_pill(x + 12.0f, y, 17.0f, 17.0f, 0x0A2250A0);
-        }
-        menuDraw_text(achievementNames[i], x + 39.0f, y, 11.5f, isDone ? &menuValueText : &quietText, MENU_TEXT_LEFT,
-                      ACHIEVEMENT_WIDTH - 50.0f);
-    }
-    menuFrame_drawHelp(achievementNames[achievement], achievementHelp[achievement],
-                       achievements_has(profile, (ACHIEVEMENT)achievement) ? "Achieved." : "");
-}
-
 static void drawPages(void) {
     static const FooterItem footers[][2] = {
         { { FOOTER_B, "Back" } },
@@ -611,7 +565,7 @@ static void drawPages(void) {
         menuFrame_drawPanel(PANEL_HEIGHT);
         drawRecords();
     } else if (page == PROFILE_PAGE_ACHIEVEMENTS) {
-        drawAchievements();
+        achievementsPage_draw();
     } else {
         lifetimeStats_draw();
     }

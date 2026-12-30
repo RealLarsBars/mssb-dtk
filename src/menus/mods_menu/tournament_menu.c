@@ -3,6 +3,7 @@
 #include "main/frontend/game_settings_screen.h"
 #include "main/frontend/mb_subfunc.h"
 #include "main/frontend/start_game.h"
+#include "main/mods/ultimate_team.h"
 #include "main/mods/card_box.h"
 #include "main/mods/character_names.h"
 #include "main/mods/duplicates.h"
@@ -21,6 +22,7 @@
 #include "menus/character_select/character_select.h"
 #include "main/mods/menu_frame.h"
 #include "menus/mods_menu/mods_menu.h"
+#include "menus/mods_menu/card_club_menu.h"
 #include "menus/mods_menu/card_packs_menu.h"
 #include "menus/mods_menu/placement_rewards.h"
 #include "menus/mods_menu/rematch_teams.h"
@@ -663,7 +665,7 @@ static void drawRewards(void) {
             }
         }
     }
-    menuFrame_append(end, "\nEverybody's packs are in their Ultimate Team Pack Store.");
+    menuFrame_append(end, "\nEverybody's packs are in their Ultimate Team Pack Shop.");
     menuFrame_drawHelpLines(text, "");
 }
 
@@ -756,6 +758,9 @@ void tournamentScreen(void) {
         }
         if (tournament_isOpen() && (hasTeams || !wasOpeningPacks)) {
             showBracket();
+            if (ultimateTeam_takeNews()) {
+                note = cardClubMenu_getNews();
+            }
         } else {
             showSetup();
         }

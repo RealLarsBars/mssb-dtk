@@ -12,6 +12,7 @@
 #include "main/mods/card_look.h"
 #include "menus/mods_menu/card_packs_menu.h"
 #include "main/mods/card_pictures.h"
+#include "menus/mods_menu/card_pick_menu.h"
 #include "menus/mods_menu/mods_menu.h"
 #include "string.h"
 
@@ -78,7 +79,8 @@ static TEAM_PAGE page;
 static int cursor; // on the spots, or on the batting order
 static int held; // the spot or the batter that the player picked up, or NO_CARD
 static BOOL isLooking; // at one card
-static BOOL isClub;    // the cards are from Ultimate Team, so they have stats of their own
+static BOOL hasMore;   // the team keeps more cards than these
+static BOOL isPicking; // one of them for the spot of the cursor
 
 // ---- The best positions ----
 
@@ -325,6 +327,54 @@ static void swapSpots(int first, int second) {
     }
 }
 
+void cardTeamMenu_loadPictures(const CardTeam* cards) {
+    int i;
+
+    for (i = 0; i < TEAM_CARDS; i++) {
+        cardPictures_loadCard(cards->places[i], cards->cards[i].number);
+    }
+}
+
+static int rateForSpot(const Card* card, int spot) {
+    StatTable stats;
+    u8 ratings[PLAYERS_PER_TEAM];
+
+    if (spot >= PLAYERS_PER_TEAM) {
+        return rateForTeam(card);
+    }
+    cardDraw_getStats(card, &stats);
+    cardDraw_ratePositions(card, ratings);
+    return (int)(RATING_SCALE * BATTING_WEIGHT * statBars_rateBatting(&stats)) + ratePosition(ratings, spot);
+}
+
+static int countCopies(const Card* card) {
+    int count = 0;
+    int i;
+
+    for (i = 0; i < TEAM_CARDS; i++) {
+        count += team->cards[i].number == card->number && team->cards[i].kind == card->kind;
+    }
+    return count;
+}
+
+// Puts any card of the club at a spot, and the one from there leaves the team. A card without a copy to spare trades places
+// instead.
+static void bringIn(const Card* card, int spot) {
+    if (cardClub_getCopies(teamNumber, card->number, (CARD_KIND)card->kind) > countCopies(card)) {
+        team->cards[team->spots[spot]] = *card;
+        if (!team->isOrdered) {
+            chooseOrder(team);
+        }
+    } else {
+        int from = 0;
+
+        while (team->cards[team->spots[from]].number != card->number || team->cards[team->spots[from]].kind != card->kind) {
+            from++;
+        }
+        swapSpots(from, spot);
+    }
+}
+
 // ---- Input ----
 
 static void openPage(TEAM_PAGE next) {
@@ -335,9 +385,9 @@ static void openPage(TEAM_PAGE next) {
 
 void cardTeamMenu_open(int number, BOOL hasClub) {
     teamNumber = number;
-    isClub = hasClub && cardTeams[number].profile != PROFILE_NONE;
+    hasMore = hasClub;
     team = &cardTeams[number];
-    isLooking = FALSE;
+    isLooking = isPicking = FALSE;
     openPage(TEAM_PAGE_FIELD);
     if (team->spots[0] == NO_CARD) {
         cardTeamMenu_pickBest(team);
@@ -345,7 +395,7 @@ void cardTeamMenu_open(int number, BOOL hasClub) {
 }
 
 BOOL cardTeamMenu_takesBack(void) {
-    return isLooking || held != NO_CARD || page == TEAM_PAGE_ORDER;
+    return isLooking || isPicking || held != NO_CARD || page == TEAM_PAGE_ORDER;
 }
 
 static int getShownCard(void) {
@@ -423,8 +473,23 @@ static void pickUp(void) {
     playModsMenuSound(MENU_SFX_CONFIRM);
 }
 
+static void updatePick(u16 pressed, u16 repeated) {
+    CARD_PICK result = cardPickMenu_update(pressed, repeated);
+
+    if (result == CARD_PICK_OPEN) {
+        return;
+    }
+    if (result == CARD_PICK_DONE) {
+        bringIn(cardPickMenu_getCard(), cursor);
+    }
+    isPicking = FALSE;
+    cardTeamMenu_loadPictures(team);
+}
+
 BOOL cardTeamMenu_update(u16 pressed, u16 repeated) {
-    if (isLooking) {
+    if (isPicking) {
+        updatePick(pressed, repeated);
+    } else if (isLooking) {
         if (cardLook_update(pressed, repeated)) {
             isLooking = FALSE;
         }
@@ -450,6 +515,10 @@ BOOL cardTeamMenu_update(u16 pressed, u16 repeated) {
         }
         held = NO_CARD;
         playModsMenuSound(MENU_SFX_CONFIRM);
+    } else if (hasMore && page == TEAM_PAGE_FIELD && (pressed & INPUT_TRIGGER_R)) {
+        held = NO_CARD;
+        isPicking = TRUE;
+        cardPickMenu_open(teamNumber, cursor, rateForSpot);
     } else if (pressed & INPUT_BUTTON_Y) {
         isLooking = TRUE;
         cardLook_open();
@@ -522,7 +591,12 @@ static void drawField(int frame) {
     menuFrame_append(menuFrame_writeNumber(text, countPairs()), countPairs() == 1 ? " pair with good chemistry" : " pairs with good chemistry");
     menuDraw_text(text, FIELD_X + FIELD_WIDTH - 22.0f, TITLE_Y, 9.0f, &titleText, MENU_TEXT_RIGHT, 200.0f);
     menuDraw_window(BENCH_X, WINDOW_Y, BENCH_WIDTH, WINDOW_HEIGHT);
-    menuDraw_text("Bench", BENCH_X + 0.5f * BENCH_WIDTH, TITLE_Y, 11.0f, &titleText, MENU_TEXT_CENTER, 0.0f);
+    if (hasMore) {
+        menuDraw_text("Bench", BENCH_X + 22.0f, TITLE_Y, 11.0f, &titleText, MENU_TEXT_LEFT, 0.0f);
+        menuDraw_text("R More", BENCH_X + BENCH_WIDTH - 20.0f, TITLE_Y, 9.0f, &menuSelectedText, MENU_TEXT_RIGHT, 0.0f);
+    } else {
+        menuDraw_text("Bench", BENCH_X + 0.5f * BENCH_WIDTH, TITLE_Y, 11.0f, &titleText, MENU_TEXT_CENTER, 0.0f);
+    }
     drawGrass();
     for (i = 0; i < TEAM_CARDS; i++) {
         f32 x = spotPlaces[i].x;
@@ -611,7 +685,7 @@ static void drawHelp(const char* note) {
         const char* name = characterNames[cardBox_getCharacter(card->number)];
 
         cardDraw_writePositions(card, menuFrame_append(menuFrame_append(text, name), " plays best at "));
-        strcat(text, ". CHEM marks good chemistry.");
+        strcat(text, hasMore ? ". R puts any card you own here." : ". CHEM marks good chemistry.");
         menuDraw_text(text, 320.0f, HELP_Y, 10.0f, &helpText, MENU_TEXT_CENTER, 580.0f);
     }
 }
@@ -624,6 +698,10 @@ void cardTeamMenu_draw(int frame, const char* note) {
         { FOOTER_A, "Move" }, { FOOTER_Y, "Look" }, { FOOTER_X, "Best order" }, { FOOTER_START, "Done" }, { FOOTER_B, "Back" },
     };
 
+    if (isPicking) {
+        cardPickMenu_draw(frame);
+        return;
+    }
     if (page == TEAM_PAGE_FIELD) {
         menuFrame_drawHeader("Build Your Team", ICON_TEAMS);
         drawField(frame);

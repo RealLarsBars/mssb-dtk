@@ -19,6 +19,10 @@ const ModPage tournamentMainMenuPage = {
     "Tournament", { "Win a bracket of 4 or 8 teams,", "or a season with your friends." }, YELLOW_TITLE, 30, 38, MOD_PAGE_NO_CHARACTER, 0, 0, 0,
 };
 
+const ModPage ultimateTeamMainMenuPage = {
+    "Ultimate Team", { "Open packs, build a team of", "your own cards and play." }, PURPLE_TITLE, 30, 29, MOD_PAGE_NO_CHARACTER, 0, 0, 0,
+};
+
 const ModPage modPages[MOD_PAGE_COUNT] = {
     { "Presets", { "Save your setups, load them", "and share them as codes." }, BLUE_TITLE, 50, 25, 74, 50, 0, 0 },
     { "Rules", { "Innings, mercy, extra", "innings and stars." }, ORANGE_TITLE, 31, 38, MOD_PAGE_NO_CHARACTER, 0,

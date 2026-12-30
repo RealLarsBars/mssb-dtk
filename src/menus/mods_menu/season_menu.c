@@ -1,3 +1,4 @@
+#include "menus/mods_menu/card_club_menu.h"
 #include "menus/mods_menu/season_menu.h"
 #include "main/mods/character_names.h"
 #include "main/mods/menu_frame.h"
@@ -656,7 +657,7 @@ static void drawSeasonHelp(void) {
         help = "At the end, each leader earns their team an Ultimate Team pack.\nAverages need 2 at bats or 1 inning for each game of the team.";
     } else if (!hasNextGame()) {
         help = placementRewards_arePossible(placements, season.rules.teamCount)
-                   ? "Packs are for the place and one for each category led.\nThey are in everybody's Ultimate Team Pack Store."
+                   ? "Packs are for the place and one for each category led.\nThey are in everybody's Ultimate Team Pack Shop."
                    : "The season is over.";
     } else {
         writeControllers(text);
@@ -785,8 +786,8 @@ void seasonScreen(void) {
                 showSetup();
             } else {
                 showSeason();
-                if (ultimateTeam_takeStoredPack()) {
-                    note = "Your last game sent an Ultimate Team pack to your Pack Store.";
+                if (ultimateTeam_takeNews()) {
+                    note = cardClubMenu_getNews();
                 }
             }
             menuDraw_init();

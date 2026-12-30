@@ -1,4 +1,5 @@
 #include "menus/mods_menu/card_club_menu.h"
+#include "main/mods/achievements.h"
 #include "main/mods/character_names.h"
 #include "main/mods/menu_frame.h"
 #include "main/mods/ultimate_team.h"
@@ -15,15 +16,27 @@
 
 #define ICON_TEAMS 30 // a picture of UI_TAG_GLYPH_SHEETS
 
-typedef enum _CLUB_ROW { CLUB_ROW_PLAY, CLUB_ROW_OPEN, CLUB_ROW_BUY, CLUB_ROW_CARDS, CLUB_ROW_COUNT } CLUB_ROW;
+typedef enum _CLUB_ROW {
+    CLUB_ROW_PLAY,
+    CLUB_ROW_TEAM,
+    CLUB_ROW_CARDS,
+    CLUB_ROW_SHOP, // the season has its packs here right away
+    CLUB_ROW_INVENTORY,
+    CLUB_ROW_COUNT
+} CLUB_ROW;
+
+typedef enum _SHOP_ROW { SHOP_ROW_OPEN, SHOP_ROW_BUY, SHOP_ROW_COUNT } SHOP_ROW;
 
 #define WINDOW_X 110.0f
 #define WINDOW_Y 58.0f
 #define WINDOW_WIDTH 420.0f
-#define ROW_PITCH 36.0f
+#define ROW_PITCH 32.0f
 #define TEAM_Y 318.0f
 #define TEAM_PITCH 66.0f
 #define TEAM_CARD 90.0f
+#define WRAPPER_Y 274.0f
+#define WRAPPER_PITCH 130.0f
+#define WRAPPER_HEIGHT 164.0f
 #define HELP_Y 392.0f
 
 static const MenuTextStyle titleText = { 0xFFFFFFFF, 0xFFD27AFF, FALSE, FALSE };
@@ -32,12 +45,28 @@ static const MenuTextStyle helpText = { 0xEBEBEBFF, 0xCDCDCDFF, FALSE, TRUE };
 static CardTeam* team;
 static int cursor;
 static BOOL hasTeam;
+static BOOL isHome;
+static BOOL isShop; // its page is open
+static int shopCursor;
 static const char* warning; // about the last button, or NULL
-static char earned[40];
+static char earned[48];
 
-// Dust is only for the cards of Ultimate Team.
 static BOOL isShown(CLUB_ROW row) {
-    return row != CLUB_ROW_BUY || !cardClub_isSeason();
+    return isHome || (row != CLUB_ROW_TEAM && row != CLUB_ROW_INVENTORY);
+}
+
+void cardClubMenu_setHome(BOOL isOpenAlone) {
+    isHome = isOpenAlone;
+    isShop = FALSE;
+    cursor = CLUB_ROW_PLAY;
+}
+
+static void openShop(void) {
+    static const u8 wrappers[WRAPPERS_SHOWN] = { 0, 1, 2 };
+
+    isShop = TRUE;
+    shopCursor = cardClub_getPacks(team - cardTeams) > 0 ? SHOP_ROW_OPEN : SHOP_ROW_BUY;
+    cardPictures_loadWrappers(wrappers);
 }
 
 static const char* getSeasonHelp(void) {
@@ -57,8 +86,8 @@ static void loadPictures(void) {
 
     for (i = 0; i < TEAM_CARDS; i++) {
         team->places[i] = CARD_PLACE(team - cardTeams, i);
-        cardPictures_loadCard(team->places[i], team->cards[i].number);
     }
+    cardTeamMenu_loadPictures(team);
 }
 
 static void pickBestTeam(void) {
@@ -78,11 +107,24 @@ void cardClubMenu_open(int number) {
     if (hasTeam) {
         loadPictures();
     }
-    cursor = cardClub_getPacks(number) > 0 ? CLUB_ROW_OPEN : CLUB_ROW_PLAY;
+    if (isShop) {
+        openShop(); // after a pack from there
+    } else if (!isHome || !hasTeam) {
+        cursor = cardClub_getPacks(number) > 0 ? CLUB_ROW_SHOP : CLUB_ROW_PLAY;
+    }
     if (!cardClub_isSeason() && ultimateTeam_getEarnedDust() != 0) {
         menuFrame_append(menuFrame_writeNumber(menuFrame_append(earned, "Your last game earned "), ultimateTeam_getEarnedDust()), " dust.");
         warning = earned;
     }
+}
+
+const char* cardClubMenu_getNews(void) {
+    if (ultimateTeam_getEarnedDust() == 0) {
+        return "Everyone earned a pack. Open it in Ultimate Team.";
+    }
+    menuFrame_append(menuFrame_writeNumber(menuFrame_append(earned, "Everyone earned "), ultimateTeam_getEarnedDust()),
+                     " dust for Ultimate Team.");
+    return earned;
 }
 
 static void deny(const char* reason) {
@@ -90,53 +132,76 @@ static void deny(const char* reason) {
     playModsMenuSound(MENU_SFX_DENIED);
 }
 
+static CLUB_ACTION openPack(void) {
+    if (cardClub_getPacks(team - cardTeams) > 0) {
+        return CLUB_ACTION_OPEN_PACK;
+    }
+    deny(cardClub_isSeason() ? getSeasonHelp()
+                             : "No packs are waiting. Finish a 9 inning game against another person to earn one.");
+    return CLUB_ACTION_NONE;
+}
+
 static CLUB_ACTION chooseRow(void) {
     switch (cursor) {
-    case CLUB_ROW_PLAY:
-        if (hasTeam) {
-            return CLUB_ACTION_PLAY;
+    case CLUB_ROW_SHOP:
+        if (cardClub_isSeason()) {
+            return openPack();
         }
-        deny("Open your packs first. You need 15 cards for a team.");
-        break;
-    case CLUB_ROW_OPEN:
-        if (cardClub_getPacks(team - cardTeams) > 0) {
-            return CLUB_ACTION_OPEN_PACK;
-        }
-        deny(cardClub_isSeason() ? getSeasonHelp()
-                                 : "No packs are waiting. Finish a 9 inning game against another person to earn one.");
-        break;
-    case CLUB_ROW_BUY:
+        openShop();
+        playModsMenuSound(MENU_SFX_OPEN);
+        return CLUB_ACTION_NONE;
+    case CLUB_ROW_INVENTORY:
+        return CLUB_ACTION_INVENTORY;
+    }
+    if (!hasTeam) {
+        deny(cardClub_isSeason() ? "Open your packs first. You need 15 cards for a team."
+                                 : "Open your packs in the Pack Shop first. You need 15 cards for a team.");
+        return CLUB_ACTION_NONE;
+    }
+    return cursor == CLUB_ROW_PLAY ? CLUB_ACTION_PLAY : cursor == CLUB_ROW_TEAM ? CLUB_ACTION_TEAM : CLUB_ACTION_CARDS;
+}
+
+static CLUB_ACTION updateShop(u16 pressed, u16 repeated) {
+    if (pressed & INPUT_BUTTON_B) {
+        isShop = FALSE;
+        playModsMenuSound(MENU_SFX_CANCEL);
+    } else if ((pressed & INPUT_BUTTON_A) && shopCursor == SHOP_ROW_OPEN) {
+        return openPack();
+    } else if (pressed & INPUT_BUTTON_A) {
         if (ultimateTeam_buyPack(team->profile)) {
-            cursor = CLUB_ROW_OPEN;
+            shopCursor = SHOP_ROW_OPEN;
             playModsMenuSound(MENU_SFX_CONFIRM);
         } else {
             deny("Not enough dust. Turn spare copies into dust in My Cards.");
         }
-        break;
-    case CLUB_ROW_CARDS:
-        if (hasTeam) {
-            return CLUB_ACTION_CARDS;
-        }
-        deny("Open your packs first.");
-        break;
+    } else if (repeated & (INPUT_BUTTON_UP | INPUT_BUTTON_DOWN)) {
+        shopCursor ^= 1;
+        playModsMenuSound(MENU_SFX_CURSOR);
     }
     return CLUB_ACTION_NONE;
 }
 
 CLUB_ACTION cardClubMenu_update(u16 pressed, u16 repeated) {
-    CLUB_ACTION action = CLUB_ACTION_NONE;
-
     if (pressed != 0) {
         warning = NULL;
     }
+    if (isShop) {
+        return updateShop(pressed, repeated);
+    }
     if (pressed & INPUT_BUTTON_B) {
-        action = CLUB_ACTION_BACK;
-    } else if (pressed & INPUT_BUTTON_START) {
+        return CLUB_ACTION_BACK;
+    }
+    if (isHome && (pressed & (INPUT_TRIGGER_L | INPUT_TRIGGER_R))) {
+        return (pressed & INPUT_TRIGGER_L) ? CLUB_ACTION_LAST_PROFILE : CLUB_ACTION_NEXT_PROFILE;
+    }
+    if (pressed & INPUT_BUTTON_START) {
         cursor = CLUB_ROW_PLAY;
-        action = chooseRow();
-    } else if (pressed & INPUT_BUTTON_A) {
-        action = chooseRow();
-    } else if ((pressed & INPUT_BUTTON_X) && hasTeam) {
+        return chooseRow();
+    }
+    if (pressed & INPUT_BUTTON_A) {
+        return chooseRow();
+    }
+    if ((pressed & INPUT_BUTTON_X) && hasTeam) {
         pickBestTeam();
         loadPictures();
         warning = "Your strongest nine of all your cards.";
@@ -147,19 +212,20 @@ CLUB_ACTION cardClubMenu_update(u16 pressed, u16 repeated) {
         } while (!isShown((CLUB_ROW)cursor));
         playModsMenuSound(MENU_SFX_CURSOR);
     }
-    return action;
+    return CLUB_ACTION_NONE;
 }
 
 // ---- Drawing ----
 
+static void writePacks(char* text) {
+    menuFrame_append(menuFrame_writeNumber(text, cardClub_getPacks(team - cardTeams)), " to open");
+}
+
 static void writeValue(CLUB_ROW row, char* text) {
     text[0] = '\0';
     switch (row) {
-    case CLUB_ROW_OPEN:
-        menuFrame_append(menuFrame_writeNumber(text, cardClub_getPacks(team - cardTeams)), " to open");
-        break;
-    case CLUB_ROW_BUY:
-        menuFrame_append(menuFrame_writeNumber(text, ULTIMATE_PACK_PRICE), " dust");
+    case CLUB_ROW_SHOP:
+        writePacks(text);
         break;
     case CLUB_ROW_CARDS:
         if (cardClub_isSeason()) {
@@ -168,15 +234,14 @@ static void writeValue(CLUB_ROW row, char* text) {
             menuFrame_append(menuFrame_writeNumber(text, ultimateTeam_countAll(team->profile)), " of 490");
         }
         break;
+    case CLUB_ROW_INVENTORY:
+        menuFrame_append(menuFrame_writeNumber(text, achievements_count(team->profile)), " of 16");
+        break;
     }
 }
 
-static void drawRows(void) {
-    static const char* const names[CLUB_ROW_COUNT] = { "Play", "Pack Store", "Buy a Pack", "My Cards" };
-    int rows = CLUB_ROW_COUNT - cardClub_isSeason();
-    f32 y = WINDOW_Y + MENU_WINDOW_TOP + 0.5f * ROW_PITCH;
+static void drawWindow(int rows) {
     char text[32];
-    int i;
 
     menuDraw_window(WINDOW_X, WINDOW_Y, WINDOW_WIDTH, MENU_WINDOW_TOP + rows * ROW_PITCH + MENU_WINDOW_BOTTOM);
     menuDraw_text(team->name, WINDOW_X + 22.0f, WINDOW_Y + 15.0f, 11.0f, &titleText, MENU_TEXT_LEFT, 200.0f);
@@ -184,17 +249,30 @@ static void drawRows(void) {
         menuFrame_append(menuFrame_writeNumber(text, ultimateTeam_getDust(team->profile)), " dust");
         menuDraw_text(text, WINDOW_X + WINDOW_WIDTH - 22.0f, WINDOW_Y + 15.0f, 11.0f, &titleText, MENU_TEXT_RIGHT, 0.0f);
     }
+}
+
+static void drawRow(int place, const char* name, const char* value, BOOL isSelected) {
+    f32 y = WINDOW_Y + MENU_WINDOW_TOP + (place + 0.5f) * ROW_PITCH;
+
+    if (isSelected) {
+        menuDraw_orangePill(WINDOW_X + 16.0f, y, WINDOW_WIDTH - 32.0f, ROW_PITCH - 5.0f);
+    }
+    menuDraw_text(name, WINDOW_X + 36.0f, y, 13.0f, &menuValueText, MENU_TEXT_LEFT, 0.0f);
+    menuDraw_text(value, WINDOW_X + WINDOW_WIDTH - 36.0f, y, 12.0f, &menuValueText, MENU_TEXT_RIGHT, 0.0f);
+}
+
+static void drawRows(void) {
+    static const char* const names[CLUB_ROW_COUNT] = { "Play", "Edit Team", "My Cards", "Pack Shop", "Inventory and Achievements" };
+    char text[32];
+    int place = 0;
+    int i;
+
+    drawWindow(isHome ? CLUB_ROW_COUNT : CLUB_ROW_COUNT - 2);
     for (i = 0; i < CLUB_ROW_COUNT; i++) {
-        if (!isShown((CLUB_ROW)i)) {
-            continue;
+        if (isShown((CLUB_ROW)i)) {
+            writeValue((CLUB_ROW)i, text);
+            drawRow(place++, cardClub_isSeason() && i == CLUB_ROW_SHOP ? "Season Packs" : names[i], text, i == cursor);
         }
-        if (i == cursor) {
-            menuDraw_orangePill(WINDOW_X + 16.0f, y, WINDOW_WIDTH - 32.0f, ROW_PITCH - 6.0f);
-        }
-        menuDraw_text(cardClub_isSeason() && i == CLUB_ROW_OPEN ? "Season Packs" : names[i], WINDOW_X + 36.0f, y, 13.0f, &menuValueText, MENU_TEXT_LEFT, 0.0f);
-        writeValue((CLUB_ROW)i, text);
-        menuDraw_text(text, WINDOW_X + WINDOW_WIDTH - 36.0f, y, 12.0f, &menuValueText, MENU_TEXT_RIGHT, 0.0f);
-        y += ROW_PITCH;
     }
 }
 
@@ -214,28 +292,65 @@ static void drawTeam(int frame) {
     }
 }
 
+static void drawHelp(const char* text) {
+    menuDraw_text(warning != NULL ? warning : text, 320.0f, HELP_Y, 10.0f, warning != NULL ? &menuSelectedText : &helpText,
+                  MENU_TEXT_CENTER, 600.0f);
+}
+
+static void drawShop(void) {
+    static const FooterItem footer[] = { { FOOTER_A, "Choose" }, { FOOTER_B, "Back" } };
+    char text[32];
+    int i;
+
+    menuFrame_drawHeader("Pack Shop", ICON_TEAMS);
+    drawWindow(SHOP_ROW_COUNT);
+    writePacks(text);
+    drawRow(SHOP_ROW_OPEN, "Open a Pack", text, shopCursor == SHOP_ROW_OPEN);
+    menuFrame_append(menuFrame_writeNumber(text, ULTIMATE_PACK_PRICE), " dust");
+    drawRow(SHOP_ROW_BUY, "Buy a Pack", text, shopCursor == SHOP_ROW_BUY);
+    for (i = 0; i < WRAPPERS_SHOWN; i++) {
+        CardPose pose;
+
+        if (cardPictures_isReady() && cardPictures_getWrapper(i) != NULL) {
+            cardDraw_setPose(&pose, 320.0f + (i - WRAPPERS_SHOWN / 2) * WRAPPER_PITCH, WRAPPER_Y, WRAPPER_HEIGHT);
+            cardDraw_wrapper(i, &pose, 0.0f, 0xFFFFFFFF, "");
+        }
+    }
+    drawHelp(shopCursor == SHOP_ROW_OPEN ? "Packs from every mode wait here. A 9 inning game against a person earns one."
+                                         : "Dust buys packs. Turn spare copies into dust in My Cards.");
+    menuFrame_drawFooter(footer, ARRAY_COUNT(footer));
+}
+
 void cardClubMenu_draw(int frame) {
-    static const FooterItem footer[] = { { FOOTER_A, "Choose" }, { FOOTER_B, "Back" }, { FOOTER_X, "Best team" } };
+    static const FooterItem footer[] = { { FOOTER_A, "Choose" }, { FOOTER_B, "Back" }, { FOOTER_X, "Best Team" } };
     static const char* const help[CLUB_ROW_COUNT] = {
         "Set up your nine and your batting order, then play.",
-        "Your Ultimate Team packs from every mode wait here. 9 inning games earn one.",
-        "Dust buys packs. Turn spare copies into dust in My Cards.",
+        "Put your cards on the field and set the batting order.",
         "Look at your cards, put them on your team or upgrade them.",
+        "Open the packs that you earned, or buy more with dust.",
+        "Everything you own, and your achievements.",
     };
-
     const char* text = help[cursor];
 
-    if (cardClub_isSeason() && cursor == CLUB_ROW_OPEN) {
+    if (isShop) {
+        drawShop();
+        return;
+    }
+    if (cardClub_isSeason() && cursor == CLUB_ROW_SHOP) {
         text = getSeasonHelp();
     } else if (cardClub_isSeason() && cursor == CLUB_ROW_CARDS) {
         text = "Look at your cards of this season and put them on your team.";
+    } else if (isHome && cursor == CLUB_ROW_PLAY) {
+        text = "Pick the players and the series, then play with your Ultimate Teams.";
     }
     menuFrame_drawHeader(cardClub_isSeason() ? "Season Cards" : "Ultimate Team", ICON_TEAMS);
+    if (isHome) {
+        menuFrame_drawPageArrows();
+    }
     drawRows();
     if (hasTeam) {
         drawTeam(frame);
     }
-    menuDraw_text(warning != NULL ? warning : text, 320.0f, HELP_Y, 10.0f, warning != NULL ? &menuSelectedText : &helpText,
-                  MENU_TEXT_CENTER, 600.0f);
+    drawHelp(text);
     menuFrame_drawFooter(footer, ARRAY_COUNT(footer) - !hasTeam);
 }

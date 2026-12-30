@@ -106,6 +106,7 @@ enum {
 enum {
     MAIN_MENU_OPTION_EXHIBITION,
     MAIN_MENU_OPTION_TOURNAMENT,
+    MAIN_MENU_OPTION_ULTIMATE_TEAM,
     MAIN_MENU_OPTION_CHALLENGE,
     MAIN_MENU_OPTION_TOY_FIELD,
     MAIN_MENU_OPTION_MINIGAMES,
@@ -480,6 +481,11 @@ static inline void selectMode(void) {
         g_d_GameSettings.GameModeSelected = GAME_TYPE_EXHIBITION_GAME;
         tournament_setChosen(TRUE);
         break;
+    case MAIN_MENU_OPTION_ULTIMATE_TEAM:
+        Static_Stats_Tables.mainMenuOptionSelectedIndex = MAIN_MENU_OPTION_ULTIMATE_TEAM;
+        g_d_GameSettings.GameModeSelected = GAME_TYPE_EXHIBITION_GAME;
+        tournament_setChosen(FALSE);
+        break;
     case MAIN_MENU_OPTION_CHALLENGE:
         Static_Stats_Tables.mainMenuOptionSelectedIndex = MAIN_MENU_OPTION_CHALLENGE;
         g_d_GameSettings.GameModeSelected = GAME_TYPE_CHALLENGE;
@@ -707,6 +713,11 @@ void mainMenu_update(void) {
         case MAIN_MENU_OPTION_TOURNAMENT:
             changeScene(SCENE_TRANSITION_FADE_OUT, MENU_SCENE_DURATION);
             menuControlVariables->currentState = MAIN_MENU_OPEN_SIDES;
+            break;
+        case MAIN_MENU_OPTION_ULTIMATE_TEAM:
+            cardPacksScreen_openHome();
+            changeScene(SCENE_TRANSITION_FADE_OUT, MENU_SCENE_DURATION);
+            menuControlVariables->currentState = MAIN_MENU_OPEN_CARD_PACKS;
             break;
         case MAIN_MENU_OPTION_TOY_FIELD:
         case MAIN_MENU_OPTION_MINIGAMES:

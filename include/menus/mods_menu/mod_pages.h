@@ -51,5 +51,6 @@ extern const ModPage modPages[MOD_PAGE_COUNT];
 extern const ModPage modsMainMenuPage;
 extern const ModPage playBallMainMenuPage;
 extern const ModPage tournamentMainMenuPage;
+extern const ModPage ultimateTeamMainMenuPage;
 
 #endif // !__MENUS_MODS_MENU_MOD_PAGES_H_

@@ -32,7 +32,9 @@
 #include "menus/mods_menu/card_club_menu.h"
 #include "menus/mods_menu/card_draft_menu.h"
 #include "menus/mods_menu/card_fanfare.h"
+#include "menus/mods_menu/card_inventory_menu.h"
 #include "menus/mods_menu/card_team_menu.h"
+#include "menus/mods_menu/menu_keyboard.h"
 #include "menus/mods_menu/side_select.h"
 #include "menus/mods_menu/mods_menu.h"
 #include "menus/mods_menu/rematch_teams.h"
@@ -61,6 +63,9 @@ typedef enum _CARD_PACKS_STEP {
     CARD_PACKS_STEP_DRAFT,
     CARD_PACKS_STEP_CLUB, // of a team that keeps its cards
     CARD_PACKS_STEP_CLUB_CARDS,
+    CARD_PACKS_STEP_INVENTORY,
+    CARD_PACKS_STEP_NO_PROFILE, // of Ultimate Team without a game: somebody has to make one first
+    CARD_PACKS_STEP_NAME,
     CARD_PACKS_STEP_TEAM,
     CARD_PACKS_STEP_MATCHUP,
     CARD_PACKS_STEP_LEAVE,
@@ -147,6 +152,10 @@ static BOOL isSeason; // or with those of the season
 static BOOL hasClubs; // either of them
 static BOOL isSeasonWanted;
 static BOOL isReward; // after such a game, only to open the packs that it earned
+static BOOL isHomeWanted;
+static BOOL isHome; // Ultimate Team without a game: only the first team, with the cards of homeProfile
+static BOOL isPlayWanted; // go on to the Play Ball page
+static s8 homeProfile = PROFILE_NONE;
 static BOOL isReturning; // to the same cards, for the next game of a series
 static BOOL isNextGame;
 static u8 teamCount = TEAMS_PER_GAME; // who open packs here
@@ -206,6 +215,9 @@ static BOOL isHumanTeam(int team) {
     if (isSeason) {
         return season.teams[season_getMatchTeam(team)].player == TOURNAMENT_PLAYER_HUMAN;
     }
+    if (isHome) {
+        return team == 0;
+    }
     return team < tournamentPlayers || team == 0 || (doubles_isOn() && doubles_getPlayerCount(1) > 0);
 }
 
@@ -218,7 +230,7 @@ static void initTeam(int team) {
     cards->profile = PROFILE_NONE;
     if (cards->isHuman) {
         int port = doubles_isOn() ? doubles_getPort(team, 0) : team;
-        int profile = profiles_getPicked(port);
+        int profile = isHome ? homeProfile : profiles_getPicked(port);
 
         cards->profile = profile;
         if (profile != PROFILE_NONE) {
@@ -237,7 +249,7 @@ static void initTeam(int team) {
 
 // What a team's controllers press. For the CPU, and for one that was unplugged, everybody else can.
 static void getInput(int team, u16* pressed, u16* repeated, u16* held) {
-    BOOL isAnyone = !cardTeams[team].isHuman || g_PadInput[team].err == PAD_ERR_NO_CONTROLLER;
+    BOOL isAnyone = isHome || !cardTeams[team].isHuman || g_PadInput[team].err == PAD_ERR_NO_CONTROLLER;
     int port;
 
     *pressed = *repeated = *held = 0;
@@ -275,7 +287,7 @@ static void setTop(TOP_CARD next) {
 static void leave(BOOL isStarting) {
     isStartingGame = isStarting;
     setStep(CARD_PACKS_STEP_LEAVE);
-    playModsMenuSound(isStarting ? MENU_SFX_CONFIRM : MENU_SFX_CANCEL);
+    playModsMenuSound(isStarting || isPlayWanted ? MENU_SFX_CONFIRM : MENU_SFX_CANCEL);
     changeScene(isStarting ? SCENE_TRANSITION_TO_MATCH : SCENE_TRANSITION_FADE_OUT, MENU_SCENE_DURATION);
 }
 
@@ -399,6 +411,86 @@ static BOOL isWrapperReady(void) {
 static void openClub(void) {
     cardClubMenu_open(current);
     setStep(CARD_PACKS_STEP_CLUB);
+}
+
+static BOOL isHomeProfile(void) {
+    return homeProfile != PROFILE_NONE && profiles_isMade(homeProfile);
+}
+
+// The page shows the cards of the last profile, or else of the first controller that has one.
+static void openHome(void) {
+    int i;
+
+    teamCount = 1;
+    current = 0;
+    for (i = 0; i < PAD_MAX_CONTROLLERS && !isHomeProfile(); i++) {
+        homeProfile = profiles_getPicked(i);
+    }
+    for (i = 0; i < PROFILE_COUNT && !isHomeProfile(); i++) {
+        homeProfile = i;
+    }
+    if (isHomeProfile()) {
+        initTeam(0);
+        openClub();
+    } else {
+        setStep(CARD_PACKS_STEP_NO_PROFILE);
+    }
+}
+
+static void changeHomeProfile(int direction) {
+    int last = homeProfile;
+
+    do {
+        homeProfile = (homeProfile + PROFILE_COUNT + direction) % PROFILE_COUNT;
+    } while (!profiles_isMade(homeProfile));
+    if (homeProfile == last) {
+        playModsMenuSound(MENU_SFX_DENIED);
+        return;
+    }
+    playModsMenuSound(MENU_SFX_CURSOR);
+    openHome();
+}
+
+// The first controller plays as the profile of the page, unless another one does already.
+static void playFromHome(void) {
+    int port;
+
+    for (port = 0; port < PAD_MAX_CONTROLLERS && profiles_getPicked(port) != homeProfile; port++) {
+    }
+    if (port == PAD_MAX_CONTROLLERS) {
+        profiles_pick(0, homeProfile);
+    }
+    isPlayWanted = TRUE;
+    leave(FALSE);
+}
+
+static void updateNoProfile(u16 pressed) {
+    if (pressed & INPUT_BUTTON_B) {
+        leave(FALSE);
+    } else if (pressed & INPUT_BUTTON_A) {
+        menuKeyboard_open(MENU_KEYBOARD_NAME, "");
+        setStep(CARD_PACKS_STEP_NAME);
+        playModsMenuSound(MENU_SFX_OPEN);
+    }
+}
+
+static void updateName(void) {
+    int place = profiles_getFree();
+
+    switch (menuKeyboard_update(0)) {
+    case MENU_KEYBOARD_OPEN:
+        break;
+    case MENU_KEYBOARD_DONE:
+        profiles_rename(place, menuKeyboard_getText());
+        profiles_pick(0, place);
+        homeProfile = place;
+        playModsMenuSound(MENU_SFX_CONFIRM);
+        openHome();
+        break;
+    case MENU_KEYBOARD_CANCELLED:
+        setStep(CARD_PACKS_STEP_NO_PROFILE);
+        break;
+    }
 }
 
 // Everybody without a profile gets the cards of three packs for this game.
@@ -694,7 +786,7 @@ static void startTeam(int team) {
     } else if (hasClubs && cardClub_exists(team)) {
         openClub();
     } else if (cardTeams[team].isHuman) {
-        cardTeamMenu_open(team, isUltimate);
+        cardTeamMenu_open(team, FALSE);
         setStep(CARD_PACKS_STEP_TEAM);
     } else if (isSeason) {
         startTeam(team + 1); // its team is ready
@@ -747,7 +839,11 @@ static void updateTeam(u16 pressed, u16 repeated) {
             cardClub_keepTeam(current);
         }
         playModsMenuSound(MENU_SFX_CONFIRM);
-        startTeam(current + 1);
+        if (isHome) {
+            openClub();
+        } else {
+            startTeam(current + 1);
+        }
     }
 }
 
@@ -770,7 +866,13 @@ static void updateClub(u16 pressed, u16 repeated) {
         }
         break;
     case CLUB_ACTION_PLAY:
-        cardTeamMenu_open(current, isUltimate);
+        if (isHome) {
+            playFromHome();
+            break;
+        }
+        /* fallthrough */
+    case CLUB_ACTION_TEAM:
+        cardTeamMenu_open(current, TRUE);
         setStep(CARD_PACKS_STEP_TEAM);
         playModsMenuSound(MENU_SFX_CONFIRM);
         break;
@@ -781,6 +883,16 @@ static void updateClub(u16 pressed, u16 repeated) {
     case CLUB_ACTION_CARDS:
         cardBinderMenu_open(current);
         setStep(CARD_PACKS_STEP_CLUB_CARDS);
+        break;
+    case CLUB_ACTION_INVENTORY:
+        cardInventoryMenu_open(current);
+        setStep(CARD_PACKS_STEP_INVENTORY);
+        break;
+    case CLUB_ACTION_LAST_PROFILE:
+        changeHomeProfile(-1);
+        break;
+    case CLUB_ACTION_NEXT_PROFILE:
+        changeHomeProfile(1);
         break;
     }
 }
@@ -852,6 +964,17 @@ static void update(void) {
         break;
     case CARD_PACKS_STEP_TEAM:
         updateTeam(pressed, repeated);
+        break;
+    case CARD_PACKS_STEP_INVENTORY:
+        if (cardInventoryMenu_update(pressed, repeated)) {
+            openClub();
+        }
+        break;
+    case CARD_PACKS_STEP_NO_PROFILE:
+        updateNoProfile(pressed);
+        break;
+    case CARD_PACKS_STEP_NAME:
+        updateName();
         break;
     }
 }
@@ -1611,6 +1734,26 @@ static void drawMatchup(void) {
     }
 }
 
+static void drawNoProfile(void) {
+    static const FooterItem footer[] = { { FOOTER_A, "Make a Profile" }, { FOOTER_B, "Back" } };
+
+    menuFrame_drawHeader("Ultimate Team", ICON_TEAMS);
+    menuDraw_window(90.0f, 120.0f, 460.0f, 150.0f);
+    menuDraw_text("Your Own Cards", 320.0f, 172.0f, 18.0f, &goldText, MENU_TEXT_CENTER, 0.0f);
+    menuDraw_text("A profile keeps your cards, packs and team.", 320.0f, 204.0f, 11.0f, &menuValueText, MENU_TEXT_CENTER, 0.0f);
+    menuDraw_text("Make one to get your first 3 packs.", 320.0f, 224.0f, 11.0f, &menuValueText, MENU_TEXT_CENTER, 0.0f);
+    menuFrame_drawFooter(footer, ARRAY_COUNT(footer));
+}
+
+static void drawName(void) {
+    static const FooterItem footer[] = { { FOOTER_A, "Type" }, { FOOTER_B, "Delete" }, { FOOTER_START, "Done" } };
+
+    menuFrame_drawHeader("Name Your Profile", ICON_TEAMS);
+    menuKeyboard_draw();
+    menuFrame_drawFooter(footer, ARRAY_COUNT(footer));
+    menuFrame_drawHelp("Name", "Your cards, stats and achievements are kept under\nthis name.", "");
+}
+
 static void drawTask(void) {
     static CARD_PACKS_STEP shown; // stays while the screen fades out
 
@@ -1646,6 +1789,15 @@ static void drawTask(void) {
         break;
     case CARD_PACKS_STEP_CLUB_CARDS:
         cardBinderMenu_draw(frame);
+        break;
+    case CARD_PACKS_STEP_INVENTORY:
+        cardInventoryMenu_draw(frame);
+        break;
+    case CARD_PACKS_STEP_NO_PROFILE:
+        drawNoProfile();
+        break;
+    case CARD_PACKS_STEP_NAME:
+        drawName();
         break;
     case CARD_PACKS_STEP_DRAFT:
         cardDraftMenu_draw(frame, getLeaveNote());
@@ -1756,10 +1908,15 @@ void cardPacksScreen(void) {
         cardPictures_open((void*)ALIGN_NEXT((u32)&menuWorkBuffer, 32));
         isSeason = isSeasonWanted;
         isSeasonWanted = FALSE;
-        isUltimate = !isSeason && (isReward || (isNextGame ? cardBox_isUltimate() : tournamentPlayers == 0 && sideSelect_isUltimateTeam()));
+        isHome = isHomeWanted;
+        isHomeWanted = isPlayWanted = FALSE;
+        isUltimate = !isSeason && (isHome || isReward || (isNextGame ? cardBox_isUltimate() : tournamentPlayers == 0 && sideSelect_isUltimateTeam()));
         hasClubs = isUltimate || isSeason;
         cardClub_setSeason(isSeason);
-        if (isSeason) {
+        cardClubMenu_setHome(isHome);
+        if (isHome) {
+            openHome();
+        } else if (isSeason) {
             cardPictures_useSeason();
             startSeason();
         } else if (isReward) {
@@ -1797,8 +1954,12 @@ void cardPacksScreen(void) {
             }
             step = CARD_PACKS_STEP_ENTER;
             isNextGame = isReward = FALSE;
+            if (isPlayWanted) {
+                sideSelect_openForUltimateTeam();
+            }
             changeScreenVariables(tournamentPlayers != 0           ? MENU_SCREEN_TOURNAMENT
                                   : isSeason && !isStartingGame ? MENU_SCREEN_SEASON
+                                  : isPlayWanted                  ? MENU_SCREEN_SIDES
                                                                 : MENU_SCREEN_MAIN_MENU);
             tournamentPlayers = 0;
         }
@@ -1810,6 +1971,10 @@ void cardPacksScreen(void) {
         }
         break;
     }
+}
+
+void cardPacksScreen_openHome(void) {
+    isHomeWanted = TRUE;
 }
 
 void cardPacksScreen_openForTournament(int players) {

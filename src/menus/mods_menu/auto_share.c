@@ -1,13 +1,16 @@
 #include "menus/mods_menu/auto_share.h"
+#include "main/mods/ultimate_team.h"
 #include "main/mcard/mcard_scene.h"
 #include "main/mods/card_sharing.h"
 #include "main/mods/menu_draw.h"
 #include "main/mods/mod_save.h"
 #include "main/system/scene_task_list.h"
+#include "menus/mods_menu/card_club_menu.h"
 #include "menus/mods_menu/card_merge_menu.h"
 
 #define QUIET_FRAMES 20  // a check that is over sooner doesn't show
 #define RESULT_FRAMES 150 // that the result shows
+#define NEWS_FRAMES 300   // that it shows what the last game earned
 
 #define PILL_WIDTH 400.0f
 #define PILL_HEIGHT 34.0f
@@ -107,6 +110,9 @@ BOOL autoShare_update(void) {
     case AUTO_SHARE_STEP_DONE:
         if (resultFrames > 0) {
             resultFrames--;
+        } else if (ultimateTeam_takeNews()) {
+            result = cardClubMenu_getNews();
+            resultFrames = NEWS_FRAMES;
         }
         // Once each time, so that a card that can't be written doesn't hold up the menu.
         if (isOpened) {

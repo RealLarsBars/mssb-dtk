@@ -19,7 +19,7 @@ typedef struct ClubCopies {
 static ClubSave clubs[PROFILE_COUNT];
 static ClubCopies copies[PROFILE_COUNT];
 static BOOL hasReward;
-static BOOL hasStoredPack;
+static BOOL hasNews;
 static u8 earnedDust; // from the last match
 
 // ---- Cards ----
@@ -259,10 +259,10 @@ void ultimateTeam_endGame(const s8* earners, int count, int innings) {
             addPacks(earners[i], 1);
         }
     }
-    // The menus only know whose packs to open after Ultimate Team. All others wait in the club.
-    if (count != 0 && earnedDust == 0) {
-        hasReward = cardBox_isUltimate();
-        hasStoredPack = !hasReward;
+    // The menus only know whose packs to open after Ultimate Team. All others wait in the Pack Shop.
+    if (count != 0) {
+        hasReward = cardBox_isUltimate() && earnedDust == 0;
+        hasNews = !cardBox_isUltimate();
     }
 }
 
@@ -275,10 +275,10 @@ int ultimateTeam_getEarnedDust(void) {
     return earnedDust;
 }
 
-BOOL ultimateTeam_takeStoredPack(void) {
-    BOOL result = hasStoredPack;
+BOOL ultimateTeam_takeNews(void) {
+    BOOL result = hasNews;
 
-    hasStoredPack = FALSE;
+    hasNews = FALSE;
     return result;
 }
 
