@@ -401,17 +401,17 @@ static s32 end(s32 result, SaveStore* store) {
 s32 saveStore_startRead(SaveStore* store) {
     start(store);
     store->give = NULL;
-    return end(readMain(store, 0, STORE_STEP_READ_MAIN), store);
+    return readMain(store, 0, STORE_STEP_READ_MAIN);
 }
 
 s32 saveStore_startWrite(SaveStore* store, BOOL isNew) {
     start(store);
     store->isNew = isNew;
     if (!isNew) {
-        return end(readMain(store, 0, STORE_STEP_READ_MAIN), store);
+        return readMain(store, 0, STORE_STEP_READ_MAIN);
     }
     store->fileID = cardSharing_makeID();
-    return end(startWrite(store, store->header, STORE_HEADER_BYTES, 0, STORE_STEP_WRITE_HEADER), store);
+    return startWrite(store, store->header, STORE_HEADER_BYTES, 0, STORE_STEP_WRITE_HEADER);
 }
 
 static s32 startNext(SaveStore* store) {

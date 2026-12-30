@@ -2,6 +2,7 @@
 #include "main/mcard/mcard_scene.h"
 #include "main/mods/card_sharing.h"
 #include "main/mods/menu_draw.h"
+#include "main/mods/mod_save.h"
 #include "main/system/scene_task_list.h"
 #include "menus/mods_menu/card_merge_menu.h"
 
@@ -16,6 +17,8 @@
 
 typedef enum AUTO_SHARE_STEP {
     AUTO_SHARE_STEP_START, // the menus get loaded anew after a match, and start here again
+    AUTO_SHARE_STEP_MOVE,  // the save file of an old version (main/mods/old_save.h)
+    AUTO_SHARE_STEP_WAIT_MOVE,
     AUTO_SHARE_STEP_READ,
     AUTO_SHARE_STEP_SHARE,
     AUTO_SHARE_STEP_WAIT_SAVE,
@@ -29,6 +32,11 @@ static int frames;       // since the start
 static int resultFrames; // that are left
 static const char* result;
 
+static void save(void) {
+    startMemoryCardTask(0, 0, 0, 0, 1, MCARD_OPERATION_SAVE_OPTIONS, 1, 0, MCARD_DIALOG_OPTIONS);
+    currentDrawingItem->state = 0;
+}
+
 static void end(const char* newResult) {
     step = AUTO_SHARE_STEP_DONE;
     result = newResult;
@@ -41,6 +49,10 @@ BOOL autoShare_update(void) {
     frames++;
     switch (step) {
     case AUTO_SHARE_STEP_START:
+        if (modSave_isMoveNeeded()) {
+            step = AUTO_SHARE_STEP_MOVE;
+            break;
+        }
         if (!cardSharing_isUsed()) {
             step = AUTO_SHARE_STEP_DONE;
             break;
@@ -48,6 +60,16 @@ BOOL autoShare_update(void) {
         frames = 0;
         cardMerge_start();
         step = AUTO_SHARE_STEP_READ;
+        break;
+    case AUTO_SHARE_STEP_MOVE:
+        save();
+        step = AUTO_SHARE_STEP_WAIT_MOVE;
+        break;
+    case AUTO_SHARE_STEP_WAIT_MOVE:
+        if (currentDrawingItem->state != 0) {
+            end(modSave_isMoveNeeded() ? "Your old save is still there. It moves with the next save."
+                                       : "Your save has moved to its new file.");
+        }
         break;
     case AUTO_SHARE_STEP_READ:
         cardMerge_watch();
@@ -62,8 +84,7 @@ BOOL autoShare_update(void) {
         break;
     case AUTO_SHARE_STEP_SHARE:
         if (cardMerge_update(&noInput) == CARD_MERGE_SAVE) {
-            startMemoryCardTask(0, 0, 0, 0, 1, MCARD_OPERATION_SAVE_OPTIONS, 1, 0, MCARD_DIALOG_OPTIONS);
-            currentDrawingItem->state = 0;
+            save();
             step = AUTO_SHARE_STEP_WAIT_SAVE;
         } else if (cardMerge_isOver()) {
             end(cardMerge_isDone() ? "The new games are on both memory cards."
@@ -99,6 +120,9 @@ void autoShare_draw(void) {
         if (frames > QUIET_FRAMES) {
             drawPill("Looking for new games in Slot B", PILL_Y);
         }
+        break;
+    case AUTO_SHARE_STEP_MOVE:
+        drawPill("Moving your save to its new file.", PILL_Y);
         break;
     case AUTO_SHARE_STEP_SHARE:
         drawPill("Sharing new games. Leave both cards in.", PILL_Y);

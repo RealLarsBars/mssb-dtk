@@ -29,55 +29,10 @@ typedef struct BitStream {
 
 // Each of these reads or writes, so that both ways can't differ.
 
-static void passBits(BitStream* stream, u32* value, int count) {
-    u32 read = 0;
-    int i;
-
-    if (stream->bit + count > stream->end) {
-        stream->bit = stream->end + 1; // it stays too long
-        *value = stream->isReading ? 0 : *value;
-        return;
-    }
-    for (i = count - 1; i >= 0; i--, stream->bit++) {
-        u8* byte = &stream->bytes[stream->bit >> 3];
-        int shift = 7 - (stream->bit & 7);
-
-        if (stream->isReading) {
-            read = read << 1 | (*byte >> shift & 1);
-        } else {
-            *byte |= (*value >> i & 1) << shift;
-        }
-    }
-    if (stream->isReading) {
-        *value = read;
-    }
-}
-
-static void passNumber(BitStream* stream, u32* value) {
-    u32 length = 0;
-
-    if (!stream->isReading) {
-        while (length < LONG_NUMBER && *value >> length != 0) {
-            length++;
-        }
-    }
-    passBits(stream, &length, LENGTH_BITS);
-    passBits(stream, value, length == LONG_NUMBER ? 32 : length);
-}
-
-static int passInt(BitStream* stream, int value) {
-    u32 number = value;
-
-    passNumber(stream, &number);
-    return number;
-}
-
-static BOOL passFlag(BitStream* stream, BOOL flag) {
-    u32 bit = flag != 0;
-
-    passBits(stream, &bit, 1);
-    return bit;
-}
+static void passBits(BitStream* stream, u32* value, int count);
+static int passInt(BitStream* stream, int value);
+static BOOL passFlag(BitStream* stream, BOOL flag);
+static BOOL isEmpty(const void* bytes, int size);
 
 static void passShorts(BitStream* stream, u16* values, int count) {
     int i;
@@ -85,17 +40,6 @@ static void passShorts(BitStream* stream, u16* values, int count) {
     for (i = 0; i < count; i++) {
         values[i] = passInt(stream, values[i]);
     }
-}
-
-static BOOL isEmpty(const void* bytes, int size) {
-    int i;
-
-    for (i = 0; i < size; i++) {
-        if (((const u8*)bytes)[i] != 0) {
-            return FALSE;
-        }
-    }
-    return TRUE;
 }
 
 // TRUE: its numbers follow. What is read starts out as 0.
@@ -108,7 +52,7 @@ static void passCharacter(BitStream* stream, CareerStats* stats, CareerDetails* 
         passShorts(stream, (u16*)stats, STATS_NUMBERS);
     }
     if (passIsUsed(stream, details, sizeof(*details))) {
-        passNumber(stream, &details->totalHitSpeed);
+        details->totalHitSpeed = passInt(stream, details->totalHitSpeed);
         passShorts(stream, &details->topHitSpeed, DETAILS_NUMBERS);
     }
 }
@@ -298,4 +242,64 @@ int profilePack_writeCareer(const Profile* profile, const u8* old, int oldSize, 
     }
     memcpy(bytes + careerEnd, old + oldSize - rest, rest);
     return careerEnd + rest;
+}
+
+// ---- Single numbers ----
+//
+// They come last so that the compiler doesn't put a copy of them wherever they are used.
+
+static void passBits(BitStream* stream, u32* value, int count) {
+    u32 read = 0;
+    int i;
+
+    if (stream->bit + count > stream->end) {
+        stream->bit = stream->end + 1; // it stays too long
+        *value = stream->isReading ? 0 : *value;
+        return;
+    }
+    for (i = count - 1; i >= 0; i--, stream->bit++) {
+        u8* byte = &stream->bytes[stream->bit >> 3];
+        int shift = 7 - (stream->bit & 7);
+
+        if (stream->isReading) {
+            read = read << 1 | (*byte >> shift & 1);
+        } else {
+            *byte |= (*value >> i & 1) << shift;
+        }
+    }
+    if (stream->isReading) {
+        *value = read;
+    }
+}
+
+static int passInt(BitStream* stream, int value) {
+    u32 number = value;
+    u32 length = 0;
+
+    if (!stream->isReading) {
+        while (length < LONG_NUMBER && number >> length != 0) {
+            length++;
+        }
+    }
+    passBits(stream, &length, LENGTH_BITS);
+    passBits(stream, &number, length == LONG_NUMBER ? 32 : length);
+    return number;
+}
+
+static BOOL passFlag(BitStream* stream, BOOL flag) {
+    u32 bit = flag != 0;
+
+    passBits(stream, &bit, 1);
+    return bit;
+}
+
+static BOOL isEmpty(const void* bytes, int size) {
+    int i;
+
+    for (i = 0; i < size; i++) {
+        if (((const u8*)bytes)[i] != 0) {
+            return FALSE;
+        }
+    }
+    return TRUE;
 }

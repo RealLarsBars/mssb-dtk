@@ -1534,7 +1534,8 @@ void mcardReadTask(void) {
             saveStore.hasGame = mcardObjectWork != NULL;
             mcardObjectWork = NULL;
             mcardObjectTaker = NULL;
-            mcardSetResult(saveStore_startRead(&saveStore));
+            result = saveStore_startRead(&saveStore);
+            mcardSetResult(result < 0 ? result : CARD_RESULT_BUSY);
             task->step = READ_STORE;
         }
         break;

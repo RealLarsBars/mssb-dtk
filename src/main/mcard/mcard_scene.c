@@ -1706,6 +1706,10 @@ void memoryCardTask(void) {
             task->step = CARD_TASK_SHOW_NO_CARD;
             return;
         }
+        if (modSave_isMoveNeeded()) { // there is one, of an old version
+            task->step = CARD_TASK_BACK_UP_IMAGE;
+            return;
+        }
         mcardShowMessage(&cardCheck, task->slot, MCARD_MESSAGE_NO_SAVE_FILE, 0, 0);
         task->step++;
         return;

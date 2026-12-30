@@ -87,7 +87,7 @@ typedef struct SaveStore {
 
 BOOL saveStore_isWhole(const CARDStat* status); // FALSE: the file is of a write that broke off before the first main part
 
-s32 saveStore_startRead(SaveStore* store); // both return the same as saveStore_update
+s32 saveStore_startRead(SaveStore* store); // both return a CARD_RESULT, less than 0 if it couldn't start
 s32 saveStore_startWrite(SaveStore* store, BOOL isNew); // of a file that isn't whole yet, or has just been made
 s32 saveStore_update(SaveStore* store); // every frame. CARD_RESULT_BUSY until it is over, CARD_RESULT_BROKEN: no main part
 BOOL saveStore_hasObject(const SaveStore* store, int object); // after a read
