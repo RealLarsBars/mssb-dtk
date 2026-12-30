@@ -832,7 +832,7 @@ def build_dugouts(b):
 
 BOARD = np.array((-47.0, 113.5))
 BOARD_WIDTH, BOARD_BASE = 27.0, 14.5
-STRIP, PANEL = BOARD_WIDTH / 4, 7.6  # how high the score is, and the picture over it
+STRIP, PANEL = BOARD_WIDTH / 4, BOARD_WIDTH / 2  # how high the score is, and the picture over it
 ROLL = math.radians(-2.5)
 
 
@@ -856,37 +856,33 @@ def build_scoreboard(b):
         b.quad(name, at(x0, y0), at(x1, y0), at(x1, y1), at(x0, y1), uv, (270, 270, 270), lit=False, wrap=(0, 0), normal=front)
     half, top, low = BOARD_WIDTH / 2, STRIP + PANEL, -BOARD_BASE - 0.5
     picture("scoreboard", -half, 0, half, STRIP, (0, 0, 1, SCOREBOARD[1] / (SCOREBOARD[1] + DIGIT_HEIGHT)))
-    picture("haunted_screen", -half, STRIP, half, top)
-    # The stone: shoulders, and a round head between them. A piece of its right shoulder broke off.
-    wide, shoulder, arch, head = half + 3.0, top + 1.2, half - 2.2, 6.6
-    round_head = [(arch * math.cos(t), shoulder + 0.8 + head * math.sin(t)) for t in np.linspace(0, math.pi, 11)]
-    outline = [(-wide, low), (wide, low), (wide, shoulder - 3.4), (wide - 1.3, shoulder - 2.6), (wide - 1.7, shoulder - 1.0), (wide - 3.2, shoulder)] + round_head + [(-wide, shoulder)]
-    stone = Polygon(outline)
-    face = stone.buffer(-0.7, join_style="mitre")
-    screen = [(-half, 0), (half, 0), (half, top), (-half, top)]
-    hole = [(x * (half + 0.5) / half, -0.5 if y == 0 else top + 0.5) for x, y in screen]
+    # The screen goes up into the round head of the stone, with the same edge of stone all around it.
+    edge, start = 1.7, STRIP + 4.6
+    curve = [(math.cos(t), math.sin(t)) for t in np.linspace(0, math.pi, 15)]
+    screen = [(-half, 0), (half, 0)] + [(half * x, start + (top - start) * y) for x, y in curve]
+    hole = [(-half - 0.4, -0.4), (half + 0.4, -0.4)] + [((half + 0.4) * x, start + (top - start + 0.4) * y) for x, y in curve]
+    wide = half + edge
+    outline = [(-wide, low), (wide, low)] + [(wide * x, start + (top - start + edge) * y) for x, y in curve]
+    face = [(-wide + 0.6, low), (wide - 0.6, low)] + [((wide - 0.6) * x, start + (top - start + edge - 0.6) * y) for x, y in curve]
+    for t in shapely.constrained_delaunay_triangles(Polygon([(-half, STRIP), (half, STRIP)] + screen[2:])).geoms:
+        pts = list(t.exterior.coords)[:3]
+        b.triangle("haunted_screen", [at(x, y) for x, y in pts], [((x + half) / BOARD_WIDTH, (top - y) / PANEL) for x, y in pts], ((270, 270, 270),) * 3, (0, 0), front)
 
     def shade(points, n):
         light = b.light(n)
         return [tuple(np.array((250, 250, 250)) * light * (0.62 + 0.38 * min(1, max(0, (y - low) / 16)))) for _, y in points]
-    front_stone = face.difference(Polygon(hole))
+    front_stone = Polygon(face).difference(Polygon(hole))
     for t in shapely.constrained_delaunay_triangles(front_stone).geoms:
         pts = list(t.exterior.coords)[:3]
         b.triangle("slab", [at(x, y, -0.9) for x, y in pts], [(x / 9, -y / 9) for x, y in pts], shade(pts, front), normal=front)
 
-    # A groove along its edge, and cracks that run in from it.
-    def groove(points, widths, color):
+    # Cracks that run in from its edge.
+    for crack in ([(-2.0, -0.5), (-1.2, -3.0), (-2.4, -4.6), (-1.6, -7.0), (-2.3, -8.6)], [(9.0, -0.5), (8.2, -2.0), (9.0, -3.4), (8.4, -4.6)]):
+        points, widths = [np.array(p) for p in crack], np.linspace(0.42, 0.0, len(crack))
         for (p, q), w0, w1 in zip(zip(points, points[1:]), widths, widths[1:]):
             d = np.subtract(q, p) / math.dist(p, q)
             n = np.array((-d[1], d[0])) / 2
-            b.quad("slab", *(at(*v, -0.95) for v in (p - n * w0, q - n * w1, q + n * w1, p + n * w0)), (0, 0, 0.3, 0.05), color, normal=front)
-    inset = list(stone.buffer(-1.45, join_style="mitre").exterior.coords)
-    inset = [np.array(p) for p in inset if p[1] > top + 0.6]
-    inset.sort(key=lambda p: math.atan2(p[1] - top, p[0]))
-    groove(inset, [0.34] * len(inset), (96, 92, 112))
-    for crack in ([(5.5, top + 7.6), (4.6, top + 5.6), (5.4, top + 4.4), (4.1, top + 3.0), (4.5, top + 1.9)], [(-9.5, top + 5.0), (-8.0, top + 4.3), (-7.6, top + 3.1), (-6.0, top + 2.6)],
-                  [(-2.0, -1.4), (-1.2, -3.4), (-2.4, -4.6), (-1.6, -7.0), (-2.3, -8.6)], [(4.6, top + 5.6), (3.0, top + 5.2), (2.2, top + 4.2)]):
-        groove([np.array(p) for p in crack], np.linspace(0.42, 0.0, len(crack)), (84, 80, 100))
+            b.quad("slab", *(at(*v, -0.95) for v in (p - n * w0, q - n * w1, q + n * w1, p + n * w0)), (0, 0, 0.3, 0.05), (84, 80, 100), normal=front)
 
     def ring(inner, outer, back_in, back_out, out, sign=1):
         """The stone between two outlines with the same points."""
@@ -904,12 +900,10 @@ def build_scoreboard(b):
             for tri in ((0, 1, 2), (0, 2, 3)):
                 b.triangle("slab", [p[k] for k in tri], [uv[k] for k in tri], [c[k] for k in tri], normal=n)
             u += length
-    inside = [face.exterior.interpolate(face.exterior.project(Point(p))) for p in outline]
-    inside = [(p.x, p.y) for p in inside]
-    ring(inside, outline, -0.9, -0.2, 1.2)
+    ring(face, outline, -0.9, -0.2, 1.2)
     ring(outline, outline, -0.2, 3.2, 0.0)
     ring(screen, hole, 0.0, -0.9, 0.7, -1)
-    back = [at(-wide, low, 3.2), at(wide, low, 3.2), at(wide - 3, shoulder, 3.2), at(-wide, shoulder, 3.2)]
+    back = [at(-wide, low, 3.2), at(wide, low, 3.2), at(wide * 0.9, start + 3, 3.2), at(-wide * 0.9, start + 3, 3.2)]
     b.quad("slab", *back, (0, 0, 3, 3), (130, 130, 140), normal=-front)
     # The steps it stands on.
     for w, h, out in ((wide + 2.6, 1.6, 2.6), (wide + 1.2, 3.2, 1.5)):
@@ -931,27 +925,23 @@ def build_scoreboard(b):
         n = len(smooth) - 1
         tube(b, "root", [at(*p) for p in smooth], [thick * (1 - (i / n) ** 1.6) for i in range(n + 1)], 6, color, 3)
     e, g = -1.1, low
-    root([(-21, g, -4), (-17.6, g + 2.4, -2.6), (-16.0, -8.0, e), (-14.9, -2.0, e), (-15.6, 4.0, e), (-14.7, 10.0, e), (-15.4, 14.0, e), (-13.6, shoulder + 0.3, 0.2), (-11.4, shoulder + 1.6, -0.9)], 1.15)
-    root([(-13, g, -5), (-12.4, g + 3.0, -2.0), (-10.0, -9.0, e), (-11.6, -5.0, e), (-8.0, -2.4, e), (-3.6, -1.6, e), (-1.0, -2.2, e)], 0.95)
-    root([(-19, g, 3), (-17.6, -7.0, 2.0), (-17.2, 0.0, 1.0), (-16.0, 3.0, -1.0), (-14.8, 6.4, -1.5), (-14.6, 8.6, e)], 0.75, (206, 206, 210))
-    root([(21, g, -4), (18.4, g + 2.6, -2.6), (15.6, -7.4, e), (15.2, -3.0, e), (15.8, 2.0, e), (14.7, 6.4, e), (15.2, 10.4, e), (14.4, 12.6, -0.8)], 1.1)
-    root([(9, g, -5), (10.4, g + 3.0, -2.0), (12.4, -8.6, e), (9.6, -5.6, e), (6.0, -3.6, e), (4.2, -1.7, e), (7.4, -1.2, e)], 0.9)
-    root([(19, g, 3), (17.6, -2.0, 2.0), (17.0, 8.0, 1.6), (15.6, shoulder - 1.4, 2.6), (11.6, shoulder + 2.6, 0.6), (8.8, shoulder + 5.2, -0.6), (6.6, shoulder + 4.0, -1.2), (5.4, shoulder + 2.6, e)], 0.95, (218, 218, 220))
-    for x, up in ((-half - 0.6, 0.0), (half + 0.4, 0.2)):
-        x, y, z = at(x, shoulder + up, 0.6)
-        b.lathe("iron", (x, y, z), [(0.1, 0), (0.75, 0.4), (0.9, 0.8)], 7, color=(230, 240, 240), cap="iron")
-        FLAMES.append((x, y + 0.6, z, 1.9))
+    root([(-20, g, -4), (-17.4, g + 2.4, -2.6), (-15.2, -8.0, e), (-14.2, -2.0, e), (-14.9, 3.0, e), (-14.2, 8.0, e), (-14.9, 12.0, -0.8), (-13.8, 15.6, -0.4), (-11.4, 18.2, 0.2), (-9.4, 19.4, -0.9)], 1.05)
+    root([(-13, g, -5), (-12.4, g + 3.0, -2.0), (-10.0, -9.0, e), (-11.6, -5.0, e), (-8.0, -2.4, e), (-3.6, -1.4, e), (-1.0, -2.0, e)], 0.95)
+    root([(-19, g, 3), (-17.0, -7.0, 2.0), (-16.4, 0.0, 1.0), (-15.4, 3.0, -1.0), (-14.4, 5.4, -1.5), (-14.6, 7.6, e)], 0.75, (206, 206, 210))
+    root([(20, g, -4), (17.6, g + 2.6, -2.6), (15.0, -7.4, e), (14.4, -3.0, e), (15.0, 2.0, e), (14.2, 5.4, e), (14.7, 8.4, e), (14.2, 10.6, -0.9)], 1.05)
+    root([(9, g, -5), (10.4, g + 3.0, -2.0), (12.4, -8.6, e), (9.6, -5.6, e), (6.0, -3.6, e), (4.2, -1.7, e), (7.4, -1.3, e)], 0.9)
+    root([(19, g, 3), (17.0, -2.0, 2.0), (16.4, 7.0, 1.6), (15.4, 13.0, 0.8), (12.6, 18.0, 0.4), (8.8, 20.6, -0.2), (4.6, 21.6, -0.9), (2.2, 20.9, -1.1)], 0.95, (218, 218, 220))
 
 
 def haunted_screen(folder):
-    """What the upper half of the screen shows: the logo of the game and a Boo, in the four shades of an old handheld."""
-    wide, tall, k = 256, 72, 1
+    """What the upper half of the screen shows: a Boo over the logo of the game, in the four shades of an old handheld."""
+    wide, tall = 256, 128
     shades = np.array((LCD, (30, 72, 66), (62, 146, 100), LCD_DARK))
     index = np.zeros((tall, wide), int)
     y, x = np.mgrid[0:tall, 0:wide]
-    for cx, cy, r in ((12, 12, 1), (150, 9, 1), (246, 16, 1), (166, 58, 1), (9, 52, 1), (238, 62, 1)):
+    for cx, cy, r in ((66, 34, 1), (84, 16, 1), (176, 18, 1), (196, 40, 1), (30, 62, 1), (228, 58, 1), (212, 74, 1)):
         index[(abs(x - cx) + abs(y - cy)) <= r] = 2
-    for name, size, left, up in (("Luigis_Mansion_logo.png", 146, 10, 0), ("Boo_2D_shaded.png", 78, 166, 0)):
+    for name, size, left, top in (("Boo_2D_shaded.png", 58, 100, 4), ("Luigis_Mansion_logo.png", 150, 53, 53)):
         img = Image.open(os.path.join(folder, name)).convert("RGBA")
         img = img.crop(img.getchannel("A").getbbox())
         if "logo" in name:
@@ -963,13 +953,12 @@ def haunted_screen(folder):
         a = np.asarray(img).astype(float)
         gray = a[..., :3] @ (0.3, 0.59, 0.11)
         shade = np.where(gray > 150, 1, np.where(gray > 70, 2, 3)) if "Boo" in name else np.full(gray.shape, 3)
-        top = (tall - img.height) // 2 + up
         for v in range(img.height):
             for h in range(img.width):
                 if a[v, h, 3] > 135 and 0 <= top + v < tall:
                     index[top + v, left + h] = shade[v, h]
     lines = np.where(y % 2 == 0, 1.0, 0.9)[..., None]
-    return Image.fromarray((shades[index] * lines).astype(np.uint8)).resize((2 * wide * k, 2 * tall), Image.NEAREST).resize((512, 128), Image.LANCZOS).convert("RGBA")
+    return Image.fromarray((shades[index] * lines).astype(np.uint8)).resize((2 * wide, 2 * tall), Image.NEAREST).convert("RGBA")
 
 
 # Around the park
@@ -1072,8 +1061,7 @@ def build_collision():
     wall(GARDEN[1:] + [CORNER_END], 0, WALL_TOP, WALL)
     wall(corner, 0, CORNER_TOP, WALL)
     slope(MANSION, offset(MANSION, UPPER_BACK), HOUSE_TOP, HOUSE_TOP, STRUCTURE)
-    wall(offset(MANSION, UPPER_BACK), HOUSE_TOP, EAVES, STRUCTURE)
-    slope(offset(MANSION, UPPER_BACK - 1.0), offset(MANSION, RIDGE_BACK), EAVES, RIDGE, STRUCTURE)
+    # Its upper floors and its roof don't stop the ball, which breaks into them (src/game/mods/luigis_mansion.c).
     for (d0, y0), (d1, y1) in zip([(0, WALL_TOP)] + HILL, HILL):
         slope(offset(GARDEN, d0), offset(GARDEN, d1), y0, y1, STRUCTURE)
     first = CORNER_TOP + 0.5
