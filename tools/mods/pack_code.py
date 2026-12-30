@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """Pack a modded build into the two disc files that hold the game's code.
 
-    python tools/mods/pack_code.py OUTPUT_DIR MENU_PICTURES PINTHOUSE TOOLSHED CARDS MUSIC [--version GYQE01]
+    python tools/mods/pack_code.py OUTPUT_DIR MENU_PICTURES PINTHOUSE TOOLSHED MANSION CARDS MUSIC [--version GYQE01]
 
 Reads main.dol and the RELs from build/<VERSION>, compresses each REL the way the game expects, and writes main.dol and
 aaaa.dat to OUTPUT_DIR. A REL that equals the original keeps its original compressed data. Then put both files in a
 disc image with patch_iso.py.
 
-The mods' own files go at the end of aaaa.dat: MENU_PICTURES from tools/mods/stadiums/menu_pictures.py, and PINTHOUSE
-and TOOLSHED from tools/mods/stadiums/build_stadium.py. CARDS is from tools/mods/cards/card_pictures.py, and
+The mods' own files go at the end of aaaa.dat: MENU_PICTURES from tools/mods/stadiums/menu_pictures.py, and PINTHOUSE,
+TOOLSHED and MANSION from tools/mods/stadiums/build_stadium.py. CARDS is from tools/mods/cards/card_pictures.py, and
 stays uncompressed because the game loads one picture of it at a time. Their records are in src/main/mods/new_parks.c.
 MUSIC is from tools/mods/music/make_music.py, for the table in src/main/mods/own_music.c.
 """
@@ -161,6 +161,7 @@ def main() -> None:
     parser.add_argument("menu_pictures", type=Path)
     parser.add_argument("pinthouse", type=Path)
     parser.add_argument("toolshed", type=Path)
+    parser.add_argument("mansion", type=Path)
     parser.add_argument("cards", type=Path)
     parser.add_argument("music", type=Path)
     parser.add_argument("--version", default="GYQE01")
@@ -192,11 +193,11 @@ def main() -> None:
         packed += stored
         packed += bytes(-len(packed) % SECTOR)
 
-    for number, path in enumerate((args.menu_pictures, args.pinthouse, args.toolshed, args.cards)):
+    for number, path in enumerate((args.menu_pictures, args.pinthouse, args.toolshed, args.mansion, args.cards)):
         new = path.read_bytes()
         is_compressed = path != args.cards
         stored = compress_checked(path.name, new) if is_compressed else new
-        if path in (args.pinthouse, args.toolshed) and len(stored) > PRELOAD_SIZE:
+        if path in (args.pinthouse, args.toolshed, args.mansion) and len(stored) > PRELOAD_SIZE:
             raise ValueError(f"{path.name} is {len(stored)} bytes compressed, more than the {PRELOAD_SIZE} for a stadium")
         DESCRIPTOR.pack_into(
             dol,

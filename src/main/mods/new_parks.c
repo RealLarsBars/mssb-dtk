@@ -54,7 +54,7 @@ void newParks_choose(int stadium) {
 
 int newParks_getLook(void) {
     if (g_d_GameSettings.GameModeSelected != GAME_TYPE_EXHIBITION_GAME || g_d_GameSettings.miniGameStadiumIndicator != 0 ||
-        g_d_GameSettings.StadiumID == STADIUM_ID_TOY_FIELD) {
+        g_d_GameSettings.StadiumID == STADIUM_ID_TOY_FIELD || newParks_isIn(STADIUM_LUIGIS_MANSION)) { // it is always night there
         return STADIUM_LOOK_ORIGINAL;
     }
     return chosenLook;
