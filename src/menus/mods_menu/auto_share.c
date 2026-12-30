@@ -11,7 +11,7 @@
 
 #define QUIET_FRAMES 20  // a check that is over sooner doesn't show
 #define RESULT_FRAMES 150 // that the result shows
-#define NEWS_FRAMES 300   // that it shows what the last game earned
+#define NEWS_FRAMES 420   // that it shows what the last game earned
 
 #define PILL_WIDTH 400.0f
 #define PILL_HEIGHT 34.0f
@@ -125,14 +125,6 @@ BOOL autoShare_update(void) {
         }
         break;
     case AUTO_SHARE_STEP_DONE:
-        if (resultFrames > 0) {
-            resultFrames--;
-        } else if ((result = cardProblem_takeResult()) != NULL) {
-            resultFrames = NEWS_FRAMES;
-        } else if (ultimateTeam_takeNews()) {
-            result = cardClubMenu_getNews();
-            resultFrames = NEWS_FRAMES;
-        }
         if (cardProblem_watch()) {
             step = AUTO_SHARE_STEP_PROBLEM;
             break;
@@ -143,12 +135,24 @@ BOOL autoShare_update(void) {
             if (modSave_isNeeded()) {
                 save();
                 step = AUTO_SHARE_STEP_WAIT_KEEP;
+                break; // what there is to tell comes after it
             }
+        }
+        if (resultFrames > 0) {
+            resultFrames--;
+        } else if ((result = cardProblem_takeResult()) != NULL) {
+            resultFrames = NEWS_FRAMES;
+        } else if (ultimateTeam_takeNews()) {
+            result = cardClubMenu_getNews();
+            resultFrames = NEWS_FRAMES;
         }
         break;
     case AUTO_SHARE_STEP_WAIT_KEEP:
         if (currentDrawingItem->state != 0) {
-            end(modSave_isCardDeclined() ? "Not saved to the card in Slot A." : NULL);
+            step = AUTO_SHARE_STEP_DONE;
+            if (modSave_isCardDeclined()) {
+                end("Not saved to the card in Slot A.");
+            }
         }
         break;
     }
