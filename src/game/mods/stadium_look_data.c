@@ -74,17 +74,17 @@ static const LookPaint toolshedNight[] = {
 static const LookPaint ballyardSecond[] = {
     { 22, 0, WHOLE_RANGE, 0.0f, { 2.2f, 0.72f, 0.3f }, { 0.0f } },
     { 20, 0, WHOLE_RANGE, 0.0f, { 2.2f, 0.72f, 0.3f }, { 0.0f } },
-    { 42, PAINT_IF_GREEN, WHOLE_RANGE, 0.0f, { 1.9f, 1.05f, 0.3f }, { 0.0f } },
+    { 40, PAINT_IF_GREEN, WHOLE_RANGE, 0.0f, { 1.9f, 1.05f, 0.3f }, { 0.0f } },
 };
 
 static const LookPaint ballyardNight[] = {
-    { 39, PAINT_GLOWS | PAINT_IF_WARM, 0.62f, 1.0f, 1.0f, { 0.0f }, { 0.0f } }, // the houses' windows
-    { 40, PAINT_GLOWS | PAINT_IF_WARM, 0.62f, 1.0f, 1.0f, { 0.0f }, { 0.0f } },
-    { 41, PAINT_GLOWS | PAINT_IF_WARM, 0.62f, 1.0f, 1.0f, { 0.0f }, { 0.0f } },
-    { 33, PAINT_GLOWS | PAINT_IF_WARM, 0.55f, 1.0f, 1.0f, { 0.0f }, { 0.0f } }, // the club's
+    { 37, PAINT_GLOWS | PAINT_IF_WARM, 0.62f, 1.0f, 1.0f, { 0.0f }, { 0.0f } }, // the houses' windows
+    { 38, PAINT_GLOWS | PAINT_IF_WARM, 0.62f, 1.0f, 1.0f, { 0.0f }, { 0.0f } },
+    { 39, PAINT_GLOWS | PAINT_IF_WARM, 0.62f, 1.0f, 1.0f, { 0.0f }, { 0.0f } },
+    { 31, PAINT_GLOWS | PAINT_IF_WARM, 0.55f, 1.0f, 1.0f, { 0.0f }, { 0.0f } }, // the club's
     { 4, PAINT_GLOWS, WHOLE_RANGE, 0.9f, { 0.0f }, { 0.0f } }, // the scoreboard and its clock
-    { 30, PAINT_GLOWS, WHOLE_RANGE, 0.9f, { 0.0f }, { 0.0f } },
-    { 31, PAINT_GLOWS, WHOLE_RANGE, 0.9f, { 0.0f }, { 0.0f } },
+    { 28, PAINT_GLOWS, WHOLE_RANGE, 0.9f, { 0.0f }, { 0.0f } },
+    { 29, PAINT_GLOWS, WHOLE_RANGE, 0.9f, { 0.0f }, { 0.0f } },
 };
 
 static const LookLight bowsersCastleNightLights[] = {

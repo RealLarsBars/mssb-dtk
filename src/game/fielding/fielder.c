@@ -48,7 +48,6 @@
 #include "main/model/character_model.h"
 #include "main/system/video_rate.h"
 #include "main/mods/mod_settings.h"
-#include "game/mods/ballyard.h"
 #include "game/mods/match_mods.h"
 #include "game/mods/fielding_mods.h"
 #include "game/mods/pinthouse.h"
@@ -1733,7 +1732,6 @@ void fielding_updateAllFieldersPostMovement(void) {
 
     pinthouse_moveFielders();
     toolshed_moveFielders();
-    ballyard_moveFielders();
     mansion_moveFielders();
     fielding_handleCollisionsAndSpecialActions();
 

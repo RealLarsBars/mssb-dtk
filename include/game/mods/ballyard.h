@@ -15,9 +15,6 @@ void ballyard_updateBall(void);
 // Called when the ball has bounced off the outfield wall, with the speed that a wall leaves it.
 void ballyard_hitWall(void);
 
-// Every frame of the fielders, after they have moved. Keeps them out of the big fans.
-void ballyard_moveFielders(void);
-
 // Called when the bat has hit the ball. Does something only in a test build.
 void ballyard_aimTestHit(void);
 
