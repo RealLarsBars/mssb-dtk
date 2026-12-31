@@ -72,11 +72,13 @@ u8 aIMoundLocationProbabilities[4][6] = {
     {25, 20, 10, 20, 25, 8},
 };
 
+// The CPU never throws to a base before a pitch. The original game does it before 3 to 10 percent
+// of the pitches with a runner on base, except on the weakest level.
 u8 pickOffProb[4][4] = {
-    {0, 3, 5, 4},
-    {0, 3, 3, 3},
-    {0, 3, 4, 6},
-    {0, 3, 8, 10},
+    {0, 0, 0, 0},
+    {0, 0, 0, 0},
+    {0, 0, 0, 0},
+    {0, 0, 0, 0},
 };
 
 s16 pitcherAIPitchStartFrames[3][VIDEO_RATES] = {
