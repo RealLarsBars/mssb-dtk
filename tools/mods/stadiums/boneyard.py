@@ -12,6 +12,7 @@ from scipy.ndimage import binary_closing, binary_fill_holes, binary_opening, lab
 from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import unary_union
 
+import boneyard_textures
 import dragon_skull
 import paper_fans
 from boneyard_textures import SCOREBOARD, own_textures
@@ -403,6 +404,25 @@ def stack_places():
     return out
 
 
+# From the right field pole to center field. -1: the other way round.
+RIB_BAYS = (("plain", 1), ("shells", 1), ("plain", 1), ("hunter", 1), ("tracks", 1), ("plain", 1), ("shells", -1), ("tracks", -1), ("plain", 1))
+
+
+def fossils(b, path, top, parts):
+    """A wall of stone with what is in it. parts: where each begins and ends, from 0 to 1, what it shows, and which way round."""
+    line = LineString(path)
+    corners = [line.project(Point(p), normalized=True) for p in path]
+    for lo, hi, name, way in parts:
+        u = np.array(boneyard_textures.FOSSILS[name]) / boneyard_textures.FOSSILS_WIDE
+        u = u if way > 0 else u[::-1]
+        cuts = [lo] + [c for c in corners if lo + 1e-3 < c < hi - 1e-3] + [hi]
+        for s, t in zip(cuts, cuts[1:]):
+            p, q = (line.interpolate(v, normalized=True) for v in (s, t))
+            u0, u1 = (float(np.interp(v, (lo, hi), u)) for v in (s, t))
+            n = (-(q.y - p.y), 0, q.x - p.x)
+            b.quad("fossil_wall", (p.x, 0, p.y), (q.x, 0, q.y), (q.x, top[1], q.y), (p.x, top[0], p.y), (u0, 0, u1, 1), dark=(0.8, 1.04), normal=tuple(np.array(n) / math.hypot(n[0], n[2])))
+
+
 def build_walls(b):
     b.part("walls", shadow=True)
     start = 0.0
@@ -412,16 +432,19 @@ def build_walls(b):
             b.strip("bone_wall", (p, q), 0, STACK_LOW, math.dist(p, q) / 1.0, uv_v=(0.5, 1), dark=(0.8, 1.0), color=BONE_LIGHT, lit=False)
             continue
         tex = "fossil_wall" if right or top[0] > 3 else "sandstone"
-        # Two ribs apart, so that there is a skeleton in the middle between them.
-        tile = 2 * LineString(RIGHT).length / len(rib_places()) if right else 21.0 if tex == "fossil_wall" else 7.7
-        if k == len(RIGHT) + 1:
-            start = 0.5 - math.dist(p, q) / 2 / tile  # the giant skull in the middle of the high piece
-        start = b.strip(tex, (p, q), 0, top, tile, uv_v=(0, 1) if tex == "fossil_wall" else (0, top[0] / 7.7), dark=(0.8, 1.04), start=start)
+        if tex == "sandstone":
+            start = b.strip(tex, (p, q), 0, top, 7.7, uv_v=(0, top[0] / 7.7), dark=(0.8, 1.04), start=start)
+        elif not right:
+            fossils(b, (p, q), top, [(0, 1, ("giant" if k == len(RIGHT) + 1 else "plain"), 1)])
         # The edge is a row of vertebrae.
         front, back = offset((p, q), -0.12), offset((p, q), CAP)
         low, edge = [v - 0.34 for v in top], [v + 0.02 for v in top]
         b.strip("bone_cap", front, low, edge, 2.4, uv_v=(0, 0.7), dark=(0.85, 1.05))
         floor(b, "bone_cap", front, back, edge, edge, 2.4, WHITE)
+    # Between two ribs there is one thing at a time, and the ribs hide where the parts of the picture meet.
+    line, count = LineString(RIGHT), len(rib_places())
+    parts = [((k - 0.5) / count, (k + 0.5) / count, *RIB_BAYS[k]) for k in range(count + 1)]
+    fossils(b, RIGHT, (RIGHT_TOP, RIGHT_TOP), [(max(lo, 0), min(hi, 1), name, way) for lo, hi, name, way in parts])
     # Where a high piece ends beside a lower one.
     for k in range(1, len(TOPS)):
         lo, hi = sorted((TOPS[k - 1][1], TOPS[k][0]))
@@ -963,6 +986,12 @@ def build_tumbleweeds(b):
     b.quad("tumbleweed", (-0.3, 0, -0.22), (0.3, 0, -0.22), (0.3, 0, 0.22), (-0.3, 0, 0.22), (0, 0, 0.4, 0.3), (262, 246, 226), lit=False, normal=(0, 1, 0), both_sides=True)
 
 
+def build_chunks(b):
+    """What flies off the bone wall when a stack of it comes down."""
+    b.part("chunk", origin=(0, 0, 0), copies=[(0.5 * k, -20.0, 62.0) for k in range(8)])
+    long_bone(b, (-0.42, 0, 0), (0.42, 0, 0), 0.13, (290, 282, 258), 4)
+
+
 def build_poles(b):
     b.part("poles")
     for s in (-1, 1):
@@ -1127,6 +1156,7 @@ def build(game):
     build_dugouts(b)
     build_poles(b)
     build_tumbleweeds(b)
+    build_chunks(b)
     lay_ground(b.parts)
     round_off(b.parts)
     images = textures(game)

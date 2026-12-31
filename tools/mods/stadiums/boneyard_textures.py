@@ -69,14 +69,23 @@ def sandstone():
     return s.done(0.6, 0.3)
 
 
+# Which part of the picture has what, from left to right, in pixels of the drawing. boneyard.py lays them along the walls. The big
+# ones are there once each. "plain" is bare stone, which may be stretched.
+FOSSILS = {"hunter": (0, 190), "shells": (190, 372), "giant": (372, 572), "tracks": (572, 748), "plain": (750, 766)}
+FOSSILS_WIDE = 768
+
+
 def fossil_wall():
-    """The same stone, with what somebody has started to dig out of it: a hunter with its head thrown back, and the hand and the skull of
-    something much bigger. Each has half of the picture, because the wall shows it between two ribs of the dragon."""
-    w, h = 512, 128
+    """The same stone with what is in it, faded and still half in the rock: a hunter in the middle of a step, the skull and the hand of
+    something much bigger, and some small things: shells, a fern, a fish and the tracks of the hunter."""
+    w, h = FOSSILS_WIDE, 128
     s = Sheet(w, h, STONE)
     x, y = grid(s)
-    layers = 0.5 + 0.5 * np.sin((y + 5 * s.noise(8, 3, 21)) * 2 * math.pi / 21.3) * (0.4 + 0.6 * s.noise(6, 8, 22))
-    rough = s.noise(120, 40, 23)
+    # Where two parts may meet, every line of the stone has the same height.
+    away = np.min([np.abs((x - edge + w / 2) % w - w / 2) for part in FOSSILS.values() for edge in part], 0)
+    free = np.clip(away / 26, 0, 1)
+    layers = 0.5 + 0.5 * np.sin((y + 5 * (s.noise(9, 3, 21) - 0.5) * free) * 2 * math.pi / 21.3) * (0.7 + 0.6 * (s.noise(8, 8, 22) - 0.5) * free)
+    rough = s.noise(170, 40, 23)
     s.color = s.color * (0.82 + 0.26 * layers + 0.08 * rough)[..., None]
     deep = np.full(x.shape, -40.0)
     tone = np.zeros(x.shape)
@@ -143,8 +152,8 @@ def fossil_wall():
         p = np.array(points + points[:1], float)
         return CubicSpline(np.arange(len(p)), p, bc_type="periodic")(np.linspace(0, len(p) - 1, count))
 
-    # The hunter, around x = 0: it runs to the left, the neck in a bow, the jaws wide open, the tail over it all.
-    X = 0
+    # The hunter: it runs to the left, the neck in a bow, the jaws wide open, the tail over it all.
+    X = 97
     back = chain([(X - 44, 38, 2.4), (X - 36, 46, 2.7), (X - 26, 47, 3.3), (X - 8, 42, 4.0), (X + 14, 44, 4.2), (X + 34, 52, 3.4), (X + 54, 50, 2.6), (X + 70, 36, 1.9), (X + 78, 18, 1.2)], 1.35, 1, 1.7)
     for k in range(9):
         px, py = X - 23 + 4.6 * k, 45 - 2.6 * math.sin(k / 8 * math.pi)
@@ -178,8 +187,8 @@ def fossil_wall():
         bone_([(px, 37, 1.3), (px + 1.2, 43 - 0.2 * k, 0.5)], 3)
         bone_([(px + 5, 53 - 1.4 * k, 1.1), (px + 5, 48 - 1.5 * k, 0.5)], 2)
 
-    # The giant, around x = 256: a skull with teeth like bananas, looking to the right, and a hand that claws at the stone.
-    X = 256
+    # The giant: a skull with teeth like bananas, looking to the right, and a hand that claws at the stone.
+    X = 460
     plate(smooth([(X - 76, 32), (X - 62, 14), (X - 40, 8), (X - 16, 13), (X + 4, 20), (X + 22, 30), (X + 27, 46), (X + 18, 55), (X - 8, 53), (X - 32, 58), (X - 52, 66), (X - 70, 62), (X - 79, 48)]), 5, 8, 1.03)
     plate(smooth([(X - 76, 62), (X - 62, 70), (X - 44, 81), (X - 16, 90), (X + 10, 92), (X + 17, 99), (X + 6, 109), (X - 22, 111), (X - 50, 104), (X - 70, 88), (X - 80, 72)]), 3, 7, 0.98)
     bone_([(X - 58, 13, 4), (X - 70, 5, 3), (X - 84, 6, 0.8)], 6)
@@ -216,21 +225,55 @@ def fossil_wall():
         mid = ((tip[0] + wx + dx) / 2 + 0.22 * (dy - cy), (tip[1] + wy + dy) / 2 - 0.12 * (dx - cx))
         bone_([(*tip, 3.4), (*mid, 2.8), (wx + dx, wy + dy, 0.5)], 5, shade=0.86)
 
+    # The small things. A shell is a coil that gets thicker, with ridges across.
+    def shell(cx, cy, r, turn=0.0):
+        for t in np.linspace(0, 1, 260):
+            a, d = turn + 2 * math.pi * 2.6 * t, r * 0.80 * t ** 1.25
+            ridge = 0.5 + 0.5 * math.cos(t ** 0.7 * 2 * math.pi * 34)
+            ball(cx + d * math.cos(a), cy + d * math.sin(a), max(1.2, 0.25 * r * t ** 1.1), 2 * t, 0.85 + 0.15 * ridge, 0.88 + 0.12 * ridge)
+    shell(238, 74, 27, 0.6)
+    shell(283, 40, 13, 2.4)
+    shell(346, 98, 11, 4.0)
+    stalk = bend([(300, 112), (314, 88), (332, 62), (342, 34)], 15)  # a fern
+    bone_([(*q, 1.3) for q in stalk[::7]], 0)
+    for k, (px, py) in enumerate(stalk[1:]):
+        long_ = 21 * math.sin(math.pi * (k + 3) / 18)
+        for side in (-1, 1):
+            bone_([(px, py, 1.1), (px + side * 0.6 * long_, py - 0.28 * long_ + side * 2, 1.7), (px + side * long_, py - 0.62 * long_ + side * 3, 0.6)], 0)
+    # A fish.
+    chain([(612, 44, 2.4), (640, 41, 2.1), (668, 45, 1.3)], 1.5, 1)
+    for k in range(12):
+        px, long_ = 614 + 4.4 * k, 13 * math.sin(math.pi * (k + 3) / 16)
+        for side in (-1, 1):
+            bone_([(px, 42.5, 0.9), (px + 5, 42.5 + side * long_, 0.6)], 0)
+    plate(smooth([(612, 33), (613, 54), (600, 53), (588, 45), (599, 35)]), 1, 2.4)
+    hole(smooth([(598, 40), (602, 40), (602, 44), (598, 44)]))
+    for side in (-1, 1):
+        bone_([(668, 45, 1.4), (675, 45 + side * 6, 1.7), (682, 45 + side * 12, 0.6)], 0)
+    # Its last way: three-toed tracks, pressed into the stone.
+    tracks = np.zeros(x.shape)
+    for px, py in ((606, 104), (642, 92), (678, 105), (714, 92)):
+        for turn in (-0.5, 0.0, 0.5):
+            tip = (px + 14 * math.cos(turn), py + 13 * math.sin(turn))
+            tracks = np.maximum(tracks, s.mask(shape([(px - 4, py - 3), (px + 6 * math.cos(turn - 0.35), py + 6 * math.sin(turn - 0.35)), tip, (px + 6 * math.cos(turn + 0.35), py + 6 * math.sin(turn + 0.35)), (px - 4, py + 3)]), 0.7))
+    shell(716, 50, 10, 1.0)
+
     # The stone is cut away around them, in rough chips, and dark where they come out of it.
     on = deep > -39
     far = ndimage.distance_transform_edt(np.tile(~on, (1, 3)))[:, w * OVER:2 * w * OVER] / OVER
-    pit = np.clip((9 + 9 * s.noise(40, 12, 25) - far) / 2.5, 0, 1)
-    chips = s.noise(110, 30, 26)
-    s.high = layers * 1.6 + rough * 1.2 + (1 - pit) * 5 + pit * 1.8 * chips
-    s.color = s.color * (1 - pit * (0.34 + 0.14 * chips))[..., None]
-    s.color = s.color * (1 - 0.6 * np.exp(-far / 2.6) * ~on)[..., None]
-    grain = s.noise(200, 60, 27)
-    pale = np.array((240, 222, 186)) * (tone * (0.92 + 0.08 * grain))[..., None]
-    pale = pale + (np.array(DARK_STONE) * 0.42 - pale) * (0.95 * dark)[..., None]
+    pit = np.clip((4 + 7 * s.noise(60, 12, 25) - far) / 2.5, 0, 1)
+    chips = s.noise(160, 30, 26)
+    s.high = layers * 1.6 + rough * 1.2 + (1 - pit) * 2.6 + pit * 1.2 * chips - 3 * tracks
+    s.color = s.color * (1 - pit * (0.13 + 0.10 * chips) - 0.2 * tracks)[..., None]
+    s.color = s.color * (1 - 0.42 * np.exp(-far / 2.2) * ~on)[..., None]
+    grain = s.noise(300, 60, 27)
+    pale = np.array((212, 168, 126)) * (tone * (0.9 + 0.1 * grain))[..., None]
+    pale = pale * 0.8 + 0.2 * s.color  # the rock is still on it
+    pale = pale + (np.array(DARK_STONE) * 0.62 - pale) * (0.95 * dark)[..., None]
     s.color = np.where(on[..., None], pale, s.color)
-    s.high = np.where(on, 2.0 + 0.8 * np.maximum(deep, -3) + 0.15 * grain, s.high)
+    s.high = np.where(on, 1.4 + 0.6 * np.maximum(deep, -3) + 0.15 * grain, s.high)
     s.high = blur(s.high, OVER * 0.35)
-    return s.done(0.8, 0.5)
+    return s.done(0.7, 0.4).resize((512, 128), Image.LANCZOS)
 
 
 def bone_wall():
@@ -301,7 +344,7 @@ def bone_wall():
 
     def beast(cx, cy, r):
         """The skull of something with horns and fangs, three times as big as the others."""
-        c = np.array(BONE) * (1.1, 1.06, 0.96)
+        c = np.array(BONE) * (1.0, 0.96, 0.88)
         for k in (-1, 1):
             for t in np.linspace(0, 1, 26):
                 ball(cx + k * r * (0.62 + 0.95 * math.sin(1.7 * t)), cy - r * (0.42 + 0.72 * t ** 1.6), 10 + 8 * t, r * 0.25 * (1.08 - t), r * 0.25 * (1.08 - t), r * 0.26 * (1.1 - t), c * (1 - 0.22 * t))
@@ -360,7 +403,7 @@ def bone_wall():
     low = np.clip((wrap(d, 7) - d) / 15, 0, 1) * 0.65 + np.clip((wrap(d, 22) - d) / 24, 0, 1) * 0.55
     grain = noise(w * 2, h * 2, 120, 60, 7) - 0.5
     stain = noise(w * 2, h * 2, 14, 7, 8)
-    c = tone * (light * (1 + 0.14 * grain))[..., None]
+    c = tone * (0.9, 0.87, 0.84) * (light * (1 + 0.14 * grain))[..., None]
     c = c + (np.array((190, 138, 92)) * light[..., None] - c) * (np.clip(stain - 0.5, 0, 1) * 0.7)[..., None]
     c = c + (np.array((74, 40, 30)) - c) * np.clip(low * 1.15, 0, 0.95)[..., None]
     c = c + (np.array((48, 24, 22)) - c) * (0.9 * dark)[..., None]
