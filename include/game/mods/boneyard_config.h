@@ -21,11 +21,11 @@
 #define TAR_ERUPT_HEIGHT 12.0f
 #define TAR_LEAD 58.0f       // frames ahead of a ball on the ground
 #define TAR_SIZE 1.15f       // of what flies
-#define TAR_SINK_FRAMES 70   // how long the lump takes to melt into its puddle
+#define TAR_SINK_FRAMES 60   // how long the lump takes to melt into its puddle
 #define TAR_SINK 1.7f        // and how deep it goes, in meters
-#define TAR_LANDS 0.3f       // how large it is where it falls,
-#define TAR_HEAP 0.55f       // how large it gets at once,
-#define TAR_CREEP 0.005f     // and how fast it creeps on until it is as large as it gets
+#define TAR_LANDS 0.45f      // how large it is in the frame that it hits the grass,
+#define TAR_SPLAT 0.85f      // which part of it is down a moment later,
+#define TAR_CREEP 0.014f     // and which part of the rest oozes out in a frame
 #define TAR_BATTERS 1        // that it stays for after this one
 
 #define TAR_REACH 0.45f      // a ball higher than this isn't in it

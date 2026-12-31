@@ -408,8 +408,12 @@ static void moveTar(BOOL isPlay) {
         if (!puddle->isWaiting) {
             f32 goal = puddle->batters == 0 ? 0.0f : puddle->batters == 1 ? 0.75f : 1.0f;
 
-            // It drops in a heap, and creeps on from there.
-            puddle->size += clamp(goal - puddle->size, -0.004f, puddle->size < TAR_HEAP * goal ? 0.06f : TAR_CREEP);
+            // Most of it splats at once. What is left oozes out, slower and slower.
+            if (puddle->size < TAR_SPLAT * goal) {
+                puddle->size += MAX((TAR_SPLAT * goal - puddle->size) * 0.35f, 0.004f);
+            } else {
+                puddle->size += MAX((goal - puddle->size) * TAR_CREEP, -0.004f);
+            }
         }
     }
 }
@@ -450,6 +454,8 @@ static void showTar(void) {
             hide(globShadows[i]);
             continue;
         }
+        // It bursts at once, and only a low lump of it takes its time.
+        sunk = 1.0f - (1.0f - sunk) * (1.0f - sunk) * (1.0f - sunk);
         // It leaves the pit as a long string, gathers at the top, and gets longer again as it falls. Its thick end goes first.
         rise = height * (4.0f - 8.0f * t) + glob->to.y - glob->from.y;
         away = getDistance(glob->to.x - glob->from.x, glob->to.z - glob->from.z);
@@ -489,7 +495,7 @@ static void showTar(void) {
         CTRLSetTranslation(puddleModels[i], puddle->place.x, 0.0f, puddle->place.z);
         CTRLSetRotation(puddleModels[i], 0.0f, puddle->turn, 0.0f);
         // A thick lump at first, that sinks as it creeps on.
-        height = puddle->batters > 0 ? 1.0f + 8.0f * MAX(TAR_HEAP - puddle->size, 0.0f) : MIN(4.0f * puddle->size, 1.0f);
+        height = puddle->batters > 0 ? 1.0f + 3.0f * MAX(0.75f - puddle->size, 0.0f) : MIN(4.0f * puddle->size, 1.0f);
         CTRLSetScale(puddleModels[i], puddle->size, height, puddle->size);
     }
     // They come up slowly and pop. The one that spits next swells first.
