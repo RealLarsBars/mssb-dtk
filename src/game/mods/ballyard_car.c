@@ -320,7 +320,7 @@ static void bounceBall(void) {
     f32 across = x * ahead.z - z * ahead.x;
     f32 alongSpeed, acrossSpeed, wasAlong, wasAcross, wasHeight, side;
     const CarBox* box;
-    f32 kept, up;
+    f32 up, fast;
     Vec dust;
 
     // A ball between the car and the wall gets out after a few bounces.
@@ -340,29 +340,34 @@ static void bounceBall(void) {
     wasAcross = across - acrossSpeed;
     wasHeight = ball->y - speed->y;
     fairOrFoulBall(BALL_COLLISION_TYPE_UNCLIMBABLE_WALL);
-    kept = CAR_KEPT;
     up = absolute(speed->y) + CAR_POP;
     if (wasHeight >= box->top && speed->y < 0.0f) {
         // Onto it: a hop toward the infield. The next hop is a small one.
         f32 length = dolsqrtf2(place.x * place.x + place.z * place.z);
 
-        kept = 1.0f;
         ball->y = box->top + 0.05f;
         up = absolute(speed->y) + (drive.touches > 0 ? 0.0f : CAR_POP_TOP);
         alongSpeed = 0.3f * alongSpeed - CAR_PUSH_TOP * (place.x * ahead.x + place.z * ahead.z) / length;
         acrossSpeed = 0.3f * acrossSpeed - CAR_PUSH_TOP * (place.x * ahead.z - place.z * ahead.x) / length;
     } else if (wasAlong >= box->front || wasAlong <= box->back) {
         side = wasAlong >= box->front ? 1.0f : -1.0f;
-        alongSpeed = side * (absolute(alongSpeed) > CAR_PUSH ? absolute(alongSpeed) : CAR_PUSH) + drive.speed / kept;
+        alongSpeed = side * MAX(CAR_KEPT * absolute(alongSpeed), CAR_PUSH) + drive.speed;
+        acrossSpeed *= CAR_KEPT;
         along = side > 0.0f ? box->front + 0.05f : box->back - 0.05f;
     } else {
         side = wasAcross >= 0.0f ? 1.0f : -1.0f;
-        acrossSpeed = side * (absolute(acrossSpeed) > CAR_PUSH ? absolute(acrossSpeed) : CAR_PUSH);
+        acrossSpeed = side * MAX(CAR_KEPT * absolute(acrossSpeed), CAR_PUSH);
+        alongSpeed *= CAR_KEPT;
         across = side * (box->side + 0.05f);
     }
-    speed->x = kept * (alongSpeed * ahead.x + acrossSpeed * ahead.z);
+    fast = dolsqrtf2(alongSpeed * alongSpeed + acrossSpeed * acrossSpeed);
+    if (fast > CAR_MOST) {
+        alongSpeed *= CAR_MOST / fast;
+        acrossSpeed *= CAR_MOST / fast;
+    }
+    speed->x = alongSpeed * ahead.x + acrossSpeed * ahead.z;
     speed->y = up;
-    speed->z = kept * (alongSpeed * ahead.z - acrossSpeed * ahead.x);
+    speed->z = alongSpeed * ahead.z - acrossSpeed * ahead.x;
     if (x * place.x + z * place.z < 0.0f) {
         // On the infield's side it never goes on to the wall.
         f32 length = dolsqrtf2(place.x * place.x + place.z * place.z);

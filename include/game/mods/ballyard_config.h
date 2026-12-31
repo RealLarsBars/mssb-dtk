@@ -39,8 +39,9 @@
 #define CAR_HURRY_SLOWER 0.75f    // the ball loses speed on its way to him
 #define CAR_LOOK_AHEAD 5.5f       // he stops for a player who is so close to the middle of the car
 #define CAR_PATIENCE 240          // frames
-#define CAR_KEPT 1.7f             // of the speed that a wall leaves the ball (30%)
-#define CAR_PUSH 0.14f            // the least speed away from the car, before CAR_KEPT
+#define CAR_KEPT 0.25f            // of the ball's speed: the old car gives way
+#define CAR_PUSH 0.1f             // the least speed away from the car
+#define CAR_MOST 0.2f             // and the most, so that the ball stays in the outfield
 #define CAR_POP 0.05f             // up, off its side
 #define CAR_POP_TOP 0.09f         // and off its top
 #define CAR_PUSH_TOP 0.12f        // toward the infield, off its top
