@@ -45,11 +45,11 @@
 #define CAR_POP_TOP 0.09f         // and off its top
 #define CAR_PUSH_TOP 0.12f        // toward the infield, off its top
 #define CAR_REST_FRAMES 6
-#define CAR_STARTLE_FRAMES 100    // that he stands still after a hit
+#define CAR_STARTLE_FRAMES 75    // that he stands still after a hit
 #define CAR_LOOK_FRAMES 30        // how often the computer's fielders look again where the ball is after it hit the car
 #define CAR_ROOM 1.45f            // the circles that players stay out of
 #define CAR_ROOM_AHEAD 1.35f
-#define CAR_HORN_VOLUME 110
+#define CAR_HORN_VOLUME 80
 #define WRONG_TURN_CHANCE 10.0f   // in percent, every time he comes along the wall
 #define WRONG_TURN_LENGTH 22.0f   // points of the lane
 #define WRONG_TURN_LEAST 18.0f    // how far into the field he gets

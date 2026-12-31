@@ -1,7 +1,8 @@
 """The horn of Toadsworth's car in his Ballyard: writes the table of src/main/mods/car_horn.c.
 
-It is a recording: "R18-31-Old Car Ahooga Horn" by craigsmith, https://freesound.org/people/craigsmith/sounds/480002/, from the sound
-library of old Hollywood studios. License: Creative Commons 0 (public domain). Only its first blast is used, louder, and as is.
+It is a recording: "G37-02-Comedy Horns" by craigsmith, https://freesound.org/people/craigsmith/sounds/438607/, horns of cars of the
+1920s and 1930s from the sound library of old Hollywood studios. License: Creative Commons 0 (public domain). Only two soft toots
+from it are used, louder, and else as they are.
 
 Usage: python3 make_horn.py RECORDING OUT.inc [LISTEN.wav]   (needs ffmpeg)"""
 
@@ -11,7 +12,7 @@ import wave
 
 import numpy as np
 
-RATE, START, END, SILENCE = 12000, 0.5, 2.3, 0.12  # Hz, then seconds; the player needs the silence after it to stop in time
+RATE, START, END, SILENCE = 12000, 31.82, 32.92, 0.12  # Hz, then seconds; the player needs the silence after it to stop in time
 
 
 def make(path):
