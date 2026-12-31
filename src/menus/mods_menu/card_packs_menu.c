@@ -2354,6 +2354,7 @@ void cardPacksScreen(void) {
         isHomeWanted = isPlayWanted = FALSE;
         isUltimate = !isSeason && (isHome || isReward || (isNextGame ? cardBox_isUltimate() : tournamentPlayers == 0 && sideSelect_isUltimateTeam()));
         hasClubs = isUltimate || isSeason;
+        cardBox_setKept(hasClubs);
         isOnlyPage = wantedPage != CARD_PACKS_STEP_ENTER;
         isOnlyPacks = wantedPackTeam != TOURNAMENT_NOBODY && !isOnlyPage;
         cardClub_setSeason(isSeason);

@@ -72,6 +72,7 @@ int cardBox_getCopies(int number); // how many cards the box has of the same cha
 int cardBox_findNewNumber(int oldNumber); // of a card from version 1.0.0, which had 90
 FIELDING_POSITION cardBox_getPosition(int number); // that the better kinds of the card are made for
 
+void cardBox_setKept(BOOL isKept); // whether the packs are for Ultimate Team or a season, where good cards are rarer
 void cardBox_fill(void); // puts all cards back in the box
 BOOL cardBox_hasTeam(void); // whether it has enough cards for all packs of a team
 

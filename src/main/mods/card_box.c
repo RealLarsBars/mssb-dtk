@@ -2,9 +2,15 @@
 #include "main/frontend/mb_subfunc.h"
 #include "main/mods/card_ratings.h"
 
-#define GOLD_PERCENT 70    // of the packs have a gold card
-#define UPGRADE_PERCENT 20 // have another one
-#define PERFECT_PERCENT 1  // only have gold ones
+typedef struct PackOdds {
+    u8 gold;                    // in how many of 100 packs the last card is a gold one
+    u8 upgrade;                 // and the one before it
+    u8 perfect;                 // how many of 1000 packs only have gold ones
+    u16 kinds[CARD_KIND_COUNT]; // of 10000 cards. All others are normal
+} PackOdds;
+
+static const PackOdds gameOdds = { 70, 20, 10, { 0, 500, 150, 50, 10 } };
+static const PackOdds keptOdds = { 40, 8, 5, { 0, 300, 80, 25, 6 } }; // good cards mean more if the players collect them
 
 #define MOST_GOLD_BEHIND 8 // how many points the last gold card is behind Bowser
 
@@ -178,6 +184,7 @@ static const u8 pileStarts[PILE_COUNT + 1] = { 0, 41, 71, CARD_COUNT };
 
 static u8 box[CARD_COUNT];
 static u8 taken[PILE_COUNT];
+static const PackOdds* packOdds = &keptOdds;
 static BOOL isPlaying;
 static BOOL isUltimate;
 
@@ -268,21 +275,23 @@ BOOL cardBox_hasTeam(void) {
     return TRUE;
 }
 
+void cardBox_setKept(BOOL isKept) {
+    packOdds = isKept ? &keptOdds : &gameOdds;
+}
+
 static BOOL happens(int percent) {
     return randRangeInclusive(1, 100) <= percent;
 }
 
-static const u8 chances[CARD_KIND_COUNT] = { 0, 50, 15, 5, 1 }; // of 1000 cards. All others are normal
-
 static CARD_KIND pickKind(void) {
-    int roll = randRangeInclusive(1, 1000);
+    int roll = randRangeInclusive(1, 10000);
     int kind;
 
     for (kind = CARD_LEGEND; kind > CARD_NORMAL; kind--) {
-        if (roll <= chances[kind]) {
+        if (roll <= packOdds->kinds[kind]) {
             return (CARD_KIND)kind;
         }
-        roll -= chances[kind];
+        roll -= packOdds->kinds[kind];
     }
     return CARD_NORMAL;
 }
@@ -294,15 +303,15 @@ static int rateCard(const Card* card) {
 
 void cardBox_openPack(Card* cards) {
     u8 piles[PACK_SIZE] = { PILE_OTHERS, PILE_OTHERS, PILE_GOOD, PILE_GOOD, PILE_GOOD };
-    BOOL isPerfect = happens(PERFECT_PERCENT);
+    BOOL isPerfect = randRangeInclusive(1, 1000) <= packOdds->perfect;
     Card last;
     int i;
 
     shuffle();
-    if (happens(GOLD_PERCENT)) {
+    if (happens(packOdds->gold)) {
         piles[PACK_SIZE - 1] = PILE_GOLD;
     }
-    if (happens(UPGRADE_PERCENT)) {
+    if (happens(packOdds->upgrade)) {
         piles[PACK_SIZE - 2] = PILE_GOLD;
     }
     for (i = 0; i < PACK_SIZE; i++) {
@@ -361,27 +370,27 @@ void cardBox_openTopPack(Card* cards) {
 }
 
 int cardBox_getOdds(const Card* card) {
-    int goldCards = GOLD_PERCENT + UPGRADE_PERCENT; // in 100 packs
-    int kindChance = chances[card->kind];
+    int goldCards = packOdds->gold + packOdds->upgrade; // in 100 packs
+    int kindChance = packOdds->kinds[card->kind];
     int pile;
     int odds;
     int cards;
     int i;
 
     if (card->kind == CARD_NORMAL) {
-        kindChance = 1000;
+        kindChance = 10000;
         for (i = CARD_FOIL; i < CARD_KIND_COUNT; i++) {
-            kindChance -= chances[i];
+            kindChance -= packOdds->kinds[i];
         }
     }
     for (pile = PILE_GOLD; card->number >= pileStarts[pile + 1]; pile++) {
     }
-    // How many cards of the pile are in 10000 packs
-    cards = (100 - PERFECT_PERCENT) * (pile == PILE_GOLD ? goldCards : pile == PILE_GOOD ? 300 - goldCards : 200);
+    // How many cards of the pile are in 100000 packs
+    cards = (1000 - packOdds->perfect) * (pile == PILE_GOLD ? goldCards : pile == PILE_GOOD ? 300 - goldCards : 200);
     if (pile == PILE_GOLD) {
-        cards += 100 * PERFECT_PERCENT * PACK_SIZE;
+        cards += 100 * packOdds->perfect * PACK_SIZE;
     }
-    odds = (int)(10000.0f * 1000.0f * (pileStarts[pile + 1] - pileStarts[pile]) / ((f32)cards * kindChance) + 0.5f);
+    odds = (int)(100000.0f * 10000.0f * (pileStarts[pile + 1] - pileStarts[pile]) / ((f32)cards * kindChance) + 0.5f);
     return odds < 1000 ? odds : (odds + 50) / 100 * 100;
 }
 
