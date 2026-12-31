@@ -79,6 +79,10 @@ void readControllers(void) {
         bits |= port->substickX < cfg->stickMin;
         bits |= (port->substickX > cfg->stickMax) << 1;
         port->stickButtons = bits;
+        if (port->err != PAD_ERR_NONE) { // prev stays, or a button that is still held afterwards would count as a new press
+            port->hold = port->trg = port->rep = 0;
+            continue;
+        }
         prev = port->prev;
         bits >>= cfg->stickShift;
         port->hold = in->button | bits;

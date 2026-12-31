@@ -527,8 +527,16 @@ static void drawName(void) {
     menuFrame_drawHelp("Name", "Your stats, records and achievements are kept under\nthis name.", "");
 }
 
+// One that nobody has made yet gets made when they play.
+static BOOL hasMadeProfile(int port) {
+    return profiles_getPicked(port) != PROFILE_NONE && profiles_isMade(profiles_getPicked(port));
+}
+
 static const char* getPickedName(int port) {
-    return profiles_getPicked(port) == PROFILE_NONE ? "GUEST" : profiles_getName(profiles_getPicked(port));
+    if (profiles_getPicked(port) != PROFILE_NONE && !hasMadeProfile(port)) {
+        return "NEW"; // "NEW PROFILE" has no room beside four controllers
+    }
+    return profiles_getName(profiles_getPicked(port));
 }
 
 void profileSwitch_drawPlayers(void) {
@@ -543,12 +551,12 @@ void profileSwitch_drawPlayers(void) {
     for (port = 0; port < PAD_MAX_CONTROLLERS; port++) {
         if (profileSwitch_isPluggedIn(port)) {
             count++;
-            hasProfile |= profiles_getPicked(port) != PROFILE_NONE;
+            hasProfile |= hasMadeProfile(port);
         }
     }
     text = hasProfile ? count > 2 ? "Profile" : "Change Profile" : "Choose Your Profile";
     right = PLAYERS_RIGHT - menuDraw_textWidth(text, 9.0f, &menuValueText) - Z_GAP - Z_SHAPE * Z_HEIGHT;
-    if (!hasProfile) { // nothing would be saved
+    if (!hasProfile) {
         menuDraw_orangePill(right - 9.0f, PLAYERS_Y, PLAYERS_RIGHT - right + 18.0f, 22.0f);
     }
     menuDraw_text(text, PLAYERS_RIGHT, PLAYERS_Y, 9.0f, &menuValueText, MENU_TEXT_RIGHT, 0.0f);
@@ -557,8 +565,10 @@ void profileSwitch_drawPlayers(void) {
     for (port = 0; port < PAD_MAX_CONTROLLERS; port++) {
         if (profileSwitch_isPluggedIn(port)) {
             screenDraw_icon(GLYPHS, ICON_PLAYER_1 + port, x + 0.5f * PLAYER_ICON_WIDTH, PLAYERS_Y, 15.0f, 0, COLOR_WHITE);
-            menuDraw_text(getPickedName(port), x + PLAYER_ICON_WIDTH + 1.0f, PLAYERS_Y, 9.0f, &menuValueText, MENU_TEXT_LEFT,
-                          width - PLAYER_ICON_WIDTH - 6.0f);
+            if (hasProfile || count <= 2) { // beside the longer text there is no room for more names
+                menuDraw_text(getPickedName(port), x + PLAYER_ICON_WIDTH + 1.0f, PLAYERS_Y, 9.0f, &menuValueText, MENU_TEXT_LEFT,
+                              width - PLAYER_ICON_WIDTH - 6.0f);
+            }
             x += width;
         }
     }
