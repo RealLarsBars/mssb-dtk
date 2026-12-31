@@ -34,7 +34,7 @@ static const ButtonPicture practicePicture = {
 };
 
 static const ButtonPicture listPicture = {
-    "Players", { "Make a profile, choose who", "you play as, or rename one." }, BLUE_TITLE, 133, 25, 91, 0,
+    "Players", { "Make a profile, choose who", "you play as, rename or delete." }, BLUE_TITLE, 133, 25, 91, 0,
 };
 
 static const ButtonPicture statsPicture = {

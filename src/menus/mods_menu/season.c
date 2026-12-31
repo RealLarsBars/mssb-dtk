@@ -835,6 +835,25 @@ void season_keep(void) {
     season_noteChange();
 }
 
+void season_dropProfile(int profile) {
+    BOOL isOwner = FALSE;
+    int i;
+
+    if (!seasonStore_exists()) {
+        return;
+    }
+    season_load();
+    for (i = 0; i < season.rules.teamCount; i++) {
+        if (season.teams[i].owner == profile + 1) {
+            season.teams[i].owner = 0;
+            isOwner = TRUE;
+        }
+    }
+    if (isOwner) {
+        season_keep();
+    }
+}
+
 void season_useRules(void) {
     const SeasonMatchRules* rules = &season.matchRules;
     BOOL hasRunner = season.isInPlayoffs ? rules->hasPlayoffRunner : rules->hasRunner;

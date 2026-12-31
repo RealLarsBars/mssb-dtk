@@ -103,5 +103,6 @@ BOOL season_isImported(u32 id);
 int season_getPlayedShare(void);
 
 void season_keep(void); // call it after changing `season` or `seasonExtras`
+void season_dropProfile(int profile); // when it gets deleted. A guest has its team from then on
 
 #endif // !__MENUS_MODS_MENU_SEASON_H_

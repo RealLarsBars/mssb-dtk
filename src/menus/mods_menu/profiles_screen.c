@@ -15,6 +15,7 @@
 #include "main/mods/menu_frame.h"
 #include "menus/mods_menu/menu_keyboard.h"
 #include "menus/mods_menu/mods_menu.h"
+#include "menus/mods_menu/profile_delete.h"
 #include "menus/mods_menu/profile_switch.h"
 #include "menus/system/menu_screen.h"
 #include "menus/system/yd_step.h"
@@ -75,7 +76,7 @@ typedef enum _PROFILES_STEP {
     PROFILES_STEP_OPEN,
     PROFILES_STEP_LIST,
     PROFILES_STEP_CHOICES,
-    PROFILES_STEP_ERASE, // waits for an answer
+    PROFILES_STEP_DELETE,
     PROFILES_STEP_NAME,
     PROFILES_STEP_PAGES,
     PROFILES_STEP_CARDS,
@@ -92,7 +93,7 @@ typedef enum _PROFILE_CHOICE {
     PROFILE_CHOICE_PLAY,
     PROFILE_CHOICE_STATS,
     PROFILE_CHOICE_RENAME,
-    PROFILE_CHOICE_ERASE,
+    PROFILE_CHOICE_DELETE,
     PROFILE_CHOICE_COUNT,
 } PROFILE_CHOICE;
 
@@ -245,22 +246,23 @@ static void updateChoices(const controllerInputStruct* input) {
         case PROFILE_CHOICE_RENAME:
             openName();
             break;
-        case PROFILE_CHOICE_ERASE:
-            choice = 0;
-            step = PROFILES_STEP_ERASE;
-            playModsMenuSound(MENU_SFX_OPEN);
+        case PROFILE_CHOICE_DELETE:
+            profileDelete_open(profile);
+            step = PROFILES_STEP_DELETE;
             break;
     }
 }
 
-static void updateErase(const controllerInputStruct* input) {
-    if (!updateWindow(input, 2) && (input->newInput & INPUT_BUTTON_A)) {
-        if (choice != 0) {
-            profiles_erase(profile);
+static void updateDelete(const controllerInputStruct* input) {
+    switch (profileDelete_update(input)) {
+        case PROFILE_DELETE_OPEN:
+            break;
+        case PROFILE_DELETE_DONE:
             profile = profiles_getFree();
-        }
-        playModsMenuSound(MENU_SFX_CONFIRM);
-        step = PROFILES_STEP_LIST;
+            /* fall through */
+        case PROFILE_DELETE_KEPT:
+            step = PROFILES_STEP_LIST;
+            break;
     }
 }
 
@@ -465,7 +467,7 @@ static void drawListHelp(void) {
                            "Press A to name it. Your stats, wins and achievements\nare kept in your profile.", "");
     } else {
         menuFrame_append(menuFrame_append(menuFrame_append(text, "Press A to play as "), profiles_getName(profile)),
-                         ", see the stats,\nrename or erase.");
+                         ", see the stats,\nrename or delete.");
         menuFrame_drawHelp(profiles_getName(profile), text, "");
     }
 }
@@ -489,7 +491,7 @@ static void drawWindow(const char* title, const char* const* names, int count) {
 }
 
 static void drawChoices(void) {
-    const char* names[] = { "", "Stats and Records", "Rename", "Erase" };
+    const char* names[] = { "", "Stats and Records", "Rename", "Delete" };
     const char* name = profiles_getName(profile);
     BOOL isMine = profiles_getPicked(0) == profile;
     char text[TEXT_LENGTH];
@@ -516,24 +518,9 @@ static void drawChoices(void) {
         case PROFILE_CHOICE_RENAME:
             menuFrame_drawHelp("Rename", "Only the name changes. All stats stay.", "");
             break;
-        case PROFILE_CHOICE_ERASE:
-            menuFrame_drawHelp("Erase", "Deletes this profile and everything in it.\nYou get asked first.", "");
+        case PROFILE_CHOICE_DELETE:
+            menuFrame_drawHelp("Delete", "Deletes this profile and everything in it.\nYou get asked several times first.", "");
             break;
-    }
-}
-
-static void drawErase(void) {
-    static const char* const names[] = { "Keep", "Erase" };
-    char text[TEXT_LENGTH];
-
-    menuFrame_append(menuFrame_append(text, "Erase "), profiles_getName(profile));
-    drawWindow(text, names, ARRAY_COUNT(names));
-    if (choice == 0) {
-        menuFrame_drawHelp("Keep", "Nothing gets deleted.", "");
-    } else {
-        menuFrame_drawHelp(
-            "Erase",
-            "Deletes the name, stats, records, achievements and\nUltimate Team cards of this profile for good.", "");
     }
 }
 
@@ -639,9 +626,13 @@ static void drawTask(void) {
         drawPages();
     } else if (step == PROFILES_STEP_NAME) {
         drawKeyboard();
+    } else if (step == PROFILES_STEP_DELETE && profileDelete_isWholePage()) {
+        profileDelete_draw();
     } else {
         menuFrame_drawHeader(section == PROFILES_SECTION_MEMORY_CARDS ? "Memory Cards" : "Players", ICON_TEAMS);
-        menuFrame_drawFooter(listFooter, ARRAY_COUNT(listFooter));
+        if (step != PROFILES_STEP_DELETE) {
+            menuFrame_drawFooter(listFooter, ARRAY_COUNT(listFooter));
+        }
         if (section == PROFILES_SECTION_MEMORY_CARDS) {
             drawCards();
             return;
@@ -649,8 +640,8 @@ static void drawTask(void) {
         drawList();
         if (step == PROFILES_STEP_CHOICES) {
             drawChoices();
-        } else if (step == PROFILES_STEP_ERASE) {
-            drawErase();
+        } else if (step == PROFILES_STEP_DELETE) {
+            profileDelete_draw();
         } else {
             drawListHelp();
         }
@@ -739,8 +730,8 @@ void profilesScreen(void) {
         case PROFILES_STEP_CHOICES:
             updateChoices(input);
             break;
-        case PROFILES_STEP_ERASE:
-            updateErase(input);
+        case PROFILES_STEP_DELETE:
+            updateDelete(input);
             break;
         case PROFILES_STEP_NAME:
             updateName();
