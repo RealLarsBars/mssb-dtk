@@ -1,4 +1,5 @@
 #include "menus/mods_menu/profile_switch.h"
+#include "main/frontend/game_settings_screen.h"
 #include "main/mcard/mcard_scene.h"
 #include "main/mods/doubles.h"
 #include "main/mods/menu_draw.h"
@@ -146,6 +147,18 @@ static BOOL isForEveryone(void) {
     }
 }
 
+// Where everybody chooses for the match together, also those who only watch it. The control options are each player's own.
+static BOOL isForMatch(void) {
+    switch (menuControlVariables->currentScreen) {
+        case MENU_SCREEN_STADIUM_SELECT:
+            return TRUE;
+        case MENU_SCREEN_GAME_SETTINGS:
+            return gameSettings.page == GAME_SETTINGS_PAGE_SETTINGS;
+        default:
+            return FALSE;
+    }
+}
+
 static BOOL isCharacterScreen(void) {
     u16 screen = menuControlVariables->currentScreen;
 
@@ -218,6 +231,20 @@ static void clearPads(void) {
         g_RealPads[port].trg = g_RealPads[port].rep = 0;
         pad->hold = pad->trg = pad->rep = 0;
         pad->stickX = pad->stickY = pad->substickX = pad->substickY = 0;
+    }
+}
+
+// The first player gets every press. The second one's own would count twice.
+static void sharePads(void) {
+    int port;
+
+    for (port = 1; port < PAD_MAX_CONTROLLERS; port++) {
+        g_PadInput[port].hold = g_PadInput[port].trg = g_PadInput[port].rep = 0;
+    }
+    for (port = 0; port < PAD_MAX_CONTROLLERS; port++) {
+        if (profileSwitch_isPluggedIn(port)) {
+            addPad(&g_PadInput[0], &g_RealPads[port]);
+        }
     }
 }
 
@@ -424,6 +451,8 @@ static void updateTask(void) {
                 addPad(&g_PadInput[0], &g_RealPads[port]);
             }
         }
+    } else if (isForMatch()) {
+        sharePads();
     }
 }
 
@@ -598,8 +627,9 @@ static BOOL hasTip(void) {
         case MENU_SCREEN_OPTIONS:
         case MENU_SCREEN_RECORDS:
         case MENU_SCREEN_STADIUM_SELECT:
-        case MENU_SCREEN_GAME_SETTINGS:
             return TRUE;
+        case MENU_SCREEN_GAME_SETTINGS:
+            return gameSettings.step != GAME_SETTINGS_STEP_START_POINT; // its title is there
         default:
             return isCharacterScreen();
     }

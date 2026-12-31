@@ -281,9 +281,11 @@ static void getInput(int team, u16* pressed, u16* repeated, u16* held) {
     *pressed = *repeated = *held = 0;
     for (port = 0; port < PAD_MAX_CONTROLLERS; port++) {
         if (isAnyone || port == team) {
-            *pressed |= g_PadInput[port].trg;
-            *repeated |= g_PadInput[port].rep;
-            *held |= g_PadInput[port].hold;
+            const PadInput* pad = isAnyone ? &g_RealPads[port] : &g_PadInput[port]; // the latter are only the teams'
+
+            *pressed |= pad->trg;
+            *repeated |= pad->rep;
+            *held |= pad->hold;
         }
     }
     // Nobody can foresee when a button is pressed, so neither what the next pack holds.
@@ -1174,8 +1176,8 @@ static void updateMatchup(void) {
     int port;
 
     for (port = 0; port < PAD_MAX_CONTROLLERS; port++) {
-        pressed |= g_PadInput[port].trg;
-        repeated |= g_PadInput[port].rep;
+        pressed |= g_RealPads[port].trg;
+        repeated |= g_RealPads[port].rep;
     }
     if (pressed & INPUT_BUTTON_B) {
         startTeam(0);

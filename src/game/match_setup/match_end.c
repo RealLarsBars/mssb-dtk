@@ -2,7 +2,9 @@
 #include "game/match_setup/match_loading.h"
 #include "game/match_setup/match_main.h"
 #include "main/mods/mod_save.h"
+#include "main/mods/doubles.h"
 #include "main/mods/rematch.h"
+#include "main/system/controller.h"
 #include "game/mods/box_score.h"
 #include "game/mods/game_awards.h"
 #include "game/mods/rematch_menu.h"
@@ -72,8 +74,10 @@ static InputStruct* getEverybodysInput(void) {
     input.buttonInput = input.newButtonInput = 0;
     for (port = 0; port < PAD_MAX_CONTROLLERS; port++) {
         input.buttonInput |= g_Controls[port].buttonInput;
+        input.buttonInput |= g_RealPads[port].hold; // g_Controls has only the teams' controllers
         input.newButtonInput |= g_Controls[port].newButtonInput;
     }
+    input.newButtonInput |= doubles_getEverybodysPresses();
     return &input;
 }
 

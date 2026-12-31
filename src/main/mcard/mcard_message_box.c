@@ -1,3 +1,4 @@
+#include "main/mods/doubles.h"
 #include "main/mcard/mcard_message_box.h"
 #include "main/sound/sound_ids.h"
 #include "main/system/scene_task_list.h"
@@ -423,7 +424,7 @@ void mcardMessageBox_okTask(void) {
     MessageBoxTask* task = (MessageBoxTask*)currentDrawingItem;
     u16 input;
 
-    input = g_PadInput[task->owner->port].trg & INPUT_BUTTON_A;
+    input = doubles_getEverybodysPresses() & INPUT_BUTTON_A;
     menuControlVariables->latchedPortsRead |= 1 << task->owner->port;
     switch (task->step) {
     case OK_BOX_RESET:
@@ -494,7 +495,7 @@ void mcardMessageBox_yesNoTask(void) {
     MessageBoxTask* task = (MessageBoxTask*)currentDrawingItem;
     u16 input;
 
-    input = g_PadInput[task->owner->port].trg;
+    input = doubles_getEverybodysPresses();
     menuControlVariables->latchedPortsRead |= 1 << task->owner->port;
     switch (task->step) {
     case YES_NO_BOX_RESET:
@@ -579,7 +580,7 @@ void mcardMessageBox_buttonTask(void) {
     MessageBoxTask* task = (MessageBoxTask*)currentDrawingItem;
     u16 input;
 
-    input = g_PadInput[task->owner->port].trg;
+    input = doubles_getEverybodysPresses();
     menuControlVariables->latchedPortsRead |= 1 << task->owner->port;
     switch (task->step) {
     case BUTTON_BOX_RESET:

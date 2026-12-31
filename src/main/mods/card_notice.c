@@ -114,8 +114,8 @@ static void update(void) {
     int port;
 
     for (port = 0; port < PAD_MAX_CONTROLLERS; port++) {
-        trg |= g_PadInput[port].trg;
-        rep |= g_PadInput[port].rep;
+        trg |= g_RealPads[port].trg;
+        rep |= g_RealPads[port].rep;
     }
     if (trg & INPUT_BUTTON_A) {
         close(notice->choices[cursor].answer);
