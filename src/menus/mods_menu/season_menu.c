@@ -766,11 +766,14 @@ static void drawSeasonHelp(void) {
     } else if (page == PAGE_LEADERS) {
         help = "At the end, each leader earns their team an Ultimate Team pack.\nAverages need 2 at bats or 1 inning for each game of the team.";
     } else if (seasonKeepsake_areWaiting()) {
-        help = "Everybody can keep one card from this season in Ultimate Team.\nPacks are for the place and one for each category led.";
+        help = placementRewards_hasTopPack(countChampionGames())
+                   ? "Everybody can keep one card from this season, and gets\na pack with a card rated 88 or higher in Ultimate Team."
+                   : "Everybody can keep one card from this season in Ultimate Team.\nPacks are for the place and one for each category led.";
     } else if (!hasNextGame()) {
-        help = placementRewards_arePossible(placements, season.rules.teamCount)
-                   ? "Packs are for the place and one for each category led.\nThey are in everybody's Ultimate Team Pack Shop."
-                   : "The season is over.";
+        help = !placementRewards_arePossible(placements, season.rules.teamCount) ? "The season is over."
+               : placementRewards_hasTopPack(countChampionGames())
+                   ? "Everybody also gets a pack with a card rated 88 or higher.\nAll packs are in everybody's Ultimate Team Pack Shop."
+                   : "Packs are for the place and one for each category led.\nThey are in everybody's Ultimate Team Pack Shop.";
     } else {
         writeControllers(text);
         strcat(text, "\n");

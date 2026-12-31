@@ -340,7 +340,9 @@ static void drawShop(void) {
             cardDraw_wrapper(i, &pose, 0.0f, "");
         }
     }
-    drawHelp(shopCursor == SHOP_ROW_OPEN ? "Packs from every mode wait here. 9 innings against a person earn one."
+    drawHelp(shopCursor == SHOP_ROW_OPEN && ultimateTeam_getTopPacks(team->profile) != 0
+                 ? "Your season reward is first, a pack with a card rated 88 or higher."
+             : shopCursor == SHOP_ROW_OPEN ? "Packs from every mode wait here. 9 innings against a person earn one."
                                          : "Beating people, home runs and shutouts earn dust. So do duplicates, in the Inventory.");
     menuFrame_drawFooter(footer, ARRAY_COUNT(footer));
 }

@@ -79,6 +79,10 @@ BOOL cardBox_hasTeam(void); // whether it has enough cards for all packs of a te
 // players pressed their buttons, as the menus' random numbers start out much the same each time.
 void cardBox_openPack(Card* cards);
 
+// The same with a card for sure that is rated TOP_CARD_RATING or higher
+#define TOP_CARD_RATING 88
+void cardBox_openTopPack(Card* cards);
+
 // One in how many packs has this very card in this kind, out of a full box. Large numbers are rounded.
 int cardBox_getOdds(const Card* card);
 

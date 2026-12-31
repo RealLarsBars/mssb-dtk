@@ -5,6 +5,7 @@
 
 #define FIRST_PACKS PACKS_PER_TEAM
 #define MOST_PACKS 99
+#define MOST_TOP_PACKS 63
 #define MOST_DUST 60000
 #define NEW_CARD_TRIES 100
 #define INNINGS_FOR_PACK 9
@@ -134,7 +135,11 @@ int ultimateTeam_countSpares(int profile, int number, CARD_KIND kind) {
 }
 
 int ultimateTeam_getPacks(int profile) {
-    return clubs[profile].packs;
+    return clubs[profile].packs + clubs[profile].topPacks;
+}
+
+int ultimateTeam_getTopPacks(int profile) {
+    return clubs[profile].topPacks;
 }
 
 static void addPacks(int profile, int count) {
@@ -167,7 +172,7 @@ void ultimateTeam_start(int profile) {
     if (!club->isStarted) {
         club->isStarted = TRUE;
         addPacks(profile, FIRST_PACKS);
-    } else if (club->packs == 0 && ultimateTeam_countForTeam(profile) < TEAM_CARDS) {
+    } else if (ultimateTeam_getPacks(profile) == 0 && ultimateTeam_countForTeam(profile) < TEAM_CARDS) {
         addPacks(profile, 1);
     }
 }
@@ -189,15 +194,24 @@ static BOOL hasAnyOf(int profile, const Card* cards) {
 void ultimateTeam_openPack(int profile, Card* cards, u16* dust) {
     ClubSave* club = &clubs[profile];
     BOOL needsCards = ultimateTeam_countForTeam(profile) < TEAM_CARDS;
+    BOOL isTop = club->topPacks != 0;
     int tries = 0;
     int i;
 
     // The first cards are all different, so that they make a team.
     do {
         cardBox_fill();
-        cardBox_openPack(cards);
+        if (isTop) {
+            cardBox_openTopPack(cards);
+        } else {
+            cardBox_openPack(cards);
+        }
     } while (needsCards && hasAnyOf(profile, cards) && ++tries < NEW_CARD_TRIES);
-    club->packs--;
+    if (isTop) {
+        club->topPacks--;
+    } else {
+        club->packs--;
+    }
     for (i = 0; i < PACK_SIZE; i++) {
         CARD_KIND kind = (CARD_KIND)cards[i].kind;
 
@@ -307,6 +321,13 @@ void ultimateTeam_endGame(const s8* earners, int count, int innings, int homeRun
 void ultimateTeam_give(int profile, int packs, int dust) {
     addPacks(profile, packs);
     addDust(profile, dust);
+}
+
+void ultimateTeam_giveTopPack(int profile) {
+    if (clubs[profile].topPacks < MOST_TOP_PACKS) {
+        clubs[profile].topPacks++;
+        profiles_noteChange();
+    }
 }
 
 int ultimateTeam_getEarnedDust(int profile) {

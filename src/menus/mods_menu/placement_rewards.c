@@ -13,6 +13,7 @@
 #define SEASON_MOST_PACKS 20
 #define SEASON_MOST_PACKS_PER_GAME 2 // so that a season of a game or two isn't the quickest way to packs
 #define SEASON_DUST_PER_GAME 40
+#define SEASON_GAMES_FOR_TOP_PACK 5
 
 static int countTournamentPacks(int games, int place) {
     int packs = TOURNAMENT_FEWEST_PACKS + games / TOURNAMENT_GAMES_PER_PACK;
@@ -49,6 +50,10 @@ BOOL placementRewards_arePossible(const Placement* placements, int count) {
     return people >= 2;
 }
 
+BOOL placementRewards_hasTopPack(int games) {
+    return games >= SEASON_GAMES_FOR_TOP_PACK;
+}
+
 void placementRewards_give(const Placement* placements, int count, BOOL isSeason, int games) {
     int i;
 
@@ -60,6 +65,9 @@ void placementRewards_give(const Placement* placements, int count, BOOL isSeason
 
         if (profile >= 0 && profiles_isMade(profile)) {
             ultimateTeam_give(profile, countPacks(isSeason, games, &placements[i]), getDust(isSeason, games));
+            if (isSeason && placementRewards_hasTopPack(games)) {
+                ultimateTeam_giveTopPack(profile);
+            }
         }
     }
 }

@@ -151,12 +151,16 @@ static void passUltimateTeam(BitStream* stream, int profile) {
     }
     if (stream->isReading) {
         cardBinder_setRecord(profile, wins, losses);
-        ultimateTeam_setClub(profile, &club);
     }
     for (kind = 0; kind < CARD_KIND_COUNT; kind++) {
         for (i = 0; i < cardCount; i++) {
             passCard(stream, profile, i, (CARD_KIND)kind);
         }
+    }
+    // v1.4.0 and older end here. Reading past the end gives 0, and those versions don't look at what follows.
+    club.topPacks = passInt(stream, club.topPacks);
+    if (stream->isReading) {
+        ultimateTeam_setClub(profile, &club);
     }
 }
 

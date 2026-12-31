@@ -320,6 +320,46 @@ void cardBox_openPack(Card* cards) {
     }
 }
 
+// Of 100 cards. The only normal ones with this rating are Bowser's, which most packs would have then, so they don't count.
+static const u8 topChances[CARD_KIND_COUNT] = { 0, 50, 30, 15, 5 };
+
+static CARD_KIND pickTopKind(void) {
+    int roll = randRangeInclusive(1, 100);
+    int kind;
+
+    for (kind = CARD_LEGEND; roll > topChances[kind]; kind--) {
+        roll -= topChances[kind];
+    }
+    return (CARD_KIND)kind;
+}
+
+static BOOL isInPack(const Card* cards, int number) {
+    int i;
+
+    for (i = 0; i < PACK_SIZE; i++) {
+        if (cards[i].number == number) {
+            return TRUE;
+        }
+    }
+    return FALSE;
+}
+
+void cardBox_openTopPack(Card* cards) {
+    Card top;
+
+    cardBox_openPack(cards);
+    if (cardBox_rate(&cards[PACK_SIZE - 1]) >= TOP_CARD_RATING && cards[PACK_SIZE - 1].kind >= CARD_IN_FORM) {
+        return; // it was lucky anyway
+    }
+    top.kind = pickTopKind();
+    do {
+        top.number = randRangeInclusive(0, CARD_COUNT - 1);
+    } while (cardBox_rate(&top) < TOP_CARD_RATING || isInPack(cards, top.number));
+    // It takes the place of the first card, so that the best one of the others stays.
+    cards[0] = cards[PACK_SIZE - 1];
+    cards[PACK_SIZE - 1] = top;
+}
+
 int cardBox_getOdds(const Card* card) {
     int goldCards = GOLD_PERCENT + UPGRADE_PERCENT; // in 100 packs
     int kindChance = chances[card->kind];

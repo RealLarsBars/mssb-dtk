@@ -161,6 +161,7 @@ static u8 cpuLevel = 1;
 static BOOL isDraft; // all cards are for both teams, who take turns picking them
 static CardTeam keptTeam; // of the player who opens a pack, as cardTeams has the pack then
 static BOOL hasKeptTeam;
+static BOOL isTopPack; // it has a card of TOP_CARD_RATING or higher
 static BOOL isUltimate; // everybody plays with the cards that they have for good
 static BOOL isSeason; // or with those of the season
 static BOOL hasClubs; // either of them
@@ -337,6 +338,7 @@ static void startPack(void) {
     if (!hasClubs) {
         current = (firstTeam + packNumber) % teamCount;
     }
+    isTopPack = isUltimate && ultimateTeam_getTopPacks(cardTeams[current].profile) != 0;
     packSeed = menuRandomSeed;
     for (i = 0; i < WRAPPERS_SHOWN; i++) {
         do {
@@ -1416,7 +1418,7 @@ static void prepareMatch(void) {
 
 // So that nobody mixes up the packs that they keep with the others
 static const char* getPackName(void) {
-    return isUltimate ? "Ultimate Pack" : isSeason ? "Season Pack" : "Superstar Pack";
+    return isTopPack ? "Season Reward" : isUltimate ? "Ultimate Pack" : isSeason ? "Season Pack" : "Superstar Pack";
 }
 
 static void drawTitle(const char* title) {
@@ -1581,7 +1583,9 @@ static void drawPick(void) {
             drawOpenPack(i, &pose);
         } else {
             pose.y += 420.0f * lift;
-            if (isChosen) {
+            if (isTopPack) {
+                drawLight(pose.x, pose.y, isChosen ? 260.0f : 190.0f, isChosen ? 0xFFC830C0 : 0xFFC83060);
+            } else if (isChosen) {
                 drawLight(pose.x, pose.y, 190.0f, 0xFFDF8070);
             }
             cardDraw_wrapper(i, &pose, 0.0f, getPackName());
@@ -1599,7 +1603,9 @@ static void drawPick(void) {
         return;
     }
     if (timer >= PICK_IN_FRAMES) {
-        menuFrame_drawHelpLines(cardTeams[current].isHuman ? "Pick a pack. All packs have the same odds." : "The CPU team picks a pack.",
+        menuFrame_drawHelpLines(isTopPack                    ? "One card in this pack is rated 88 or higher."
+                                : cardTeams[current].isHuman ? "Pick a pack. All packs have the same odds."
+                                                             : "The CPU team picks a pack.",
                                 getLeaveNote());
     }
     if (canOpenAll()) {
@@ -2056,8 +2062,10 @@ static void drawResult(void) {
     }
 
     menuDraw_text(cardDraw_getTierName(card), 126.0f, 130.0f, 17.0f, base >= CARD_BASE_GOLD ? &goldText : &menuValueText, MENU_TEXT_CENTER, 200.0f);
-    cardDraw_writeOdds(card, text);
-    menuDraw_text(text, 126.0f, 158.0f, 9.5f, &menuValueText, MENU_TEXT_CENTER, 200.0f);
+    if (!isTopPack) { // which has odds of its own
+        cardDraw_writeOdds(card, text);
+        menuDraw_text(text, 126.0f, 158.0f, 9.5f, &menuValueText, MENU_TEXT_CENTER, 200.0f);
+    }
     if (card->kind != CARD_NORMAL) {
         menuDraw_text(cardDraw_getStyleName(card), 514.0f, 172.0f, 14.0f, &goldText, MENU_TEXT_CENTER, 200.0f);
     }

@@ -20,7 +20,8 @@ int ultimateTeam_count(int profile, CARD_KIND kind);
 int ultimateTeam_countAll(int profile);     // of ALL_CARDS
 int ultimateTeam_countForTeam(int profile); // with all copies, as a team can have them too
 int ultimateTeam_getDust(int profile);
-int ultimateTeam_getPacks(int profile); // that wait to be opened
+int ultimateTeam_getPacks(int profile); // that wait to be opened, with the top packs
+int ultimateTeam_getTopPacks(int profile); // those with a card of TOP_CARD_RATING or higher. They are opened first
 
 BOOL ultimateTeam_buyPack(int profile); // FALSE: not enough dust
 
@@ -50,6 +51,7 @@ void ultimateTeam_keepTeam(int profile, const CardTeam* team);
 void ultimateTeam_startMatch(void); // so that one that is quit doesn't show what the match before it earned
 void ultimateTeam_endGame(const s8* earners, int count, int innings, int homeRuns, BOOL hasWon, BOOL isShutout);
 void ultimateTeam_give(int profile, int packs, int dust); // for a place in a tournament or a season
+void ultimateTeam_giveTopPack(int profile);
 int ultimateTeam_getEarnedDust(int profile); // in the last match
 BOOL ultimateTeam_isPackEarned(void); // whether it gave everybody a pack as well
 BOOL ultimateTeam_takeNews(void); // TRUE once after a game of another mode that earned something
@@ -68,6 +70,7 @@ typedef struct ClubSave {
     u8 packs;
     u8 isStarted : 1;
     u8 hasTeam : 1;
+    u8 topPacks : 6;
     s8 order[PLAYERS_PER_TEAM];     // places in `players`
     ClubPlayer players[TEAM_CARDS]; // in the order of CardTeam.spots
 } ClubSave;
