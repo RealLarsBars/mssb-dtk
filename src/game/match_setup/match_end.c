@@ -64,10 +64,23 @@
 #include "main/sound/sound_setup.h"
 
 
+// Everybody can work the pages after a game, not only the first controller.
+static InputStruct* getEverybodysInput(void) {
+    static InputStruct input;
+    int port;
+
+    input.buttonInput = input.newButtonInput = 0;
+    for (port = 0; port < PAD_MAX_CONTROLLERS; port++) {
+        input.buttonInput |= g_Controls[port].buttonInput;
+        input.newButtonInput |= g_Controls[port].newButtonInput;
+    }
+    return &input;
+}
+
 // .text:0x0005BD40 size:0x6D8 mapped:0x8069ADD4
 void matchEndGameScreenFunction(void) {
     s8 mvp;
-    InputStruct* input = &g_Controls[DEMO_VALUE(g_System.titlePort, (u8)g_System.titlePort)];
+    InputStruct* input = getEverybodysInput();
     u32 stage = g_GameLogic.gameStatusStep;
 
     if (stage >= MVP_END_GAME_STEP_START) {
@@ -213,7 +226,7 @@ void matchEndGameScreenFunction(void) {
 
 // .text:0x0005BA2C size:0x314 mapped:0x8069AAC0
 void endOfGame_menuControl(void) {
-    InputStruct* input = &g_Controls[g_System.titlePort];
+    InputStruct* input = getEverybodysInput();
 
     if (pauseControl.side == 0) {
 #if VERSION < VERSION_JP // the demos leave the screen after 20 seconds

@@ -279,7 +279,7 @@ static void getInput(int team, u16* pressed, u16* repeated, u16* held) {
     int port;
 
     *pressed = *repeated = *held = 0;
-    for (port = 0; port < TEAMS_PER_GAME; port++) {
+    for (port = 0; port < PAD_MAX_CONTROLLERS; port++) {
         if (isAnyone || port == team) {
             *pressed |= g_PadInput[port].trg;
             *repeated |= g_PadInput[port].rep;
@@ -1173,7 +1173,7 @@ static void updateMatchup(void) {
     u16 repeated = 0;
     int port;
 
-    for (port = 0; port < TEAMS_PER_GAME; port++) {
+    for (port = 0; port < PAD_MAX_CONTROLLERS; port++) {
         pressed |= g_PadInput[port].trg;
         repeated |= g_PadInput[port].rep;
     }
