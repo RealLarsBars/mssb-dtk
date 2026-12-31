@@ -627,8 +627,9 @@ static BOOL hasTip(void) {
         case MENU_SCREEN_OPTIONS:
         case MENU_SCREEN_RECORDS:
         case MENU_SCREEN_STADIUM_SELECT:
-        case MENU_SCREEN_GAME_SETTINGS:
             return TRUE;
+        case MENU_SCREEN_GAME_SETTINGS:
+            return gameSettings.step != GAME_SETTINGS_STEP_START_POINT; // its title is there
         default:
             return isCharacterScreen();
     }

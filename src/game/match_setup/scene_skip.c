@@ -1,3 +1,4 @@
+#include "main/mods/doubles.h"
 #include "game/match_setup/scene_skip.h"
 #include "game/baserunning/runner.h"
 #include "game/minigame/minigame_types.h"
@@ -71,6 +72,9 @@ BOOL checkForButtonPressToSkip(int inputKind, int mask) {
             if (isSkipButtonPressedForPlayer(g_GameLogic.teamPort[i], inputKind, mask)) {
                 return i + 1;
             }
+        }
+        if (inputKind == SKIP_INPUT_PRESSED && (doubles_getEverybodysPresses() & mask)) { // those who only watch
+            return TEAMS_PER_GAME + 1;
         }
     }
     return 0;

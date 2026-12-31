@@ -18,6 +18,8 @@ BOOL doubles_isOn(void);
 int doubles_getPlayerCount(int team);
 
 // The controller of a team's player, with the players in the order of their controllers.
+// The buttons that any controller presses in this frame, also one that plays for no team.
+u16 doubles_getEverybodysPresses(void);
 int doubles_getPort(int team, int player);
 
 // Hands a team's controls to one of its players. The others can still press START.

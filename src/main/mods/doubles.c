@@ -117,6 +117,16 @@ void doubles_updatePads(void) {
     }
 }
 
+u16 doubles_getEverybodysPresses(void) {
+    u16 pressed = 0;
+    int port;
+
+    for (port = 0; port < PAD_MAX_CONTROLLERS; port++) {
+        pressed |= g_RealPads[port].trg;
+    }
+    return pressed;
+}
+
 u32 doubles_getRumblePorts(int port) {
     u32 ports = 0;
     int i;
