@@ -29,4 +29,32 @@
 #define KNOCK_ALONG 2.0f
 #define KNOCK_HEIGHT 4.6f
 
+// Toadsworth's car (src/game/mods/ballyard_car.c).
+#define CAR_SPEED 0.055f
+#define CAR_START 0.0008f         // how much faster it gets in a frame
+#define CAR_BRAKE 0.003f
+#define CAR_HURRY_CHANCE 60.0f    // in percent, of the hits that he tries to meet
+#define CAR_HURRY_MOST 0.17f      // how fast he can get
+#define CAR_HURRY_START 0.004f
+#define CAR_HURRY_SLOWER 0.75f    // the ball loses speed on its way to him
+#define CAR_LOOK_AHEAD 5.5f       // he stops for a player who is so close to the middle of the car
+#define CAR_PATIENCE 240          // frames
+#define CAR_KEPT 1.7f             // of the speed that a wall leaves the ball (30%)
+#define CAR_PUSH 0.14f            // the least speed away from the car, before CAR_KEPT
+#define CAR_POP 0.05f             // up, off its side
+#define CAR_POP_TOP 0.09f         // and off its top
+#define CAR_PUSH_TOP 0.12f        // toward the infield, off its top
+#define CAR_REST_FRAMES 6
+#define CAR_STARTLE_FRAMES 70     // that he stands still after a hit
+#define CAR_LOOK_FRAMES 30        // how often the computer's fielders look again where the ball is after it hit the car
+#define CAR_ROOM 1.45f            // the circles that players stay out of
+#define CAR_ROOM_AHEAD 1.35f
+#define CAR_HORN_VOLUME 110
+#define WRONG_TURN_CHANCE 10.0f   // in percent, every time he comes along the wall
+#define WRONG_TURN_LENGTH 22.0f   // points of the lane
+#define WRONG_TURN_LEAST 18.0f    // how far into the field he gets
+#define WRONG_TURN_MOST 30.0f
+#define WRONG_TURN_WOBBLE 1.5f
+#define WRONG_TURN_TOWARD 25.0f   // the z of the place that he drives toward
+
 #endif // !__GAME_MODS_BALLYARD_CONFIG_H_

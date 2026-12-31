@@ -14,6 +14,7 @@ from scipy.ndimage import binary_closing, binary_erosion, binary_fill_holes, bin
 from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import unary_union
 
+import ballyard_car
 import paper_fans
 from ballyard_textures import BOARD_HEAD, HEAD_SCORE, SCOREBOARD, own_textures
 from luigis_mansion import split_at_aisles
@@ -1094,7 +1095,7 @@ def build_collision():
     return c
 
 
-FORMATS = {name: (CI8, False) for name in ("scoreboard", "crowd0", "crowd1", "crowd2", "fans", "grass_edge", "chalk", "plate", "rail", "wire", "awning", "clock", "pennant", "marquee", "board_head", "headphones")}
+FORMATS = {name: (CI8, False) for name in ("scoreboard", "crowd0", "crowd1", "crowd2", "fans", "grass_edge", "chalk", "plate", "rail", "wire", "awning", "clock", "pennant", "marquee", "board_head", "headphones", "car_driver", "car_wheel")}
 MIPMAPS = ("grass", "dirt", "bricks", "limestone", "molding", "seat", "panel", "hedge", "slates", "club_wall", "house0", "house1", "house2", "crest", "mosaic")
 
 # The pictures that the game changes come first in the file (src/game/mods/park_show.c).
@@ -1127,7 +1128,13 @@ def build(game):
     build_dugouts(b)
     build_houses(b)
     lay_ground(b.parts)
+    # Last, since src/game/mods/stadium_look_data.c counts the textures.
+    points, _ = ballyard_car.route(WALL_PATH)
+    way = points[1] - points[0]
+    ballyard_car.build_car(b, points[0], math.atan2(-way[1], way[0]))
     images = textures(game)
+    images["car_wheel"], images["car_grille"] = ballyard_car.wheel(), ballyard_car.grille()
+    images["car_driver"] = ballyard_car.driver(os.path.join(game.art, "PMTTYD_NS_Toadsworth_Sprite.png"))
     images["headphones"] = headphones_fan(game.art)
     for name, amounts in SOFT.items():
         images[name] = soften(images[name], *amounts)
@@ -1143,5 +1150,11 @@ if __name__ == "__main__":
     print("};")
     print("static const u8 ivyPlaces[] = { " + ", ".join(str(int(has_ivy(k))) for k in range(len(ivy_places()))) + " };")
     f = -BOARD / np.linalg.norm(BOARD)
+    points, _ = ballyard_car.route(WALL_PATH)
+    print("static const VecXZ lane[] = {")
+    spots = [f"{{ {x:.2f}f, {z:.2f}f }}" for x, z in points]
+    for k in range(0, len(spots), 6):
+        print("    " + ", ".join(spots[k : k + 6]) + ",")
+    print("};")
     print("fan:", headphones_place(), "foul wall:", FOUL[0], FOUL[1])
     print("board:", BOARD, "right:", (-f[1], f[0]), "width, low, strip:", BOARD_WIDTH, BOARD_LOW, STRIP)

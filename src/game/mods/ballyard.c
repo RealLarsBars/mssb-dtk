@@ -3,6 +3,7 @@
 #include "game/fielding/fielder.h"
 #include "game/math/game_math.h"
 #include "game/math/vec_math.h"
+#include "game/mods/ballyard_car.h"
 #include "game/mods/ballyard_config.h"
 #include "game/mods/hazards_off.h"
 #include "game/mods/park_show.h"
@@ -416,6 +417,13 @@ void ballyard_updateBall(void) {
         }
     }
     ruin();
+    ballyardCar_updateBall(isNewHit);
+}
+
+void ballyard_moveFielders(void) {
+    if (isHere()) {
+        ballyardCar_moveFielders();
+    }
 }
 
 // Turns a flat model toward the camera, and leans it into the field as far as that shows from there.
@@ -582,12 +590,13 @@ static void moveFlags(void) {
 
 static void moveModels(StadiumObject* object) {
     int status = g_GameLogic.gameStatus;
+    BOOL isNewReplay = g_Stats.replayInd != shownReplay;
 
     if (status == GAME_STATUS_PAUSED) {
         return;
     }
     parkTime++;
-    if (g_Stats.replayInd != shownReplay) {
+    if (isNewReplay) {
         shownReplay = g_Stats.replayInd;
         sitDown();
         hitTime = NO_HIT;
@@ -597,22 +606,26 @@ static void moveModels(StadiumObject* object) {
     }
     lastStatus = status;
     moveFan();
+    ballyardCar_move(isNewReplay);
     moveLeaves();
     moveKeeper();
     moveFlags();
 }
 
 #if PARK_TEST
-#define TEST_HITS 6
+#define TEST_HITS 8
+#define TEST_CAR_HITS 2 // before the others
 
-// Ivy, bricks, a foul for the Toad, the basket, ivy in the left field corner and a home run onto the bleachers.
+// The car on a line and on a fly, ivy, bricks, a foul for the Toad, the basket, ivy in the left field corner and a home run onto the bleachers.
 void ballyard_aimTestHit(void) {
     static const f32 goals[TEST_HITS][4] = {
+        { 0.0f, 0.0f, 0.0f, 110.0f },    { 0.0f, 0.0f, 0.0f, 210.0f },
         { -9.0f, 1.6f, 102.0f, 120.0f }, { 25.5f, 1.6f, 98.4f, 120.0f },  { -56.5f, 1.6f, 52.0f, 230.0f },
         { 37.1f, 4.4f, 88.4f, 130.0f },  { -54.0f, 1.4f, 78.0f, 110.0f }, { 30.0f, 7.0f, 100.0f, 200.0f },
     };
     static int next;
     static int target;
+    static Vec goal;
 
     if (!isHere() || !parkShow_isTestHit()) {
         return;
@@ -620,8 +633,14 @@ void ballyard_aimTestHit(void) {
     // A replay plays the hit again, and it has to go to the same place.
     if (g_Stats.replayInd == 0) {
         target = next++ % TEST_HITS;
+        goal.x = goals[target][0];
+        goal.y = goals[target][1];
+        goal.z = goals[target][2];
+        if (target < TEST_CAR_HITS) {
+            ballyardCar_getTestGoal((int)goals[target][3], &goal);
+        }
     }
-    parkShow_aimTestHit(goals[target][0], goals[target][1], goals[target][2], (int)goals[target][3]);
+    parkShow_aimTestHit(goal.x, goal.y, goal.z, (int)goals[target][3]);
 }
 #else
 void ballyard_aimTestHit(void) {
@@ -637,6 +656,7 @@ void ballyard_load(void) {
     hitTime = NO_HIT; // so that the first hit is a new one
     isFanAwake = FALSE;
     measureWall();
+    ballyardCar_load();
     fan.model = parkShow_findModel("headphones", 0);
     sitDown();
     for (i = 0; i < LEAF_COUNT; i++) {
