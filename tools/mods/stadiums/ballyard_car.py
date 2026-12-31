@@ -221,7 +221,7 @@ def build_car(b, place, angle):
         b.beam("brass", (0.52, 1.5, s * 0.74), (0.28, 2.12, s * 0.74), 0.05, color=BRASS)  # the frame of the windshield
     b.quad("green", (-2.15, 0.5, 0.5), (-2.15, 0.5, -0.5), (-2.15, 1.5, -0.5), (-2.15, 1.5, 0.5), (0, 0, 0.5, 0.5), GREEN, (0.72, 1.05), normal=(-1, 0, 0))
     b.beam("brass", (0.28, 2.12, 0.76), (0.28, 2.12, -0.76), 0.05, color=BRASS)
-    b.quad("cream", (0.5, 1.52, -0.73), (0.5, 1.52, 0.73), (0.28, 2.1, 0.73), (0.28, 2.1, -0.73), (0, 0, 0.2, 0.2), (214, 232, 236), lit=False, alpha=58, both_sides=True)
+    # No glass: the car is drawn before him, and glass would hide him.
     b.quad("cream", (0.3, 0.72, -0.8), (0.3, 0.72, 0.8), (-2.0, 0.72, 0.6), (-2.0, 0.72, -0.6), (0, 0, 1, 1), tuple(v * 0.45 for v in LEATHER), normal=(0, 1, 0))
     for front, high in ((-0.62, 1.52), (-1.72, 1.6)):  # two benches
         b.box("cream", (front + 0.18, 0.72, 0), (0.62, 0.3, 1.5 if front > -1 else 1.2), tile=1, color=LEATHER)
@@ -235,8 +235,8 @@ def build_car(b, place, angle):
     for p, q in zip(ring, ring[1:]):
         b.beam("steel", p, q, 0.05, color=(120, 84, 62))
     b.beam("steel", (wx, wy, wz), (0.5, 1.2, wz), 0.05, color=IRON)
-    b.lathe("brass", (0.55, 1.42, 1.04), [(0.04, 0), (0.05, 0.42), (0.1, 0.56), (0.2, 0.68), (0.21, 0.7)], 10, color=BRASS, axis=(1, 0.06, 0.05), cap="steel", cap_color=(40, 36, 30))
-    b.lathe("steel", (0.55, 1.42, 1.04), [(0.0, -0.3), (0.1, -0.26), (0.12, -0.15), (0.08, -0.04), (0.04, 0.0)], 8, color=(70, 62, 58), axis=(1, 0.06, 0.05))
+    b.lathe("brass", (0.55, 1.42, 1.04), [(0.04, 0), (0.05, 0.42), (0.1, 0.56), (0.2, 0.68), (0.21, 0.7)], 10, color=BRASS, axis=(1, 0.06, 0.05), cap="brass", cap_color=(120, 88, 52))
+    b.lathe("steel", (0.55, 1.42, 1.04), [(0.0, -0.3), (0.1, -0.26), (0.12, -0.15), (0.08, -0.04), (0.04, 0.0)], 8, color=(150, 96, 70), axis=(1, 0.06, 0.05))
 
     c, s = math.cos(angle), math.sin(angle)
     wheels = [(x + a * c + w * s, WHEEL_RADIUS, z - a * s + w * c, 1.0, angle) for a, w in WHEELS]

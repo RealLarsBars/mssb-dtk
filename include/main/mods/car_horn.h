@@ -3,7 +3,7 @@
 
 #include "mssbTypes.h"
 
-// The horn of Toadsworth's car: a sound of the mods' own, which isn't in the game's sound banks.
+// The horn of Toadsworth's car: a sound that isn't in the game's sound banks. It is a public domain recording, tools/mods/music/make_horn.py says which.
 
 // Starts it, unless it is still sounding. volume: up to 127, pan: 0 is left, 64 the middle, 127 right.
 void carHorn_play(int volume, int pan);

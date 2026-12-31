@@ -5,7 +5,7 @@
 // MusyX can play samples that a program makes itself, over and over from a buffer. This one is there already, so the update only
 // watches how far it has come, and ends it after the first time. The code has to stay loaded, so it isn't with the park's.
 
-#define HORN_RATE 8000
+#define HORN_RATE 12000
 
 u32 sndStreamAllocEx(u8 prio, void* buffer, u32 samples, u32 frq, u8 vol, u8 pan, u8 span, u8 auxa, u8 auxb, u8 studio, u32 flags,
                      SND_STREAM_UPDATE_CALLBACK updateFunction, u32 user, SNDADPCMinfo* adpcmInfo);
@@ -15,7 +15,7 @@ static s16 hornSamples[] ATTRIBUTE_ALIGN(32) = {
 };
 
 #define HORN_LENGTH ARRAY_COUNT(hornSamples)
-#define HORN_SILENCE 960 // at its end, make_horn.py
+#define HORN_SILENCE 1440 // at its end, make_horn.py
 #define NO_STREAM 0xFFFFFFFF
 
 static u32 hornStream = NO_STREAM;
