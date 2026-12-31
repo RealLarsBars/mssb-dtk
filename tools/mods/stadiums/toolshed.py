@@ -11,7 +11,7 @@ from shapely.ops import unary_union
 
 from bro import Bro
 from character import turn_to
-from mesh import Builder, offset, resample
+from mesh import BASES, Builder, offset, resample
 from paper_bros import paper_textures
 from paper_fans import FANS, have_fans, paper_fan
 from pinthouse import soften
@@ -31,7 +31,7 @@ FOUL = FOUL_LEFT + [(-x, z) for x, z in reversed(FOUL_LEFT[2:])] + [(51.0, 42.0)
 FENCE = [LEFT_POLE, LEFT, LEFT_CENTER, CENTER, DEEP, BRICK_END, RIGHT, RIGHT_POLE]
 FIELD = Polygon(FOUL + FENCE[-2:0:-1])
 
-BASE = 19.4  # x and z of first base
+BASE = 19.4  # x and z of the corners of the diamond
 MOUND_RADIUS = 2.75
 MOUND = [(MOUND_RADIUS, 0.0), (2.0, 0.15), (1.3, 0.22), (0.0, 0.22)]  # radius and height, as in the original parks
 SINK = 0.02  # how far the field is drawn under the floor that players stand on, so that no foot goes through it
@@ -39,7 +39,6 @@ HOME_RADIUS, CORNER_RADIUS = 4.2, 3.6  # of the clay at home plate and of the sa
 SAWDUST_TILE = 5.5
 GAP = 1.3  # of sawdust around them, before the grass begins
 # The middle of each base. First and third lie inside the foul lines.
-BASES = [(0.0, 0.0), (BASE - 0.35, BASE), (0.0, 2 * BASE), (-BASE + 0.35, BASE)]
 
 EVENING = (0.96, 0.86, 0.76)  # the light on the crowd
 WOOD, WARM = (255, 236, 212), (255, 244, 226)
@@ -386,9 +385,7 @@ def build_field(b, shadows):
         tri = [corners[0], corners[i], corners[i + 1]]
         b.triangle("steel_plate", [(x, 0.04, z) for x, z in tri], [((x + 0.58) / 1.16, (1.17 - z) / 1.15) for x, z in tri], (c, c, c), (0, 0), (0, 1, 0))
     b.dome("mound", (0, 0, 18.4), MOUND, 18)
-    b.box("base", (0, 0.21, 18.4), (0.7, 0.05, 0.2), tile=1)
-    for x, z in BASES[1:]:
-        b.box("base", (x, 0, z), (0.55, 0.14, 0.55), math.pi / 4, tile=0.55)
+    b.bags("base")
 
 
 # The walls

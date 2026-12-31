@@ -17,7 +17,7 @@ import boneyard_textures
 import dragon_skull
 import paper_fans
 from boneyard_textures import SCOREBOARD, own_textures
-from mesh import Builder, offset, resample
+from mesh import BASES, Builder, offset, resample
 from pinthouse import soften
 from pinthouse_textures import DIGIT_HEIGHT, grass_edge
 from stadium_file import CI8, CMPR, DIRT, FOUL as FOUL_SIDE, FOUL_LINE, GRASS, STRUCTURE, UNCLIMBABLE, WALL, Collision
@@ -56,8 +56,7 @@ FOUL_LEFT = [LEFT_POLE, (-53.0, 41.0), (-37.0, 15.0), (-29.0, -5.0), (-19.0, -17
 FOUL = FOUL_LEFT + [(-x, z) for x, z in reversed(FOUL_LEFT[1:])] + [RIGHT_POLE]
 FIELD = Polygon(FOUL + WALL_PATH[1:-1])
 
-BASE = 19.4  # x and z of first base
-BASES = [(0.0, 0.0), (BASE - 0.35, BASE), (0.0, 2 * BASE), (-BASE + 0.35, BASE)]
+BASE = 19.4  # x and z of the corners of the diamond
 MOUND_RADIUS = 2.75
 MOUND = [(MOUND_RADIUS, 0.0), (2.0, 0.15), (1.3, 0.22), (0.0, 0.22)]  # radius and height, as in the original parks
 HOME_RADIUS, CORNER_RADIUS, GAP = 4.0, 3.3, 1.2
@@ -393,9 +392,7 @@ def build_field(b):
         tri = [corners[0], corners[i], corners[i + 1]]
         b.triangle("plate", [(x, 0.04, z) for x, z in tri], [((x + 0.58) / 1.16, (1.17 - z) / 1.15) for x, z in tri], (shade,) * 3, (0, 0), (0, 1, 0))
     b.lathe("dirt", (0, 0, 18.4), MOUND, 18, (6, 0.4))
-    b.box("base", (0, 0.21, 18.4), (0.7, 0.05, 0.2), tile=1)
-    for x, z in ((BASE - 0.35, BASE), (0, 2 * BASE), (-BASE + 0.35, BASE)):
-        b.box("base", (x, 0, z), (0.55, 0.14, 0.55), math.pi / 4, tile=0.55)
+    b.bags("base")
 
 
 # The walls
