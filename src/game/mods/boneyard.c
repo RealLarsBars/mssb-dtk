@@ -72,6 +72,7 @@ static Tar tarInGame;
 static Control* puddleModels[PUDDLE_COUNT];
 static Control* globModels[GLOB_COUNT];
 static Control* globShadows[GLOB_COUNT];
+static Control* weedShadows[3];
 static Control* bubbleModels[BUBBLE_COUNT];
 static int lastBatter;
 static BOOL hasErupted;
@@ -90,7 +91,7 @@ static const VecXZ ribs[RIB_COUNT] = {
 
 // The tumbleweeds come over the low wall in center field, roll in a wide bow through the outfield and leave where they came in.
 #define WEED_COUNT 3
-#define WEED_RADIUS 1.25f
+#define WEED_RADIUS 1.05f
 #define WAY_POINTS 9
 #define LEDGE_Z 104.5f // behind here the ground is as high as the wall
 #define LEDGE_HEIGHT 1.85f
@@ -120,7 +121,6 @@ static s16 slowed[PLAYERS_PER_TEAM]; // frames left for each player
 static s16 frozen[PLAYERS_PER_TEAM]; // the same, for a player that tar has landed on
 static s16 weedRest;                 // frames until one can touch the ball again
 static BOOL isBallTime;              // the ball has moved them in this frame
-static BOOL isInWeed;                // the wall that the ball hits is a tumbleweed
 
 static s16 hitTime; // the ball's framesSinceHit when it was last looked at
 static int parkTime;
@@ -197,7 +197,7 @@ static void throwPieces(int kind, const Vec* from, f32 wayX, f32 wayZ, f32 width
         piece->place.y = from->y + 0.2f * (f32)(i * 5 % 4);
         piece->place.z = from->z - width * side * wayX;
         piece->speed.x = out * wayX + 0.08f * side * wayZ;
-        piece->speed.y = 0.07f + 0.02f * (f32)(i * 3 % 4);
+        piece->speed.y = 0.05f + 0.012f * (f32)(i * 3 % 4);
         piece->speed.z = out * wayZ - 0.08f * side * wayX;
         piece->frames = PIECE_FRAMES + 4 * i;
     }
@@ -219,11 +219,15 @@ static void movePieces(void) {
                 hide(piece->model);
                 continue;
             }
-            piece->speed.y -= kind == PIECES_TWIGS ? 0.004f : 0.007f;
+            piece->speed.y -= kind == PIECES_TWIGS ? 0.002f : 0.004f;
             piece->place.x += piece->speed.x;
             piece->place.y += piece->speed.y;
             piece->place.z += piece->speed.z;
-            if (piece->place.y < 0.13f) {
+            if (piece->place.y < 0.13f && kind == PIECES_DROPS) {
+                // Tar stays where it falls.
+                piece->place.y = 0.06f;
+                piece->speed.x = piece->speed.y = piece->speed.z = 0.0f;
+            } else if (piece->place.y < 0.13f) {
                 piece->place.y = 0.13f;
                 piece->speed.x *= 0.6f;
                 piece->speed.y *= -0.4f;
@@ -233,7 +237,11 @@ static void movePieces(void) {
             size = clamp((f32)piece->frames / 15.0f, 0.05f, 1.0f);
             CTRLSetTranslation(piece->model, piece->place.x, -piece->place.y, piece->place.z);
             CTRLSetRotation(piece->model, piece->place.y > 0.14f ? (f32)turn : 0.0f, (f32)(47 * i), 0.0f);
-            CTRLSetScale(piece->model, size, size, size);
+            if (kind == PIECES_DROPS && piece->place.y < 0.1f) {
+                CTRLSetScale(piece->model, 1.9f * size, 0.5f * size, 1.5f * size);
+            } else {
+                CTRLSetScale(piece->model, size, size, size);
+            }
         }
     }
 }
@@ -280,8 +288,8 @@ static BOOL findSpot(VecXZ* spot) {
             spot->x = g_Ball.landingSpotLocation.x + away * x;
             spot->z = g_Ball.landingSpotLocation.z + away * z;
         } else {
-            spot->x = g_Ball.ballPosition.x + 0.8f * (f32)TAR_FLY_FRAMES * g_Ball.physicsSubstruct.velocity.x + away * x;
-            spot->z = g_Ball.ballPosition.z + 0.8f * (f32)TAR_FLY_FRAMES * g_Ball.physicsSubstruct.velocity.z + away * z;
+            spot->x = g_Ball.ballPosition.x + TAR_LEAD * g_Ball.physicsSubstruct.velocity.x + away * x;
+            spot->z = g_Ball.ballPosition.z + TAR_LEAD * g_Ball.physicsSubstruct.velocity.z + away * z;
         }
         if (isFree(spot)) {
             return TRUE;
@@ -396,7 +404,8 @@ static void moveTar(BOOL isPlay) {
         if (!puddle->isWaiting) {
             f32 goal = puddle->batters == 0 ? 0.0f : puddle->batters == 1 ? 0.75f : 1.0f;
 
-            puddle->size += clamp(goal - puddle->size, -0.01f, 0.09f);
+            // It drops in a heap, and creeps on from there.
+            puddle->size += clamp(goal - puddle->size, -0.004f, puddle->size < TAR_HEAP * goal ? 0.06f : TAR_CREEP);
         }
     }
 }
@@ -422,7 +431,8 @@ static void showTar(void) {
         const Glob* glob = &tar.globs[i];
         f32 height = glob->puddle >= 0 ? TAR_FLY_HEIGHT : TAR_ERUPT_HEIGHT;
         f32 t = (f32)glob->frames / (f32)TAR_FLY_FRAMES;
-        f32 size, x, z;
+        f32 size, x, z, rise, away;
+        Quaternion turn;
 
         if (glob->frames != GLOB_GONE && glob->frames < 0 && glob->frames > -TAR_SWELL_FRAMES) {
             swell[glob->bubble] = 1.0f + t * (f32)TAR_FLY_FRAMES / (f32)TAR_SWELL_FRAMES;
@@ -435,11 +445,18 @@ static void showTar(void) {
             hide(globShadows[i]);
             continue;
         }
-        size = 1.25f + 0.15f * parkShow_sway(glob->frames, 24); // it wobbles
+        // It leaves the pit as a long string, gathers at the top, and gets longer again as it falls. Its thick end goes first.
+        rise = height * (4.0f - 8.0f * t) + glob->to.y - glob->from.y;
+        away = getDistance(glob->to.x - glob->from.x, glob->to.z - glob->from.z);
+        parkShow_makeTurn((f32)(glob->frames * 2 + 90 * i), -game_atan2(MAX(away, 0.1f), rise) * TO_DEGREES,
+                          -game_atan2(glob->to.x - glob->from.x, glob->to.z - glob->from.z) * TO_DEGREES, &turn);
+        size = 1.0f - 2.0f * t;
+        size = TAR_SIZE * (0.72f + 0.7f * size * size + 0.1f * parkShow_sway(glob->frames, 46)); // it wobbles
         CTRLSetTranslation(globModels[i], glob->from.x + (glob->to.x - glob->from.x) * t,
                            -(glob->from.y + (glob->to.y - glob->from.y) * t + 4.0f * height * t * (1.0f - t)),
                            glob->from.z + (glob->to.z - glob->from.z) * t);
-        CTRLSetScale(globModels[i], size, 2.5f - size, size);
+        CTRLSetQuat(globModels[i], turn.x, turn.y, turn.z, turn.w);
+        CTRLSetScale(globModels[i], size, 0.5f * (3.0f * TAR_SIZE - size), 0.5f * (3.0f * TAR_SIZE - size));
         // It has a shadow under it, once it is over the field.
         x = glob->from.x + (glob->to.x - glob->from.x) * t;
         z = glob->from.z + (glob->to.z - glob->from.z) * t;
@@ -464,11 +481,11 @@ static void showTar(void) {
         }
         CTRLSetTranslation(puddleModels[i], puddle->place.x, 0.0f, puddle->place.z);
         CTRLSetRotation(puddleModels[i], 0.0f, puddle->turn, 0.0f);
-        CTRLSetScale(puddleModels[i], puddle->size, 1.0f, puddle->size);
+        CTRLSetScale(puddleModels[i], puddle->size, MIN(4.0f * puddle->size, 1.8f - 0.8f * puddle->size), puddle->size);
     }
     // They come up slowly and pop. The one that spits next swells first.
     for (i = 0; i < BUBBLE_COUNT; i++) {
-        int period = 170 + 20 * i;
+        int period = 290 + 40 * i;
         f32 share = (f32)((parkTime + 67 * i) % period) / (f32)period;
         f32 size = share < 0.9f ? 1.1f * share * (2.0f - share) : 1.1f + 1.5f * (share - 0.9f);
         f32 height = share < 0.97f ? size : 0.3f;
@@ -558,7 +575,7 @@ void boneyard_hitWall(BALL_COLLISION_TYPE collType) {
     int i;
 
     // Only a ball off the bat. A wild throw bounces as in every park.
-    if (!isHere() || isInWeed || mods_areHazardsOff() || !isLiveHit()) {
+    if (!isHere() || mods_areHazardsOff() || !isLiveHit()) {
         return;
     }
     if (collType == BALL_COLLISION_TYPE_UNCLIMBABLE_WALL) {
@@ -622,7 +639,8 @@ static void moveWeed(int number, BOOL isPlay) {
     x = points[i + 1].x - points[i].x;
     z = points[i + 1].z - points[i].z;
     placeWeed(number, weed->way, &now);
-    weed->way += WEED_SPEED / dolsqrtf2(x * x + z * z);
+    // The wind comes in gusts.
+    weed->way += WEED_SPEED * (1.0f + 0.5f * parkShow_sway((int)(weed->way * 300.0f), 370)) / dolsqrtf2(x * x + z * z);
     if (weed->way >= (f32)(WAY_POINTS - 1)) {
         weed->way = -(f32)(120 + 90 * number);
         weed->size = 0.0f;
@@ -642,8 +660,8 @@ static void moveWeed(int number, BOOL isPlay) {
     weed->size = clamp(MIN(weed->way, (f32)(WAY_POINTS - 1) - weed->way) / WEED_GROW, 0.0f, 1.0f);
     // Light as it is, it hops all the time. Over the edge of center field it goes in a bow.
     height = LEDGE_HEIGHT * clamp((next.z - LEDGE_Z + 6.0f) / 5.0f, 0.0f, 1.0f);
-    jump = 0.45f * parkShow_sway((int)(weed->way * 300.0f), 110);
-    height += jump < 0.0f ? -jump : jump;
+    jump = parkShow_sway((int)(weed->way * 300.0f), 2 * WEED_HOP);
+    height += (0.25f + 0.3f * (f32)((int)(weed->way * 300.0f) / WEED_HOP * 7 % 4)) * (jump < 0.0f ? -jump : jump);
     if (!isPlay) {
         // Before the pitch it goes over whoever stands there.
         for (i = 0; i < PLAYERS_PER_TEAM; i++) {
@@ -685,7 +703,7 @@ static BOOL isWeedThere(const Weed* weed) {
     return weed->size > 0.8f;
 }
 
-// A low ball gets caught in the twigs for a moment, and goes on slowly. It stays alive.
+// A tumbleweed is mostly air. A low ball goes right through it, a little slower, and leaves a cloud of twigs. A fly ball stays one.
 static void hitWeeds(void) {
     const Vec* ball = (const Vec*)&g_Ball.ballPosition;
     VecXYZ* speed = &g_Ball.physicsSubstruct.velocity;
@@ -706,12 +724,10 @@ static void hitWeeds(void) {
         if (!isWeedThere(&weeds[i]) || x * x + y * y + z * z > WEED_REACH * WEED_REACH) {
             continue;
         }
-        isInWeed = TRUE;
-        fairOrFoulBall(BALL_COLLISION_TYPE_UNCLIMBABLE_WALL);
-        isInWeed = FALSE;
         speed->x *= WEED_KEPT;
-        speed->y = WEED_POP;
+        speed->y *= WEED_KEPT;
         speed->z *= WEED_KEPT;
+        playAt(SFX_BOUNCE_YOSHI_GRASS, ball);
         burstWeed(i);
         weedRest = 20;
         g_FieldingLogic.fieldersNeedReassignInd = 1; // it isn't where they expected it
@@ -776,12 +792,22 @@ static void showWeeds(void) {
         }
         if (weed->size < 0.05f) {
             hide(weedModels[i]);
+            hide(weedShadows[i]);
             continue;
         }
         parkShow_makeTurn(0.0f, weed->rolled, weed->heading, &turn);
         CTRLSetTranslation(weedModels[i], weed->place.x, -(weed->place.y - WEED_RADIUS * (1.0f - weed->size)), weed->place.z);
         CTRLSetQuat(weedModels[i], turn.x, turn.y, turn.z, turn.w);
         CTRLSetScale(weedModels[i], weed->size, weed->size, weed->size);
+        if (weed->place.z > LEDGE_Z - 6.0f) {
+            hide(weedShadows[i]);
+        } else if (weedShadows[i] != NULL) {
+            // Smaller the higher it hops.
+            f32 size = weed->size * clamp(1.15f - 0.22f * weed->place.y, 0.3f, 0.95f);
+
+            CTRLSetTranslation(weedShadows[i], weed->place.x, 0.0f, weed->place.z);
+            CTRLSetScale(weedShadows[i], size, 1.0f, size);
+        }
     }
 }
 
@@ -932,7 +958,6 @@ void boneyard_load(void) {
     tarredBy = -1;
     weedRest = 0;
     isBallTime = FALSE;
-    isInWeed = FALSE;
     memset(slowed, 0, sizeof(slowed));
     memset(frozen, 0, sizeof(frozen));
     memset(&tar, 0, sizeof(tar));
@@ -955,6 +980,8 @@ void boneyard_load(void) {
     memset(weeds, 0, sizeof(weeds));
     for (i = 0; i < WEED_COUNT; i++) {
         weedModels[i] = parkShow_findModel("tumbleweed", i);
+        weedShadows[i] = parkShow_findModel("glob_shadow", GLOB_COUNT + i);
+        hide(weedShadows[i]);
         weeds[i].way = -(f32)(60 + 500 * i);
         hide(weedModels[i]);
     }

@@ -891,6 +891,7 @@ def build_pit(b):
 
 
 GLOB_COUNT, PUDDLE_COUNT, BUBBLE_COUNT = 4, 6, 5
+WEED_COUNT, WEED_RADIUS = 3, 1.05
 PUDDLE_RADIUS = 3.2
 
 
@@ -903,11 +904,57 @@ def bubble_places():
     return out
 
 
+def gob(b):
+    """A gob of sludge in the air. It flies along x, and drags a thick tail with a lump in it behind it."""
+    profile = ((0.80, 0.0), (0.74, 0.40), (0.46, 0.70), (0.0, 0.84), (-0.46, 0.68), (-0.80, 0.46), (-1.10, 0.42), (-1.32, 0.26), (-1.42, 0.0))
+    sides, rows = 9, []
+    rng = np.random.default_rng(5)
+    for i, (x, r) in enumerate(profile):
+        row = []
+        lump = [1 + 0.15 * math.sin(4 * math.pi * k / sides + 1.6 * x) + 0.08 * math.sin(2 * math.pi * k / sides - 2.2 * x) for k in range(sides)]
+        aside = rng.uniform(-0.11, 0.11, 2) * (0 < i < len(profile) - 1)
+        for k in range(sides + 1):
+            t = 2 * math.pi * k / sides
+            n = np.array((0.3 * x, math.sin(t), math.cos(t)))
+            q = r * lump[k % sides]
+            row.append(((x, q * math.sin(t) + aside[0], q * math.cos(t) + aside[1]), (0.1 + 0.33 * (0.86 - x), 0.5 + 0.44 * math.sin(t) * min(1, r / 0.7)), n))
+        rows.append(row)
+    for a, c in zip(rows, rows[1:]):
+        for k in range(sides):
+            n = a[k][2] + a[k + 1][2] + c[k][2] + c[k + 1][2]
+            for tri in ((a[k], a[k + 1], c[k + 1]), (a[k], c[k + 1], c[k])):
+                if np.linalg.norm(np.cross(np.subtract(tri[1][0], tri[0][0]), np.subtract(tri[2][0], tri[0][0]))) > 1e-6:
+                    b.triangle("tar_ball", [v[0] for v in tri], [v[1] for v in tri], ((226, 214, 208),) * 3, normal=n)
+
+
+def heap(b, tex, r):
+    """Sludge on the grass isn't flat: it is as thick as a shoe where it came down, and thin at its edge."""
+    count = 10
+
+    def ring(share, y, back):
+        return [((share * r * math.cos(t) - back, y * (1 + 0.25 * math.sin(3 * t + 1)), share * r * math.sin(t))) for t in (2 * math.pi * k / count for k in range(count + 1))]
+    c = (255, 250, 246)
+    uv = lambda p: ((p[0] / r + 1) / 2, (p[2] / r + 1) / 2)
+
+    def face(*points):
+        b.triangle(tex, points, [uv(p) for p in points], (c,) * 3, (0, 0), (0, 1, 0))
+    top, inner, outer = (-0.12 * r, 0.19, 0.0), ring(0.30, 0.16, 0.10 * r), ring(0.62, 0.08, 0.03 * r)
+    corners = [(x, 0.03, z) for x, _, z in ring(1.0, 0.03, 0.0)]
+    # The outer ring goes to the edge of the picture.
+    corners = [tuple(np.array(p) * (r / max(abs(p[0]), abs(p[2])), 1, r / max(abs(p[0]), abs(p[2])))) for p in corners]
+    for k in range(count):
+        face(top, inner[k], inner[k + 1])
+        for a, d in ((inner, outer), (outer, corners)):
+            face(a[k], d[k], d[k + 1])
+            face(a[k], d[k + 1], a[k + 1])
+
+
 def build_tar(b):
     """What the game moves: what the pit spits, what it leaves on the grass, and the bubbles in the pit."""
     b.part("glob", origin=(0, 0, 0), copies=[(0.8 * k, -20.0, 64.0) for k in range(GLOB_COUNT)])
-    blob(b, lambda x, y, z: (x, y, z), (0, 0, 0), (0.8, 0.8, 0.8), "tar_ball", (262, 250, 246), 10, 6, uv=(1, 1))
-    b.part("glob_shadow", origin=(0, 0, 0), copies=[(0.8 * k, -20.0, 66.0) for k in range(GLOB_COUNT)])
+    gob(b)
+    # The tumbleweeds use the last ones.
+    b.part("glob_shadow", origin=(0, 0, 0), copies=[(0.8 * k, -20.0, 66.0) for k in range(GLOB_COUNT + WEED_COUNT)])
     b.quad("tar_shadow", (-1, 0.05, -1), (1, 0.05, -1), (1, 0.05, 1), (-1, 0.05, 1), wrap=(0, 0), normal=(0, 1, 0), lit=False)
     b.part("drop", origin=(0, 0, 0), copies=[(0.5 * k, -20.0, 62.0) for k in range(8)])
     blob(b, lambda x, y, z: (x, y, z), (0, 0, 0), (0.24, 0.24, 0.24), "tar_ball", (262, 250, 246), 5, 3, uv=(1, 1))
@@ -916,8 +963,7 @@ def build_tar(b):
     # Two kinds of splashes, by turns. Their pictures point along x, which the game turns to where the tar came from.
     for kind, tex in enumerate(("tar_splat", "tar_splat2")):
         b.part(("puddle", "puddle2")[kind], origin=(0, 0, 0), copies=[(-46.0 + 7 * (2 * k + kind), 0.0, 60.0 + 12 * kind + 3 * k, 1.0, 0.8) for k in range(PUDDLE_COUNT // 2)])
-        r = PUDDLE_RADIUS * 1.3
-        b.quad(tex, (-r, 0.03, -r), (r, 0.03, -r), (r, 0.03, r), (-r, 0.03, r), wrap=(0, 0), normal=(0, 1, 0), color=(255, 250, 246), lit=False)
+        heap(b, tex, PUDDLE_RADIUS * 1.3)
 
 
 def build_dugouts(b):
@@ -1072,17 +1118,22 @@ def build_canyon(b):
         b.card("scrub", (x, SAND_LOW, z), size, size, (-x, 35 - z), color=(255, 240, 220))
 
 
-WEED_COUNT, WEED_RADIUS = 3, 1.25
-
-
 def build_tumbleweeds(b):
-    """Balls of dry twigs, which the game rolls through the outfield. One sees through the outer one to the darker one inside."""
+    """Dry bushes, which the game rolls through the outfield. One sees through them: they are only pictures of twigs, that stand one
+    through the other."""
     b.part("tumbleweed", origin=(0, 0, 0), copies=[(-30.0 + 30.0 * k, WEED_RADIUS, 62.0 + 9 * (k % 2)) for k in range(WEED_COUNT)])
-    for r, shade, sides, rings in ((0.72, 0.55, 8, 4), (1.0, 1.0, 10, 6)):
-        blob(b, lambda x, y, z: (x, y, z), (0, 0, 0), (WEED_RADIUS * r * 1.06, WEED_RADIUS * r * 0.94, WEED_RADIUS * r), "tumbleweed", tuple(shade * v for v in (262, 246, 226)), sides, rings, uv=(2, 1))
+    for i, out in enumerate(((1, 0, 0), (0, 1, 0), (0, 0, 1), (1, 1, 1), (-1, 1, 1), (1, -1, 1), (1, 1, -1))):
+        out = np.array(out, float) / np.linalg.norm(out)
+        side = np.cross(out, (0.3, 0.8, 0.5) if i % 2 else (0.7, -0.2, 0.6))
+        side /= np.linalg.norm(side)
+        up = np.cross(out, side)
+        r = WEED_RADIUS * (1.12, 1.02, 1.08, 1.0, 1.1, 0.98, 1.04)[i]
+        shift = out * 0.12 * WEED_RADIUS * (-1) ** i
+        b.quad("tumbleweed", *(tuple(shift + r * (u * side + v * up)) for u, v in ((-1, -1), (1, -1), (1, 1), (-1, 1))), wrap=(0, 0), normal=tuple(out), both_sides=True, lit=False,
+               color=tuple(v * (1.0, 0.86, 0.95, 0.9, 1.0, 0.86, 0.93)[i] for v in (255, 240, 216)))
     # Pieces of one that has burst.
     b.part("twig", origin=(0, 0, 0), copies=[(0.5 * k, -20.0, 60.0) for k in range(8)])
-    b.quad("tumbleweed", (-0.3, 0, -0.22), (0.3, 0, -0.22), (0.3, 0, 0.22), (-0.3, 0, 0.22), (0, 0, 0.4, 0.3), (262, 246, 226), lit=False, normal=(0, 1, 0), both_sides=True)
+    b.quad("tumbleweed", (-0.3, 0, -0.22), (0.3, 0, -0.22), (0.3, 0, 0.22), (-0.3, 0, 0.22), (0.3, 0.3, 0.7, 0.6), (255, 240, 216), lit=False, normal=(0, 1, 0), both_sides=True)
 
 
 def build_poles(b):

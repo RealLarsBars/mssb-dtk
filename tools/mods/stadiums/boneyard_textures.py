@@ -254,12 +254,12 @@ def fossil_wall():
     return s.done(0.7, 0.4).resize((512, 128), Image.LANCZOS)
 
 
-TAR, TAR_SKY, TAR_GLOW, TAR_GLINT = (21, 14, 21), (156, 100, 138), (226, 118, 58), (255, 236, 214)
+TAR, TAR_SKY, TAR_GLOW, TAR_GLINT = (22, 18, 18), (142, 112, 110), (150, 84, 50), (246, 222, 196)
 
 
 def wet(high, inside=None, over=OVER, wrap=True):
-    """Paints tar on a height map: nearly black, with the evening sky on what looks up, a warm edge below, and hard glints. inside: where
-    there is tar at all."""
+    """Paints tar on a height map: brown black sludge, with a dull broad sheen on what looks up, a warm edge below, and a few small glints.
+    inside: where there is tar at all."""
     if wrap:
         gx, gy = ((np.roll(high, -1, k) - np.roll(high, 1, k)) / 2 for k in (1, 0))
     else:
@@ -270,14 +270,12 @@ def wet(high, inside=None, over=OVER, wrap=True):
     def lit(way, lo, hi):
         v = np.clip(((n * (np.array(way) / np.linalg.norm(way))).sum(-1) - lo) / (hi - lo), 0, 1)
         return (v * v * (3 - 2 * v))[..., None]
-    c = np.array(TAR) * (0.75 + 0.9 * np.clip(n[..., 2:], 0, 1))
-    c = c + (np.array((60, 40, 64)) - c) * 0.8 * lit((-0.35, -0.8, 0.5), 0.55, 0.98)
-    c = c + (np.array(TAR_SKY) - c) * 0.75 * lit((-0.45, -0.85, 0.32), 0.80, 0.97)
-    c = c + (np.array(TAR_GLOW) - c) * 0.62 * lit((0.45, 0.85, 0.1), 0.72, 0.98)
-    c = c + (np.array(TAR_SKY) - c) * 0.55 * lit((-0.8, -0.12, 0.6), 0.93, 0.985)
-    c = c + (np.array((104, 68, 98)) - c) * 0.6 * lit((-0.2, -0.27, 1.0), 0.985, 0.9995)
-    c = c + (np.array(TAR_GLINT) - c) * 0.75 * lit((-0.66, -0.08, 0.75), 0.988, 0.998)
-    c = c + (np.array(TAR_GLINT) - c) * lit((-0.55, -0.62, 0.62), 0.965, 0.985)
+    c = np.array(TAR) * (0.7 + 0.9 * np.clip(n[..., 2:], 0, 1))
+    c = c + (np.array((58, 48, 48)) - c) * 0.85 * lit((-0.35, -0.8, 0.6), 0.45, 0.98)
+    c = c + (np.array(TAR_SKY) - c) * 0.75 * lit((-0.45, -0.85, 0.5), 0.76, 0.98)
+    c = c + (np.array(TAR_GLOW) - c) * 0.45 * lit((0.45, 0.85, 0.1), 0.72, 0.98)
+    c = c + (np.array((68, 56, 55)) - c) * 0.5 * lit((-0.2, -0.27, 1.0), 0.975, 0.9995)
+    c = c + (np.array(TAR_GLINT) - c) * 0.85 * lit((-0.55, -0.62, 0.62), 0.968, 0.988)
     return c
 
 
@@ -286,6 +284,17 @@ def swollen(inside, r):
     d = ndimage.distance_transform_edt(inside)
     t = np.clip(d / r, 0, 1)
     return ndimage.gaussian_filter(r * np.sqrt(1 - (1 - t) ** 2) * 0.9 + 0.12 * np.minimum(d, 3 * r), r * 0.12)
+
+
+def folds(inside, wide, over, seed):
+    """Wrinkles that thick tar gets where it piles up as it flows: they follow its edge, and fade toward the middle."""
+    h, w = inside.shape
+    d = ndimage.distance_transform_edt(inside) / over
+    warp = 5.5 * (noise(w, h, 5, 5, seed) - 0.5) + 2.2 * (noise(w, h, 11, 11, seed + 1) - 0.5)
+    d2 = ndimage.gaussian_filter(d, 2.5 * over) + wide * warp
+    wave = np.abs(np.sin(math.pi * d2 / wide)) ** 0.7
+    some = np.clip(3.2 * noise(w, h, 5, 5, seed + 2) - 1.1, 0, 1)  # not everywhere
+    return over * wave * some * np.clip(d / wide, 0, 1) * np.exp(-d / (4.5 * wide))
 
 
 def shrink(img, w, h):
@@ -345,7 +354,7 @@ def tar_wall():
         inside |= ((x - c) ** 2 + ((y - 96 - 5 * r) / 1.3) ** 2) < r * r
     wide_mask = np.hstack([inside[:, -60 * k :], inside, inside[:, : 60 * k]])
     high = swollen(wide_mask, 10.0 * k)[:, 60 * k : -60 * k]
-    high += 6 * k * (noise(w * k, h * k, 28, 7, 65) - 0.5)
+    high += 7 * k * (noise(w * k, h * k, 28, 7, 65) - 0.5) + 1.1 * folds(wide_mask, 5.5, k, 66)[:, 60 * k : -60 * k]
     m = ndimage.gaussian_filter(inside.astype(float), 0.5 * k)[..., None]
     shade = 1 - 0.55 * ndimage.gaussian_filter(np.roll(inside.astype(float), (4 * k, 3 * k), (0, 1)), 2.2 * k)[..., None]
     c = rock * shade * (1 - m) + wet(high, over=k) * m
@@ -356,8 +365,8 @@ SPLAT = 128
 
 
 def tar_splat(seed):
-    """What is on the grass where tar has landed. It came from the left: a thick uneven pool, tongues that ran on to the right, and
-    drops that flew ahead."""
+    """What is on the grass where tar has landed. It came from the left: a thick heap with folds, fat tongues that crept on to the
+    right, and a few heavy clots around it."""
     k = 4
     size = SPLAT * k
     x, y = np.meshgrid((np.arange(size) + 0.5) / size * 2 - 1, (np.arange(size) + 0.5) / size * 2 - 1)
@@ -371,24 +380,28 @@ def tar_splat(seed):
         c, q = math.cos(turn), math.sin(turn)
         u, v = (bx - cx) * c + (by - cy) * q, -(bx - cx) * q + (by - cy) * c
         return weight * np.exp(-((u / (r * long)) ** 2 + (v / r) ** 2))
-    for _ in range(9):  # the pool
+    for _ in range(10):  # the heap
         field_ += drop(rng.uniform(-0.48, 0.22), rng.uniform(-0.30, 0.30), rng.uniform(0.15, 0.27), rng.uniform(1.0, 1.7), rng.uniform(-0.5, 0.5), 0.8)
-    for i in range(6):  # tongues, that fan out
-        turn = -0.62 + 1.24 * (i + rng.uniform(0.15, 0.85)) / 6
-        start, end = 0.15, rng.uniform(0.42, 0.86)
+    for i in range(5):  # tongues, that fan out
+        turn = -0.72 + 1.44 * (i + rng.uniform(0.15, 0.85)) / 5
+        start, end = 0.15, rng.uniform(0.40, 0.74)
         for t in np.linspace(0, 1, 7):
             d = start + (end - start) * t
-            field_ += drop(d * math.cos(turn) - 0.05, d * math.sin(turn), 0.085 * (1 - 0.45 * t) + (0.018 if t == 1 else 0), 1.7, turn, 0.62)
-    for _ in range(5):  # and some to the back and the sides
+            field_ += drop(d * math.cos(turn) - 0.05, d * math.sin(turn), 0.125 * (1 - 0.3 * t) + (0.03 if t == 1 else 0), 1.4, turn, 0.62)
+    for _ in range(6):  # and some to the back and the sides
         turn = rng.uniform(1.2, 5.1)
-        field_ += drop(-0.13 + 0.62 * math.cos(turn), 0.52 * math.sin(turn), rng.uniform(0.06, 0.11), 1.5, turn, 0.9)
-    for _ in range(15):  # drops, longer the farther they flew
-        turn, d = rng.normal(0, 0.5), rng.uniform(0.55, 0.93)
-        field_ += drop(d * math.cos(turn), d * math.sin(turn), rng.uniform(0.016, 0.04), 1.0 + 1.3 * d, turn, 1.6)
+        field_ += drop(-0.13 + 0.62 * math.cos(turn), 0.52 * math.sin(turn), rng.uniform(0.09, 0.15), 1.3, turn, 0.9)
+    for _ in range(6):  # clots
+        turn, d = rng.normal(0, 0.7), rng.uniform(0.66, 0.9)
+        field_ += drop(d * math.cos(turn), d * math.sin(turn), rng.uniform(0.028, 0.055), 1.25, turn, 1.6)
     field_ *= np.clip((0.985 - np.maximum(np.abs(x), np.abs(y))) / 0.04, 0, 1)
     inside = field_ > 0.5
-    high = swollen(inside, 0.085 * size / 2)
-    high += 26 * k * noise(size, size, 4, 4, seed + 4) + 5 * k * noise(size, size, 8, 8, seed + 5)
+    high = swollen(inside, 0.12 * size / 2) + 2.6 * folds(inside, 7.5, k, seed + 6)
+    high += 16 * k * noise(size, size, 4, 4, seed + 4) + 5 * k * noise(size, size, 8, 8, seed + 5)
+    for _ in range(7):  # bubbles that are stuck in it
+        cx, cy, r = rng.uniform(-0.42, 0.3) * size / 2, rng.uniform(-0.34, 0.34) * size / 2, rng.uniform(2.2, 6.0) * k
+        dd = ((x * size / 2 - cx) ** 2 + (y * size / 2 - cy) ** 2) / r ** 2
+        high = high + np.sqrt(np.clip(1 - dd, 0, 1)) * r * 0.75 - 0.10 * r * np.exp(-((np.sqrt(dd) - 1.15) / 0.2) ** 2)
     alpha = ndimage.gaussian_filter(inside.astype(float), 0.6 * k)
     c = np.dstack([wet(high, wrap=False), alpha * 255])
     return shrink(Image.fromarray(c.clip(0, 255).astype(np.uint8), "RGBA"), SPLAT, SPLAT)
@@ -408,13 +421,16 @@ def tar_ball():
     x, y = np.meshgrid(np.arange(w * k) / k, 1 - (np.arange(h * k) + 0.5) / (h * k))
     c = np.empty((h * k, w * k, 3))
     c[:] = TAR
+    y = y + 0.16 * (noise(w * k, h * k, 6, 3, 67) - 0.5)
+    lumps = noise(w * k, h * k, 9, 7, 68)[..., None]
     step = lambda v, lo, hi: np.clip((v - lo) / (hi - lo), 0, 1)[..., None]
-    c = c + (np.array((64, 42, 70)) - c) * 0.9 * step(y, 0.45, 0.85)
-    c = c + (np.array(TAR_SKY) - c) * 0.7 * step(y, 0.72, 0.98)
-    c = c + (np.array(TAR_GLOW) - c) * 0.6 * step(-y, -0.26, -0.04)
-    for cx, cy, rx, ry in ((14, 0.70, 5.5, 0.085), (46, 0.70, 5.5, 0.085), (22.5, 0.60, 1.8, 0.04), (54.5, 0.60, 1.8, 0.04)):
+    c = c + (np.array((58, 48, 48)) - c) * 0.9 * step(y, 0.40, 0.85)
+    c = c + (np.array(TAR_SKY) - c) * 0.75 * step(y, 0.60, 0.98)
+    c = c + (np.array(TAR_GLOW) - c) * 0.4 * step(-y, -0.26, -0.04)
+    c = c * (0.55 + 0.95 * lumps)
+    for cx, cy, rx, ry in ((14, 0.70, 4.5, 0.05), (46, 0.72, 4.0, 0.045)):
         d = ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2
-        c = c + (np.array(TAR_GLINT) - c) * step(-d, -1.1, -0.8)
+        c = c + (np.array(TAR_GLINT) - c) * 0.7 * step(-d, -1.2, -0.5)
     return shrink(Image.fromarray(c[::-1].clip(0, 255).astype(np.uint8)), w // 2, h).convert("RGBA")
 
 
@@ -443,6 +459,9 @@ def tar():
     for cx, cy, r in ((30, 40, 8), (88, 22, 5), (104, 84, 9), (52, 98, 6), (16, 104, 4)):
         d = (((x - cx + 64) % 128 - 64) ** 2 + ((y - cy + 64) % 128 - 64) ** 2) / r ** 2
         high = high + np.sqrt(np.clip(1 - d, 0, 1)) * r * k * 0.8
+    # Skin that has been pushed together into wrinkles.
+    swirl = 34 * noise(size, size, 3, 3, 63) + 7 * noise(size, size, 7, 7, 64)
+    high = high + 2.6 * k * np.abs(np.sin(math.pi * swirl / 3.4)) ** 0.7 * np.clip(2.2 * noise(size, size, 4, 4, 65) - 0.5, 0, 1)
     high = blur(high, 0.8 * k)
     return shrink(Image.fromarray(wet(high).clip(0, 255).astype(np.uint8)), w, w).convert("RGBA")
 
@@ -739,25 +758,41 @@ def plants():
 
 
 def tumbleweed():
-    """A ball of dry twigs, for the rounded model: long bent ones in front of dark ones."""
-    n, k = 128, 3
+    """A bush that has dried out and come off its root: thin twigs that all bend around, with air between them and loose ends all
+    around. The model has several of these, one through the other."""
+    n, k = 128, 4
     rng = np.random.default_rng(88)
     img = Image.new("RGBA", (n * k, n * k))
     d = ImageDraw.Draw(img)
-    for layer, (count, base, wide) in enumerate(((46, (88, 58, 40), 2.6), (52, (150, 106, 64), 1.9), (44, (206, 160, 98), 1.5))):
+    middle = n / 2
+
+    def twig(r, a, turn, long, wide, color):
+        """From r and a around the middle, bent so that it stays inside the ball."""
+        x, y = middle + r * math.cos(a), middle + r * math.sin(a)
+        points = [(x, y)]
+        for _ in range(long):
+            out = math.hypot(x - middle, y - middle) / 56
+            inward = math.atan2(middle - y, middle - x)
+            turn += 0.34 * out ** 3 * math.sin(inward - turn) + rng.normal(0, 0.10)
+            x, y = x + 4 * math.cos(turn), y + 4 * math.sin(turn)
+            points.append((x, y))
+        for i, (p, q) in enumerate(zip(points, points[1:])):
+            w = wide * (1 - 0.55 * i / long)
+            d.line([p[0] * k, p[1] * k, q[0] * k, q[1] * k], fill=color, width=max(1, round(w * k)))
+        return points
+
+    for count, base, wide in ((44, (118, 80, 50), 2.1), (42, (176, 128, 78), 1.8), (34, (222, 180, 118), 1.6)):
         for _ in range(count):
-            x, y, t, bend = rng.uniform(0, n), rng.uniform(0, n), rng.uniform(0, 6.28), rng.choice((-1, 1)) * rng.uniform(0.05, 0.2)
-            points = [(x, y)]
-            for _ in range(rng.integers(8, 16)):
-                t += bend + rng.normal(0, 0.12)
-                x, y = x + 6 * math.cos(t), y + 6 * math.sin(t)
-                points.append((x, y))
-            color = tuple(int(v * rng.uniform(0.85, 1.12)) for v in base) + (255,)
-            for ox in (-n, 0, n):
-                for oy in (-n, 0, n):
-                    d.line([((a + ox) * k, (b_ + oy) * k) for a, b_ in points], fill=color, width=round(wide * k), joint="curve")
+            a = rng.uniform(0, 6.28)
+            light = rng.uniform(0.86, 1.1)
+            color = tuple(int(min(255, v * light)) for v in base) + (255,)
+            points = twig(rng.uniform(2, 44), a, a + rng.choice((-1, 1)) * rng.uniform(0.7, 1.7), int(rng.integers(10, 22)), wide, color)
+            if rng.random() < 0.5:  # it forks
+                x, y = points[len(points) // 2]
+                a = math.atan2(y - middle, x - middle)
+                twig(math.hypot(x - middle, y - middle), a, a + rng.uniform(-0.8, 0.8), 5, 0.8 * wide, color)
     a = np.asarray(img.resize((n, n), Image.LANCZOS)).copy()
-    a[a[..., 3] < 40, :3] = (88, 58, 40)
+    a[a[..., 3] < 40, :3] = (188, 142, 86)
     return Image.fromarray(a, "RGBA")
 
 
