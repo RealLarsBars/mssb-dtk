@@ -7,7 +7,7 @@ import random
 
 import numpy as np
 import shapely
-from PIL import Image
+from PIL import Image, ImageDraw
 from scipy.ndimage import binary_closing, binary_fill_holes, binary_opening, label
 from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import unary_union
@@ -232,7 +232,7 @@ def long_bone(b, a, c, r, color=WHITE, sides=5):
 
 # The field
 
-CREST = 256
+CREST = 256  # high, and half as wide: the other half is its mirror image
 
 
 def straw(img):
@@ -244,36 +244,58 @@ def straw(img):
     return Image.fromarray(a.clip(0, 255).astype(np.uint8))
 
 
-def grass_crest(folder):
-    """The field paint in center field: a Dry Bones' head, cut out of the official drawing, in one coat of white."""
-    colors, mask = paper_fans._figure(os.path.join(folder, "PMTOK_Dry_Bones_sprite.png"))
-    h, w = mask.shape
-    y, x = np.mgrid[0:h, 0:w]
-    labels, count = label(mask & (colors.min(-1) > 150) & (y < 0.5 * h))
-    parts = [k for k in range(1, count + 1) if (labels == k).sum() > 0.002 * w * h and y[labels == k].mean() < 0.4 * h]
-    head = binary_fill_holes(binary_closing(np.pad(np.isin(labels, parts), 20), iterations=9))[20:-20, 20:-20]
-    # The eyes and the nostril stay bare grass, the thin outlines between them don't.
-    bare = binary_opening((colors[..., 2] < 110) & head, iterations=3)
-    paint = head & ~bare
-    ys, xs = np.nonzero(paint)
-    img = Image.fromarray((paint * 255).astype(np.uint8)).crop((xs.min(), ys.min(), xs.max() + 1, ys.max() + 1))
-    side = round(max(img.size) * 1.08)
-    sheet = Image.new("L", (side, side))
-    sheet.paste(img, ((side - img.width) // 2, (side - img.height) // 2))
-    m = np.asarray(sheet.resize((CREST, CREST), Image.LANCZOS)).astype(float)
+def grass_crest():
+    """The left half of the field paint in center field: a Koopa's skull over two crossed bones, in one coat of chalk."""
+    over = 4
+    size = CREST * over
+    img = Image.new("L", (size, size))
+    pen = ImageDraw.Draw(img)
+
+    def at(x, y):
+        return (0.5 + x) * size, (0.5 + y) * size
+
+    def disc(x, y, rx, ry=None, fill=255, turn=0.0):
+        ry = ry or rx
+        pen.polygon([at(x + rx * math.cos(t) * math.cos(turn) - ry * math.sin(t) * math.sin(turn), y + rx * math.cos(t) * math.sin(turn) + ry * math.sin(t) * math.cos(turn)) for t in np.linspace(0, 2 * math.pi, 90)], fill=fill)
+
+    def bones(grow, fill):
+        for s in (-1, 1):
+            a, c = np.array((-0.40 * s, -0.20)), np.array((0.40 * s, 0.34))
+            way = (c - a) / np.linalg.norm(c - a)
+            side = np.array((-way[1], way[0]))
+            r = 0.042 + grow
+            pen.polygon([at(*v) for v in (a + side * r, c + side * r, c - side * r, a - side * r)], fill=fill)
+            for end, out in ((a, -1), (c, 1)):
+                for k in (-1, 1):
+                    disc(*(end + side * k * 0.052 + way * out * 0.02), 0.062 + grow, fill=fill)
+
+    def skull(grow, fill):
+        disc(0, -0.14, 0.285 + grow, 0.255 + grow, fill)
+        disc(0, 0.13, 0.215 + grow, 0.135 + grow, fill)
+        for k in (-1, 1):
+            disc(0.215 * k, 0.03, 0.085 + grow, 0.075 + grow, fill)
+    bones(0, 255)
+    skull(0.028, 0)  # a line of grass between the skull and the bones
+    skull(0, 255)
+    for k in (-1, 1):
+        disc(0.125 * k, -0.10, 0.078, 0.118, 0, 0.16 * k)
+        disc(0.045 * k, 0.085, 0.015, 0.024, 0, -0.25 * k)
+    pen.line([at(0.17 * math.sin(t), 0.02 + 0.165 * math.cos(t)) for t in np.linspace(-0.95, 0.95, 40)], fill=0, width=round(0.013 * size))
+    for k in (-0.09, 0.0, 0.09):
+        x, y = k, 0.02 + 0.165 * math.sqrt(1 - (k / 0.17) ** 2 * 0.62)
+        pen.line([at(x, y - 0.028), at(x, y + 0.028)], fill=0, width=round(0.011 * size))
+    m = np.asarray(img.resize((CREST, CREST), Image.LANCZOS)).astype(float) / 255
     blades = np.random.default_rng(5).random((CREST, CREST))
-    blades = 0.5 * blades + 0.5 * np.roll(blades, 1, 0)
-    ground = np.array((166, 152, 74))
-    rgb = np.array((244, 236, 214)) * (0.84 + 0.16 * blades)[..., None] * 0.88 + ground * 0.12
-    on = m > 105 + 45 * blades
-    rgb[~on] = ground
-    return Image.fromarray(np.dstack([rgb, on * 255.0]).clip(0, 255).astype(np.uint8))
+    blades = 0.5 * blades + 0.25 * (np.roll(blades, 1, 0) + np.roll(blades, -1, 0))
+    rgb = np.array((240, 230, 204)) * (0.90 + 0.10 * blades)[..., None]
+    alpha = m * (0.74 + 0.16 * blades)  # the grass shows through
+    return Image.fromarray(np.dstack([rgb, alpha * 255]).clip(0, 255).astype(np.uint8)[:, : CREST // 2])
 
 
 def textures(game):
     out = own_textures()
     out.update(crowd_textures(game))
-    out["crest"] = grass_crest(game.art)
+    out["crest"] = grass_crest()
     out["skull"] = dragon_skull.picture()
     for name, (stadium, number) in {"grass": ("mario_stadium", 12), "plate": ("mario_stadium", 21), "base": ("mario_stadium", 22), "chalk": ("mario_stadium", 20)}.items():
         out[name] = game(stadium, number)
@@ -346,7 +368,8 @@ def build_field(b):
 
     b.part("field_crest", shadow=True)
     x, z0, z1 = CREST_SIZE / 2, CREST_Z - CREST_SIZE * 0.62, CREST_Z + CREST_SIZE * 0.62
-    b.quad("crest", (-x, 0.035, z0), (x, 0.035, z0), (x, 0.035, z1), (-x, 0.035, z1), wrap=(0, 0), normal=(0, 1, 0), color=(232, 228, 218))
+    for side in (-x, x):
+        b.quad("crest", (side, 0.035, z0), (0, 0.035, z0), (0, 0.035, z1), (side, 0.035, z1), wrap=(0, 0), normal=(0, 1, 0), color=(240, 234, 222))
 
     b.part("field_lines", shadow=True)
     y, chalk = 0.03, WHITE
@@ -408,19 +431,31 @@ def stack_places():
 RIB_BAYS = (("plain", 1), ("shells", 1), ("plain", 1), ("hunter", 1), ("tracks", 1), ("plain", 1), ("shells", -1), ("tracks", -1), ("plain", 1))
 
 
-def fossils(b, path, top, parts):
-    """A wall of stone with what is in it. parts: where each begins and ends, from 0 to 1, what it shows, and which way round."""
+def fossils(b, path, top, parts, color=WHITE, tall=4.05):
+    """A wall of stone with what is in it. top: its height at both ends. parts: where each begins and ends, from 0 to 1, what it shows, and
+    which way round. tall: how high the picture is. Over it there is only stone."""
     line = LineString(path)
     corners = [line.project(Point(p), normalized=True) for p in path]
+    if min(top) < tall < max(top):
+        corners.append((tall - top[0]) / (top[1] - top[0]))
     for lo, hi, name, way in parts:
         u = np.array(boneyard_textures.FOSSILS[name]) / boneyard_textures.FOSSILS_WIDE
         u = u if way > 0 else u[::-1]
-        cuts = [lo] + [c for c in corners if lo + 1e-3 < c < hi - 1e-3] + [hi]
+        cuts = [lo] + sorted(c for c in corners if lo + 1e-3 < c < hi - 1e-3) + [hi]
         for s, t in zip(cuts, cuts[1:]):
             p, q = (line.interpolate(v, normalized=True) for v in (s, t))
-            u0, u1 = (float(np.interp(v, (lo, hi), u)) for v in (s, t))
-            n = (-(q.y - p.y), 0, q.x - p.x)
-            b.quad("fossil_wall", (p.x, 0, p.y), (q.x, 0, q.y), (q.x, top[1], q.y), (p.x, top[0], p.y), (u0, 0, u1, 1), dark=(0.8, 1.04), normal=tuple(np.array(n) / math.hypot(n[0], n[2])))
+            n = np.array((-(q.y - p.y), 0, q.x - p.x)) / math.dist((p.x, p.y), (q.x, q.y))
+            light = np.array(color) * b.light(n)
+            ends = np.interp((s, t), (0, 1), top)
+            stone = np.array(boneyard_textures.FOSSILS["plain"]) / boneyard_textures.FOSSILS_WIDE
+            for low, high, (u0, u1) in ((0.0, tall, np.interp((s, t), (lo, hi), u)), (tall, 99.0, stone)):
+                ys = [low, low, *np.clip(ends[::-1], low, high)]
+                points = [(c.x, y, c.y) for c, y in zip((p, q, q, p), ys)]
+                uvs = [(w, 1 - y / tall) for w, y in zip((u0, u1, u1, u0), ys)]
+                shades = [tuple(np.minimum(light * (0.8 + 0.24 * min(1, y / tall)), 255)) for y in ys]
+                for tri in ((0, 1, 2), (0, 2, 3)):
+                    if len({points[k] for k in tri}) == 3:
+                        b.triangle("fossil_wall", *([v[k] for k in tri] for v in (points, uvs, shades)), normal=tuple(n))
 
 
 def build_walls(b):
@@ -435,7 +470,8 @@ def build_walls(b):
         if tex == "sandstone":
             start = b.strip(tex, (p, q), 0, top, 7.7, uv_v=(0, top[0] / 7.7), dark=(0.8, 1.04), start=start)
         elif not right:
-            fossils(b, (p, q), top, [(0, 1, ("giant" if k == len(RIGHT) + 1 else "plain"), 1)])
+            parts = [(0, 0.2, "plain", 1), (0.2, 0.78, "scraps", 1), (0.78, 1, "plain", 1)] if k == len(RIGHT) + 1 else [(0, 1, "plain", 1)]
+            fossils(b, (p, q), top, parts, (330, 296, 262))
         # The edge is a row of vertebrae.
         front, back = offset((p, q), -0.12), offset((p, q), CAP)
         low, edge = [v - 0.34 for v in top], [v + 0.02 for v in top]
@@ -1112,8 +1148,8 @@ def build_collision():
     return c
 
 
-FORMATS = {name: (CI8, False) for name in ("scoreboard", "crowd0", "crowd1", "crowd2", "fans", "grass_edge", "chalk", "plate", "awning", "scrub", "frill", "tumbleweed")}
-MIPMAPS = ("grass", "dirt", "sand", "bone", "sandstone", "fossil_wall", "bone_wall", "bone_cap", "bench", "cliff", "canvas", "timber", "crest", "dig", "skull")
+FORMATS = {name: (CI8, False) for name in ("scoreboard", "crowd0", "crowd1", "crowd2", "fans", "grass_edge", "chalk", "plate", "awning", "scrub", "frill", "tumbleweed", "crest")}
+MIPMAPS = ("grass", "dirt", "sand", "bone", "sandstone", "fossil_wall", "bone_wall", "bone_cap", "bench", "cliff", "canvas", "timber", "dig", "skull")
 
 # The pictures that the game changes come first in the file (src/game/mods/park_show.c).
 CROWD = ("crowd0", "crowd1", "crowd2", "fans")

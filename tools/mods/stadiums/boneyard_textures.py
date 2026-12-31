@@ -69,15 +69,15 @@ def sandstone():
     return s.done(0.6, 0.3)
 
 
-# Which part of the picture has what, from left to right, in pixels of the drawing. boneyard.py lays them along the walls. The big
-# ones are there once each. "plain" is bare stone, which may be stretched.
-FOSSILS = {"hunter": (0, 190), "shells": (190, 372), "giant": (372, 572), "tracks": (572, 748), "plain": (750, 766)}
+# Which part of the picture has what, from left to right, in pixels of the drawing. boneyard.py lays them along the walls. The
+# hunter is there only once. "plain" is bare stone, which may be stretched.
+FOSSILS = {"hunter": (0, 190), "shells": (190, 372), "scraps": (372, 572), "tracks": (572, 748), "plain": (750, 766)}
 FOSSILS_WIDE = 768
 
 
 def fossil_wall():
-    """The same stone with what is in it, faded and still half in the rock: a hunter in the middle of a step, the skull and the hand of
-    something much bigger, and some small things: shells, a fern, a fish and the tracks of the hunter."""
+    """The same stone with what is in it, faded and still half in the rock: a hunter in the middle of a step, and small
+    things: shells, a fern, a fish, the tracks of the hunter and scattered bones."""
     w, h = FOSSILS_WIDE, 128
     s = Sheet(w, h, STONE)
     x, y = grid(s)
@@ -187,43 +187,21 @@ def fossil_wall():
         bone_([(px, 37, 1.3), (px + 1.2, 43 - 0.2 * k, 0.5)], 3)
         bone_([(px + 5, 53 - 1.4 * k, 1.1), (px + 5, 48 - 1.5 * k, 0.5)], 2)
 
-    # The giant: a skull with teeth like bananas, looking to the right, and a hand that claws at the stone.
-    X = 460
-    plate(smooth([(X - 76, 32), (X - 62, 14), (X - 40, 8), (X - 16, 13), (X + 4, 20), (X + 22, 30), (X + 27, 46), (X + 18, 55), (X - 8, 53), (X - 32, 58), (X - 52, 66), (X - 70, 62), (X - 79, 48)]), 5, 8, 1.03)
-    plate(smooth([(X - 76, 62), (X - 62, 70), (X - 44, 81), (X - 16, 90), (X + 10, 92), (X + 17, 99), (X + 6, 109), (X - 22, 111), (X - 50, 104), (X - 70, 88), (X - 80, 72)]), 3, 7, 0.98)
-    bone_([(X - 58, 13, 4), (X - 70, 5, 3), (X - 84, 6, 0.8)], 6)
-    bone_([(X - 46, 9, 3.5), (X - 55, 0, 2.6), (X - 68, -4, 0.8)], 5)
-    bone_([(X - 54, 19, 3), (X - 42, 14, 5), (X - 28, 24, 3)], 9)
-    bone_([(X - 78, 50, 4), (X - 60, 60, 5), (X - 36, 52, 3)], 7)
-    bone_([(X - 24, 48, 2), (X - 2, 47, 4), (X + 20, 48, 3)], 9)
-    for px in (X - 26, X - 12, X + 2):
-        bone_([(px, 17 + 0.35 * (px - X + 26), 4), (px - 5, 6 + 0.35 * (px - X + 26), 0.8)], 8)
-    hole(smooth([(X - 48, 20), (X - 36, 21), (X - 33, 31), (X - 42, 37), (X - 51, 31)]))
-    hole(smooth([(X - 25, 27), (X - 10, 29), (X - 3, 41), (X - 16, 44), (X - 28, 39)]))
-    hole(smooth([(X + 11, 32), (X + 18, 37), (X + 14, 42), (X + 8, 37)]))
-    hole(smooth([(X - 66, 38), (X - 58, 40), (X - 57, 53), (X - 65, 55), (X - 70, 47)]))
-    hole(smooth([(X - 56, 85), (X - 44, 89), (X - 42, 95), (X - 54, 93)]))
-    for k in range(9):
-        px, big = X + 19 - 7.6 * k, (15, 19, 13, 21, 17, 20, 14, 13, 9)[k]
-        top = 53 + max(0, k - 4) * 2.4
-        bone_([(px, top, 3.6), (px - 1.2, top + 0.6 * big, 2.7), (px - 3.6, top + big, 0.6)], 5, shade=1.1)
-    for k in range(7):
-        px, big = X + 9 - 8 * k, (13, 16, 11, 15, 12, 10, 8)[k]
-        top = 94 - max(0, k - 1) * 2.6
-        bone_([(px, top, 3.2), (px + 0.5, top - 0.6 * big, 2.3), (px - 1.5, top - big, 0.5)], 4, shade=1.08)
-    # The hand: the wrist is still in the ground.
-    wx, wy = X + 62, 116
-    bone_([(wx - 7, 134, 5), (wx - 4, wy, 5)], 1, 1.25)
-    bone_([(wx + 9, 134, 4), (wx + 5, wy, 4)], 1, 1.25)
-    for (ax, ay), (bx, by), (cx, cy), (dx, dy) in (
-            ((-9, -4), (-17, -26), (-27, -40), (-27, -56)), ((-3, -8), (-5, -36), (-9, -58), (-4, -76)),
-            ((4, -8), (9, -36), (12, -60), (20, -76)), ((9, -4), (21, -26), (30, -42), (39, -52)), ((11, 2), (22, -5), (32, -10), (37, -20))):
-        joints = [(wx + ax, wy + ay), (wx + bx, wy + by), (wx + cx, wy + cy)]
-        for (a, b_), r in zip(zip(joints, joints[1:]), (3.9, 3.2)):
-            bone_([(*a, r), ((a[0] + b_[0]) / 2, (a[1] + b_[1]) / 2, 0.66 * r), (*b_, r)], 3, 1.25)
-        tip = joints[-1]
-        mid = ((tip[0] + wx + dx) / 2 + 0.22 * (dy - cy), (tip[1] + wy + dy) / 2 - 0.12 * (dx - cx))
-        bone_([(*tip, 3.4), (*mid, 2.8), (wx + dx, wy + dy, 0.5)], 5, shade=0.86)
+    # What is left of small animals: a skull, some leg bones, a few vertebrae in a row, a rib or two and two teeth.
+    X, Y = 432, 48
+    plate(smooth([(X - 19, Y - 2), (X - 12, Y - 13), (X + 2, Y - 13), (X + 14, Y - 5), (X + 25, Y + 1), (X + 24, Y + 7), (X + 8, Y + 8), (X - 10, Y + 9)]), 2, 3)
+    plate(smooth([(X - 15, Y + 11), (X - 4, Y + 13), (X + 12, Y + 14), (X + 20, Y + 18), (X + 8, Y + 20), (X - 8, Y + 18)]), 1, 2)
+    hole(smooth([(X - 6, Y - 8), (X + 1, Y - 7), (X + 1, Y - 1), (X - 6, Y - 1)]))
+    hole(smooth([(X + 12, Y), (X + 16, Y + 1), (X + 15, Y + 4), (X + 11, Y + 3)]))
+    for k in range(6):
+        bone_([(X + 1 + 3.6 * k, Y + 7.5, 1.0), (X + 1.6 + 3.6 * k, Y + 11.5, 0.4)], 2)
+    for ax, ay, cx, cy, r in ((398, 96, 430, 108, 3.2), (478, 34, 506, 22, 2.8), (520, 96, 546, 78, 3.4), (466, 104, 484, 92, 2.4)):
+        bone_([(ax, ay, r), ((ax + cx) / 2, (ay + cy) / 2, 0.62 * r), (cx, cy, r)], 1, 1.45)
+    chain([(476, 66, 3.0), (492, 60, 2.8), (510, 62, 2.5), (524, 54, 2.0), (532, 44, 1.4)], 1.7, 1, 1.2)
+    for k in range(3):
+        bone_([(484 + 9 * k, 66, 1.4), (480 + 9 * k, 76, 1.4), (485 + 9 * k, 85 - 2 * k, 0.6)], 1)
+    for px, py in ((548, 34), (446, 90)):
+        bone_([(px, py - 6, 2.6), (px + 1, py, 2.0), (px - 1.5, py + 8, 0.5)], 1)
 
     # The small things. A shell is a coil that gets thicker, with ridges across.
     def shell(cx, cy, r, turn=0.0):
