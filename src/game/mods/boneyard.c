@@ -459,7 +459,7 @@ static void showTar(void) {
         size = TAR_SIZE * (0.82f + 0.32f * size * size + 0.09f * parkShow_sway(glob->frames, 46)); // it wobbles
         wide = 0.5f * (3.0f * TAR_SIZE - size) * (1.0f + 0.5f * sunk);
         CTRLSetTranslation(globModels[i], glob->from.x + (glob->to.x - glob->from.x) * t,
-                           -(glob->from.y + (glob->to.y - glob->from.y) * t + 4.0f * height * t * (1.0f - t) - TAR_SINK * sunk * (2.0f - sunk)),
+                           -(glob->from.y + (glob->to.y - glob->from.y) * t + 4.0f * height * t * (1.0f - t) - TAR_SINK * sunk),
                            glob->from.z + (glob->to.z - glob->from.z) * t);
         CTRLSetQuat(globModels[i], turn.x, turn.y, turn.z, turn.w);
         CTRLSetScale(globModels[i], size * (1.0f - 0.35f * sunk), wide, wide);
