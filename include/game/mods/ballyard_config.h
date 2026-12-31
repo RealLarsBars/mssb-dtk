@@ -10,51 +10,6 @@
 #define BRICK_KEPT 1.9f      // bare brick: a hard bounce back to the infield
 #define BRICK_KEPT_UP 1.4f
 
-// The big electric fans in the outfield. They all look toward the infield, so that they can't make a home run out of a single:
-// whatever they catch comes back toward the fielders. The first ones are their size, as the model in ballyard.py has it.
-#define YARD_FAN_HEIGHT 2.57f      // the middle of the blades
-#define YARD_FAN_RADIUS 2.15f      // a little more than one sees
-#define YARD_FAN_FRONT 1.0f
-#define YARD_FAN_BACK 0.9f
-#define YARD_FAN_FOOT 1.35f
-#define YARD_FAN_FOOT_HEIGHT 0.6f
-#define YARD_FAN_ROOM 1.9f         // how close a player gets
-#define YARD_FAN_REST_FRAMES 20    // before it can hit the ball again
-#define YARD_FAN_SWEEP 40.0f       // degrees to both sides
-#define YARD_FAN_REACH 18.0f       // short, so that the air of two fans never meets
-#define YARD_FAN_WIDTH 3.0f        // to both sides, right in front of it
-#define YARD_FAN_TOP 9.0f
-#define YARD_FAN_SPREAD 0.25f      // so much wider and higher with every meter
-#define YARD_FAN_WIND 0.20f        // speed of the air
-#define YARD_FAN_LINE_ROOM 16.0f   // this close to a foul line, it doesn't blow toward it
-#define YARD_FAN_PULL 0.13f        // share of the difference that the ball takes on in a frame
-#define YARD_FAN_BEND_MOST 0.12f    // speed that a fly gets from the fans in all, so it comes down a few meters away at most
-#define YARD_FAN_BRAKE 0.02f        // of the speed that it flies toward a fan with, in a frame
-#define YARD_FAN_LOW 8.0f           // a hit that never got this high is a liner: the next two count instead
-#define YARD_FAN_BEND_LOW 0.30f
-#define YARD_FAN_BRAKE_LOW 0.05f
-#define YARD_FAN_PULL_RISING 0.0f  // while a hit still climbs, so that a good one gets through
-#define YARD_FAN_PULL_GROUND 0.10f
-#define YARD_FAN_ON_GROUND 0.38f    // once it has landed: slower than the players run, so that it can't get away from them
-#define YARD_FAN_BUSY_FRAMES 40
-#define YARD_FAN_SPIN 6.0f         // degrees that the blades turn in a frame, once they run
-#define YARD_FAN_SIGHT 26.0f       // a fan starts when a hit is this close,
-#define YARD_FAN_SIGHT_HEIGHT 14.0f // and not higher than this
-#define YARD_FAN_START_FRAMES 20.0f
-#define YARD_FAN_STOP_FRAMES 100.0f
-#define YARD_FAN_TURN_SPEED 2.0f   // degrees in a frame that the head turns after the ball
-#define YARD_FAN_RETURN_SPEED 0.6f
-#define YARD_FAN_LOOK_FRAMES 30    // how often the computer's fielders look again where a blown ball is going
-#define YARD_FAN_DIZZY_FRAMES 200
-#define SWAT_LEAST_SPEED 0.045f    // of the ball after it has hit the cage
-#define SWAT_FRAMES_AHEAD 50.0f    // so long before, the air leaves a ball alone that flies right into the blades
-#define SWAT_DISTANCE 17.0f        // where the blades send it: a high pop fly in front of the fan
-#define SWAT_FRAMES 190
-#define HOP_DISTANCE 10.0f         // off the top of a fan
-#define HOP_FRAMES 90
-#define GUST_FRAMES 150            // the streaks of air
-#define GUST_REACH 14.0f
-
 // The Toad with the headphones, who doesn't hear that everybody shouts at him.
 #define FAN_CHANCE 40        // in percent, of the foul flies that he can reach
 #define FAN_WAY_FIRST 2.5f   // where he can go, along the wall from the foul pole
@@ -73,5 +28,34 @@
 #define KNOCK_BACK 5.0f
 #define KNOCK_ALONG 2.0f
 #define KNOCK_HEIGHT 4.6f
+
+// Toadsworth's car (src/game/mods/ballyard_car.c).
+#define CAR_SPEED 0.055f
+#define CAR_START 0.0008f         // how much faster it gets in a frame
+#define CAR_BRAKE 0.003f
+#define CAR_HURRY_CHANCE 60.0f    // in percent, of the hits that he tries to meet
+#define CAR_HURRY_MOST 0.17f      // how fast he can get
+#define CAR_HURRY_START 0.004f
+#define CAR_HURRY_SLOWER 0.75f    // the ball loses speed on its way to him
+#define CAR_LOOK_AHEAD 5.5f       // he stops for a player who is so close to the middle of the car
+#define CAR_PATIENCE 240          // frames
+#define CAR_KEPT 1.7f             // of the speed that a wall leaves the ball (30%)
+#define CAR_PUSH 0.14f            // the least speed away from the car, before CAR_KEPT
+#define CAR_POP 0.05f             // up, off its side
+#define CAR_POP_TOP 0.09f         // and off its top
+#define CAR_PUSH_TOP 0.12f        // toward the infield, off its top
+#define CAR_MOST_TOUCHES 4
+#define CAR_REST_FRAMES 6
+#define CAR_STARTLE_FRAMES 75    // that he stands still after a hit
+#define CAR_LOOK_FRAMES 30        // how often the computer's fielders look again where the ball is after it hit the car
+#define CAR_ROOM 1.45f            // the circles that players stay out of
+#define CAR_ROOM_AHEAD 1.35f
+#define CAR_HORN_VOLUME 80
+#define WRONG_TURN_CHANCE 10.0f   // in percent, every time he comes along the wall
+#define WRONG_TURN_LENGTH 22.0f   // points of the lane
+#define WRONG_TURN_LEAST 18.0f    // how far into the field he gets
+#define WRONG_TURN_MOST 30.0f
+#define WRONG_TURN_WOBBLE 1.5f
+#define WRONG_TURN_TOWARD 25.0f   // the z of the place that he drives toward
 
 #endif // !__GAME_MODS_BALLYARD_CONFIG_H_

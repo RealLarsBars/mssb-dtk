@@ -248,34 +248,6 @@ def wire():
     return solid(s.done(0, 0), color)
 
 
-def fan_cage():
-    """The front of a big old fan: brass wires that swirl from the hub to the rim, and nothing between them."""
-    s = Sheet(128, 128, BRASS)
-    x, y = grid(s)
-    r, t = np.hypot(x - 64, y - 64), np.arctan2(y - 64, x - 64)
-    spokes = 20
-    off = np.abs(((t + 0.9 * (r / 62) ** 1.3) * spokes / (2 * math.pi)) % 1 - 0.5) * 2 * math.pi * np.maximum(r, 1) / spokes
-    wires = (off < 0.95) & (r > 14) & (r < 62)
-    rings = (np.abs(r - 60) < 2.6) | (np.abs(r - 38) < 1.1)
-    hub = r < 15
-    s.alpha = (wires | rings | hub).astype(float)
-    shine = 0.86 + 0.5 * np.clip(np.cos(t + 2.2), 0, 1) ** 3
-    s.color = np.array(BRASS) * 1.12 * shine[..., None]
-    s.put((np.abs(r - 13.5) < 1.2).astype(float), np.array(BRASS) * 0.5)
-    s.put((r < 10).astype(float), np.array(GREEN) * 1.15)
-    s.put((np.abs(r - 6) < 0.8).astype(float), np.array(BRASS) * 1.3)
-    return solid(s.done(0, 0), tuple(int(v) for v in np.array(BRASS)))
-
-
-def gust():
-    """A streak of moving air, thin at both ends."""
-    x, y = np.meshgrid(np.linspace(0, 1, 64), np.linspace(-1, 1, 16))
-    line = np.exp(-((y - 0.3 * np.sin(5 * x)) / 0.3) ** 2) * np.sin(math.pi * x) ** 1.2
-    out = np.full((16, 64, 4), 255.0)
-    out[..., 3] = 200 * line
-    return Image.fromarray(out.astype(np.uint8), "RGBA")
-
-
 def framed(s, x0, y0, x1, y1, lit, stone=PALE_LIME, arch=0.0):
     """A sash window in a frame of stone."""
     def outline(grow):
@@ -607,7 +579,7 @@ def sky():
 def own_textures():
     return {
         "bricks": bricks(), "limestone": limestone(), "molding": molding(), "ivy": ivy(), "vines": ivy(False), "hedge": hedge(), "elm": elm(),
-        "panel": panel(), "seat": seats(), "awning": awning(), "rail": iron_rail(), "wire": wire(), "fan_cage": fan_cage(), "gust": gust(), "club_wall": club_wall(),
+        "panel": panel(), "seat": seats(), "awning": awning(), "rail": iron_rail(), "wire": wire(), "club_wall": club_wall(),
         "house0": townhouse(0), "house1": townhouse(1), "house2": townhouse(2), "slates": slates(),
         "dirt": dirt(), "mosaic": mosaic(), "scoreboard": scoreboard(), "board_head": board_head(), "clock": clock(), "marquee": marquee(),
         "pennant": pennant(), "dugout": dugout(), "sky": sky(), "grass_edge": grass_edge(),
