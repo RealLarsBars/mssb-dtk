@@ -8,7 +8,7 @@ import random
 import numpy as np
 import shapely
 from PIL import Image, ImageDraw
-from scipy.ndimage import binary_erosion
+from scipy.ndimage import binary_erosion, label
 from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import unary_union
 
@@ -230,8 +230,13 @@ def luigi_shape(folder):
     """Luigi's silhouette with the Poltergust raised, white on black."""
     art = Image.open(os.path.join(folder, "LMDM_Luigi_and_King_Boo_Silhouette.png")).convert("RGBA").getchannel("A")
     art.paste(0, (0, 0, 1500, 1250))  # King Boo's fingers
-    art = art.crop((1105, 1110, 1995, 2166))  # without King Boo and the floor
-    return art.crop(art.point(lambda v: 255 * (v > 128)).getbbox())
+    art = art.crop((1105, 1110, 1995, 2162))  # without King Boo and the line of the floor
+    art = art.crop(art.point(lambda v: 255 * (v > 128)).getbbox())
+    # The few small holes in it look like dirt.
+    holes, count = label(np.asarray(art) <= 128)
+    sizes = np.bincount(holes.ravel(), minlength=count + 1)
+    small = (holes > 0) & (sizes[holes] < 400)
+    return Image.fromarray(np.where(small, 255, np.asarray(art)).astype(np.uint8))
 
 
 def grass_crest(folder):
