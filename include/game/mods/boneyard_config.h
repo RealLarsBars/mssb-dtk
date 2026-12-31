@@ -21,7 +21,8 @@
 #define TAR_ERUPT_HEIGHT 12.0f
 #define TAR_LEAD 58.0f       // frames ahead of a ball on the ground
 #define TAR_SIZE 1.15f       // of what flies
-#define TAR_HEAP 0.55f       // how large it is where it falls,
+#define TAR_LANDS 0.3f       // how large it is where it falls,
+#define TAR_HEAP 0.55f       // how large it gets at once,
 #define TAR_CREEP 0.005f     // and how fast it creeps on until it is as large as it gets
 #define TAR_BATTERS 1        // that it stays for after this one
 

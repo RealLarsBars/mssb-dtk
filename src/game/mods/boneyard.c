@@ -227,6 +227,7 @@ static void movePieces(void) {
                 // Tar stays where it falls.
                 piece->place.y = 0.06f;
                 piece->speed.x = piece->speed.y = piece->speed.z = 0.0f;
+                piece->frames = MIN(piece->frames, 24);
             } else if (piece->place.y < 0.13f) {
                 piece->place.y = 0.13f;
                 piece->speed.x *= 0.6f;
@@ -238,7 +239,7 @@ static void movePieces(void) {
             CTRLSetTranslation(piece->model, piece->place.x, -piece->place.y, piece->place.z);
             CTRLSetRotation(piece->model, piece->place.y > 0.14f ? (f32)turn : 0.0f, (f32)(47 * i), 0.0f);
             if (kind == PIECES_DROPS && piece->place.y < 0.1f) {
-                CTRLSetScale(piece->model, 1.9f * size, 0.5f * size, 1.5f * size);
+                CTRLSetScale(piece->model, 1.7f * size, 0.3f * size, 1.4f * size);
             } else {
                 CTRLSetScale(piece->model, size, size, size);
             }
@@ -394,6 +395,7 @@ static void moveTar(BOOL isPlay) {
             glob->frames = GLOB_GONE;
             if (puddle != NULL) {
                 puddle->isWaiting = FALSE;
+                puddle->size = TAR_LANDS;
                 hitFielders(&glob->to);
             }
         }
@@ -448,10 +450,10 @@ static void showTar(void) {
         // It leaves the pit as a long string, gathers at the top, and gets longer again as it falls. Its thick end goes first.
         rise = height * (4.0f - 8.0f * t) + glob->to.y - glob->from.y;
         away = getDistance(glob->to.x - glob->from.x, glob->to.z - glob->from.z);
-        parkShow_makeTurn((f32)(glob->frames * 2 + 90 * i), -game_atan2(MAX(away, 0.1f), rise) * TO_DEGREES,
+        parkShow_makeTurn(0.0f, -game_atan2(MAX(away, 0.1f), rise) * TO_DEGREES,
                           -game_atan2(glob->to.x - glob->from.x, glob->to.z - glob->from.z) * TO_DEGREES, &turn);
         size = 1.0f - 2.0f * t;
-        size = TAR_SIZE * (0.72f + 0.7f * size * size + 0.1f * parkShow_sway(glob->frames, 46)); // it wobbles
+        size = TAR_SIZE * (0.82f + 0.32f * size * size + 0.09f * parkShow_sway(glob->frames, 46)); // it wobbles
         CTRLSetTranslation(globModels[i], glob->from.x + (glob->to.x - glob->from.x) * t,
                            -(glob->from.y + (glob->to.y - glob->from.y) * t + 4.0f * height * t * (1.0f - t)),
                            glob->from.z + (glob->to.z - glob->from.z) * t);
@@ -471,6 +473,7 @@ static void showTar(void) {
     }
     for (i = 0; i < PUDDLE_COUNT; i++) {
         const Puddle* puddle = &tar.puddles[i];
+        f32 height;
 
         if (puddleModels[i] == NULL) {
             continue;
@@ -481,7 +484,9 @@ static void showTar(void) {
         }
         CTRLSetTranslation(puddleModels[i], puddle->place.x, 0.0f, puddle->place.z);
         CTRLSetRotation(puddleModels[i], 0.0f, puddle->turn, 0.0f);
-        CTRLSetScale(puddleModels[i], puddle->size, MIN(4.0f * puddle->size, 1.8f - 0.8f * puddle->size), puddle->size);
+        // A thick lump at first, that sinks as it creeps on.
+        height = puddle->batters > 0 ? 1.0f + 8.0f * MAX(TAR_HEAP - puddle->size, 0.0f) : MIN(4.0f * puddle->size, 1.0f);
+        CTRLSetScale(puddleModels[i], puddle->size, height, puddle->size);
     }
     // They come up slowly and pop. The one that spits next swells first.
     for (i = 0; i < BUBBLE_COUNT; i++) {
@@ -920,8 +925,8 @@ void boneyard_aimTestHit(void) {
         goal.z = goals[target][2];
         if (target < 2) {
             // Tar that is already there.
-            tar.puddles[0].place.x = goal.x = -34.0f;
-            tar.puddles[0].place.z = goal.z = 66.0f;
+            tar.puddles[0].place.x = goal.x = -27.0f;
+            tar.puddles[0].place.z = goal.z = 72.0f;
             tar.puddles[0].size = 1.0f;
             tar.puddles[0].batters = 1;
             tar.puddles[0].isWaiting = FALSE;
