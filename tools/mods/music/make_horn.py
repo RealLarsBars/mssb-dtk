@@ -1,7 +1,7 @@
 """The horn of Toadsworth's car in his Ballyard: writes the table of src/main/mods/car_horn.c.
 
-It is a recording of a bicycle horn: "Bicycle / Bike Horn - Double Honk Slow 2" by manofham,
-https://freesound.org/people/manofham/sounds/700131/. License: Creative Commons 0 (public domain). The second honk comes sooner here.
+It is a recording of a small bulb horn: "Horn honk.wav", https://freesound.org/people/deleted_user_2104797/sounds/326069/.
+License: Creative Commons 0 (public domain). Two quick toots from it are used, a bit closer together.
 
 Usage: python3 make_horn.py RECORDING OUT.inc [LISTEN.wav]   (needs ffmpeg)"""
 
@@ -12,8 +12,8 @@ import wave
 import numpy as np
 
 RATE, SILENCE = 12000, 0.12  # Hz, and seconds after it that the player needs to stop in time
-HONKS = ((0.0, 0.03, 0.42), (0.3, 0.59, 1.0))  # when each starts, and its part of the recording, in seconds
-FADE = 0.08
+HONKS = ((0.0, 25.57, 25.75), (0.2, 25.81, 25.99))  # when each starts, and its part of the recording, in seconds
+FADE = 0.02
 
 
 def make(path):
