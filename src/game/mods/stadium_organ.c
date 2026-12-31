@@ -21,12 +21,13 @@
 #define FADE_FRAMES 90 // when the ball is in play
 #define START_DELAY 45    // after the batter is ready, so that the jingle for a new batter is over
 #define LOADING_FRAMES 180 // the longest that a tune takes to start
+#define REST_FRAMES (45 * 60) // from the end of any tune to the next one for a batter or a strikeout
 
 typedef enum _ORGAN_PLAN {
     ORGAN_PLAN_NONE,  // the game's own music
     ORGAN_PLAN_QUIET, // no more tunes for this batter
     ORGAN_PLAN_TUNE,  // one before the next pitch
-    ORGAN_PLAN_RALLY  // one before every second pitch
+    ORGAN_PLAN_RALLY  // the same, with a runner on second or third base
 } ORGAN_PLAN;
 
 static const u8 rallyTunes[] = {
@@ -52,10 +53,9 @@ static E(u8, ORGAN_PLAN) plan;
 static s8 plannedTeam = -1;
 static s8 plannedBatter = -1;
 static s8 plannedInning;
-static u8 pitches; // to this batter
-static u8 lastPitcherState;
 static s16 readyFrames;
 static s16 playedFrames; // since the tune started, or -1 without one
+static s16 restFrames;   // left until the organist plays for a batter or a strikeout again
 static s16 fadeFrames;   // left, 0 when it isn't fading
 static u8 hasStarted;    // the tune could be heard
 static u8 isForPlay;     // it goes on while the ball is in play
@@ -93,13 +93,14 @@ static void planAtBat(void) {
     plannedTeam = g_GameLogic.teamBatting;
     plannedBatter = g_Batter.rosterID;
     plannedInning = g_Scores.Inning;
-    pitches = 0;
     readyFrames = 0;
-    if (isRally()) {
+    if (restFrames > 0) {
+        plan = ORGAN_PLAN_NONE;
+    } else if (isRally()) {
         plan = ORGAN_PLAN_RALLY;
     } else if (g_BallsStrikesOuts.storedOuts != 0 && storedInningInfo.consecutiveHits == 0 && !matchStart_isFirstBatterUp()) {
         // The game has no music for this one.
-        plan = !isPlaying() && (quietBatters++ & 1) == 0 ? ORGAN_PLAN_TUNE : ORGAN_PLAN_QUIET;
+        plan = (quietBatters++ & 1) == 0 ? ORGAN_PLAN_TUNE : ORGAN_PLAN_QUIET;
     } else {
         plan = ORGAN_PLAN_NONE;
     }
@@ -107,8 +108,12 @@ static void planAtBat(void) {
 
 static void updateTune(void) {
     if (!isPlaying()) {
+        if (restFrames > 0) {
+            restFrames--;
+        }
         return;
     }
+    restFrames = REST_FRAMES;
     playedFrames++;
     if (ownMusic_isPlaying()) {
         hasStarted = TRUE;
@@ -130,12 +135,11 @@ static void updateTune(void) {
 }
 
 void stadiumOrgan_update(void) {
-    int state = g_Pitcher.pitcherActionState;
-
     if (!isUsed()) {
         plan = ORGAN_PLAN_NONE;
         plannedBatter = -1;
         playedFrames = -1;
+        restFrames = 0;
         return;
     }
     updateTune();
@@ -143,30 +147,24 @@ void stadiumOrgan_update(void) {
         if (g_GameLogic.gameStatus == GAME_STATUS_LIVE_BALL && isPlaying() && !isForPlay && fadeFrames == 0) {
             fadeFrames = FADE_FRAMES;
         }
-        lastPitcherState = PITCHER_ACTION_STATE_NONE;
         return;
     }
     if (plannedTeam != g_GameLogic.teamBatting || plannedBatter != g_Batter.rosterID || plannedInning != g_Scores.Inning) {
         planAtBat();
     }
-    if (state == PITCHER_ACTION_STATE_PRE_PITCH) {
+    if (g_Pitcher.pitcherActionState == PITCHER_ACTION_STATE_PRE_PITCH) {
         readyFrames++;
-        if (readyFrames == START_DELAY && !isPlaying() &&
-            (plan == ORGAN_PLAN_TUNE || (plan == ORGAN_PLAN_RALLY && (pitches & 1) == 0))) {
+        if (readyFrames == START_DELAY && !isPlaying() && (plan == ORGAN_PLAN_TUNE || plan == ORGAN_PLAN_RALLY)) {
             if (plan == ORGAN_PLAN_RALLY) {
                 play(takeNext(rallyTunes, ARRAY_COUNT(rallyTunes), &nextRally));
             } else {
                 play(takeNext(batterTunes, ARRAY_COUNT(batterTunes), &nextBatterTune));
-                plan = ORGAN_PLAN_QUIET;
             }
+            plan = ORGAN_PLAN_QUIET;
         }
-    } else if (state == PITCHER_ACTION_STATE_WINDUP) {
-        if (lastPitcherState == PITCHER_ACTION_STATE_PRE_PITCH) {
-            pitches++;
-            readyFrames = 0;
-        }
+    } else if (g_Pitcher.pitcherActionState == PITCHER_ACTION_STATE_WINDUP) {
+        readyFrames = 0;
     }
-    lastPitcherState = state;
 }
 
 BOOL stadiumOrgan_hasAtBat(void) {
@@ -235,7 +233,7 @@ BOOL stadiumOrgan_mutes(int sound) {
 BOOL stadiumOrgan_endAtBat(void) {
     plannedBatter = -1;
     if (!isUsed() || g_GameLogic.EventTriggers_EndOfGame != 0 || g_Pitcher.strikeOutOrWalk != AT_BAT_END_STRIKEOUT ||
-        (strikeouts++ & 1) != 0) {
+        restFrames > 0 || (strikeouts++ & 1) != 0) {
         return stadiumOrgan_isPlaying(); // no jingle over the tune
     }
     play(takeNext(strikeoutTunes, ARRAY_COUNT(strikeoutTunes), &nextStrikeout));
