@@ -13,6 +13,12 @@ from shapely.ops import polygonize, unary_union
 WHITE = (255, 255, 255)
 
 
+# Where the bases of the game's own stadiums lie, home plate first, and the middle of their pitcher's plate. The runners' spots in
+# the game's code (baseCoordsForRunning) go with these.
+BASES = [(0.0, 0.0), (18.8, 19.46), (0.0, 38.8), (-18.8, 19.46)]
+PITCHERS_PLATE = (0.0, 18.52)
+
+
 class Part:
     """One model in the file: its triangles, grouped by texture."""
 
@@ -92,6 +98,23 @@ class Builder:
             self.quad(tex, at(a[0], 0, a[1]), at(b[0], 0, b[1]), at(b[0], h, b[1]), at(a[0], h, a[1]),
                       (0, 0, max(length / tile, 0.25), max(h / tile, 0.25)), color, dark, lit, normal=out / np.linalg.norm(out))
         self.quad(top or tex, at(-x, h, -z), at(x, h, -z), at(x, h, z), at(-x, h, z), (0, 0, w / tile, l / tile), color, (dark[1],) * 2, lit, normal=(0, 1, 0))
+
+    def bags(self, tex):
+        """The pitcher's plate and the three bases, as large and in the same places as in the game's own stadiums."""
+        x, z = PITCHERS_PLATE
+        self.box(tex, (x, 0.2, z), (1.64, 0.07, 0.42), tile=1.64)
+        for x, z in BASES[1:]:
+            # A square that stands on its corner, with slanted edges around the top.
+            rings = [[np.array((x + r * dx, y, z + r * dz)) for dx, dz in ((0, -1), (1, 0), (0, 1), (-1, 0))] for r, y in ((0.73, 0.0), (0.73, 0.12), (0.52, 0.22))]
+            low, edge, top = rings
+            for i in range(4):
+                j = (i + 1) % 4
+                out = (low[i] + low[j]) / 2 - (x, 0, z)
+                out = out / np.linalg.norm(out)
+                self.quad(tex, low[i], low[j], edge[j], edge[i], (0, 0.6, 1, 0.8), dark=(0.7, 0.95), normal=out)
+                slant = out * 0.55 + (0, 0.83, 0)
+                self.quad(tex, edge[i], edge[j], top[j], top[i], (0, 0.3, 1, 0.5), normal=slant)
+            self.quad(tex, *top, normal=(0, 1, 0))
 
     def beam(self, tex, a, b, width, height=None, tile=2.0, color=WHITE, lit=True):
         """A square bar from a to b."""

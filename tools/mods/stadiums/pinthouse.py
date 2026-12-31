@@ -10,7 +10,7 @@ from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import unary_union
 
 from character import Character, read_animation, turn_to
-from mesh import Builder, offset, resample
+from mesh import BASES, Builder, offset, resample
 from pinthouse_textures import DIGIT_HEIGHT, SCOREBOARD, STATS, STATS_SHEET, own_textures
 from rig import Rig
 from stadium_file import CI8, CMPR, DIRT, FOUL as FOUL_SIDE, FOUL_LINE, GRASS, STRUCTURE, UNCLIMBABLE, WALL, Collision
@@ -50,7 +50,7 @@ ROWDY_FLOOR = 2.2  # of their first row, right behind the wall
 MUG = (-7.0, 122.0)
 PIANTA = (-32.0, 116.0)
 
-BASE = 19.4  # x and z of first base
+BASE = 19.4  # x and z of the corners of the diamond
 COASTERS = [(-19.0, 76.0), (19.0, 76.0)]  # in the gaps between the outfielders
 COASTER_RADIUS, COASTER_TOP = 11.0, 0.05
 MOUND_RADIUS = 2.75
@@ -59,7 +59,6 @@ SINK = 0.02  # how far the field is drawn under the floor that players stand on,
 
 HOME_RADIUS, CORNER_RADIUS = 4.0, 3.6
 CORNER_GAP = 1.3  # of floor between a base's lid and the grass, also around the mound
-BASES = [(0.0, 0.0), (BASE, BASE), (0.0, 2 * BASE), (-BASE, BASE)]
 
 FOAM = (330, 318, 290)  # over 255, so that foam stays bright in the shade
 WOOD, AMBER, PLASTER = (255, 226, 190), (255, 214, 160), (318, 298, 262)
@@ -237,9 +236,7 @@ def build_field(b, shadows):
 
     # The mound and the bases.
     b.dome("lid", (0, 0, 18.4), MOUND, 24)
-    b.box("base", (0, 0.21, 18.4), (0.7, 0.05, 0.2), tile=1)
-    for x, z in ((BASE - 0.35, BASE), (0, 2 * BASE), (-BASE + 0.35, BASE)):
-        b.box("base", (x, 0, z), (0.55, 0.14, 0.55), math.pi / 4, tile=0.55)
+    b.bags("base")
 
 
 def ball(b, tex, center, radius, stretch=1.0, sides=8, rings=4, axis=(0, 1, 0), color=(255, 255, 255), uv=(1, 1)):
