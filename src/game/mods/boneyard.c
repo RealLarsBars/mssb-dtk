@@ -132,6 +132,7 @@ static int shownReplay;
 #define PIECE_FRAMES 90
 #define PIECES_TWIGS 0
 #define PIECES_DROPS 1
+#define DROPS_PER_SPLASH 5
 
 typedef struct _Piece {
     Control* model;
@@ -186,6 +187,8 @@ static BOOL isLiveHit(void) {
 }
 
 static void throwPieces(int kind, const Vec* from, f32 wayX, f32 wayZ, f32 width) {
+    // Drops that still fly are left alone, and some are kept for the next splash.
+    int left = kind == PIECES_DROPS ? DROPS_PER_SPLASH : PIECE_COUNT;
     int i;
 
     for (i = 0; i < PIECE_COUNT; i++) {
@@ -193,6 +196,10 @@ static void throwPieces(int kind, const Vec* from, f32 wayX, f32 wayZ, f32 width
         f32 side = (f32)i / (f32)(PIECE_COUNT - 1) - 0.5f;
         f32 out = 0.03f + 0.02f * (f32)(i * 3 % 5); // so that they don't land in a row
 
+        if (left == 0 || (kind == PIECES_DROPS && piece->frames >= 0)) {
+            continue;
+        }
+        left--;
         piece->place.x = from->x + width * side * wayZ;
         piece->place.y = from->y + 0.2f * (f32)(i * 5 % 4);
         piece->place.z = from->z - width * side * wayX;
@@ -386,7 +393,6 @@ static void moveTar(BOOL isPlay) {
         }
         glob->frames++;
         if (glob->frames == 0) {
-            throwPieces(PIECES_DROPS, &glob->from, 0.7071f, -0.7071f, 1.5f);
             playAt(SFX_BALL_SPLASH, &glob->from);
         }
         if (glob->frames == TAR_FLY_FRAMES) {
