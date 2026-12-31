@@ -167,7 +167,40 @@ def write_textures(images, together=0):
 
 # Models
 
-def write_layout(part, texture_ids):
+def find_strips(corners):
+    """Joins triangles that share a side to strips, which need only one more corner for each. What is left stays as it was."""
+    triangles = [tuple(corners[i:i + 3]) for i in range(0, len(corners), 3)]
+    beside = {}
+    for k, (a, b, c) in enumerate(triangles):
+        for one, two, last in ((a, b, c), (b, c, a), (c, a, b)):
+            beside.setdefault((one, two), []).append((k, last))
+    done = set()
+
+    def follow(k, start):
+        strip, used = list(start), {k}
+        while True:
+            side = (strip[-1], strip[-2]) if len(strip) % 2 else (strip[-2], strip[-1])
+            step = next(((n, last) for n, last in beside.get(side, ()) if n not in done and n not in used), None)
+            if step is None or len(strip) > 60000:
+                return strip, used
+            used.add(step[0])
+            strip.append(step[1])
+    strips, quads, single = [], [], []
+    for k, (a, b, c) in enumerate(triangles):
+        if k in done:
+            continue
+        strip, used = max((follow(k, v) for v in ((a, b, c), (b, c, a), (c, a, b))), key=lambda v: len(v[0]))
+        done |= used
+        if len(strip) == 3:
+            single += strip
+        elif len(strip) == 4:
+            quads += [strip[0], strip[1], strip[3], strip[2]]
+        else:
+            strips.append(strip)
+    return strips, quads, single
+
+
+def write_layout(part, texture_ids, strips=False):
     """One model, where its middle is, and its points as they were built."""
     vertices = [v for group in part.groups.values() for v in group]
     if part.turning:
@@ -197,6 +230,10 @@ def write_layout(part, texture_ids):
             built.setdefault(q, group[i][0])
             corners.append((index(0, q), index(1, c), index(2, (round(float(uv[0]), 5), round(float(uv[1]), 5)))))
         quads, triangles, i = [], [], 0
+        joined = []
+        if strips and not part.turning and not part.rig:
+            joined, quads, triangles = find_strips(corners)
+            i = len(corners)
         while i < len(corners):
             t, n = corners[i:i + 3], corners[i + 3:i + 6]
             # Two triangles that share a side are one four-cornered shape, whichever way round they go.
@@ -209,7 +246,7 @@ def write_layout(part, texture_ids):
             else:
                 triangles += t
                 i += 3
-        commands = []
+        commands = [(0x98, strip) for strip in joined]
         for op, run, size in ((0x80, quads, 4), (0x90, triangles, 3)):
             most = 65535 // size * size
             commands += [(op, run[k:k + most]) for k in range(0, len(run), most)]
@@ -240,8 +277,13 @@ def write_layout(part, texture_ids):
     out += b"".join(bytes(c) for c in colors)
     tex_at = block(16)
     data = align(out)
-    struct.pack_into(">IHBB", out, tex_at, data, len(uvs), 4 << 4, 2)
-    out += b"".join(struct.pack(">2f", *t) for t in uvs)
+    if strips and max((abs(v) for t in uvs for v in t), default=0) < 127:
+        # Steps of 1/256 in half the room.
+        struct.pack_into(">IHBB", out, tex_at, data, len(uvs), 3 << 4 | 8, 2)
+        out += b"".join(struct.pack(">2h", *(round(v * 256) for v in t)) for t in uvs)
+    else:
+        struct.pack_into(">IHBB", out, tex_at, data, len(uvs), 4 << 4, 2)
+        out += b"".join(struct.pack(">2f", *t) for t in uvs)
     display_at = block(12)
     count = 2 + len(lists)
     states_at = align(out)
@@ -293,9 +335,9 @@ def borrow_layout(geometry, source, at, textures):
     return bytes(out)
 
 
-def write_models(parts, texture_ids):
+def write_models(parts, texture_ids, strips=False):
     """A layout with one bone for each place where a model stands, and the palette with the models."""
-    layouts = [(None, np.zeros(3), []) if p.like else write_layout(p, texture_ids) for p in parts]
+    layouts = [(None, np.zeros(3), []) if p.like else write_layout(p, texture_ids, strips) for p in parts]
     number = {part.name: i for i, part in enumerate(parts)}
     geometry = bytearray(0x14 + 8 * len(parts))
     struct.pack_into(">5I", geometry, 0, 0x005BBC61, 0, 0, len(parts), 0x14)
@@ -410,14 +452,14 @@ def touches(p, x, z):
     return True
 
 
-def write_stadium(parts, images, collision, sun_textures, first=(), together=0):
+def write_stadium(parts, images, collision, sun_textures, first=(), together=0, strips=False):
     """images: name -> (picture, format, mipmaps). sun_textures: the block of another stadium file.
     first: names of the pictures that come first in the file. As many of them as together says share their colors."""
     used = list(first)
     for part in parts:
         used += [name for name in (*(k[0] for k in part.groups), *part.swap.values()) if name not in used]
     ids = {name: i for i, name in enumerate(used)}
-    layout, geometry, rig = write_models([p for p in parts if not p.sky], ids)
+    layout, geometry, rig = write_models([p for p in parts if not p.sky], ids, strips)
     sky_layout, sky_geometry, _ = write_models([p for p in parts if p.sky], ids)
     blocks = {0x00: layout, 0x04: sky_layout, 0x08: collision.write(), 0x0C: geometry, 0x10: sky_geometry,
               0x14: write_textures([images[n] for n in used], together), 0x28: sun_textures}

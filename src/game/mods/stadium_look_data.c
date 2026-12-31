@@ -14,6 +14,7 @@ const StadiumClouds stadiumClouds[LOOK_STADIUM_COUNT] = {
     { 18, 3, 1.0f, 22.0f, 1.0f }, // Hammer Bros. Toolshed
     { 0 },                        // Luigi's Mansion has one look
     { 5, 6, 1.0f, 31.0f, 0.68f }, // Toadsworth's Ballyard
+    { 5, 6, 5.0f, 57.0f, 0.93f }, // Dry Bones Boneyard
 };
 
 static const LookPaint warioNight[] = {
@@ -85,6 +86,11 @@ static const LookPaint ballyardNight[] = {
     { 4, PAINT_GLOWS, WHOLE_RANGE, 0.9f, { 0.0f }, { 0.0f } }, // the scoreboard and its clock
     { 28, PAINT_GLOWS, WHOLE_RANGE, 0.9f, { 0.0f }, { 0.0f } },
     { 29, PAINT_GLOWS, WHOLE_RANGE, 0.9f, { 0.0f }, { 0.0f } },
+};
+
+static const LookPaint boneyardNight[] = {
+    { 24, PAINT_GLOWS, WHOLE_RANGE, 1.0f, { 0.0f }, { 0.0f } }, // the dragon's eyes
+    { 4, PAINT_GLOWS, WHOLE_RANGE, 0.9f, { 0.0f }, { 0.0f } }, // the scoreboard
 };
 
 static const LookLight bowsersCastleNightLights[] = {
@@ -233,6 +239,17 @@ static const LookLight ballyardNightLights[] = {
     { { 56.0f, 11.0f, 44.0f }, 30.0f, { 0.9f, 0.65f, 0.38f } },
     { { -56.0f, 11.0f, 14.0f }, 30.0f, { 0.9f, 0.65f, 0.38f } },
     { { 56.0f, 11.0f, 14.0f }, 30.0f, { 0.9f, 0.65f, 0.38f } },
+};
+
+// The dragon's eyes, and fire under the tar
+static const LookLight boneyardNightLights[] = {
+    { { -15.4f, 21.7f, 119.0f }, 12.0f, { 1.0f, 0.85f, 0.3f } }, { { -17.7f, 21.7f, 130.0f }, 10.0f, { 1.0f, 0.85f, 0.3f } },
+    { { -34.0f, 4.0f, 91.0f }, 15.0f, { 1.3f, 0.6f, 0.25f } },   { { -43.0f, 4.0f, 82.0f }, 15.0f, { 1.3f, 0.6f, 0.25f } },
+    { { -52.5f, 4.0f, 72.0f }, 15.0f, { 1.3f, 0.6f, 0.25f } },
+};
+
+static const LookGlow boneyardNightGlows[] = {
+    { { -15.4f, 21.7f, 121.0f }, 4.0f, 0xFFC83CC0 },
 };
 
 static const LookGlow ballyardNightGlows[] = {
@@ -634,5 +651,50 @@ const StadiumLook stadiumLooks[LOOK_STADIUM_COUNT][STADIUM_LOOK_COUNT - 1] = {
           0,
           ballyardSecond,
           ARRAY_COUNT(ballyardSecond) },
+    },
+    {
+        // Dry Bones Boneyard: a clear desert night, and noon
+        { 0x080A24FF,
+          0x3A2C5CFF,
+          0x6470A0FF,
+          0x140C12FF,
+          0.0f,
+          0.885f,
+          0.94f,
+          1.0f,
+          { 90.0f, 90.0f, 220.0f },
+          12.0f,
+          0xFFF0D0FF,
+          38.0f,
+          0xFFE8C080,
+          { 0.44f, 0.46f, 0.74f },
+          { 0.96f, 0.95f, 0.96f },
+          boneyardNightLights,
+          ARRAY_COUNT(boneyardNightLights),
+          boneyardNightGlows,
+          ARRAY_COUNT(boneyardNightGlows),
+          boneyardNight,
+          ARRAY_COUNT(boneyardNight) },
+        { 0x3C86D2FF,
+          0xD8E4E2FF,
+          0xFFFFFFFF,
+          0xB87A50FF,
+          0.0f,
+          0.885f,
+          0.94f,
+          0.0f,
+          { 0.0f },
+          0.0f,
+          0,
+          0.0f,
+          0,
+          { 1.02f, 1.08f, 1.14f },
+          { 1.02f, 1.05f, 1.06f },
+          NULL,
+          0,
+          NULL,
+          0,
+          NULL,
+          0 },
     },
 };
