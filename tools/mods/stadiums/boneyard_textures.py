@@ -7,6 +7,8 @@ import math
 
 import numpy as np
 from PIL import Image, ImageDraw
+from scipy import ndimage
+from scipy.interpolate import CubicSpline
 
 from hand_letters import cut_word
 from mansion_textures import line, shadow, solid
@@ -68,36 +70,167 @@ def sandstone():
 
 
 def fossil_wall():
-    """The same stone with what is in it: a few shells and a fish, only as relief."""
-    s = Sheet(256, 128, STONE)
+    """The same stone, with what somebody has started to dig out of it: a hunter with its head thrown back, and the hand and the skull of
+    something much bigger. Each has half of the picture, because the wall shows it between two ribs of the dragon."""
+    w, h = 512, 128
+    s = Sheet(w, h, STONE)
     x, y = grid(s)
-    wave = 5 * s.noise(4, 3, 21)
-    layers = 0.5 + 0.5 * np.sin((y + wave) * 2 * math.pi / 21.3) * (0.4 + 0.6 * s.noise(3, 8, 22))
-    s.color = s.color * (0.82 + 0.26 * layers + 0.08 * s.noise(60, 40, 23))[..., None]
-    s.high = layers * 1.6 + s.noise(50, 30, 24)
-    pale = np.array(PALE_STONE) * 1.06
+    layers = 0.5 + 0.5 * np.sin((y + 5 * s.noise(8, 3, 21)) * 2 * math.pi / 21.3) * (0.4 + 0.6 * s.noise(6, 8, 22))
+    rough = s.noise(120, 40, 23)
+    s.color = s.color * (0.82 + 0.26 * layers + 0.08 * rough)[..., None]
+    deep = np.full(x.shape, -40.0)
+    tone = np.zeros(x.shape)
+    dark = np.zeros(x.shape)
+    rng = np.random.default_rng(24)
 
-    def spiral(cx, cy, r):
-        dx, dy = x - cx, y - cy
-        d, t = np.hypot(dx, dy) / r, np.arctan2(dy, dx) / (2 * math.pi)
-        inside = np.clip((1 - d) * r, 0, 1)
-        coil = np.abs((np.log(np.maximum(d, 0.03)) / 0.55 + t) % 1 - 0.5) * 2
-        s.put(inside, pale * (0.72 + 0.34 * np.clip((1 - coil) * 3, 0, 1))[..., None])
-        s.high = s.high * (1 - inside) + inside * (3 + 3.5 * np.sqrt(np.clip(1 - coil ** 2, 0, 1)) + 0.8 * np.sin(t * 2 * math.pi * 22) * np.clip(d * 1.3, 0, 1))
-    spiral(52, 76, 23)
-    spiral(214, 42, 15)
-    # The fish: a spine, its ribs, a head and a tail.
-    for k in range(13):
-        px = 112 + 5 * k
-        high = 13 * math.sin(math.pi * (k + 2.2) / 16)
-        s.put(s.mask(line([(px, 88), (px + 4, 88 - high)], 1.7)), pale, 5)
-        s.put(s.mask(line([(px, 88), (px + 4, 88 + high)], 1.7)), pale, 5)
-    s.put(s.mask(line([(104, 88), (180, 88)], 2.8)), pale, 6)
-    s.put(s.mask(shape([(110, 77), (110, 99), (98, 96), (87, 89), (98, 80)])), pale, 5)
-    s.put(s.mask(lambda d, k: d.ellipse([97 * k, 83 * k, 102 * k, 88 * k], fill=255)), np.array(DARK_STONE), 1)
-    s.put(s.mask(shape([(178, 88), (193, 75), (189, 88), (193, 101)])), pale, 5)
-    s.high = blur(s.high, OVER * 0.5)
-    return s.done(0.75, 0.3)
+    def ball(cx, cy, r, z=0.0, tall=1.0, shade=1.0):
+        for ox in (-w, 0, w):
+            x0, x1 = (int(np.clip((cx + ox + k * r) * OVER + k, 0, w * OVER)) for k in (-1, 1))
+            y0, y1 = (int(np.clip((cy + k * r) * OVER + k, 0, h * OVER)) for k in (-1, 1))
+            if x0 >= x1 or y0 >= y1:
+                continue
+            part = np.s_[y0:y1, x0:x1]
+            q = ((x[part] - cx - ox) ** 2 + (y[part] - cy) ** 2) / r ** 2
+            new = z + tall * r * np.sqrt(np.clip(1 - q, 0, 1))
+            on = (q < 1) & (new > deep[part])
+            deep[part][on], tone[part][on], dark[part][on] = new[on], shade, 0
+
+    def bend(points, count=60):
+        """A smooth line through the points, which may have more numbers than x and y."""
+        p = np.array(points, float)
+        t = np.linspace(0, len(p) - 1, count)
+        return CubicSpline(np.arange(len(p)), p)(t)
+
+    def bone_(points, z=0.0, knobs=0.0, shade=None):
+        """points: x, y and how thick it is there."""
+        shade = shade or rng.uniform(0.92, 1.05)
+        for px, py, r in bend(points, 70) if len(points) > 2 else np.linspace(*np.array(points, float), 50):
+            ball(px, py, max(r, 0.5), z, 1.0, shade)
+        if knobs:
+            for px, py, r in (points[0], points[-1]):
+                ball(px, py, r * knobs, z + 0.5, 0.9, shade)
+
+    def chain(points, step, z=0.0, spikes=0.0):
+        """A row of vertebrae, with a spike on each."""
+        line_ = bend(points, 400)
+        way = np.r_[0, np.cumsum(np.hypot(*np.diff(line_[:, :2], axis=0).T))]
+        at = 0.0
+        while at < way[-1]:
+            k = min(int(np.searchsorted(way, at)), 398)
+            px, py, r = line_[k]
+            dx, dy = line_[k + 1, :2] - line_[k, :2]
+            d = math.hypot(dx, dy)
+            if spikes:
+                bone_([(px, py, 0.5 * r), (px + (dy + 0.4 * dx) / d * spikes * r, py + (-dx + 0.4 * dy) / d * spikes * r, 0.25 * r)], z - 1)
+            ball(px, py, r, z, 1.0, rng.uniform(0.93, 1.06))
+            at += max(step * r, 1.2)
+        return line_
+
+    def plate(points, z, thick, shade=1.0, soft=2.2):
+        """A flat piece of a skull, round at its edge."""
+        m = sum(s.mask(shape([(px + ox, py) for px, py in points])) for ox in (0, w))
+        inside = ndimage.distance_transform_edt(m > 0.5) / OVER
+        new = z + thick * np.sqrt(np.clip(1 - (1 - np.clip(inside / (thick * soft), 0, 1)) ** 2, 0, 1))
+        on = (m > 0.5) & (new > deep)
+        deep[on], tone[on], dark[on] = new[on], shade, 0
+
+    def hole(points):
+        m = sum(s.mask(shape([(px + ox, py) for px, py in points]), 0.5) for ox in (0, w))
+        deep[:] = np.where(m > 0.05, deep * (1 - m) + (-3.0) * m, deep)
+        dark[:] = np.maximum(dark, m)
+
+    def smooth(points, count=90):
+        p = np.array(points + points[:1], float)
+        return CubicSpline(np.arange(len(p)), p, bc_type="periodic")(np.linspace(0, len(p) - 1, count))
+
+    # The hunter, around x = 0: it runs to the left, the neck in a bow, the jaws wide open, the tail over it all.
+    X = 0
+    back = chain([(X - 44, 38, 2.4), (X - 36, 46, 2.7), (X - 26, 47, 3.3), (X - 8, 42, 4.0), (X + 14, 44, 4.2), (X + 34, 52, 3.4), (X + 54, 50, 2.6), (X + 70, 36, 1.9), (X + 78, 18, 1.2)], 1.35, 1, 1.7)
+    for k in range(9):
+        px, py = X - 23 + 4.6 * k, 45 - 2.6 * math.sin(k / 8 * math.pi)
+        long_ = 27 * math.sin(math.pi * (k + 3.0) / 13)
+        bone_([(px, py, 1.5), (px - 6, py + 0.55 * long_, 1.6), (px + 1, py + long_, 1.0)], 2)
+    plate(smooth([(X + 12, 42), (X + 22, 40), (X + 31, 46), (X + 29, 56), (X + 20, 60), (X + 13, 54)]), 3, 3.5)  # its hip
+    for side, z in ((0, 4), (1, 0)):  # legs: one far ahead, one behind
+        if side == 0:
+            joints = [(X + 21, 54), (X + 2, 76), (X + 14, 97), (X - 1, 112)]
+        else:
+            joints = [(X + 22, 54), (X + 39, 73), (X + 58, 84), (X + 57, 103)]
+        for (a, b_), r in zip(zip(joints, joints[1:]), (3.6, 2.7, 2.1)):
+            bone_([(*a, r), ((a[0] + b_[0]) / 2, (a[1] + b_[1]) / 2, 0.68 * r), (*b_, r)], z, 1.3)
+        fx, fy = joints[-1]
+        for k, (dx, dy) in enumerate(((-15, 2), (-13, 7), (-7, 9))):
+            bone_([(fx, fy, 1.8), (fx + 0.6 * dx, fy + 0.4 * dy, 1.5), (fx + dx, fy + dy, 0.6)], z + 1)
+        bone_([(fx - 1, fy - 1, 1.8), (fx - 7, fy - 9, 1.5), (fx - 13, fy - 6, 0.5)], z + 2)  # the big claw
+    for z, dx in ((5, 0), (1, 9)):  # arms
+        bone_([(X - 27 + dx, 55, 2.4), (X - 32 + dx, 65, 1.6), (X - 28 + dx, 73, 2.0)], z, 1.2)
+        bone_([(X - 28 + dx, 73, 1.7), (X - 41 + dx, 76, 1.5)], z, 1.2)
+        for k in range(3):
+            bone_([(X - 42 + dx, 76, 1.3), (X - 50 + dx, 74 + 5 * k, 1.1), (X - 53 + dx, 80 + 5 * k, 0.5)], z)
+    # Its head.
+    plate(smooth([(X - 40, 30), (X - 48, 21), (X - 62, 21), (X - 80, 29), (X - 86, 35), (X - 80, 38), (X - 60, 38), (X - 45, 39)]), 4, 4)
+    plate(smooth([(X - 43, 37), (X - 50, 45), (X - 66, 54), (X - 77, 56), (X - 79, 52), (X - 64, 47), (X - 50, 39)]), 2, 3)
+    hole(smooth([(X - 52, 25), (X - 58, 26), (X - 59, 32), (X - 53, 33), (X - 49, 29)]))
+    hole(smooth([(X - 64, 29), (X - 71, 31), (X - 70, 34), (X - 63, 34)]))
+    hole(smooth([(X - 77, 32.5), (X - 80, 34), (X - 77, 35)]))
+    for k in range(8):
+        px = X - 81 + 4.2 * k
+        bone_([(px, 37, 1.3), (px + 1.2, 43 - 0.2 * k, 0.5)], 3)
+        bone_([(px + 5, 53 - 1.4 * k, 1.1), (px + 5, 48 - 1.5 * k, 0.5)], 2)
+
+    # The giant, around x = 256: a skull with teeth like bananas, looking to the right, and a hand that claws at the stone.
+    X = 256
+    plate(smooth([(X - 76, 32), (X - 62, 14), (X - 40, 8), (X - 16, 13), (X + 4, 20), (X + 22, 30), (X + 27, 46), (X + 18, 55), (X - 8, 53), (X - 32, 58), (X - 52, 66), (X - 70, 62), (X - 79, 48)]), 5, 8, 1.03)
+    plate(smooth([(X - 76, 62), (X - 62, 70), (X - 44, 81), (X - 16, 90), (X + 10, 92), (X + 17, 99), (X + 6, 109), (X - 22, 111), (X - 50, 104), (X - 70, 88), (X - 80, 72)]), 3, 7, 0.98)
+    bone_([(X - 58, 13, 4), (X - 70, 5, 3), (X - 84, 6, 0.8)], 6)
+    bone_([(X - 46, 9, 3.5), (X - 55, 0, 2.6), (X - 68, -4, 0.8)], 5)
+    bone_([(X - 54, 19, 3), (X - 42, 14, 5), (X - 28, 24, 3)], 9)
+    bone_([(X - 78, 50, 4), (X - 60, 60, 5), (X - 36, 52, 3)], 7)
+    bone_([(X - 24, 48, 2), (X - 2, 47, 4), (X + 20, 48, 3)], 9)
+    for px in (X - 26, X - 12, X + 2):
+        bone_([(px, 17 + 0.35 * (px - X + 26), 4), (px - 5, 6 + 0.35 * (px - X + 26), 0.8)], 8)
+    hole(smooth([(X - 48, 20), (X - 36, 21), (X - 33, 31), (X - 42, 37), (X - 51, 31)]))
+    hole(smooth([(X - 25, 27), (X - 10, 29), (X - 3, 41), (X - 16, 44), (X - 28, 39)]))
+    hole(smooth([(X + 11, 32), (X + 18, 37), (X + 14, 42), (X + 8, 37)]))
+    hole(smooth([(X - 66, 38), (X - 58, 40), (X - 57, 53), (X - 65, 55), (X - 70, 47)]))
+    hole(smooth([(X - 56, 85), (X - 44, 89), (X - 42, 95), (X - 54, 93)]))
+    for k in range(9):
+        px, big = X + 19 - 7.6 * k, (15, 19, 13, 21, 17, 20, 14, 13, 9)[k]
+        top = 53 + max(0, k - 4) * 2.4
+        bone_([(px, top, 3.6), (px - 1.2, top + 0.6 * big, 2.7), (px - 3.6, top + big, 0.6)], 5, shade=1.1)
+    for k in range(7):
+        px, big = X + 9 - 8 * k, (13, 16, 11, 15, 12, 10, 8)[k]
+        top = 94 - max(0, k - 1) * 2.6
+        bone_([(px, top, 3.2), (px + 0.5, top - 0.6 * big, 2.3), (px - 1.5, top - big, 0.5)], 4, shade=1.08)
+    # The hand: the wrist is still in the ground.
+    wx, wy = X + 62, 116
+    bone_([(wx - 7, 134, 5), (wx - 4, wy, 5)], 1, 1.25)
+    bone_([(wx + 9, 134, 4), (wx + 5, wy, 4)], 1, 1.25)
+    for (ax, ay), (bx, by), (cx, cy), (dx, dy) in (
+            ((-9, -4), (-17, -26), (-27, -40), (-27, -56)), ((-3, -8), (-5, -36), (-9, -58), (-4, -76)),
+            ((4, -8), (9, -36), (12, -60), (20, -76)), ((9, -4), (21, -26), (30, -42), (39, -52)), ((11, 2), (22, -5), (32, -10), (37, -20))):
+        joints = [(wx + ax, wy + ay), (wx + bx, wy + by), (wx + cx, wy + cy)]
+        for (a, b_), r in zip(zip(joints, joints[1:]), (3.9, 3.2)):
+            bone_([(*a, r), ((a[0] + b_[0]) / 2, (a[1] + b_[1]) / 2, 0.66 * r), (*b_, r)], 3, 1.25)
+        tip = joints[-1]
+        mid = ((tip[0] + wx + dx) / 2 + 0.22 * (dy - cy), (tip[1] + wy + dy) / 2 - 0.12 * (dx - cx))
+        bone_([(*tip, 3.4), (*mid, 2.8), (wx + dx, wy + dy, 0.5)], 5, shade=0.86)
+
+    # The stone is cut away around them, in rough chips, and dark where they come out of it.
+    on = deep > -39
+    far = ndimage.distance_transform_edt(np.tile(~on, (1, 3)))[:, w * OVER:2 * w * OVER] / OVER
+    pit = np.clip((9 + 9 * s.noise(40, 12, 25) - far) / 2.5, 0, 1)
+    chips = s.noise(110, 30, 26)
+    s.high = layers * 1.6 + rough * 1.2 + (1 - pit) * 5 + pit * 1.8 * chips
+    s.color = s.color * (1 - pit * (0.34 + 0.14 * chips))[..., None]
+    s.color = s.color * (1 - 0.6 * np.exp(-far / 2.6) * ~on)[..., None]
+    grain = s.noise(200, 60, 27)
+    pale = np.array((240, 222, 186)) * (tone * (0.92 + 0.08 * grain))[..., None]
+    pale = pale + (np.array(DARK_STONE) * 0.42 - pale) * (0.95 * dark)[..., None]
+    s.color = np.where(on[..., None], pale, s.color)
+    s.high = np.where(on, 2.0 + 0.8 * np.maximum(deep, -3) + 0.15 * grain, s.high)
+    s.high = blur(s.high, OVER * 0.35)
+    return s.done(0.8, 0.5)
 
 
 def bone_wall():
@@ -166,6 +299,25 @@ def bone_wall():
         for k in range(-3, 4):
             hole(cx + (lean + k * 0.17) * r, cy + 0.82 * r, 0.03 * r, 0.12 * r)
 
+    def beast(cx, cy, r):
+        """The skull of something with horns and fangs, three times as big as the others."""
+        c = np.array(BONE) * (1.1, 1.06, 0.96)
+        for k in (-1, 1):
+            for t in np.linspace(0, 1, 26):
+                ball(cx + k * r * (0.62 + 0.95 * math.sin(1.7 * t)), cy - r * (0.42 + 0.72 * t ** 1.6), 10 + 8 * t, r * 0.25 * (1.08 - t), r * 0.25 * (1.08 - t), r * 0.26 * (1.1 - t), c * (1 - 0.22 * t))
+        ball(cx, cy - 0.2 * r, 10, 0.94 * r, 0.7 * r, 0.8 * r, c)
+        ball(cx, cy + 0.34 * r, 14, 0.56 * r, 0.52 * r, 0.8 * r, c)
+        for k in (-1, 1):
+            ball(cx + k * 0.7 * r, cy + 0.16 * r, 12, 0.3 * r, 0.26 * r, 0.6 * r, c)
+            for t in np.linspace(0, 1, 9):  # an angry brow
+                ball(cx + k * r * (0.2 + 0.62 * t), cy - r * (0.2 + 0.3 * t), 15 + 0.62 * r, 0.13 * r, 0.12 * r, 0.16 * r, c * 1.03)
+        for k in (-1, 1):
+            hole(cx + k * 0.42 * r, cy - 0.08 * r, 0.27 * r, 0.2 * r, k * -0.4)
+            hole(cx + k * 0.15 * r, cy + 0.32 * r, 0.07 * r, 0.13 * r, k * 0.3)
+        for k, long_ in ((-2, 0.42), (-1, 0.24), (0, 0.2), (1, 0.24), (2, 0.42)):
+            for t in np.linspace(0, 1, 10):
+                ball(cx + k * 0.2 * r, cy + r * (0.74 + long_ * t), 40, 0.1 * r * (1.1 - t), 0.1 * r * (1.1 - t), 0.12 * r, c * 1.08)
+
     def stem(cx, cy, size, turn, r):
         """A leg bone that stands or leans between the skulls."""
         c, z = some() * 0.94, rng.uniform(-9, -5)
@@ -184,17 +336,20 @@ def bone_wall():
         for row, cy in enumerate((26, 50, 78, 104)):
             for k in range(15):
                 knob(w / 15 * (k + 0.5 * (row % 2)), top + cy, 18)
-        count = 8
+        count = 5
         for k in range(count):
             at = w / count * k
             stem(at + rng.uniform(-3, 3), top + 62, 33, rng.uniform(-0.28, 0.28), 8.5)
             stem(at + rng.uniform(-2, 2), top + 66, 31, rng.choice((-1, 1)) * rng.uniform(0.5, 0.8), 8)
+        big = 1 if top == 0 else 3
         for k in range(count):
-            skull(w / count * (k + 0.5) + rng.uniform(-2, 2), top + 64 + rng.uniform(-2, 2), 27.5 * rng.uniform(0.95, 1.05))
+            if k != big:
+                skull(w / count * (k + 0.5) + rng.uniform(-2, 2), top + 62 + rng.uniform(-2, 2), 37 * rng.uniform(0.95, 1.05))
         for k in range(4):
             at = w / 4 * (k + rng.uniform(-0.04, 0.04))
             long(at + 12, at + w / 4 - 13, top + 116, 9.5)
             long(at + 74, at + w / 4 + 48, top + 10, 8.5)
+        beast(w / count * (big + 0.5), top + 62, 47)
     # Light from above, dark in the gaps.
     wrap = lambda a, n: blur(np.concatenate([a[:, -60:], a, a[:, :60]], 1), n)[:, 60:-60]
     gx, gy = np.gradient(np.maximum(deep, -14), 0.5, axis=(1, 0))

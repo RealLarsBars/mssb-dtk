@@ -412,7 +412,10 @@ def build_walls(b):
             b.strip("bone_wall", (p, q), 0, STACK_LOW, math.dist(p, q) / 1.0, uv_v=(0.5, 1), dark=(0.8, 1.0), color=BONE_LIGHT, lit=False)
             continue
         tex = "fossil_wall" if right or top[0] > 3 else "sandstone"
-        tile = 8.2 if right else 11.6 if k == len(RIGHT) + 1 else 7.7
+        # Two ribs apart, so that there is a skeleton in the middle between them.
+        tile = 2 * LineString(RIGHT).length / len(rib_places()) if right else 21.0 if tex == "fossil_wall" else 7.7
+        if k == len(RIGHT) + 1:
+            start = 0.5 - math.dist(p, q) / 2 / tile  # the giant skull in the middle of the high piece
         start = b.strip(tex, (p, q), 0, top, tile, uv_v=(0, 1) if tex == "fossil_wall" else (0, top[0] / 7.7), dark=(0.8, 1.04), start=start)
         # The edge is a row of vertebrae.
         front, back = offset((p, q), -0.12), offset((p, q), CAP)
@@ -528,6 +531,10 @@ def build_skeleton(b):
         points = smooth([(x + way[0] * d, y, z + way[1] * d) for d, y in bend], 2)
         radii = [RIB_RADIUS * v for v in np.interp(np.linspace(0, 1, len(points)), [0, 0.12, 0.3, 0.7, 1], [1.12, 0.98, 1.0, 1.22, 1.75])]
         tube(b, points, radii, 7, (250, 240, 216))
+        # The other side of the cage comes down behind the seats, a little in the shade.
+        far = [(RIB_OUT, up[1]), (22.6, 17.6 * grow), (27.6, 9.5 * grow), (28.6, SAND_LOW - 1)]
+        points = smooth([(x + way[0] * d, y, z + way[1] * d) for d, y in far], 2)
+        tube(b, points, [RIB_RADIUS * v for v in np.interp(np.linspace(0, 1, len(points)), [0, 0.4, 1], [1.7, 1.15, 1.0])], 5, (216, 196, 182))
     b.part("spine")
     curve = np.array(curve)
     runs = np.r_[0, np.cumsum(np.linalg.norm(np.diff(curve, axis=0), axis=1))]
@@ -1076,7 +1083,7 @@ def build_collision():
     return c
 
 
-FORMATS = {name: (CI8, False) for name in ("scoreboard", "crowd0", "crowd1", "crowd2", "fans", "grass_edge", "chalk", "plate", "awning", "scrub", "frill", "plants", "tumbleweed")}
+FORMATS = {name: (CI8, False) for name in ("scoreboard", "crowd0", "crowd1", "crowd2", "fans", "grass_edge", "chalk", "plate", "awning", "scrub", "frill", "tumbleweed")}
 MIPMAPS = ("grass", "dirt", "sand", "bone", "sandstone", "fossil_wall", "bone_wall", "bone_cap", "bench", "cliff", "canvas", "timber", "crest", "dig", "skull")
 
 # The pictures that the game changes come first in the file (src/game/mods/park_show.c).
