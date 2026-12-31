@@ -389,15 +389,17 @@ static void moveTar(BOOL isPlay) {
             throwPieces(PIECES_DROPS, &glob->from, 0.7071f, -0.7071f, 1.5f);
             playAt(SFX_BALL_SPLASH, &glob->from);
         }
-        if (glob->frames >= TAR_FLY_FRAMES) {
+        if (glob->frames == TAR_FLY_FRAMES) {
             throwPieces(PIECES_DROPS, &glob->to, 0.7071f, -0.7071f, 2.0f);
             playAt(SFX_BALL_SPLASH, &glob->to);
-            glob->frames = GLOB_GONE;
             if (puddle != NULL) {
                 puddle->isWaiting = FALSE;
                 puddle->size = TAR_LANDS;
                 hitFielders(&glob->to);
             }
+        }
+        if (glob->frames >= TAR_FLY_FRAMES + (puddle != NULL ? TAR_SINK_FRAMES : 0)) {
+            glob->frames = GLOB_GONE;
         }
     }
     for (i = 0; i < PUDDLE_COUNT; i++) {
@@ -432,8 +434,9 @@ static void showTar(void) {
     for (i = 0; i < GLOB_COUNT; i++) {
         const Glob* glob = &tar.globs[i];
         f32 height = glob->puddle >= 0 ? TAR_FLY_HEIGHT : TAR_ERUPT_HEIGHT;
-        f32 t = (f32)glob->frames / (f32)TAR_FLY_FRAMES;
-        f32 size, x, z, rise, away;
+        f32 t = (f32)MIN(glob->frames, TAR_FLY_FRAMES) / (f32)TAR_FLY_FRAMES;
+        f32 sunk = (f32)MAX(glob->frames - TAR_FLY_FRAMES, 0) / (f32)TAR_SINK_FRAMES; // into its own puddle, from 0 to 1
+        f32 size, wide, x, z, rise, away;
         Quaternion turn;
 
         if (glob->frames != GLOB_GONE && glob->frames < 0 && glob->frames > -TAR_SWELL_FRAMES) {
@@ -454,18 +457,19 @@ static void showTar(void) {
                           -game_atan2(glob->to.x - glob->from.x, glob->to.z - glob->from.z) * TO_DEGREES, &turn);
         size = 1.0f - 2.0f * t;
         size = TAR_SIZE * (0.82f + 0.32f * size * size + 0.09f * parkShow_sway(glob->frames, 46)); // it wobbles
+        wide = 0.5f * (3.0f * TAR_SIZE - size) * (1.0f + 0.5f * sunk);
         CTRLSetTranslation(globModels[i], glob->from.x + (glob->to.x - glob->from.x) * t,
-                           -(glob->from.y + (glob->to.y - glob->from.y) * t + 4.0f * height * t * (1.0f - t)),
+                           -(glob->from.y + (glob->to.y - glob->from.y) * t + 4.0f * height * t * (1.0f - t) - TAR_SINK * sunk * (2.0f - sunk)),
                            glob->from.z + (glob->to.z - glob->from.z) * t);
         CTRLSetQuat(globModels[i], turn.x, turn.y, turn.z, turn.w);
-        CTRLSetScale(globModels[i], size, 0.5f * (3.0f * TAR_SIZE - size), 0.5f * (3.0f * TAR_SIZE - size));
+        CTRLSetScale(globModels[i], size * (1.0f - 0.35f * sunk), wide, wide);
         // It has a shadow under it, once it is over the field.
         x = glob->from.x + (glob->to.x - glob->from.x) * t;
         z = glob->from.z + (glob->to.z - glob->from.z) * t;
         if (globShadows[i] == NULL) {
             continue;
         }
-        if (glob->puddle < 0 || z - x > PIT_LINE - 2.0f) {
+        if (glob->puddle < 0 || sunk > 0.0f || z - x > PIT_LINE - 2.0f) {
             hide(globShadows[i]);
         } else {
             CTRLSetTranslation(globShadows[i], x, 0.0f, z);

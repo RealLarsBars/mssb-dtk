@@ -906,7 +906,7 @@ def bubble_places():
 
 def gob(b):
     """A gob of sludge in the air. It flies along x, and drags a thick tail with a lump in it behind it."""
-    profile = ((0.82, 0.0), (0.77, 0.30), (0.62, 0.55), (0.36, 0.75), (0.02, 0.83), (-0.32, 0.76), (-0.62, 0.60), (-0.88, 0.47), (-1.12, 0.41), (-1.32, 0.29), (-1.43, 0.0))
+    profile = ((0.82, 0.0), (0.77, 0.30), (0.62, 0.55), (0.36, 0.75), (0.02, 0.83), (-0.32, 0.76), (-0.60, 0.67), (-0.83, 0.54), (-1.02, 0.39), (-1.15, 0.21), (-1.2, 0.0))
     sides, rows = 13, []
     rng = np.random.default_rng(5)
     for i, (x, r) in enumerate(profile):
@@ -924,7 +924,7 @@ def gob(b):
             n = a[k][2] + a[k + 1][2] + c[k][2] + c[k + 1][2]
             for tri in ((a[k], a[k + 1], c[k + 1]), (a[k], c[k + 1], c[k])):
                 if np.linalg.norm(np.cross(np.subtract(tri[1][0], tri[0][0]), np.subtract(tri[2][0], tri[0][0]))) > 1e-6:
-                    b.triangle("tar_ball", [v[0] for v in tri], [v[1] for v in tri], ((226, 214, 208),) * 3, normal=n)
+                    b.triangle("tar_ball", [v[0] for v in tri], [v[1] for v in tri], ((128, 120, 118),) * 3, normal=n)
 
 
 def heap(b, tex, r):
@@ -957,7 +957,7 @@ def build_tar(b):
     b.part("glob_shadow", origin=(0, 0, 0), copies=[(0.8 * k, -20.0, 66.0) for k in range(GLOB_COUNT + WEED_COUNT)])
     b.quad("tar_shadow", (-1, 0.05, -1), (1, 0.05, -1), (1, 0.05, 1), (-1, 0.05, 1), wrap=(0, 0), normal=(0, 1, 0), lit=False)
     b.part("drop", origin=(0, 0, 0), copies=[(0.5 * k, -20.0, 62.0) for k in range(8)])
-    blob(b, lambda x, y, z: (x, y, z), (0, 0, 0), (0.27, 0.2, 0.22), "tar_ball", (196, 184, 180), 8, 4, uv=(1, 1))
+    blob(b, lambda x, y, z: (x, y, z), (0, 0, 0), (0.27, 0.2, 0.22), "tar_ball", (128, 120, 118), 8, 4, uv=(1, 1))
     b.part("bubble", origin=(0, 0, 0), copies=[(x, TAR_Y - 0.1, z, size, 0.0) for x, z, size in bubble_places()])
     blob(b, lambda x, y, z: (x, y, z), (0, 0, 0), (0.8, 0.72, 0.8), "tar_ball", (262, 250, 246), 12, 5, low=0, uv=(1, 1))
     # Two kinds of splashes, by turns. Their pictures point along x, which the game turns to where the tar came from.
