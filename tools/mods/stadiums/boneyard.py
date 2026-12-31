@@ -844,19 +844,16 @@ def build_pit(b):
         way = np.array((q.x - p.x, q.y - p.y)) / math.dist((q.x, q.y), (p.x, p.y))
         c = line.interpolate(m)
         return (c.x - way[1] * o, y, c.y + way[0] * o)
-    # The rim: burnt rock that has piled up in lumps, wider at its foot. Its top is where the wall ends for the ball.
+    # The rim. Its picture has the rock and the tar that runs down over it, and a thick lip of tar lies on its edge.
     b.part("tar_wall", shadow=True)
-    n = 56
+    b.strip("tar_wall", LEFT, 0, LEFT_TOP, 15.2, dark=(0.96, 1.06), color=(300, 280, 272), lit=False)
+    n = 60
     along = [line.length * k / n for k in range(n + 1)]
     t = np.linspace(0, 2 * math.pi, n + 1) * 0.98
-    rows, uvs, shades = [], [], []
-    for r, (y, o, rough) in enumerate(((-0.06, 0.34, 0.2), (0.75, 0.2, 0.2), (1.7, 0.1, 0.18), (2.6, 0.08, 0.14), (LEFT_TOP, 0.0, 0.05), (LEFT_TOP + 0.02, -0.75, 0.05))):
-        lump = bumps(t, 60 + r, ((29, 0.8), (13, 0.6)))
-        rows.append([spot(m, o + rough * v, y + (0.25 * v if r in (1, 2, 3) else 0)) for m, v in zip(along, lump)])
-        uvs.append([(m / 9, 0.55 - 0.13 * y + 0.05 * v if r < 5 else 0.2) for m, v in zip(along, lump)])
-        shades.append([(0.84, 1.02, 1.08, 1.12, 1.3, 1.1)[r] * (1 + 0.2 * v) for v in lump])
-    field_ = [[(0.7, 0.4, -0.7)] * (n + 1)] * 6
-    surface(b, "slag", rows, uvs, shades, field_, color=(330, 290, 272))
+    lump = 0.6 * bumps(t, 60, ((31, 0.8), (13, 0.6)))
+    lip = [[spot(m, o + 0.07 * v * (r in (2, 3)), LEFT_TOP + y + 0.05 * v * (r in (1, 2, 4))) for m, v in zip(along, lump)] for r, (o, y) in enumerate(((-0.9, -0.1), (-0.45, 0.10), (0.05, 0.12), (0.22, -0.06), (0.03, -0.32)))]
+    uvs = [[(m / 5, v) for m in along] for v in (0.0, 0.62, 0.86, 0.5, 0.04)]
+    surface(b, "tar_ball", lip, uvs, [[tone] * (n + 1) for tone in (1.0, 1.0, 1.1, 1.0, 0.9)], [[(0.5, 0.7, -0.5)] * (n + 1)] * 5, color=(262, 250, 246))
     # The tar behind it, and the far bank. That stays low, so that one looks over it into the canyon.
     b.part("tar_pit", shadow=True)
     steps = 20
@@ -891,34 +888,9 @@ def build_pit(b):
         away = np.array((p.x, p.y)) - center
         away *= 1 + 1.6 / np.linalg.norm(away)
         boulder(b, *(center + away), size, 300 + k)
-    # It boils over: a thick lip all along the edge, and tongues of all sizes. The largest have run down to the ground.
-    b.part("tar_drips", shadow=True)
-    drips, at = [], 1.3
-    sizes = [(0.5, 1.2), (1.1, LEFT_TOP), (0.4, 0.8), (0.7, 2.3), (0.45, 1.5), (1.5, LEFT_TOP), (0.5, 1.0), (0.8, 2.6), (0.4, 1.7)]
-    while at < line.length - 1.0:
-        wide, long = sizes[len(drips) % len(sizes)]
-        wide *= rng.uniform(0.85, 1.15)
-        drips.append((at + wide, wide, long))
-        at += 2 * wide + rng.uniform(0.5, 1.7)
-    drips = [d for d in drips if d[0] + d[1] < line.length - 0.3]
-    marks = sorted({0.1, line.length - 0.1, *(round(at + w * v, 3) for at, w, _ in drips for v in (-1.4, -1.1, -0.9, -0.6, 0, 0.6, 0.9, 1.1, 1.4) if 0.1 < at + w * v < line.length - 0.1)})
-    rows = [[], [], [], [], []]
-    for v in marks:
-        down = 0.22 + 0.06 * math.sin(1.9 * v)
-        for at, w, long in drips:
-            x = abs(v - at) / w
-            if x < 1.4:
-                down = max(down, 0.22 + (long - 0.22) * (1 - 0.3 * (x / 0.9) ** 4 if x < 0.9 else 0.7 * max(0, (1.4 - x) / 0.5) ** 3))
-        foot = down > LEFT_TOP * 0.93  # it lies on the ground a little
-        thick = 0.4 if down > 0.6 else 0.3
-        for row, (o, y) in zip(rows, ((-0.9, TAR_Y + 0.02), (0.02, LEFT_TOP + 0.13), (thick, LEFT_TOP - 0.12), (thick + 0.06, LEFT_TOP - 0.62 * down), (thick + (0.75 if foot else -0.06), 0.03 if foot else LEFT_TOP - down))):
-            row.append(spot(v, o, y))
-    length = [(LEFT_TOP - row[1]) / 4 for row in rows[4]]
-    uvs = [[(v / 5, w) for v in marks] for w in (0, 0.2, 0.28)] + [[(v / 5, 0.28 + w * q) for v, q in zip(marks, length)] for w in (0.6, 1.0)]
-    surface(b, "tar", rows, uvs, [[tone] * len(marks) for tone in (1.0, 1.45, 1.3, 1.15, 0.95)], [[(0.7, 0.5, -0.7)] * len(marks)] * 5, color=(300, 284, 276))
 
 
-GLOB_COUNT, PUDDLE_COUNT, BUBBLE_COUNT = 3, 4, 5
+GLOB_COUNT, PUDDLE_COUNT, BUBBLE_COUNT = 4, 6, 5
 PUDDLE_RADIUS = 3.2
 
 
@@ -934,17 +906,16 @@ def bubble_places():
 def build_tar(b):
     """What the game moves: what the pit spits, what it leaves on the grass, and the bubbles in the pit."""
     b.part("glob", origin=(0, 0, 0), copies=[(0.8 * k, -20.0, 64.0) for k in range(GLOB_COUNT)])
-    blob(b, lambda x, y, z: (x, y, z), (0, 0, 0), (0.8, 0.8, 0.8), "tar", (330, 300, 290), 9, 6, uv=(2, 1))
+    blob(b, lambda x, y, z: (x, y, z), (0, 0, 0), (0.8, 0.8, 0.8), "tar_ball", (262, 250, 246), 10, 6, uv=(1, 1))
     b.part("drop", origin=(0, 0, 0), copies=[(0.5 * k, -20.0, 62.0) for k in range(8)])
-    blob(b, lambda x, y, z: (x, y, z), (0, 0, 0), (0.24, 0.24, 0.24), "tar", (330, 300, 290), 5, 3, uv=(1, 1))
+    blob(b, lambda x, y, z: (x, y, z), (0, 0, 0), (0.24, 0.24, 0.24), "tar_ball", (262, 250, 246), 5, 3, uv=(1, 1))
     b.part("bubble", origin=(0, 0, 0), copies=[(x, TAR_Y - 0.1, z, size, 0.0) for x, z, size in bubble_places()])
-    blob(b, lambda x, y, z: (x, y, z), (0, 0, 0), (0.8, 0.72, 0.8), "tar", (330, 300, 290), 11, 4, low=0, uv=(2, 0.8))
-    b.part("puddle", origin=(0, 0, 0), copies=[(-40.0 + 14 * k, 0.0, 64.0 + 14 * (k % 2)) for k in range(PUDDLE_COUNT)])
-    n = 20
-    turns = [2 * math.pi * k / n for k in range(n + 1)]
-    edge = PUDDLE_RADIUS * (1 + 0.14 * bumps(np.array(turns), 95, ((7, 1.0), (4, 0.6))))
-    rows = [[(share * e * math.sin(t), y, share * e * math.cos(t)) for t, e in zip(turns, edge)] for share, y in ((1.0, 0.015), (0.93, 0.09), (0.78, 0.07), (0, 0.06))]
-    surface(b, "tar", rows, [[(x / 4.4, z / 4.4) for x, _, z in row] for row in rows], [[v] * (n + 1) for v in (0.8, 1.25, 1.05, 1.0)], [[(0, 1, 0)] * (n + 1)] * 4, color=(290, 268, 258))
+    blob(b, lambda x, y, z: (x, y, z), (0, 0, 0), (0.8, 0.72, 0.8), "tar_ball", (262, 250, 246), 12, 5, low=0, uv=(1, 1))
+    # Two kinds of splashes, by turns. Their pictures point along x, which the game turns to where the tar came from.
+    for kind, tex in enumerate(("tar_splat", "tar_splat2")):
+        b.part(("puddle", "puddle2")[kind], origin=(0, 0, 0), copies=[(-46.0 + 7 * (2 * k + kind), 0.0, 60.0 + 12 * kind + 3 * k, 1.0, 0.8) for k in range(PUDDLE_COUNT // 2)])
+        r = PUDDLE_RADIUS * 1.3
+        b.quad(tex, (-r, 0.03, -r), (r, 0.03, -r), (r, 0.03, r), (-r, 0.03, r), wrap=(0, 0), normal=(0, 1, 0), color=(255, 250, 246), lit=False)
 
 
 def build_dugouts(b):
@@ -1229,8 +1200,8 @@ def build_collision():
     return c
 
 
-FORMATS = {name: (CI8, False) for name in ("scoreboard", "crowd0", "crowd1", "crowd2", "fans", "grass_edge", "chalk", "plate", "awning", "scrub", "frill", "tumbleweed", "crest")}
-MIPMAPS = ("grass", "dirt", "sand", "bone", "sandstone", "fossil_wall", "slag", "tar", "bone_cap", "bench", "cliff", "canvas", "timber", "dig", "skull")
+FORMATS = {name: (CI8, False) for name in ("scoreboard", "crowd0", "crowd1", "crowd2", "fans", "grass_edge", "chalk", "plate", "awning", "scrub", "frill", "tumbleweed", "crest", "tar_splat", "tar_splat2", "tar_ball")}
+MIPMAPS = ("grass", "dirt", "sand", "bone", "sandstone", "fossil_wall", "slag", "tar", "tar_wall", "bone_cap", "bench", "cliff", "canvas", "timber", "dig", "skull")
 
 # The pictures that the game changes come first in the file (src/game/mods/park_show.c).
 CROWD = ("crowd0", "crowd1", "crowd2", "fans")

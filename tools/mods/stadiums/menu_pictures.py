@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Puts the pictures of the new parks in the file with the game's menu pictures, for Stadium Select.
 
-    python tools/mods/stadiums/menu_pictures.py GLYPHS PANORAMA OUTPUT PINTHOUSE_VIEW PINTHOUSE_THUMBNAIL TOOLSHED_VIEW TOOLSHED_THUMBNAIL MANSION_VIEW MANSION_THUMBNAIL BALLYARD_VIEW BALLYARD_THUMBNAIL
+    python tools/mods/stadiums/menu_pictures.py GLYPHS PANORAMA OUTPUT PINTHOUSE_VIEW PINTHOUSE_THUMBNAIL TOOLSHED_VIEW TOOLSHED_THUMBNAIL MANSION_VIEW MANSION_THUMBNAIL BALLYARD_VIEW BALLYARD_THUMBNAIL BONEYARD_VIEW BONEYARD_THUMBNAIL
 
 The Pinthouse takes the place of the pictures for a locked stadium, as the mods unlock everything. The Toolshed takes that of
-two of the three views of Bowser's Castle, Luigi's Mansion that of two of Peach Garden, and Toadsworth's Ballyard that of two
-of Wario Palace, so the file and its memory don't grow. stadium_select_ui.c knows which texture is which. GLYPHS and PANORAMA are the two unpacked picture files that build_menu_font.py uses too. The others are pictures
+two of the three views of Bowser's Castle, Luigi's Mansion that of two of Peach Garden, Toadsworth's Ballyard that of two of
+Wario Palace, and the Dry Bones Boneyard that of two of DK Jungle, so the file and its memory don't grow. stadium_select_ui.c knows which texture is which. GLYPHS and PANORAMA are the two unpacked picture files that build_menu_font.py uses too. The others are pictures
 of the parks. PANORAMA is the game's own file, not an earlier result. The result holds game art: never commit it.
 
 Needs numpy, scipy and Pillow.
@@ -45,11 +45,13 @@ LOCKED = (116, 117, 118, 119, 121)
 CASTLE_VIEWS = (32, 33)  # the second and the third
 GARDEN_VIEWS = (36, 41)
 PALACE_VIEWS = (34, 39)
+JUNGLE_VIEWS = (37, 42)
 COUNT = 122  # of the game's own textures; the ones after them are new
 PINTHOUSE = Park("Pianta Pinthouse", ["A beachside beer hall with", "two spinning coasters."], *LOCKED)
 TOOLSHED = Park("Hammer Bros. Toolshed", ["Furnaces, tape measures", "and crooked plywood walls."], 33, 122, 123, 32, 124, 12, 0.92)
 MANSION = Park("Luigi's Mansion", ["Haunted furniture floats", "over the outfield."], 41, 125, 126, 36, 127)
 BALLYARD = Park("Toadsworth's Ballyard", ["Ivy stops the ball cold.", "Big fans blow it around."], 39, 128, 129, 34, 130, 12, 0.92)
+BONEYARD = Park("Dry Bones Boneyard", ["The tar pit in left field", "spits during plays."], 42, 131, 132, 37, 133, 12, 0.92)
 
 # The name on the view is in another font. Each picture with one, its letters, and the brightness that separates them.
 VIEW_NAMES = {4: ("PeachGarden", 120), 2: ("WarioPalace", 120), 1: ("BowserCastle", 210), 5: ("DonkeyKongJungle", 180)}
@@ -225,7 +227,7 @@ def put_park(data, park, pictures, letters, view, thumbnail):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    names = ("glyphs", "panorama", "output", "pinthouse_view", "pinthouse_thumbnail", "toolshed_view", "toolshed_thumbnail", "mansion_view", "mansion_thumbnail", "ballyard_view", "ballyard_thumbnail")
+    names = ("glyphs", "panorama", "output", "pinthouse_view", "pinthouse_thumbnail", "toolshed_view", "toolshed_thumbnail", "mansion_view", "mansion_thumbnail", "ballyard_view", "ballyard_thumbnail", "boneyard_view", "boneyard_thumbnail")
     for name in names:
         parser.add_argument(name, type=Path)
     args = parser.parse_args()
@@ -236,10 +238,12 @@ def main():
     add_textures(data, CASTLE_VIEWS[1])
     add_textures(data, GARDEN_VIEWS[1])
     add_textures(data, PALACE_VIEWS[1])
+    add_textures(data, JUNGLE_VIEWS[1])
     put_park(data, PINTHOUSE, pictures, letters, args.pinthouse_view, args.pinthouse_thumbnail)
     put_park(data, TOOLSHED, pictures, letters, args.toolshed_view, args.toolshed_thumbnail)
     put_park(data, MANSION, pictures, letters, args.mansion_view, args.mansion_thumbnail)
     put_park(data, BALLYARD, pictures, letters, args.ballyard_view, args.ballyard_thumbnail)
+    put_park(data, BONEYARD, pictures, letters, args.boneyard_view, args.boneyard_thumbnail)
     assert len(data) == len(pictures.data)
     args.output.write_bytes(data)
     print(f"{args.output}: {len(data)} bytes")

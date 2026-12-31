@@ -46,6 +46,7 @@
 #include "game/mods/hazards_off.h"
 #include "game/mods/pinthouse.h"
 #include "game/mods/ballyard.h"
+#include "game/mods/boneyard.h"
 #include "game/mods/luigis_mansion.h"
 #include "game/mods/toolshed.h"
 #include "main/mods/new_parks.h"
@@ -312,6 +313,8 @@ void setupStadium(int stadiumType, void* stadiumData) {
             mansion_load();
         } else if (newParks_isIn(STADIUM_TOADSWORTHS_BALLYARD)) {
             ballyard_load();
+        } else if (newParks_isIn(STADIUM_DRY_BONES_BONEYARD)) {
+            boneyard_load();
         } else {
             pinthouse_load();
         }

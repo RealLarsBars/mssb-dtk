@@ -12,7 +12,8 @@
 #define STADIUM_HAMMER_TOOLSHED (STADIUM_ID_TOY_FIELD + 2)
 #define STADIUM_LUIGIS_MANSION (STADIUM_ID_TOY_FIELD + 3)
 #define STADIUM_TOADSWORTHS_BALLYARD (STADIUM_ID_TOY_FIELD + 4)
-#define NEW_PARK_COUNT 4
+#define STADIUM_DRY_BONES_BONEYARD (STADIUM_ID_TOY_FIELD + 5)
+#define NEW_PARK_COUNT 5
 
 // What a stadium looks like, set by MOD_STADIUM_LOOK. game/mods/stadium_looks.h paints it.
 typedef enum _STADIUM_LOOK {

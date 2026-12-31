@@ -7,7 +7,7 @@ import math
 
 import numpy as np
 from PIL import Image, ImageDraw
-from scipy import ndimage
+from scipy import ndimage, spatial
 from scipy.interpolate import CubicSpline
 
 from hand_letters import cut_word
@@ -254,7 +254,160 @@ def fossil_wall():
     return s.done(0.7, 0.4).resize((512, 128), Image.LANCZOS)
 
 
-TAR, TAR_LIGHT = (30, 20, 20), (236, 150, 92)
+TAR, TAR_SKY, TAR_GLOW, TAR_GLINT = (21, 14, 21), (156, 100, 138), (226, 118, 58), (255, 236, 214)
+
+
+def wet(high, inside=None, over=OVER, wrap=True):
+    """Paints tar on a height map: nearly black, with the evening sky on what looks up, a warm edge below, and hard glints. inside: where
+    there is tar at all."""
+    if wrap:
+        gx, gy = ((np.roll(high, -1, k) - np.roll(high, 1, k)) / 2 for k in (1, 0))
+    else:
+        gy, gx = np.gradient(high)
+    n = np.dstack([-gx, -gy, np.ones(high.shape)])
+    n /= np.linalg.norm(n, axis=-1, keepdims=True)
+
+    def lit(way, lo, hi):
+        v = np.clip(((n * (np.array(way) / np.linalg.norm(way))).sum(-1) - lo) / (hi - lo), 0, 1)
+        return (v * v * (3 - 2 * v))[..., None]
+    c = np.array(TAR) * (0.75 + 0.9 * np.clip(n[..., 2:], 0, 1))
+    c = c + (np.array((60, 40, 64)) - c) * 0.8 * lit((-0.35, -0.8, 0.5), 0.55, 0.98)
+    c = c + (np.array(TAR_SKY) - c) * 0.75 * lit((-0.45, -0.85, 0.32), 0.80, 0.97)
+    c = c + (np.array(TAR_GLOW) - c) * 0.62 * lit((0.45, 0.85, 0.1), 0.72, 0.98)
+    c = c + (np.array(TAR_SKY) - c) * 0.55 * lit((-0.8, -0.12, 0.6), 0.93, 0.985)
+    c = c + (np.array((104, 68, 98)) - c) * 0.6 * lit((-0.2, -0.27, 1.0), 0.985, 0.9995)
+    c = c + (np.array(TAR_GLINT) - c) * 0.75 * lit((-0.66, -0.08, 0.75), 0.988, 0.998)
+    c = c + (np.array(TAR_GLINT) - c) * lit((-0.55, -0.62, 0.62), 0.965, 0.985)
+    return c
+
+
+def swollen(inside, r):
+    """The height of something wet that fills a mask: round at its edge, over r pixels, and flat behind that."""
+    d = ndimage.distance_transform_edt(inside)
+    t = np.clip(d / r, 0, 1)
+    return ndimage.gaussian_filter(r * np.sqrt(1 - (1 - t) ** 2) * 0.9 + 0.12 * np.minimum(d, 3 * r), r * 0.12)
+
+
+def shrink(img, w, h):
+    return img.resize((w, h), Image.LANCZOS)
+
+
+def crust(x, y, w, h, k, rng):
+    """A bank of burnt rocks that have baked together: broad faces with cracks between them, and red dust at the foot."""
+    spots, tones = [], []
+    for row in range(7):
+        count = 26
+        for i in range(count):
+            spots.append(((i + 0.5 * (row % 2) + rng.uniform(-0.32, 0.32)) * w / count, (row + rng.uniform(-0.3, 0.3)) * h / 6))
+            tones.append(rng.uniform(0.74, 1.16))
+    points = np.array([(px + dx, py) for dx in (-w, 0, w) for px, py in spots])
+    tree = spatial.cKDTree(points * (1, 1.15))
+    warp = 5 * (noise(w * k, h * k, 40, 12, 70) - 0.5)
+    d, i = tree.query(np.stack([x + warp, (y + warp) * 1.15], -1), k=2)
+    gap = d[..., 1] - d[..., 0]
+    cell = i[..., 0] % len(spots)
+    face = rng.normal(0, 1, (len(spots), 2))[cell]
+    away = np.stack([x, y], -1) - points[i[..., 0]]
+    high = 6 * np.clip(gap / 7, 0, 1) ** 0.5 + 0.10 * (face * away).sum(-1) + 2.6 * noise(w * k, h * k, 90, 24, 71) + 1.2 * noise(w * k, h * k, 200, 50, 72)
+    gy, gx = np.gradient(ndimage.gaussian_filter(high, 0.5 * k)) * np.array(k)
+    light = 1 + np.clip(-(0.5 * -gx + 0.9 * -gy) * -0.42, -0.45, 0.5)
+    tone = np.array(tones)[cell] * light * (0.45 + 0.55 * np.clip(gap / 3.2, 0, 1))
+    dust = np.clip((y - 78) / 46, 0, 1) * 0.6 + 0.25 * np.clip(light - 1.1, 0, 1)
+    c = np.array((98, 64, 60)) + (np.array((176, 94, 64)) - np.array((98, 64, 60))) * np.clip(dust, 0, 1)[..., None]
+    return c * tone[..., None]
+
+
+def tar_wall():
+    """The wall in left field: burnt rock, and the tar that has run down over it in tongues, thick at their ends."""
+    w, h, k = 512, 128, 3
+    x, y = np.meshgrid(np.arange(w * k) / k, np.arange(h * k) / k)
+    rng = np.random.default_rng(12)
+    rock = crust(x, y, w, h, k, rng)
+    inside = y < 9 + 3 * np.sin(2 * math.pi * x / 128) + 2 * np.sin(2 * math.pi * x / 51.2 + 1)
+    at, tongues = 6.0, []
+    kinds = [(9, 74), (5, 40), (15, 140), (6, 58), (8, 92), (4.5, 34), (11, 112), (6, 50), (18, 140), (7, 80), (5, 44), (10, 100)]
+    for wide, long in kinds:
+        tongues.append((at + wide, wide, long))
+        at += 2 * wide + rng.uniform(13, 21)
+    scale = w / at
+    for c, wide, long in tongues:
+        c *= scale
+        dx = np.abs((x - c - 1.6 * np.sin(y / 17 + c) + w / 2) % w - w / 2)
+        # It widens to the lip in a curve, and has a drop at its end.
+        body = wide * (0.72 + 0.28 * np.clip(y / long, 0, 1) ** 3) + 9 * np.exp(-np.clip(y - 6, 0, 99) / 7)
+        inside |= (dx < body) & (y < long - wide)
+        drop = wide * (1.18 if wide < 9 else 1.05)
+        inside |= dx ** 2 + ((y - (long - drop)) / 1.3) ** 2 < drop ** 2
+        if long > 125:  # it spreads on the ground
+            inside |= (dx / (wide * 1.7)) ** 2 + ((y - h) / 15) ** 2 < 1
+    # Drops that have come off.
+    for c, r in ((58, 3.2), (163, 2.4), (300, 3.0), (420, 2.6), (486, 2.0)):
+        inside |= ((x - c) ** 2 + ((y - 96 - 5 * r) / 1.3) ** 2) < r * r
+    wide_mask = np.hstack([inside[:, -60 * k :], inside, inside[:, : 60 * k]])
+    high = swollen(wide_mask, 10.0 * k)[:, 60 * k : -60 * k]
+    high += 6 * k * (noise(w * k, h * k, 28, 7, 65) - 0.5)
+    m = ndimage.gaussian_filter(inside.astype(float), 0.5 * k)[..., None]
+    shade = 1 - 0.55 * ndimage.gaussian_filter(np.roll(inside.astype(float), (4 * k, 3 * k), (0, 1)), 2.2 * k)[..., None]
+    c = rock * shade * (1 - m) + wet(high, over=k) * m
+    return shrink(Image.fromarray(c.clip(0, 255).astype(np.uint8)), w, h).convert("RGBA")
+
+
+SPLAT = 128
+
+
+def tar_splat(seed):
+    """What is on the grass where tar has landed. It came from the left: a thick uneven pool, tongues that ran on to the right, and
+    drops that flew ahead."""
+    k = 4
+    size = SPLAT * k
+    x, y = np.meshgrid((np.arange(size) + 0.5) / size * 2 - 1, (np.arange(size) + 0.5) / size * 2 - 1)
+    rng = np.random.default_rng(seed)
+    # Bent a little everywhere, so that nothing is round.
+    bx = x + 0.16 * (noise(size, size, 4, 4, seed) - 0.5) + 0.05 * (noise(size, size, 11, 11, seed + 1) - 0.5)
+    by = y + 0.20 * (noise(size, size, 4, 4, seed + 2) - 0.5) + 0.05 * (noise(size, size, 11, 11, seed + 3) - 0.5)
+    field_ = np.zeros(x.shape)
+
+    def drop(cx, cy, r, long=1.0, turn=0.0, weight=1.0):
+        c, q = math.cos(turn), math.sin(turn)
+        u, v = (bx - cx) * c + (by - cy) * q, -(bx - cx) * q + (by - cy) * c
+        return weight * np.exp(-((u / (r * long)) ** 2 + (v / r) ** 2))
+    for _ in range(9):  # the pool
+        field_ += drop(rng.uniform(-0.48, 0.22), rng.uniform(-0.30, 0.30), rng.uniform(0.15, 0.27), rng.uniform(1.0, 1.7), rng.uniform(-0.5, 0.5), 0.8)
+    for i in range(6):  # tongues, that fan out
+        turn = -0.62 + 1.24 * (i + rng.uniform(0.15, 0.85)) / 6
+        start, end = 0.15, rng.uniform(0.42, 0.86)
+        for t in np.linspace(0, 1, 7):
+            d = start + (end - start) * t
+            field_ += drop(d * math.cos(turn) - 0.05, d * math.sin(turn), 0.085 * (1 - 0.45 * t) + (0.018 if t == 1 else 0), 1.7, turn, 0.62)
+    for _ in range(5):  # and some to the back and the sides
+        turn = rng.uniform(1.2, 5.1)
+        field_ += drop(-0.13 + 0.62 * math.cos(turn), 0.52 * math.sin(turn), rng.uniform(0.06, 0.11), 1.5, turn, 0.9)
+    for _ in range(15):  # drops, longer the farther they flew
+        turn, d = rng.normal(0, 0.5), rng.uniform(0.55, 0.93)
+        field_ += drop(d * math.cos(turn), d * math.sin(turn), rng.uniform(0.016, 0.04), 1.0 + 1.3 * d, turn, 1.6)
+    field_ *= np.clip((0.985 - np.maximum(np.abs(x), np.abs(y))) / 0.04, 0, 1)
+    inside = field_ > 0.5
+    high = swollen(inside, 0.085 * size / 2)
+    high += 26 * k * noise(size, size, 4, 4, seed + 4) + 5 * k * noise(size, size, 8, 8, seed + 5)
+    alpha = ndimage.gaussian_filter(inside.astype(float), 0.6 * k)
+    c = np.dstack([wet(high, wrap=False), alpha * 255])
+    return shrink(Image.fromarray(c.clip(0, 255).astype(np.uint8), "RGBA"), SPLAT, SPLAT)
+
+
+def tar_ball():
+    """Around a bubble or a drop in the air, from its foot to its top."""
+    w, h, k = 64, 64, 4
+    x, y = np.meshgrid(np.arange(w * k) / k, 1 - (np.arange(h * k) + 0.5) / (h * k))
+    c = np.empty((h * k, w * k, 3))
+    c[:] = TAR
+    step = lambda v, lo, hi: np.clip((v - lo) / (hi - lo), 0, 1)[..., None]
+    c = c + (np.array((64, 42, 70)) - c) * 0.9 * step(y, 0.45, 0.85)
+    c = c + (np.array(TAR_SKY) - c) * 0.7 * step(y, 0.72, 0.98)
+    c = c + (np.array(TAR_GLOW) - c) * 0.6 * step(-y, -0.26, -0.04)
+    for cx, cy, rx, ry in ((14, 0.70, 5.5, 0.085), (46, 0.70, 5.5, 0.085), (22.5, 0.60, 1.8, 0.04), (54.5, 0.60, 1.8, 0.04)):
+        d = ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2
+        c = c + (np.array(TAR_GLINT) - c) * step(-d, -1.1, -0.8)
+    return shrink(Image.fromarray(c[::-1].clip(0, 255).astype(np.uint8)), w, h).convert("RGBA")
 
 
 def slag():
@@ -270,26 +423,20 @@ def slag():
     s.color = np.array((112, 72, 64)) * (0.62 + 0.36 * ridge + 0.18 * rough)[..., None]
     rust = np.clip((s.noise(10, 7, 56) - 0.52) * 3, 0, 1)
     s.color = s.color + (np.array((150, 80, 54)) * (0.7 + 0.4 * ridge)[..., None] - s.color) * (0.6 * rust)[..., None]
-    return s.done(0.75, 0.4)
+    return shrink(s.done(0.75, 0.4), 128, 128)
 
 
 def tar():
-    """Wet and black, in slow folds. The low sun is on them."""
-    w = 128
-    s = Sheet(w, w)
-    x, y = grid(s)
-    a, b_ = s.noise(2, 2, 61), s.noise(3, 3, 62)
-    folds = np.sin(2 * math.pi * ((2 * y + x) / 128 + 1.1 * a + 0.6 * b_))
-    high = blur(4.6 * folds + 5 * b_, OVER * 2.6)
-    gx, gy = (np.roll(high, -OVER, k) - np.roll(high, OVER, k) for k in (1, 0))
-    facing = -0.55 * gx - 0.85 * gy
-    facing = facing / np.percentile(np.abs(facing), 97)
-    shine = np.clip((facing - 0.5) / 0.45, 0, 1) ** 1.5
-    dull = np.clip(facing * 0.5 + 0.5, 0, 1)
-    s.color = np.array(TAR) * (0.7 + 1.0 * dull)[..., None] + np.array((30, 16, 30)) * np.clip(-facing, 0, 1)[..., None]
-    s.color = s.color + (np.array(TAR_LIGHT) - s.color) * (0.7 * shine)[..., None]
-    s.high[:] = 0
-    return s.done(0, 0)
+    """The pit from above: slow swells with the sky on them."""
+    w, k = 128, 3
+    size = w * k
+    high = 26 * k * noise(size, size, 3, 3, 61) + 12 * k * noise(size, size, 5, 5, 62)
+    x, y = np.meshgrid(np.arange(size) / k, np.arange(size) / k)
+    for cx, cy, r in ((30, 40, 8), (88, 22, 5), (104, 84, 9), (52, 98, 6), (16, 104, 4)):
+        d = (((x - cx + 64) % 128 - 64) ** 2 + ((y - cy + 64) % 128 - 64) ** 2) / r ** 2
+        high = high + np.sqrt(np.clip(1 - d, 0, 1)) * r * k * 0.8
+    high = blur(high, 0.8 * k)
+    return shrink(Image.fromarray(wet(high).clip(0, 255).astype(np.uint8)), w, w).convert("RGBA")
 
 
 def bone_cap():
@@ -679,7 +826,7 @@ def scoreboard():
 
 def own_textures():
     return {
-        "bone": bone(), "sandstone": sandstone(), "fossil_wall": fossil_wall(), "slag": slag(), "tar": tar(), "bone_cap": bone_cap(), "cliff": cliff(), "sand": sand(), "dirt": dirt(),
+        "bone": bone(), "sandstone": sandstone(), "fossil_wall": fossil_wall(), "slag": slag(), "tar": tar(), "tar_wall": tar_wall(), "tar_splat": tar_splat(23), "tar_splat2": tar_splat(31), "tar_ball": tar_ball(), "bone_cap": bone_cap(), "cliff": cliff(), "sand": sand(), "dirt": dirt(),
         "dig": dig(), "bench": bench(), "frill": frill(), "awning": awning(), "canvas": canvas(), "dugout": dugout(), "ember": ember(), "scrub": scrub(), "plants": plants(), "tumbleweed": tumbleweed().resize((96, 96), Image.LANCZOS), "sky": sky(),
         "scoreboard": scoreboard(), "dark": plain(NIGHT, 161), "timber": plain((128, 88, 58), 163, 0.3),
     }

@@ -2,6 +2,7 @@
  * _half/_three local statics would otherwise sit at the head of .rodata. */
 #include "game/mods/pinthouse.h"
 #include "game/mods/ballyard.h"
+#include "game/mods/boneyard.h"
 #include "game/mods/luigis_mansion.h"
 #include "game/mods/toolshed.h"
 #include "game/ball/ball_physics.h"
@@ -82,6 +83,7 @@ void ballPhysics(void) {
                 toolshed_updateBall();
                 mansion_updateBall();
                 ballyard_updateBall();
+                boneyard_updateBall();
                 liveBallHitPhysics(LIVE_BALL_PHYSICS_FRAME);
             }
         }
@@ -468,6 +470,7 @@ void setLiveBallVariablesAfterContact(void) {
         toolshed_aimTestHit();
         mansion_aimTestHit();
         ballyard_aimTestHit();
+        boneyard_aimTestHit();
         estimateAndSetFutureCoords(FUTURE_COORDS_MODE_AT_CONTACT);
         classifyHit();
 #if VERSION >= VERSION_JP // in the demos fielders ignore the Peach and Daisy fake spot
@@ -2096,6 +2099,7 @@ void fairOrFoulBall(BALL_COLLISION_TYPE collType) {
     if (collType == BALL_COLLISION_TYPE_WALL) {
         ballyard_hitWall();
     }
+    boneyard_hitWall(collType);
 
     if (collKind != BALL_COLLISION_TYPE_CHOMP_HAZARD && g_Ball.AtBat_ContactResult == BALL_RESULT_TYPE_IN_AIR) {
         if ((collType & BALL_COLLISION_TYPE_FOUL) != 0 && g_Ball.numFieldersWhoHandledBallDuringPlay == 0) {
