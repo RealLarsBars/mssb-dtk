@@ -345,7 +345,7 @@ static void plan(void) {
 
 // Until a player has had the ball: nobody's throw bounces off the car.
 static BOOL isLiveHit(void) {
-    return g_Ball.numFieldersWhoHandledBallDuringPlay == 0 && g_Ball.ballState == BALL_STATE_HIT && g_Ball.fielderWBallIndex < 0 && g_Ball.deadBallReason == DEAD_BALL_REASON_NONE &&
+    return wasHit && g_Ball.numFieldersWhoHandledBallDuringPlay == 0 && g_Ball.ballState == BALL_STATE_HIT && g_Ball.fielderWBallIndex < 0 && g_Ball.deadBallReason == DEAD_BALL_REASON_NONE &&
            g_Ball.hitStadiumObjectInd == 0;
 }
 
