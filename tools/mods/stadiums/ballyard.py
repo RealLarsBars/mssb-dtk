@@ -1129,9 +1129,7 @@ def build(game):
     build_houses(b)
     lay_ground(b.parts)
     # Last, since src/game/mods/stadium_look_data.c counts the textures.
-    points, _ = ballyard_car.route(WALL_PATH)
-    way = points[1] - points[0]
-    ballyard_car.build_car(b, points[0], math.atan2(-way[1], way[0]))
+    ballyard_car.build_car(b, (0.0, 88.0), 0.0)  # the game drives it from there
     images = textures(game)
     images["car_wheel"], images["car_grille"] = ballyard_car.wheel(), ballyard_car.grille()
     images["car_driver"] = ballyard_car.driver(os.path.join(game.art, "PMTTYD_NS_Toadsworth_Sprite.png"))
@@ -1139,6 +1137,15 @@ def build(game):
     for name, amounts in SOFT.items():
         images[name] = soften(images[name], *amounts)
     return b, {name: (img, *FORMATS.get(name, (CMPR, name in MIPMAPS))) for name, img in images.items()}
+
+
+def wall_distances():
+    """How far the wall is from home, every 5 degrees between the foul lines, for the car."""
+    wall, far = LineString(WALL_PATH), []
+    for degrees in range(-45, 46, 5):
+        t = math.radians(max(-44.0, min(44.0, degrees)))
+        far.append(Point(0, 0).distance(wall.intersection(LineString([(0, 0), (200 * math.sin(t), 200 * math.cos(t))]))))
+    return "\n".join("    " + ", ".join(f"{v:.1f}f" for v in far[k : k + 10]) + "," for k in range(0, len(far), 10))
 
 
 if __name__ == "__main__":
@@ -1150,11 +1157,6 @@ if __name__ == "__main__":
     print("};")
     print("static const u8 ivyPlaces[] = { " + ", ".join(str(int(has_ivy(k))) for k in range(len(ivy_places()))) + " };")
     f = -BOARD / np.linalg.norm(BOARD)
-    points, _ = ballyard_car.route(WALL_PATH)
-    print("static const VecXZ lane[] = {")
-    spots = [f"{{ {x:.2f}f, {z:.2f}f }}" for x, z in points]
-    for k in range(0, len(spots), 6):
-        print("    " + ", ".join(spots[k : k + 6]) + ",")
-    print("};")
+    print("static const f32 wallFar[] = {\n" + wall_distances() + "\n};")
     print("fan:", headphones_place(), "foul wall:", FOUL[0], FOUL[1])
     print("board:", BOARD, "right:", (-f[1], f[0]), "width, low, strip:", BOARD_WIDTH, BOARD_LOW, STRIP)

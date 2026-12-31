@@ -30,18 +30,18 @@
 #define KNOCK_HEIGHT 4.6f
 
 // Toadsworth's car (src/game/mods/ballyard_car.c).
-#define CAR_SPEED 0.055f
-#define CAR_START 0.0008f         // how much faster it gets in a frame
+#define CAR_SPEED 0.092f
+#define CAR_START 0.0015f         // how much faster it gets in a frame
 #define CAR_BRAKE 0.003f
-#define CAR_HURRY_CHANCE 60.0f    // in percent, of the hits that he tries to meet
-#define CAR_HURRY_MOST 0.17f      // how fast he can get
+#define CAR_HURRY_CHANCE 85.0f    // in percent, of the hits that he tries to meet
+#define CAR_HURRY_MOST 0.21f      // how fast he can get
 #define CAR_HURRY_START 0.004f
 #define CAR_HURRY_SLOWER 0.75f    // the ball loses speed on its way to him
-#define CAR_LOOK_AHEAD 5.5f       // he stops for a player who is so close to the middle of the car
+#define CAR_LOOK_AHEAD 4.6f       // he stops for a player who is so close to the middle of the car
 #define CAR_PATIENCE 240          // frames
-#define CAR_KEPT 0.25f            // of the ball's speed: the old car gives way
-#define CAR_PUSH 0.1f             // the least speed away from the car
-#define CAR_MOST 0.2f             // and the most, so that the ball stays in the outfield
+#define CAR_KEPT 0.4f             // of the ball's speed: the old car gives way
+#define CAR_PUSH 0.16f            // the least speed away from the car
+#define CAR_MOST 0.32f            // and the most, so that the ball stays in the outfield
 #define CAR_POP 0.05f             // up, off its side
 #define CAR_POP_TOP 0.09f         // and off its top
 #define CAR_PUSH_TOP 0.12f        // toward the infield, off its top
@@ -53,13 +53,27 @@
 #define CAR_ROOM_AHEAD 1.8f       // half the length of that line
 #define CAR_PUSH_HOME 0.12f       // the least speed toward the infield, for a ball from there
 #define CAR_HORN_VOLUME 80
-#define WRONG_TURN_CHANCE 10.0f   // in percent, every time he comes along the wall
-#define WRONG_TURN_LENGTH 22.0f   // points of the lane
-#define WRONG_TURN_LEAST 12.0f    // how far into the field he gets
-#define WRONG_TURN_MOST 36.0f
-#define WRONG_TURN_DEPTHS 13      // that he tries
-#define WRONG_TURN_ROOM 5.0f      // from the players, as they stand when he starts
-#define WRONG_TURN_WOBBLE 1.5f
-#define WRONG_TURN_TOWARD 25.0f   // the z of the place that he drives toward
+// He drives around the outfield all the time, from one place to the next.
+#define INFIELD_Z 18.4f           // the middle of the infield's round edge
+#define CAR_INFIELD_ROOM 34.0f    // from there
+#define CAR_WALL_ROOM 4.0f        // from the outfield wall
+#define CAR_LINE_X 0.788f         // he stays 38 degrees to both sides of the middle, inside the foul lines
+#define CAR_LINE_Z 0.616f
+#define CAR_PLAYER_ROOM 4.4f      // from the players
+#define CAR_AXLES 3.0f            // between the front and the back wheels
+#define CAR_CURVE_MOST 0.2f       // radians a meter: turns of 5 m
+#define CAR_STEER 0.12f           // how fast he turns the wheel, for each meter
+#define CAR_CURVES 4              // to each side, that he compares
+#define CAR_PLAN_FRAMES 12        // how often he looks around
+#define CAR_PLAN_STEPS 10         // how far he looks
+#define CAR_PLAN_STEP 1.8f
+#define CAR_PLAN_NEAR 3           // steps that have to be free, or he backs up
+#define CAR_BACK_FRAMES 80
+#define CAR_BACK_SPEED 0.06f
+#define CAR_GOAL_FAR 25.0f        // the next place is at least so far away
+#define CAR_WALL_CHANCE 45.0f     // in percent, that it is a place at the wall
+#define CAR_GOAL_NEAR 5.0f        // close enough
+#define CAR_GOAL_FRAMES 1500
+#define CAR_STEPS 720             // frames of a hit that a replay can show again
 
 #endif // !__GAME_MODS_BALLYARD_CONFIG_H_

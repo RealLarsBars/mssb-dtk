@@ -4,8 +4,8 @@
 #include "mssbTypes.h"
 #include "dolphin/mtx.h"
 
-// Toadsworth's old car in his Ballyard. It drives along the outfield wall, back and forth. Now and then he misses the bend of the
-// wall and ends up on the grass. tools/mods/stadiums/ballyard_car.py builds it, ballyard_config.h has the numbers to tune.
+// Toadsworth's old car in his Ballyard. It drives around the outfield all the time, and keeps away from the players.
+// tools/mods/stadiums/ballyard_car.py builds it, ballyard_config.h has the numbers to tune.
 
 void ballyardCar_load(void);
 
