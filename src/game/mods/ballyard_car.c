@@ -65,6 +65,7 @@ typedef struct _CarDrive {
     s8 isHurrying; // after this hit
     s8 touches;    // of the ball since the hit
     s16 lookTime; // frames since the ball bounced off the car, or -1
+    s8 sides[PLAYERS_PER_TEAM]; // which way around the car each player runs: 1 or -1, 0 when not at it
 } CarDrive;
 
 static CarDrive drive;
@@ -226,6 +227,36 @@ static void approach(f32* value, f32 goal, f32 step) {
     }
 }
 
+// How deep into the field a wrong turn goes: at random, but not where a player stands. Or 0 if there is no way.
+static f32 findWrongDepth(void) {
+    f32 good[WRONG_TURN_DEPTHS];
+    int count = 0;
+    int i, j, k;
+
+    for (i = 0; i < WRONG_TURN_DEPTHS; i++) {
+        BOOL isFree = TRUE;
+
+        drive.wrongDepth = WRONG_TURN_LEAST + (WRONG_TURN_MOST - WRONG_TURN_LEAST) * (f32)i / (f32)(WRONG_TURN_DEPTHS - 1);
+        for (j = 0; j < 2 * (int)WRONG_TURN_LENGTH && isFree; j++) {
+            VecXZ spot;
+
+            findPlace(drive.wrongStart + 0.5f * (f32)j, &spot);
+            for (k = 0; k < PLAYERS_PER_TEAM; k++) {
+                f32 x = g_Fielders[k].pos.x - spot.x;
+                f32 z = g_Fielders[k].pos.z - spot.z;
+
+                if (x * x + z * z < WRONG_TURN_ROOM * WRONG_TURN_ROOM) {
+                    isFree = FALSE;
+                }
+            }
+        }
+        if (isFree) {
+            good[count++] = drive.wrongDepth;
+        }
+    }
+    return count == 0 ? 0.0f : good[(int)((f32)count * roll())];
+}
+
 static void driveOn(void) {
     f32 goal = CAR_SPEED;
     f32 before = drive.way;
@@ -239,8 +270,8 @@ static void driveOn(void) {
         drive.startle--;
         goal = 0.0f;
     } else if (isBlocked()) {
-        // He waits, but not all day.
-        if (++drive.wait < CAR_PATIENCE) {
+        // He waits. While the ball is in play, not for long: the players can step aside then.
+        if (!isLiveHit() || ++drive.wait < CAR_PATIENCE) {
             goal = 0.0f;
         }
     } else {
@@ -257,7 +288,10 @@ static void driveOn(void) {
     for (i = 0; i < ARRAY_COUNT(straights); i++) {
         if (before < straights[i] && drive.way >= straights[i] && (PARK_TEST || 100.0f * roll() < WRONG_TURN_CHANCE)) {
             drive.wrongStart = straights[i];
-            drive.wrongDepth = WRONG_TURN_LEAST + (WRONG_TURN_MOST - WRONG_TURN_LEAST) * roll();
+            drive.wrongDepth = findWrongDepth();
+            if (drive.wrongDepth == 0.0f) {
+                drive.wrongStart = -1.0f;
+            }
         }
     }
     rolled += drive.speed / WHEEL_RADIUS * TO_DEGREES;
@@ -329,6 +363,16 @@ static void bounceBall(void) {
     speed->x = kept * (alongSpeed * ahead.x + acrossSpeed * ahead.z);
     speed->y = up;
     speed->z = kept * (alongSpeed * ahead.z - acrossSpeed * ahead.x);
+    if (x * place.x + z * place.z < 0.0f) {
+        // On the infield's side it never goes on to the wall.
+        f32 length = dolsqrtf2(place.x * place.x + place.z * place.z);
+        f32 toward = -(speed->x * place.x + speed->z * place.z) / length;
+
+        if (toward < CAR_PUSH_HOME) {
+            speed->x -= (CAR_PUSH_HOME - toward) * place.x / length;
+            speed->z -= (CAR_PUSH_HOME - toward) * place.z / length;
+        }
+    }
     ball->x = place.x + along * ahead.x + across * ahead.z;
     ball->z = place.z + along * ahead.z - across * ahead.x;
     g_FieldingLogic.fieldersNeedReassignInd = 1; // it isn't where they expected it
@@ -375,36 +419,57 @@ void ballyardCar_updateBall(BOOL isNewHit) {
     }
 }
 
-// The players run around the car: whoever gets too close slides along one of two circles.
+// The players run around the car: whoever gets too close slides along it, and stays with the way around that he has chosen. Only while a
+// ball is in play. Before the pitch they stand still, and the car keeps away from them.
 void ballyardCar_moveFielders(void) {
-    int i, j;
+    int i;
 
     if (mods_areHazardsOff()) {
         return;
     }
     for (i = 0; i < PLAYERS_PER_TEAM; i++) {
         InMemFielder* fielder = &g_Fielders[i];
+        f32 x = fielder->pos.x - place.x;
+        f32 z = fielder->pos.z - place.z;
+        f32 along = x * ahead.x + z * ahead.z;
+        f32 across = x * ahead.z - z * ahead.x;
+        f32 nearest = clamp(along, -CAR_ROOM_AHEAD, CAR_ROOM_AHEAD); // on the line through the car
+        f32 off = along - nearest;
+        f32 distance = dolsqrtf2(off * off + across * across);
+        f32 speedAlong = fielder->velocityX * ahead.x + fielder->velocityZ * ahead.z;
+        f32 speedAcross = fielder->velocityX * ahead.z - fielder->velocityZ * ahead.x;
+        f32 inward;
 
-        for (j = 0; j < 2; j++) {
-            f32 middle = j == 0 ? CAR_ROOM_AHEAD : -CAR_ROOM_AHEAD;
-            f32 middleX = place.x + middle * ahead.x;
-            f32 middleZ = place.z + middle * ahead.z;
-            f32 x = fielder->pos.x - middleX;
-            f32 z = fielder->pos.z - middleZ;
-            f32 distance = dolsqrtf2(x * x + z * z);
-            f32 side, turn;
-
-            if (distance >= CAR_ROOM || distance < 0.01f) {
-                continue;
+        if (distance >= CAR_ROOM) {
+            if (distance > CAR_ROOM + 0.6f) {
+                drive.sides[i] = 0;
             }
-            x /= distance;
-            z /= distance;
-            // To the side that the player already leans to, and to one of them after running straight at it.
-            side = fielder->velocityX * z - fielder->velocityZ * x;
-            turn = fielder->velocityX * x + fielder->velocityZ * z < 0.0f ? (CAR_ROOM - distance) * (side < 0.0f ? -1.0f : 1.0f) : 0.0f;
-            fielder->pos.x = middleX + CAR_ROOM * x + turn * z;
-            fielder->pos.z = middleZ + CAR_ROOM * z - turn * x;
+            continue;
         }
+        if (distance < 0.01f) {
+            across = 0.01f;
+            distance = 0.01f;
+        }
+        if (drive.sides[i] == 0) {
+            drive.sides[i] = (along + 12.0f * speedAlong > 0.5f) == (across > 0.0f) ? 1 : -1; // rather behind it
+        }
+        off /= distance;
+        across /= distance;
+        inward = -(speedAlong * off + speedAcross * across);
+        along = nearest + CAR_ROOM * off;
+        if (inward > 0.0f) {
+            // Instead of into the car he runs along it, as fast as before.
+            f32 turn = drive.sides[i];
+            f32 speed = dolsqrtf2(speedAlong * speedAlong + speedAcross * speedAcross);
+            f32 more = speed - turn * (speedAlong * across - speedAcross * off);
+
+            along += more * turn * across;
+            across = CAR_ROOM * across - more * turn * off;
+        } else {
+            across *= CAR_ROOM;
+        }
+        fielder->pos.x = place.x + along * ahead.x + across * ahead.z;
+        fielder->pos.z = place.z + along * ahead.z - across * ahead.x;
     }
 }
 
@@ -500,7 +565,7 @@ void ballyardCar_move(BOOL isNewReplay) {
 }
 
 void ballyardCar_load(void) {
-    static const CarDrive start = { 0.0f, 0.0f, -1.0f, 0.0f, 0, 0, 0, 0, FALSE, 0, -1 };
+    static const CarDrive start = { 0.0f, 0.0f, -1.0f, 0.0f, 0, 0, 0, 0, FALSE, 0, -1, { 0 } };
     int i;
 
     drive = start;
