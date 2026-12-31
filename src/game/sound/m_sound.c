@@ -1275,7 +1275,8 @@ void soundControl(void) {
         goto pick;
     }
     if (status == GAME_STATUS_INNING_TRANSITION) {
-        track = stretch_isOn() ? MUSIC_TRACK_NONE : MUSIC_TRACK_INNING_CHANGE; // stretch.c plays its own
+        // stretch.c plays its own
+        track = stretch_isOn() || stadiumOrgan_isQuietBetweenInnings() ? MUSIC_TRACK_NONE : MUSIC_TRACK_INNING_CHANGE;
         goto pick;
     }
     if (status == GAME_STATUS_TRANSITION) {
