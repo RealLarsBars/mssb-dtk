@@ -60,15 +60,19 @@
 #define CAR_LINE_X 0.788f         // he stays 38 degrees to both sides of the middle, inside the foul lines
 #define CAR_LINE_Z 0.616f
 #define CAR_PLAYER_ROOM 4.4f      // from the players
+#define CAR_SPOT_ROOM 3.6f        // closer than this nobody may stand to it when an at bat starts
+#define CAR_ROOM_FRAMES 4         // of the at bat, for that
+#define CAR_LEAST_ROOM 3.2f
+#define CAR_CALM_FRAMES 700
 #define CAR_AXLES 3.0f            // between the front and the back wheels
-#define CAR_CURVE_MOST 0.2f       // radians a meter: turns of 5 m
-#define CAR_STEER 0.12f           // how fast he turns the wheel, for each meter
+#define CAR_CURVE_MOST 0.25f      // radians a meter: turns of 4 m
+#define CAR_STEER 0.25f           // how fast he turns the wheel, for each meter
 #define CAR_CURVES 4              // to each side, that he compares
 #define CAR_PLAN_FRAMES 12        // how often he looks around
 #define CAR_PLAN_STEPS 10         // how far he looks
 #define CAR_PLAN_STEP 1.8f
 #define CAR_PLAN_NEAR 3           // steps that have to be free, or he backs up
-#define CAR_BACK_FRAMES 80
+#define CAR_BACK_STEPS 6          // how far he backs up at most
 #define CAR_BACK_SPEED 0.06f
 #define CAR_GOAL_FAR 25.0f        // the next place is at least so far away
 #define CAR_WALL_CHANCE 45.0f     // in percent, that it is a place at the wall

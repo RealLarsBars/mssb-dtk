@@ -47,6 +47,8 @@ typedef struct _CarDrive {
     s16 goalTime;   // frames that he has left to get to the goal
     s16 planTime;   // frames until he looks around again
     s16 backTime;   // frames that he still drives backward
+    s16 calmTime;   // frames until he forgets that he has backed up
+    s16 backs;      // times that he has, lately
     s8 isStuck;     // no way is free
     s16 wait;    // frames that he has waited for a player
     s16 startle; // frames that are left of the shock after a hit
@@ -68,6 +70,9 @@ static int stepCount;
 
 static CarDrive drive;
 static CarDrive driveAtHit;
+static CarDrive driveBeforeReplay;
+static BOOL wasHit; // in this play
+static int roomTime; // frames that are left to make room for the players
 static Vec place; // of the middle of the car, on the ground
 static VecXZ ahead;
 static f32 steer; // degrees
@@ -79,6 +84,7 @@ static BOOL isBallMoved; // updateBall has driven the car in this frame
 static BOOL isAway;
 
 static Control* body;
+static Control* shadow; // stays flat on the ground
 static Control* wheels[WHEEL_COUNT];
 static Control* driver;
 
@@ -202,11 +208,18 @@ static BOOL isBlocked(void) {
     return FALSE;
 }
 
-// How bad it is to take a curve: he drives it for half of the way that he looks ahead, and then toward the goal. way: 1 ahead, -1 back.
-static f32 rateCurve(f32 curve, f32 way, BOOL* isFree) {
-    VecXZ at = drive.place;
-    VecXZ to = drive.ahead;
-    f32 bad = 2.0f * absolute(curve - drive.curve) / CAR_CURVE_MOST;
+// How close he drives to a player, squared. When he has to back up again and again, he squeezes by.
+static f32 getRoom(void) {
+    f32 room = drive.backs < 2 ? CAR_PLAYER_ROOM : CAR_LEAST_ROOM;
+
+    return room * room;
+}
+
+// How bad it is to take a curve from a place: he drives it for half of the way that he looks ahead, and then toward the goal.
+static f32 rateCurve(const VecXZ* from, const VecXZ* look, f32 curve, BOOL* isFree) {
+    VecXZ at = *from;
+    VecXZ to = *look;
+    f32 bad = 0.0f;
     f32 outsideNow = getOutside(at.x, at.z);
     f32 closestNow = getClosest(at.x, at.z);
     f32 x, z;
@@ -216,14 +229,14 @@ static f32 rateCurve(f32 curve, f32 way, BOOL* isFree) {
     for (i = 0; i < CAR_PLAN_STEPS; i++) {
         f32 outside, closest;
 
-        if (i >= CAR_PLAN_STEPS / 2 && way > 0.0f) {
+        if (i >= CAR_PLAN_STEPS / 2) {
             x = drive.goal.x - at.x;
             z = drive.goal.z - at.z;
             curve = clamp((to.x * z - to.z * x) / (dolsqrtf2(x * x + z * z) + 0.1f), -1.0f, 1.0f) * CAR_CURVE_MOST;
         }
-        turnBy(&to, way * curve * CAR_PLAN_STEP);
-        at.x += way * CAR_PLAN_STEP * to.x;
-        at.z += way * CAR_PLAN_STEP * to.z;
+        turnBy(&to, curve * CAR_PLAN_STEP);
+        at.x += CAR_PLAN_STEP * to.x;
+        at.z += CAR_PLAN_STEP * to.z;
         outside = getOutside(at.x, at.z);
         closest = getClosest(at.x, at.z);
         // Out of a bad place every way is good that makes it better.
@@ -233,7 +246,7 @@ static f32 rateCurve(f32 curve, f32 way, BOOL* isFree) {
                 *isFree = FALSE;
             }
         }
-        if (closest < CAR_PLAYER_ROOM * CAR_PLAYER_ROOM && closest < closestNow) {
+        if (closest < getRoom() && closest < closestNow) {
             bad += 10.0f * (f32)(CAR_PLAN_STEPS - i);
             if (i < CAR_PLAN_NEAR) {
                 *isFree = FALSE;
@@ -242,30 +255,67 @@ static f32 rateCurve(f32 curve, f32 way, BOOL* isFree) {
     }
     x = drive.goal.x - at.x;
     z = drive.goal.z - at.z;
-    return bad + (way > 0.0f ? 0.4f * dolsqrtf2(x * x + z * z) : 0.0f);
+    return bad + 0.4f * dolsqrtf2(x * x + z * z) + (*isFree ? 0.0f : 1000.0f);
 }
 
-static BOOL findCurve(f32 way) {
+// The best curve from a place. Returns how bad it is, 1000 or more if there is no free one.
+static f32 findCurve(const VecXZ* from, const VecXZ* look, f32* out) {
     f32 best = 1000000.0f;
-    BOOL isAnyFree = FALSE;
     int i;
 
     for (i = -CAR_CURVES; i <= CAR_CURVES; i++) {
         BOOL isFree;
         f32 curve = CAR_CURVE_MOST * (f32)i / (f32)CAR_CURVES;
-        f32 bad = rateCurve(curve, way, &isFree);
+        f32 bad = rateCurve(from, look, curve, &isFree) + 2.0f * absolute(curve - drive.curve) / CAR_CURVE_MOST;
 
-        if (!isFree) {
-            bad += 1000.0f;
-        } else {
-            isAnyFree = TRUE;
-        }
         if (bad < best) {
             best = bad;
-            drive.curveGoal = curve;
+            *out = curve;
         }
     }
-    return isAnyFree;
+    return best;
+}
+
+// How to back up, so that there is a free way ahead afterward. FALSE if there is none.
+static BOOL findWayBack(void) {
+    f32 best = 1000.0f;
+    int i, k;
+
+    for (i = -1; i <= 1; i++) {
+        VecXZ at = drive.place;
+        VecXZ to = drive.ahead;
+        f32 closestNow = getClosest(at.x, at.z);
+        f32 outsideNow = getOutside(at.x, at.z);
+        f32 curve = CAR_CURVE_MOST * (f32)i;
+
+        for (k = 1; k <= CAR_BACK_STEPS; k++) {
+            f32 bad, next, closest, outside;
+
+            turnBy(&to, -curve * CAR_PLAN_STEP);
+            at.x -= CAR_PLAN_STEP * to.x;
+            at.z -= CAR_PLAN_STEP * to.z;
+            closest = getClosest(at.x, at.z);
+            outside = getOutside(at.x, at.z);
+            if ((closest < getRoom() && closest < closestNow) || (outside > 1.0f && outside > outsideNow)) {
+                break;
+            }
+            if (k < 2) {
+                continue;
+            }
+            bad = findCurve(&at, &to, &next) + 2.0f * (f32)k;
+            if (bad < best) {
+                best = bad;
+                drive.curveGoal = curve;
+                drive.backTime = CAR_PLAN_STEP * (f32)k / CAR_BACK_SPEED;
+            }
+        }
+    }
+    if (best >= 1000.0f) {
+        return FALSE;
+    }
+    drive.backs++;
+    drive.calmTime = CAR_CALM_FRAMES;
+    return TRUE;
 }
 
 // He looks around: which way to steer, or whether to back up. He doesn't see far, but he hasn't hit anybody yet.
@@ -273,19 +323,24 @@ static void plan(void) {
     drive.planTime = CAR_PLAN_FRAMES;
     drive.isStuck = FALSE;
     if (drive.backTime > 0) {
-        if (findCurve(-1.0f)) {
+        // On with it, if nobody has come up behind him.
+        f32 x = drive.place.x - CAR_PLAN_STEP * drive.ahead.x;
+        f32 z = drive.place.z - CAR_PLAN_STEP * drive.ahead.z;
+        f32 closest = getClosest(x, z);
+
+        if (closest >= getRoom() || closest >= getClosest(drive.place.x, drive.place.z)) {
             return;
         }
         drive.backTime = 0;
     }
-    if (findCurve(1.0f)) {
+    if (findCurve(&drive.place, &drive.ahead, &drive.curveGoal) < 1000.0f) {
         return;
     }
-    if (findCurve(-1.0f)) {
-        drive.backTime = CAR_BACK_FRAMES;
-        return;
+    // Somewhere else, that may be easier.
+    findGoal();
+    if (findCurve(&drive.place, &drive.ahead, &drive.curveGoal) >= 1000.0f && !findWayBack()) {
+        drive.isStuck = TRUE;
     }
-    drive.isStuck = TRUE;
 }
 
 // Until a player has had the ball: nobody's throw bounces off the car.
@@ -351,6 +406,9 @@ static void driveOn(void) {
     if (drive.backTime > 0) {
         drive.backTime--;
     }
+    if (drive.calmTime > 0 && --drive.calmTime == 0) {
+        drive.backs = 0;
+    }
     x = drive.goal.x - drive.place.x;
     z = drive.goal.z - drive.place.z;
     if (--drive.goalTime <= 0 || (x * x + z * z < CAR_GOAL_NEAR * CAR_GOAL_NEAR && !(isLive && drive.isHurrying))) {
@@ -382,6 +440,7 @@ static void driveOn(void) {
 #if PARK_TEST
     if (isLive) {
         drive.curveGoal = 0.0f; // straight on, so that the test hits can meet it
+        drive.backTime = 0;
     }
 #endif
     approach(&drive.curve, drive.curveGoal, CAR_STEER * absolute(drive.speed));
@@ -424,31 +483,23 @@ static void followSteps(void) {
     }
 }
 
-// Between two plays the game puts the players back to their places. Nobody may stand in the car then, so it goes somewhere else.
+// Before an at bat the game puts the players back to their places, while the picture changes. Nobody may stand in the car then, so it
+// goes somewhere else. At any other time it would vanish before everybody's eyes.
 static void makeRoom(void) {
-    static VecXZ last[PLAYERS_PER_TEAM];
-    BOOL isInTheWay = FALSE;
-    int i;
-
-    for (i = 0; i < PLAYERS_PER_TEAM; i++) {
-        const Vec* now = (const Vec*)&g_Fielders[i].pos;
-        f32 x = now->x - last[i].x;
-        f32 z = now->z - last[i].z;
-
-        if (x * x + z * z > 1.0f) {
-            x = now->x - drive.place.x;
-            z = now->z - drive.place.z;
-            if (x * x + z * z < CAR_PLAYER_ROOM * CAR_PLAYER_ROOM) {
-                isInTheWay = TRUE;
-            }
-        }
-        last[i].x = now->x;
-        last[i].z = now->z;
+    if (g_GameLogic.gameStatus != GAME_STATUS_AT_BAT) {
+        roomTime = CAR_ROOM_FRAMES;
+        return;
     }
-    if (isInTheWay && g_Stats.replayInd == 0) {
+    if (roomTime == 0) {
+        return;
+    }
+    roomTime--;
+    wasHit = FALSE;
+    if (getClosest(drive.place.x, drive.place.z) < CAR_SPOT_ROOM * CAR_SPOT_ROOM) {
         findSpot(&drive.place);
-        drive.goalTime = 0;
+        findGoal();
         drive.planTime = 0;
+        drive.backTime = 0;
         showPlace();
     }
 }
@@ -560,6 +611,7 @@ void ballyardCar_updateBall(BOOL isNewHit) {
             drive.hitFrame = 0;
             drive.goalTime = CAR_GOAL_FRAMES;
             driveAtHit = drive;
+            wasHit = TRUE;
         } else {
             drive = driveAtHit;
             showPlace();
@@ -646,6 +698,9 @@ static void hideCar(void) {
     if (body != NULL) {
         CTRLSetTranslation(body, 0.0f, HIDDEN_Y, 0.0f);
     }
+    if (shadow != NULL) {
+        CTRLSetTranslation(shadow, 0.0f, HIDDEN_Y, 0.0f);
+    }
     if (driver != NULL) {
         CTRLSetTranslation(driver, 0.0f, HIDDEN_Y, 0.0f);
     }
@@ -682,6 +737,10 @@ static void showCar(void) {
     ground.place.y = 0.0f;
     ground.place.z = place.z;
     parkShow_makeTurn(0.0f, 0.0f, yaw, &ground.turn);
+    if (shadow != NULL) {
+        CTRLSetTranslation(shadow, place.x, 0.0f, place.z);
+        CTRLSetQuat(shadow, ground.turn.x, ground.turn.y, ground.turn.z, ground.turn.w);
+    }
     for (i = 0; i < WHEEL_COUNT; i++) {
         if (wheels[i] != NULL) {
             parkShow_makeTurn(0.0f, rolled, i < 2 ? -steer : 0.0f, &turn);
@@ -711,12 +770,20 @@ void ballyardCar_move(BOOL isNewReplay) {
     }
     isAway = FALSE;
     if (isNewReplay && isReplay) {
-        drive = driveAtHit;
+        driveBeforeReplay = drive;
+        if (wasHit) {
+            drive = driveAtHit;
+            showPlace();
+        }
+    } else if (isNewReplay) {
+        drive = driveBeforeReplay;
         showPlace();
     }
-    // Until the ball is held, a replay has to drive as the hit did, and may be slower than the picture.
-    if (!isBallMoved && (!isReplay || g_Ball.ballState == BALL_STATE_HELD)) {
-        makeRoom();
+    // Until the ball is held, the replay of a hit has to drive as the hit did, and may be slower than the picture.
+    if (!isBallMoved && (!isReplay || !wasHit || g_Ball.ballState == BALL_STATE_HELD)) {
+        if (!isReplay) {
+            makeRoom();
+        }
         driveOn();
     }
     isBallMoved = FALSE;
@@ -733,13 +800,17 @@ void ballyardCar_load(void) {
     findSpot(&drive.place);
     findGoal();
     driveAtHit = drive;
+    driveBeforeReplay = drive;
     stepCount = 0;
+    wasHit = FALSE;
+    roomTime = CAR_ROOM_FRAMES;
     jolt = 0.0f;
     joltSpeed = 0.0f;
     rolled = 0.0f;
     isBallMoved = FALSE;
     isAway = FALSE;
     body = parkShow_findModel("car_body", 0);
+    shadow = parkShow_findModel("car_shadow", 0);
     driver = parkShow_findModel("car_driver", 0);
     for (i = 0; i < WHEEL_COUNT; i++) {
         wheels[i] = parkShow_findModel("car_wheel", i);

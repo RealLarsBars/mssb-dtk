@@ -14,7 +14,7 @@ WHEELS = [(1.55, 0.98), (1.55, -0.98), (-1.45, 0.98), (-1.45, -0.98)]  # ahead, 
 DRIVER = (-0.36, 1.12, 0.2)  # the middle of his lower edge, inside the car
 DRIVER_SIZE, DRIVER_CUT = 1.9, 0.86
 
-SHADOW_HEIGHT = 0.1  # over the grass and what is painted on it
+SHADOW_HEIGHT = 0.08  # over the grass and what is painted on it
 
 
 def turn_about(axis, degrees):
@@ -128,8 +128,8 @@ def driver(path):
 def build_car(b, place, angle):
     """place: (x, z) where it starts, angle: radians, as copies have it."""
     x, z = place
-    b.part("car_body", origin=(0, 0, 0), copies=[(x, 0, z, 1.0, angle)])
-    # A soft shadow on the ground.
+    # A soft shadow on the ground, a model of its own: the body rocks, and would dip it into the grass.
+    b.part("car_shadow", origin=(0, 0, 0), copies=[(x, 0, z, 1.0, angle)])
     # One flat sheet that fades out toward its rim: two sheets at one height would flicker through each other.
     def rim(long, wide):
         return [(math.copysign(abs(math.cos(t)) ** 0.5, math.cos(t)) * long, SHADOW_HEIGHT, math.copysign(abs(math.sin(t)) ** 0.5, math.sin(t)) * wide) for t in np.linspace(0, 2 * math.pi, 25)]
@@ -138,6 +138,7 @@ def build_car(b, place, angle):
     for p, q, r, s in zip(inner, inner[1:], outer, outer[1:]):
         for points, colors in (((0, SHADOW_HEIGHT, 0), p, q), (dark, dark, dark)), ((p, r, s), (dark, clear, clear)), ((p, s, q), (dark, clear, dark)):
             b.triangle("steel", points, [(0.5, 0.5)] * 3, colors, normal=(0, 1, 0))
+    b.part("car_body", origin=(0, 0, 0), copies=[(x, 0, z, 1.0, angle)])
     # The frame, the hood behind a brass radiator, and the open body with a round tail.
     b.box("steel", (0.05, 0.42, 0), (4.2, 0.2, 1.0), tile=2, color=IRON)
     _loft(b, "green", [_arch(2.12, 0.6, 1.42, 0.44, 0.22), _arch(1.4, 0.6, 1.46, 0.5, 0.24), _arch(0.72, 0.6, 1.5, 0.62, 0.26), _arch(0.42, 0.58, 1.56, 0.84, 0.28)], GREEN)
