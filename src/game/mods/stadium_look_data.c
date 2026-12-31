@@ -12,6 +12,8 @@ const StadiumClouds stadiumClouds[LOOK_STADIUM_COUNT] = {
     { 37, 8, 9.0f, 45.0f, 1.0f }, // DK Jungle
     { 7, 3, -1.0f, 22.0f, 1.0f }, // Pianta Pinthouse
     { 18, 3, 1.0f, 22.0f, 1.0f }, // Hammer Bros. Toolshed
+    { 0 },                        // Luigi's Mansion has one look
+    { 5, 6, 1.0f, 31.0f, 0.68f }, // Toadsworth's Ballyard
 };
 
 static const LookPaint warioNight[] = {
@@ -66,6 +68,23 @@ static const LookPaint pinthouseNight[] = {
 static const LookPaint toolshedNight[] = {
     { PAINT_ALL, PAINT_IF_WARM, 0.55f, 1.0f, 1.7f, { 0.0f }, { 0.0f } },
     { PAINT_ALL, 0, 0.7f, 1.0f, 0.0f, { 2.2f, 2.0f, 1.3f }, { 0.0f } },
+};
+
+// Ivy and elms in the fall
+static const LookPaint ballyardSecond[] = {
+    { 22, 0, WHOLE_RANGE, 0.0f, { 2.2f, 0.72f, 0.3f }, { 0.0f } },
+    { 20, 0, WHOLE_RANGE, 0.0f, { 2.2f, 0.72f, 0.3f }, { 0.0f } },
+    { 40, PAINT_IF_GREEN, WHOLE_RANGE, 0.0f, { 1.9f, 1.05f, 0.3f }, { 0.0f } },
+};
+
+static const LookPaint ballyardNight[] = {
+    { 37, PAINT_GLOWS | PAINT_IF_WARM, 0.62f, 1.0f, 1.0f, { 0.0f }, { 0.0f } }, // the houses' windows
+    { 38, PAINT_GLOWS | PAINT_IF_WARM, 0.62f, 1.0f, 1.0f, { 0.0f }, { 0.0f } },
+    { 39, PAINT_GLOWS | PAINT_IF_WARM, 0.62f, 1.0f, 1.0f, { 0.0f }, { 0.0f } },
+    { 31, PAINT_GLOWS | PAINT_IF_WARM, 0.55f, 1.0f, 1.0f, { 0.0f }, { 0.0f } }, // the club's
+    { 4, PAINT_GLOWS, WHOLE_RANGE, 0.9f, { 0.0f }, { 0.0f } }, // the scoreboard and its clock
+    { 28, PAINT_GLOWS, WHOLE_RANGE, 0.9f, { 0.0f }, { 0.0f } },
+    { 29, PAINT_GLOWS, WHOLE_RANGE, 0.9f, { 0.0f }, { 0.0f } },
 };
 
 static const LookLight bowsersCastleNightLights[] = {
@@ -196,6 +215,37 @@ static const LookGlow toolshedNightGlows[] = {
     { { -59.0f, 5.0f, 63.0f }, 4.5f, 0xFF802680 }, { { -50.6f, 5.0f, 67.6f }, 4.5f, 0xFF802680 },
     { { -42.2f, 5.0f, 72.2f }, 4.5f, 0xFF802680 }, { { -33.8f, 5.0f, 76.8f }, 4.5f, 0xFF802680 },
     { { -25.4f, 5.0f, 81.4f }, 4.5f, 0xFF802680 },
+};
+
+// The street's lamps, the lanterns on the foul poles and the light under the roofs
+static const LookLight ballyardNightLights[] = {
+    { { -90.3f, 3.9f, 93.5f }, 20.0f, { 1.2f, 0.8f, 0.4f } },
+    { { -78.2f, 3.9f, 103.8f }, 20.0f, { 1.2f, 0.8f, 0.4f } },
+    { { -65.0f, 3.9f, 112.6f }, 20.0f, { 1.2f, 0.8f, 0.4f } },
+    { { -51.8f, 3.9f, 119.2f }, 20.0f, { 1.2f, 0.8f, 0.4f } },
+    { { 51.8f, 3.9f, 119.2f }, 20.0f, { 1.2f, 0.8f, 0.4f } },
+    { { 65.0f, 3.9f, 112.6f }, 20.0f, { 1.2f, 0.8f, 0.4f } },
+    { { 78.2f, 3.9f, 103.8f }, 20.0f, { 1.2f, 0.8f, 0.4f } },
+    { { 90.3f, 3.9f, 93.5f }, 20.0f, { 1.2f, 0.8f, 0.4f } },
+    { { -65.0f, 20.6f, 65.0f }, 16.0f, { 1.1f, 0.8f, 0.45f } },
+    { { 64.7f, 20.6f, 64.7f }, 16.0f, { 1.1f, 0.8f, 0.45f } },
+    { { -56.0f, 11.0f, 44.0f }, 30.0f, { 0.9f, 0.65f, 0.38f } },
+    { { 56.0f, 11.0f, 44.0f }, 30.0f, { 0.9f, 0.65f, 0.38f } },
+    { { -56.0f, 11.0f, 14.0f }, 30.0f, { 0.9f, 0.65f, 0.38f } },
+    { { 56.0f, 11.0f, 14.0f }, 30.0f, { 0.9f, 0.65f, 0.38f } },
+};
+
+static const LookGlow ballyardNightGlows[] = {
+    { { -90.3f, 5.0f, 93.5f }, 2.6f, 0xFFD28CF2 },
+    { { -78.2f, 5.0f, 103.8f }, 2.6f, 0xFFD28CF2 },
+    { { -65.0f, 5.0f, 112.6f }, 2.6f, 0xFFD28CF2 },
+    { { -51.8f, 5.0f, 119.2f }, 2.6f, 0xFFD28CF2 },
+    { { 51.8f, 5.0f, 119.2f }, 2.6f, 0xFFD28CF2 },
+    { { 65.0f, 5.0f, 112.6f }, 2.6f, 0xFFD28CF2 },
+    { { 78.2f, 5.0f, 103.8f }, 2.6f, 0xFFD28CF2 },
+    { { 90.3f, 5.0f, 93.5f }, 2.6f, 0xFFD28CF2 },
+    { { -65.0f, 20.6f, 65.0f }, 3.0f, 0xFFD28CF2 },
+    { { 64.7f, 20.6f, 64.7f }, 3.0f, 0xFFD28CF2 },
 };
 
 const StadiumLook stadiumLooks[LOOK_STADIUM_COUNT][STADIUM_LOOK_COUNT - 1] = {
@@ -538,5 +588,51 @@ const StadiumLook stadiumLooks[LOOK_STADIUM_COUNT][STADIUM_LOOK_COUNT - 1] = {
           0,
           NULL,
           0 },
+    },
+    { { 0 }, { 0 } }, // Luigi's Mansion has one look
+    {
+        // Toadsworth's Ballyard
+        { 0x070F2EFF,
+          0x3B4470FF,
+          0x6470A0FF,
+          0x0A120AFF,
+          0.6f,
+          0.885f,
+          0.94f,
+          0.9f,
+          { 80.0f, 95.0f, 220.0f },
+          11.0f,
+          0xFFF4D9FF,
+          35.2f,
+          0xFFF4D980,
+          { 0.46f, 0.47f, 0.68f },
+          { 1.0f, 0.97f, 0.9f },
+          ballyardNightLights,
+          ARRAY_COUNT(ballyardNightLights),
+          ballyardNightGlows,
+          ARRAY_COUNT(ballyardNightGlows),
+          ballyardNight,
+          ARRAY_COUNT(ballyardNight) },
+        { 0x4F8FD6FF,
+          0xE6E6D9FF,
+          0xFFFFFFFF,
+          0x5C6B33FF,
+          0.8f,
+          0.885f,
+          0.94f,
+          0.0f,
+          { 0.0f },
+          0.0f,
+          0,
+          0.0f,
+          0,
+          { 1.06f, 1.0f, 0.92f },
+          { 1.06f, 1.0f, 0.9f },
+          NULL,
+          0,
+          NULL,
+          0,
+          ballyardSecond,
+          ARRAY_COUNT(ballyardSecond) },
     },
 };

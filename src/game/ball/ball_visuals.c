@@ -41,6 +41,7 @@
 #include "game/mods/luigis_mansion.h"
 #include "game/mods/replay_contact.h"
 #include "game/mods/toolshed.h"
+#include "game/mods/ballyard.h"
 
 
 // One entry of the ball trail table, indexed by trail type. `texture` holds a
@@ -300,7 +301,7 @@ void ballAnimations(void) {
     ballSpinSetting();
     replayContact_getBall(&ball);
     model->pos.x = ball.x;
-    model->pos.y = -ball.y + toolshed_getSinkDepth();
+    model->pos.y = -ball.y + toolshed_getSinkDepth() - ballyard_getBallLift();
     if (mansion_isBallHidden()) {
         model->pos.y = 100.0f; // far under the ground
     }
@@ -1055,7 +1056,7 @@ void ballTrail_recordAndQueueDraw(void) {
 
                 replayContact_getBall(&ball);
                 cur.x = ball.x;
-                cur.y = -ball.y;
+                cur.y = -ball.y - ballyard_getBallLift();
                 cur.z = ball.z;
             }
             if (ballTrailPositions.count != 0) {

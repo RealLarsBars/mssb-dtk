@@ -48,6 +48,7 @@
 #include "main/model/character_model.h"
 #include "main/system/video_rate.h"
 #include "main/mods/mod_settings.h"
+#include "game/mods/ballyard.h"
 #include "game/mods/match_mods.h"
 #include "game/mods/fielding_mods.h"
 #include "game/mods/pinthouse.h"
@@ -1732,6 +1733,7 @@ void fielding_updateAllFieldersPostMovement(void) {
 
     pinthouse_moveFielders();
     toolshed_moveFielders();
+    ballyard_moveFielders();
     mansion_moveFielders();
     fielding_handleCollisionsAndSpecialActions();
 
@@ -13413,6 +13415,9 @@ void checkForCatchBallAction(int fielderIndex) {
     if (g_Ball.ballState == BALL_STATE_HELD) {
         return;
     }
+    if (ballyard_isBallBehindCar(fielderIndex)) {
+        return;
+    }
     if (fielder->knockoutStatus != KNOCKOUT_STATUS_NONE) {
         return;
     }
@@ -14831,6 +14836,11 @@ void catchAnimationProgression(int fielderIndex) {
         if (dist < 5.0f) {
             g_FieldingLogic.fielderAtLandingSpotInd = 1;
         }
+        return;
+    }
+
+    if (g_Ball.catchAnimationTotalFrames == 0 && ballyard_isBallBehindCar(fielderIndex)) {
+        finishFielderCatchAnimation(fielderIndex);
         return;
     }
 
