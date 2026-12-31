@@ -619,10 +619,11 @@ def plain(color, seed=1, spread=0.16, size=32):
 
 def ember():
     """The light in its eyes."""
-    s = Sheet(64, 64, NIGHT)
+    s = Sheet(32, 32, NIGHT)
     x, y = grid(s)
-    r = np.hypot(x - 32, y - 32) / 32
-    s.color = np.array((255, 176, 40)) * np.clip(1.15 - r, 0, 1)[..., None] + np.array((255, 250, 190)) * np.clip(1 - r * 2.2, 0, 1)[..., None]
+    r = np.hypot(x - 16, y - 16) / 16
+    s.color = np.array((255, 176, 40)) * np.clip(1.15 - 0.5 * r, 0, 1)[..., None] + np.array((255, 250, 190)) * np.clip(1 - r * 2.2, 0, 1)[..., None]
+    s.alpha = np.clip((0.97 - r) / 0.7, 0, 1)
     return s.done(0, 0, wrap=False)
 
 

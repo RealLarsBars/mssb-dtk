@@ -11,6 +11,7 @@ from rig import LIVE_BITS
 
 HEADER_SIZE = 0x40
 CI8, CMPR = 9, 14
+GETS_SHADOWS = 0x60  # the players' shadows fall on it, during plays and while they bat (DO_TEV_SHADOW_PLAY and _AT_BAT)
 RGB565, RGB5A3 = 1, 2
 CELL = 32.0  # size of a collision box on the ground
 FOUL = 0x80
@@ -300,7 +301,8 @@ def write_layout(part, texture_ids, strips=False):
         else:
             states.append((1, texture, at, size))
     for k, (kind, setting, at, size) in enumerate(states):
-        struct.pack_into(">BBBBIII", out, states_at + 16 * k, kind, 0, 0, 0, setting, at, size)
+        flags = GETS_SHADOWS if kind == 3 and part.shadow and part.name.startswith("field") else 0
+        struct.pack_into(">BBHIII", out, states_at + 16 * k, kind, 0, flags, setting, at, size)
     struct.pack_into(">IIH", out, display_at, first, states_at, len(states))
     align(out)
     box = [v for r in reach for v in (-r - 0.01, r + 0.01)]

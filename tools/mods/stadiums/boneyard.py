@@ -695,7 +695,7 @@ def build_skull(b):
     # The light in its eyes is a model of its own, so that the game can make it flare up after a home run.
     eye = dragon_skull.EYE
     for way in (1, -1):
-        b.part("eyes" if way > 0 else "far_eye", origin=tuple(at((eye[0], eye[1], way * 3.4))), copies=[tuple(at((eye[0], eye[1], way * 3.4)))])
+        b.part("eyes" if way > 0 else "far_eye", origin=(0, 0, 0), copies=[tuple(at((eye[0], eye[1], way * 3.4)))])
         x = 1.75
         b.quad("ember", tuple(-x * along - (0, x, 0)), tuple(x * along - (0, x, 0)), tuple(x * along + (0, x, 0)), tuple(-x * along + (0, x, 0)), lit=False, wrap=(0, 0), normal=out * way)
 

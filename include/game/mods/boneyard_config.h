@@ -5,7 +5,7 @@
 // (60 a second), speeds in meters a frame. The code is in src/game/mods/boneyard.c.
 
 // The tar that the pit in left field spits out during a play.
-#define TAR_SPITS 4          // in a play that lasts long enough
+#define TAR_SPITS 3          // in a play that lasts long enough
 #define TAR_FIRST 6          // frames after the hit
 #define TAR_WAIT 32          // from one to the next
 #define TAR_WAIT_MORE 30     // and up to this much more
@@ -19,7 +19,7 @@
 #define TAR_FLY_FRAMES 72    // its shadow grows on the grass for as long
 #define TAR_FLY_HEIGHT 9.0f
 #define TAR_ERUPT_HEIGHT 15.0f
-#define TAR_BATTERS 2        // that it stays for after this one
+#define TAR_BATTERS 1        // that it stays for after this one
 
 #define TAR_REACH 0.45f     // a ball higher than this isn't in it
 #define TAR_KEPT 0.93f      // of the ball's speed, each frame,
