@@ -1,5 +1,6 @@
 """The Dry Bones Boneyard: Citizens Bank Park's walls at 85% of their distance, in a canyon where something very large lies half
-buried around the outfield. Its ribs are the wall in right field, and its skull looks over the Angle with the board in its jaws."""
+buried around the outfield. Its ribs are the wall in right field, and its skull looks over the Angle with the board in its jaws.
+Behind left field a small volcano has filled a pit with tar, right up to the edge of the wall."""
 
 import math
 import os
@@ -39,17 +40,16 @@ def high(ft, inches=0):
 RIGHT = [feet(*m) for m in ((45, 330), (39.2, 326), (34.4, 329), (29.8, 336), (25.3, 345), (21.1, 356), (17.2, 369), (13.5, 383), (10.2, 398))]
 CENTER = [RIGHT[-1], feet(0, 401), feet(-6.1, 409)]
 ANGLE = [CENTER[-1], feet(-10.8, 387), feet(-15.0, 385)]
-STACK_COUNT = 6
+LEFT_COUNT = 6
 _left = LineString([feet(*m) for m in ((-17.0, 374), (-20.8, 361), (-24.9, 350), (-29.3, 342), (-33.8, 335), (-38.5, 331), (-45, 329))])
-LEFT = [(p.x, p.y) for p in (_left.interpolate(k / STACK_COUNT, normalized=True) for k in range(STACK_COUNT + 1))]
+LEFT = [(p.x, p.y) for p in (_left.interpolate(k / LEFT_COUNT, normalized=True) for k in range(LEFT_COUNT + 1))]
 WALL_PATH = RIGHT + CENTER[1:] + ANGLE[1:] + LEFT
 RIGHT_TOP, CENTER_TOP, ANGLE_TOP, ANGLE_LOW, LEFT_TOP = high(13, 3), high(6), high(19), high(12, 8), high(10, 6)
 # How high each piece is where it begins and where it ends. The top of the Angle slants: from 19 feet at its deep corner down to 12'8",
 # and on to the height of left field. Only toward center field it ends in a step.
-TOPS = [(v, v) for v in [RIGHT_TOP] * (len(RIGHT) - 1) + [CENTER_TOP] * 2] + [(ANGLE_TOP, ANGLE_LOW), (ANGLE_LOW, ANGLE_LOW), (ANGLE_LOW, LEFT_TOP)] + [(LEFT_TOP, LEFT_TOP)] * STACK_COUNT
+TOPS = [(v, v) for v in [RIGHT_TOP] * (len(RIGHT) - 1) + [CENTER_TOP] * 2] + [(ANGLE_TOP, ANGLE_LOW), (ANGLE_LOW, ANGLE_LOW), (ANGLE_LOW, LEFT_TOP)] + [(LEFT_TOP, LEFT_TOP)] * LEFT_COUNT
 RIGHT_POLE, LEFT_POLE = WALL_PATH[0], WALL_PATH[-1]
 FOUL_TOP = 1.5
-STACK_LOW = LEFT_TOP / 2  # what is left of a stack of bones after a hard hit
 
 # The foul side of the field from the left field pole around home plate to the right field pole.
 FOUL_LEFT = [LEFT_POLE, (-53.0, 41.0), (-37.0, 15.0), (-29.0, -5.0), (-19.0, -17.0), (-7.0, -22.0)]
@@ -401,7 +401,6 @@ def build_field(b):
 # The walls
 
 CAP = 0.7
-BONE_LIGHT = (262, 238, 222)  # the evening on the stacks in left field
 RIB_STEP, RIB_RADIUS = 7.6, 1.05
 
 
@@ -416,14 +415,6 @@ def rib_places():
         m = line.interpolate(at)
         way = np.array((q.y - p.y, -(q.x - p.x))) / math.dist((p.x, p.y), (q.x, q.y))
         out.append(((m.x, m.y), way))
-    return out
-
-
-def stack_places():
-    """The six stacks of bones in left field: the middle of each, its angle, and how long it is."""
-    out = []
-    for p, q in zip(LEFT, LEFT[1:]):
-        out.append((((p[0] + q[0]) / 2, (p[1] + q[1]) / 2), math.atan2(-(q[1] - p[1]), q[0] - p[0]), math.dist(p, q)))
     return out
 
 
@@ -462,9 +453,12 @@ def build_walls(b):
     b.part("walls", shadow=True)
     start = 0.0
     for k, (p, q, top) in enumerate(zip(WALL_PATH, WALL_PATH[1:], TOPS)):
-        right, left = k < len(RIGHT) - 1, k >= len(WALL_PATH) - 1 - STACK_COUNT
+        right, left = k < len(RIGHT) - 1, k >= len(WALL_PATH) - 1 - LEFT_COUNT
         if left:
-            b.strip("bone_wall", (p, q), 0, STACK_LOW, math.dist(p, q) / 1.0, uv_v=(0.5, 1), dark=(0.8, 1.0), color=BONE_LIGHT, lit=False)
+            b.strip("basalt", (p, q), 0, LEFT_TOP, 7.6, dark=(0.94, 1.12), color=(300, 274, 262), lit=False)
+            front, back = offset((p, q), -0.1), offset((p, q), CAP)
+            b.strip("basalt", front, LEFT_TOP - 0.22, LEFT_TOP, 7.6, uv_v=(0.8, 0.86), color=(230, 214, 210), lit=False)
+            b.band("basalt", front, back, LEFT_TOP, LEFT_TOP, 7.6, uv_v=(0.62, 0.8), color=(230, 214, 210))
             continue
         tex = "fossil_wall" if right or top[0] > 3 else "sandstone"
         if tex == "sandstone":
@@ -489,27 +483,6 @@ def build_walls(b):
             b.strip("sandstone", (p, out), lo - 0.05, hi, 7.7, uv_v=(0, (hi - lo) / 7.7), both_sides=True)
     b.strip("sandstone", FOUL, 0, FOUL_TOP, 6.0, uv_v=(0, FOUL_TOP / 6), dark=(0.8, 1.05))
     b.strip("bone_cap", offset(FOUL, -0.08), FOUL_TOP - 0.3, FOUL_TOP, 2.4, uv_v=(0, 0.7))
-
-    # The upper half of each stack is a model of its own, for the game to knock down.
-    length = np.mean([v[2] for v in stack_places()]) + 0.1
-    b.part("stack", origin=(0, 0, 0), copies=[(x, STACK_LOW, z, 1.0, turn) for (x, z), turn, _ in stack_places()])
-    x, h = length / 2, LEFT_TOP - STACK_LOW
-    b.quad("bone_wall", (x, 0, 0), (-x, 0, 0), (-x, h, 0), (x, h, 0), (0, 0, 1, 0.5), dark=(1.0, 1.06), normal=(0, 0, -1), color=BONE_LIGHT, lit=False)
-    b.quad("bone_wall", (-x, 0, CAP), (x, 0, CAP), (x, h, CAP), (-x, h, CAP), (0, 0, 1, 0.5), (190, 176, 160), normal=(0, 0, 1), lit=False)
-    b.quad("bone_wall", (x, h, 0), (-x, h, 0), (-x, h, CAP), (x, h, CAP), (0, 0.03, 1, 0.2), normal=(0, 1, 0))
-    # Some of them stick out, and long ones lie on top.
-    rng = random.Random(5)
-    for k in range(4):
-        c = length * ((k + 0.5) / 4 - 0.5)
-        y, z = h + 0.03 * (k % 2), 0.06 + 0.1 * (k % 2)
-        tube(b, [(c - 1.2, y, z), (c - 0.75, y, z), (c + 0.75, y, z), (c + 1.2, y, z)], [0.25, 0.15, 0.15, 0.25], 4, (262, 254, 232))
-    for k in range(5):
-        c = length * ((k + 0.5) / 5 - 0.5) + rng.uniform(-0.4, 0.4)
-        y = h * rng.choice((0.2, 0.78, 0.84))
-        blob(b, lambda u, v, o, c=c, y=y: (c + u, y + v, -o), (0, 0, 0.0), (0.2, 0.19, 0.24), color=(262, 254, 232), sides=5, rings=2, uv=(1, 1))
-    # Behind it the bones lie loose, which one sees once it is down.
-    b.part("walls_back", shadow=True)
-    b.band("bone_wall", LEFT, offset(LEFT, CAP), STACK_LOW, STACK_LOW, 11, uv_v=(0.03, 0.2))
 
 
 def build_rib_dirt(b):
@@ -740,7 +713,7 @@ AISLE = 0.85
 
 def bowl_paths():
     """The wall under the first row, the front of the seats, and how high the wall is, for each corner. Around a pole the seats go in an arc."""
-    ends = [LEFT[k] for k in range(len(LEFT) - 1)]
+    ends = LEFT[SEATS_FROM:-1]
     path = [*ends, *FOUL, *RIGHT[1:]]
     tops = [LEFT_TOP] * len(ends) + [None] + [FOUL_TOP] * (len(FOUL) - 2) + [None] + [RIGHT_TOP] * (len(RIGHT) - 1)
     wall, front, heights = [], [], []
@@ -798,7 +771,7 @@ def build_bowl(b):
     y = heights + 0.55
     before = heights
     # Where a stairway goes up: a piece of the path, and how far along it.
-    aisles = [(k, 0.5) for k, size in enumerate(sizes) if size > 7.5 and k in (2, len(sizes) - 4)] + [(k, t) for k, size in enumerate(sizes) if size > 24 for t in (0.17, 0.83)]
+    aisles = [(k, 0.5) for k, size in enumerate(sizes) if size > 7.5 and k in (0, len(sizes) - 4)] + [(k, t) for k, size in enumerate(sizes) if size > 24 for t in (0.17, 0.83)]
     for row in range(ROWS):
         d = ROW_RUN * row
         path, back = offset(front, d), offset(front, d + ROW_RUN)
@@ -855,6 +828,156 @@ def build_bowl(b):
         tube(b, [(p[0], low - 4.6, p[1]), (p[0], low - 4.1, p[1]), (p[0], low - 0.6, p[1]), (p[0], low - 0.1, p[1])], [0.36, 0.2, 0.2, 0.36], 5)
     for p in resample(rear, 11.0):
         b.beam("timber", (p[0], float(y.min()), p[1]), (p[0], tall, p[1]), 0.3)
+
+
+# The volcano behind left field, and its pit of tar
+
+SEATS_FROM = 4  # the corner of the left field wall where the seats begin. The pit is between there and the Angle.
+TAR_Y = LEFT_TOP - 0.12
+CONE = (-56.5, 97.0)
+LIP, LIP_Y, FOOT = 4.8, 20.0, 14.6  # the crater's edge and its height, and how far out the flank meets the tar
+STREAMS = ((-0.8, 0.9, 1.0), (0.0, 1.7, 1.0), (0.42, 0.7, 0.62), (1.15, 1.0, 1.0))  # which way from the one to home plate, how wide, how far down
+
+
+def pit():
+    """How far it is from the middle of the volcano to the edge of the tar, for an angle."""
+    back = offset(LEFT, CAP - 0.05)[: SEATS_FROM + 1]
+    side = offset(LEFT, SETBACK + ROW_RUN * ROWS + 0.6)
+    shape = unary_union([Polygon([*back, side[SEATS_FROM], side[1], offset(LEFT, 9.0)[0]]), Point(CONE).buffer(FOOT + 2.5)])
+    ring_ = shape.exterior
+
+    def away(t):
+        ray = LineString([CONE, (CONE[0] + 60 * math.sin(t), CONE[1] + 60 * math.cos(t))]).intersection(ring_)
+        return max(math.dist(CONE, p.coords[0]) for p in getattr(ray, "geoms", [ray]))
+    return away
+
+
+def flank(t, d):
+    """How high the volcano is at a distance from its middle."""
+    share = np.clip((d - LIP) / (FOOT - LIP), 0, 1.3)
+    ribs = float(bumps(np.array(t % (2 * math.pi)), 71, ((9, 0.8), (19, 0.5))))
+    notch = 1.5 * math.exp(-(((t - HOMEWARD + math.pi) % (2 * math.pi) - math.pi) / 0.42) ** 2)  # where it runs over
+    top = LIP_Y + 0.7 * ribs - notch
+    return TAR_Y - 0.4 + (top - TAR_Y + 0.4) * max(0.0, 1 - share) ** 1.55 + 1.1 * ribs * math.sin(math.pi * min(1, share))
+
+
+HOMEWARD = math.atan2(-CONE[0], -CONE[1]) % (2 * math.pi)
+
+
+def build_volcano(b):
+    b.part("volcano", shadow=True)
+    away = pit()
+    n = 34
+    turns = [HOMEWARD + 2 * math.pi * k / n for k in range(n + 1)]
+
+    def spot(t, d, y):
+        return (CONE[0] + d * math.sin(t), y, CONE[1] + d * math.cos(t))
+    out = [(math.sin(t), 0.6, math.cos(t)) for t in turns]
+    # The flank. On the far side it goes on down to the sand.
+    rows, uvs, shades = [], [], []
+    for k, share in enumerate((0, 0.09, 0.24, 0.42, 0.64, 0.84, 1.03)):
+        d = LIP + (FOOT - LIP) * share
+        jag = bumps(np.array(turns) % (2 * math.pi), 80 + k, ((17, 0.5),)) * (0.2 if k in (0, 6) else 0.8)
+        rows.append([spot(t, d + j, flank(t, d)) for t, j in zip(turns, jag)])
+        uvs.append([(3 * i / n, 0.02 + 0.95 * share) for i in range(n + 1)])
+        shades.append([(1.22 - 0.3 * share) * (1 + 0.12 * j) for j in jag])
+    surface(b, "slag", rows, uvs, shades, [out] * 7, color=(292, 262, 250))
+    # Inside the crater: a warm glow on the rock, and tar nearly up to its edge.
+    inner = [[spot(t, LIP, flank(t, LIP)) for t in turns], [spot(t, LIP - 0.9, LIP_Y - 2.4) for t in turns]]
+    surface(b, "slag", inner, [[(3 * i / n, v) for i in range(n + 1)] for v in (0, 0.12)], [[1.2] * (n + 1), [1.5] * (n + 1)], [[(-x, 0.4, -z) for x, _, z in out]] * 2, color=(400, 210, 120))
+    for t0, t1 in zip(turns, turns[1:]):
+        tri = [spot(0, 0, LIP_Y - 1.95), spot(t0, LIP - 0.6, LIP_Y - 1.95), spot(t1, LIP - 0.6, LIP_Y - 1.95)]
+        b.triangle("tar", tri, [(x / 5, z / 5) for x, _, z in tri], [(300, 250, 230)] * 3, normal=(0, 1, 0))
+    # The pit, and a bank of rock around the part that no wall holds.
+    b.part("tar_pit", shadow=True)
+    edge = [away(t) for t in turns]
+    for (t0, e0), (t1, e1) in zip(zip(turns, edge), zip(turns[1:], edge[1:])):
+        a, c, d, e = spot(t0, FOOT - 0.9, TAR_Y), spot(t1, FOOT - 0.9, TAR_Y), spot(t1, e1, TAR_Y), spot(t0, e0, TAR_Y)
+        for tri in ((a, c, d), (a, d, e)):
+            b.triangle("tar", tri, [(x / 13, z / 13) for x, _, z in tri], [(255, 236, 226)] * 3, normal=(0, 1, 0))
+    b.part("tar_bank", shadow=True)
+    held = LineString(offset(LEFT, CAP)[: SEATS_FROM + 1])
+    bank = [k for k in range(n + 1) if held.distance(Point(spot(turns[k], edge[k], 0)[::2])) > 0.4]
+    # One piece from the seats around the far side to the Angle.
+    first = next(k for k in bank if k - 1 not in bank)
+    bank = [k for k in range(first, first + n) if k % n in bank or k in bank]
+    rows, uvs, shades = [], [], []
+    for r, (more, y) in enumerate(((-0.5, TAR_Y - 0.1), (0.1, TAR_Y + 0.7), (1.1, TAR_Y + 0.5), (3.4, SAND_LOW - 0.1))):
+        jag = bumps(np.array([turns[k % n] % (2 * math.pi) for k in bank]), 90 + r, ((23, 0.8),))
+        rows.append([spot(turns[k % n], edge[k % n] + more + 0.4 * j * (r > 0), y + 0.5 * j * (r in (1, 2))) for k, j in zip(bank, jag)])
+        uvs.append([(4 * k / n, (0, 0.06, 0.14, 0.36)[r]) for k in bank])
+        shades.append([(0.9, 1.2, 1.15, 0.95)[r]] * len(bank))
+    surface(b, "slag", rows, uvs, shades, [[(0, 1, 0)] * len(bank)] * 4, color=(292, 262, 250))
+    for k in (bank[1], bank[-2], bank[-4]):
+        x, _, z = spot(turns[k % n], edge[k % n] + 1.4, 0)
+        boulder(b, x, z, 3.2, 300 + k)
+    # Tar runs down from the crater into the pit.
+    b.part("tar_streams", shadow=True)
+    for number, (turn, width, long) in enumerate(STREAMS):
+        rows, uvs, shades = [], [], []
+        for k in range(12):
+            share = k / 11
+            d = LIP - 0.7 + (FOOT + 0.9 - LIP) * share * long
+            t = HOMEWARD + turn * (0.55 + 0.45 * share) + 0.07 * math.sin(5 * share + 2 * number)
+            w = width * (0.55 + 0.35 * share + 0.16 * math.sin(9 * share + number) + (0.9 * max(0, share - 0.82) / 0.18 if long == 1 else -0.45 * max(0, share - 0.8) / 0.2))
+            row = []
+            for side, lift in ((-1, 0.02), (-0.55, 0.3), (0.55, 0.3), (1, 0.02)):
+                a = t + side * w / max(d, 1)
+                y = max(TAR_Y, *(flank(a + v, max(d, LIP)) for v in (-0.09, 0, 0.09)))
+                row.append(spot(a, d, y + lift * (1 if y > TAR_Y + 0.3 else 0.4)))
+            rows.append(row)
+            uvs.append([(0.3 * number + v, 1.0 - 1.4 * share) for v in (0, 0.1, 0.3, 0.4)])
+            shades.append([0.85, 1.1, 1.1, 0.85])
+        surface(b, "tar", rows, uvs, shades, [[(math.sin(HOMEWARD + turn), 1, math.cos(HOMEWARD + turn))] * 4] * 12, color=(300, 280, 270))
+    # And over the edge of the wall, in tongues.
+    b.part("tar_drips", shadow=True)
+    rng = random.Random(8)
+    line = LineString(LEFT[: SEATS_FROM + 1])
+    drips, at = [], 1.6
+    while at < line.length - 0.8:
+        drips.append((at, rng.uniform(0.34, 0.62), rng.choice((0.7, 1.0, 1.5, 2.1, 2.5))))
+        at += rng.uniform(1.0, 2.6)
+    marks = sorted({0.3, line.length - 0.2, *(at + w * v for at, w, _ in drips for v in (-1.7, -1.2, -0.95, -0.7, 0, 0.7, 0.95, 1.2, 1.7) if 0.3 < at + w * v < line.length - 0.2)})
+    rows = [[], [], [], []]
+    for m in marks:
+        p, q = line.interpolate(m), line.interpolate(min(m + 0.05, line.length))
+        p0 = line.interpolate(m - 0.05)
+        way = np.array((q.x - p0.x, q.y - p0.y)) / math.dist((q.x, q.y), (p0.x, p0.y))
+        into = np.array((-way[1], way[0]))  # onto the field
+        down = 0.16
+        for at, w, long in drips:
+            v = abs(m - at) / w
+            if v < 1.7:
+                down = max(down, 0.16 + long * (1 - (v / 0.95) ** 4 * 0.35 if v < 0.95 else 0.65 * max(0, (1.7 - v) / 0.75) ** 5))
+        near = 0.2 if down > 0.5 else 0.15
+        for row, (o, y) in zip(rows, ((-CAP - 0.3, TAR_Y + 0.02), (0.02, LEFT_TOP + 0.09), (near, LEFT_TOP - 0.06), (near - 0.03, LEFT_TOP - down))):
+            row.append((p.x + into[0] * o, y, p.y + into[1] * o))
+    front = [(0.7, 0.5, -0.7)] * len(marks)
+    uvs = [[(m / 3.2, v if r < 3 else (LEFT_TOP - rows[3][k][1]) / 3.2 + 0.35) for k, m in enumerate(marks)] for r, v in enumerate((0, 0.25, 0.32, 0))]
+    surface(b, "tar", rows, uvs, [[1.0] * len(marks), [1.35] * len(marks), [1.2] * len(marks), [1.0] * len(marks)], [front] * 4, color=(300, 284, 276))
+
+
+GLOB_COUNT, PUDDLE_COUNT, BUBBLE_COUNT = 3, 3, 5
+PUDDLE_RADIUS = 2.4
+
+
+def bubble_places():
+    c = np.array(CONE)
+    return [(*(c + d * np.array((math.sin(HOMEWARD + t), math.cos(HOMEWARD + t)))), size) for t, d, size in ((-0.75, 16.5, 1.1), (-0.3, 15.6, 0.8), (0.22, 16.4, 1.2), (0.6, 17.0, 0.9), (0.95, 18.5, 1.0))]
+
+
+def build_tar(b):
+    """What the game moves: what the volcano spits, what it leaves on the grass, and the bubbles in the pit."""
+    b.part("glob", origin=(0, 0, 0), copies=[(0.8 * k, -20.0, 64.0) for k in range(GLOB_COUNT)])
+    blob(b, lambda x, y, z: (x, y, z), (0, 0, 0), (0.8, 0.8, 0.8), "tar", (330, 300, 290), 9, 6, uv=(2, 1))
+    b.part("bubble", origin=(0, 0, 0), copies=[(x, TAR_Y - 0.1, z, size, 0.0) for x, z, size in bubble_places()])
+    blob(b, lambda x, y, z: (x, y, z), (0, 0, 0), (0.8, 0.72, 0.8), "tar", (330, 300, 290), 9, 3, low=0, uv=(2, 0.8))
+    b.part("puddle", origin=(0, 0, 0), copies=[(-32.0 + 26 * k, 0.0, 66.0 + 8 * (k % 2)) for k in range(PUDDLE_COUNT)])
+    n = 20
+    turns = [2 * math.pi * k / n for k in range(n + 1)]
+    edge = PUDDLE_RADIUS * (1 + 0.14 * bumps(np.array(turns), 95, ((7, 1.0), (4, 0.6))))
+    rows = [[(share * e * math.sin(t), y, share * e * math.cos(t)) for t, e in zip(turns, edge)] for share, y in ((1.0, 0.015), (0.93, 0.09), (0.78, 0.07), (0, 0.06))]
+    surface(b, "tar", rows, [[(x / 3.4, z / 3.4) for x, _, z in row] for row in rows], [[v] * (n + 1) for v in (0.8, 1.25, 1.05, 1.0)], [[(0, 1, 0)] * (n + 1)] * 4, color=(290, 268, 258))
 
 
 def build_dugouts(b):
@@ -994,7 +1117,7 @@ def build_canyon(b):
     cliffs(b, 166, 3, (26, 54), 100, ((0, 0), (0.16, 0.08), (0.42, 0.16), (0.47, 0.34), (0.74, 0.42), (0.79, 0.6), (1.0, 0.68)), (255, 244, 236), 13, 7)
     cliffs(b, 214, 8, (56, 88), 64, ((0, 0), (0.55, 0.1), (0.62, 0.3), (0.84, 0.36), (1.0, 0.44)), (236, 206, 214), 0, 6)
     b.part("spires", shadow=True)
-    for k, (angle, away, tall, r) in enumerate(((-33, 162, 40, 5.0), (-29.5, 170, 28, 4.2), (14, 176, 34, 4.4), (38, 160, 44, 5.4), (43, 166, 30, 4.4), (-58, 150, 36, 5.0))):
+    for k, (angle, away, tall, r) in enumerate(((-39, 160, 40, 5.0), (-42.5, 168, 28, 4.2), (14, 176, 34, 4.4), (38, 160, 44, 5.4), (43, 166, 30, 4.4), (-58, 150, 36, 5.0))):
         spire(b, away * math.sin(math.radians(angle)), away * math.cos(math.radians(angle)), tall, r, k + 1)
     # Fallen rocks at the foot of the cliffs and around the skull, dry bushes between them.
     b.part("litter")
@@ -1022,12 +1145,6 @@ def build_tumbleweeds(b):
     b.quad("tumbleweed", (-0.3, 0, -0.22), (0.3, 0, -0.22), (0.3, 0, 0.22), (-0.3, 0, 0.22), (0, 0, 0.4, 0.3), (262, 246, 226), lit=False, normal=(0, 1, 0), both_sides=True)
 
 
-def build_chunks(b):
-    """What flies off the bone wall when a stack of it comes down."""
-    b.part("chunk", origin=(0, 0, 0), copies=[(0.5 * k, -20.0, 62.0) for k in range(8)])
-    long_bone(b, (-0.42, 0, 0), (0.42, 0, 0), 0.13, (290, 282, 258), 4)
-
-
 def build_poles(b):
     b.part("poles")
     for s in (-1, 1):
@@ -1050,9 +1167,6 @@ def build_sky(b):
             for tri in ((0, 1, 2), (0, 2, 3)):
                 if r1 or tri == (0, 1, 2):
                     b.triangle("sky", [p[i] for i in tri], [uv[i] for i in tri], ((255,) * 3,) * 3, normal=-np.mean([p[i] for i in tri], 0))
-
-
-CAP_MARK = 0x10  # of the top of a stack in the collision, plus its number from 1. Its upper half only has the number.
 
 
 def rib_curve(k):
@@ -1093,18 +1207,22 @@ def build_collision():
     ground(outside.intersection(fair), STRUCTURE, -0.05)
     ground(outside.difference(fair), STRUCTURE | FOUL_SIDE, -0.05)
 
-    # The outfield wall. What lands behind its edge is a home run. The game moves what has a mark when a stack falls down.
-    behind = offset(WALL_PATH, CAP)
-    first = len(WALL_PATH) - 1 - STACK_COUNT
+    # The outfield wall. What lands behind its edge is a home run.
+    behind, deep = offset(WALL_PATH, CAP), offset(LEFT, SETBACK)
+    first = len(WALL_PATH) - 1 - LEFT_COUNT
     for k, (p, q, (t0, t1)) in enumerate(zip(WALL_PATH, WALL_PATH[1:], TOPS)):
-        out, stack = (-(q[1] - p[1]), 0, q[0] - p[0]), max(0, k - first + 1)
-        middle = STACK_LOW if stack else 0
-        if stack:
-            c.quad((p[0], 0, p[1]), (q[0], 0, q[1]), (q[0], middle, q[1]), (p[0], middle, p[1]), WALL, out)
-        c.quad((p[0], middle, p[1]), (q[0], middle, q[1]), (q[0], t1, q[1]), (p[0], t0, p[1]), WALL, out, stack)
-        d, e = (offset((p, q), SETBACK) if stack else behind[k : k + 2])
-        c.quad((p[0], t0, p[1]), (q[0], t1, q[1]), (e[0], t1, e[1]), (d[0], t0, d[1]), STRUCTURE, up, CAP_MARK + stack if stack else 0)
-    wall(offset(LEFT, SETBACK), 0, LEFT_TOP + 0.5, STRUCTURE)
+        c.quad((p[0], 0, p[1]), (q[0], 0, q[1]), (q[0], t1, q[1]), (p[0], t0, p[1]), WALL, (-(q[1] - p[1]), 0, q[0] - p[0]))
+        d, e = deep[k - first : k - first + 2] if k >= first else behind[k : k + 2]
+        c.quad((p[0], t0, p[1]), (q[0], t1, q[1]), (e[0], t1, e[1]), (d[0], t0, d[1]), STRUCTURE, up)
+    wall(deep[SEATS_FROM:], 0, LEFT_TOP + 0.5, STRUCTURE)
+    # The tar behind it, and the volcano.
+    far = offset(LEFT, 14.0)
+    for k in range(SEATS_FROM):
+        c.quad(*((x, LEFT_TOP, z) for x, z in (deep[k], deep[k + 1], far[k + 1], far[k])), STRUCTURE, up)
+    ring = [HOMEWARD + math.radians(20 * k) for k in range(-6, 7)]
+    for t0, t1 in zip(ring, ring[1:]):
+        for (d0, y0), (d1, y1) in (((FOOT, TAR_Y - 0.5), (7.5, 8.2)), ((7.5, 8.2), (LIP, LIP_Y - 1))):
+            c.quad(*((CONE[0] + d * math.sin(t), y, CONE[1] + d * math.cos(t)) for t, d, y in ((t0, d0, y0), (t1, d0, y0), (t1, d1, y1), (t0, d1, y1))), STRUCTURE, (math.sin(t0), 0.6, math.cos(t0)))
 
     # The ribs. In front of the wall they are round, and a ball that hits one above it is a home run.
     for k, ((x, z), way) in enumerate(rib_places()):
@@ -1128,7 +1246,7 @@ def build_collision():
         side = foul if not fair.contains(Point((front[k][0] + front[k + 1][0]) / 2, (front[k][1] + front[k + 1][1]) / 2)) else STRUCTURE
         h0, h1 = heights[k], heights[k + 1]
         (ax, az), (bx, bz), (cx, cz), (dx, dz) = front[k], front[k + 1], back[k + 1], back[k]
-        if side == foul or k >= len(LEFT) - 1:
+        if side == foul or k >= LEFT_COUNT - SEATS_FROM:
             c.quad((path[k][0], h0, path[k][1]), (path[k + 1][0], h1, path[k + 1][1]), (bx, h1, bz), (ax, h0, az), side, up)
         rise = 0.55 + ROW_RISE * (ROWS - 1)
         c.quad((ax, h0 + 0.5, az), (bx, h1 + 0.5, bz), (cx, h1 + rise, cz), (dx, h0 + rise, dz), side, up)
@@ -1149,7 +1267,7 @@ def build_collision():
 
 
 FORMATS = {name: (CI8, False) for name in ("scoreboard", "crowd0", "crowd1", "crowd2", "fans", "grass_edge", "chalk", "plate", "awning", "scrub", "frill", "tumbleweed", "crest")}
-MIPMAPS = ("grass", "dirt", "sand", "bone", "sandstone", "fossil_wall", "bone_wall", "bone_cap", "bench", "cliff", "canvas", "timber", "dig", "skull")
+MIPMAPS = ("grass", "dirt", "sand", "bone", "sandstone", "fossil_wall", "basalt", "slag", "tar", "bone_cap", "bench", "cliff", "canvas", "timber", "dig", "skull")
 
 # The pictures that the game changes come first in the file (src/game/mods/park_show.c).
 CROWD = ("crowd0", "crowd1", "crowd2", "fans")
@@ -1192,7 +1310,8 @@ def build(game):
     build_dugouts(b)
     build_poles(b)
     build_tumbleweeds(b)
-    build_chunks(b)
+    build_volcano(b)
+    build_tar(b)
     lay_ground(b.parts)
     round_off(b.parts)
     images = textures(game)
@@ -1209,8 +1328,8 @@ if __name__ == "__main__":
         for k in range(0, len(texts), 6):
             print("    " + ", ".join(texts[k : k + 6]) + ",")
         print("};")
-    pairs("stackCorners", LEFT, "STACK_COUNT + 1")
     pairs("ribs", [p for p, _ in rib_places()], "RIB_COUNT")
-    print("STACK_LOW", round(STACK_LOW, 3), "LEFT_TOP", round(LEFT_TOP, 3), "RIB_RADIUS", RIB_RADIUS)
-    print("stacks:", [tuple(round(v, 3) for v in (*p, math.degrees(t), n)) for p, t, n in stack_places()])
+    print("LEFT_TOP", round(LEFT_TOP, 3), "RIB_RADIUS", RIB_RADIUS, "TAR_Y", round(TAR_Y, 3), "CONE", CONE, "LIP_Y", LIP_Y)
+    pairs("bubbles", [p[:2] for p in bubble_places()], "BUBBLE_COUNT")
+    print([p[2] for p in bubble_places()], "left:", LEFT)
     print("center:", CENTER, "right:", RIGHT[-1], "poles:", LEFT_POLE)

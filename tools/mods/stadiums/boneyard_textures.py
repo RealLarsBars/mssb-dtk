@@ -254,140 +254,82 @@ def fossil_wall():
     return s.done(0.7, 0.4).resize((512, 128), Image.LANCZOS)
 
 
-def bone_wall():
-    """A wall like in old catacombs: rows of leg bones with their knobbed ends out, a row of skulls looking over them, and long
-    bones laid across so that it holds. The upper and the lower half are the same kind of stack, because the upper one falls down."""
-    w, h = 512, 256
-    y, x = np.mgrid[0:h * 2, 0:w * 2] / 2.0
-    deep = np.full(x.shape, -40.0)  # how far out each point is, in pixels
-    tone = np.zeros((*x.shape, 3))
-    rng = np.random.default_rng(31)
-    dark = np.zeros(x.shape)
+TAR, TAR_LIGHT = (30, 20, 20), (236, 150, 92)
+BASALT = (116, 80, 72)
 
-    def add(z, color):
-        new = z > deep
-        deep[new] = z[new]
-        tone[new] = np.broadcast_to(color, tone.shape)[new]
-        dark[new] = 0
 
-    def ball(cx, cy, cz, rx, ry, rz, color):
-        for ox in (-w, 0, w):
-            if cx + ox + rx < 0 or cx + ox - rx > w:
-                continue
-            q = ((x - cx - ox) / rx) ** 2 + ((y - cy) / ry) ** 2
-            add(np.where(q < 1, cz + rz * np.sqrt(np.clip(1 - q, 0, 1)), -99), color)
+def basalt():
+    """The wall in left field: columns of basalt, as they grow where a volcano cools down. The picture is as high as the wall."""
+    w, h = 256, 128
+    s = Sheet(w, h, (34, 24, 26))
+    x, y = grid(s)
+    rng = np.random.default_rng(41)
+    rough = s.noise(70, 40, 42)
+    edges = np.cumsum(rng.uniform(17, 34, 10))
+    edges = np.r_[0, edges / edges[-1] * w]
+    tone, high = np.zeros(x.shape), np.zeros(x.shape)
+    for left, right in zip(edges, edges[1:]):
+        width = right - left
+        a, c = left + width * rng.uniform(0.2, 0.34), left + width * rng.uniform(0.66, 0.8)  # each shows three of its sides
+        top = rng.uniform(-3, 5)
+        base = rng.uniform(0.86, 1.12)
+        for lo, hi, light, h0, h1 in ((left + 0.6, a, 0.86, 1.5, 5), (a, c, 1.12, 5, 5.4), (c, right - 0.6, 0.66, 5, 1.5)):
+            m = (x >= lo) & (x < hi) & (y > top)
+            t = np.clip((x - lo) / (hi - lo), 0, 1)
+            tone[m], high[m] = base * light, (h0 + (h1 - h0) * t)[m]
+        # It has cracked across, a little higher or lower than its neighbors.
+        at = top + rng.uniform(18, 34)
+        while at < h:
+            line_ = np.abs(y - at - 1.6 * np.sin((x - left) / width * math.pi))
+            m = np.clip(1.4 - line_, 0, 1) * ((x > left) & (x < right))
+            tone *= 1 - 0.55 * m
+            high -= 2.2 * m
+            under = np.clip(1 - np.abs(y - at - 3.5) / 2, 0, 1) * ((x > left) & (x < right))
+            tone *= 1 + 0.16 * under
+            at += rng.uniform(22, 46)
+    warm = np.array(BASALT) * (1 + 0.10 * (s.noise(9, 4, 43) - 0.5))[..., None]
+    on = tone > 0
+    s.color = np.where(on[..., None], warm * (tone * (0.86 + 0.26 * rough))[..., None], s.color)
+    # Red dust from the canyon lies on it, most of all at the foot.
+    dust = np.clip((y - 92) / 40, 0, 1) * 0.55 + 0.16 * s.noise(6, 5, 44)
+    s.color = s.color + (np.array((172, 96, 66)) * (0.8 + 0.3 * rough)[..., None] - s.color) * (dust * on)[..., None]
+    s.high = high + 0.8 * rough
+    return s.done(0.7, 0.35)
 
-    def some():
-        return np.array(BONE) * rng.uniform(0.84, 1.06) * (1, rng.uniform(0.95, 0.99), rng.uniform(0.9, 1.04))
 
-    def knob(cx, cy, r):
-        """The end of a leg bone: two rounded lumps with a groove between them."""
-        c, t = some(), rng.uniform(0, math.pi)
-        z = rng.uniform(-5, 3)
-        for k in (-1, 1):
-            ball(cx + k * 0.42 * r * math.cos(t), cy + k * 0.36 * r * math.sin(t), z, 0.68 * r, 0.66 * r, 0.8 * r, c)
+def slag():
+    """The flank of the volcano: burnt rock with gullies that run down. Up is up."""
+    w = 256
+    s = Sheet(w, w)
+    x, y = grid(s)
+    bend_ = 9 * (s.noise(5, 4, 51) - 0.5)
+    ridge = np.abs(((x + bend_ + 16 * (s.noise(4, 2, 52) - 0.5)) / 21.33) % 1 - 0.5) * 2
+    small = np.abs(((x - bend_) / 8.533 + 2 * s.noise(6, 5, 53)) % 1 - 0.5) * 2
+    rough = s.noise(60, 44, 54)
+    s.high = 5 * ridge ** 0.8 + 1.8 * small + 2.4 * s.noise(22, 16, 55) + rough
+    s.color = np.array((112, 72, 64)) * (0.62 + 0.36 * ridge + 0.18 * rough)[..., None]
+    rust = np.clip((s.noise(10, 7, 56) - 0.52) * 3, 0, 1)
+    s.color = s.color + (np.array((150, 80, 54)) * (0.7 + 0.4 * ridge)[..., None] - s.color) * (0.6 * rust)[..., None]
+    return s.done(0.75, 0.4)
 
-    def long(x0, x1, cy, r):
-        c, z = some(), rng.uniform(4, 7)
-        for ox in (-w, 0, w):
-            u = np.clip((x - x0 - ox) / (x1 - x0), 0, 1)
-            thick = r * (0.62 + 0.5 * np.abs(2 * u - 1) ** 5)
-            q = (y - cy - 1.2 * np.sin(u * 5)) / thick
-            on = (np.abs(q) < 1) & (x > x0 + ox) & (x < x1 + ox)
-            add(np.where(on, z + thick * np.sqrt(np.clip(1 - q * q, 0, 1)), -99), c)
-        for end in (x0, x1):
-            for k in (-1, 1):
-                ball(end, cy + k * 0.55 * r, z + 1, 0.95 * r, 0.75 * r, r, c)
 
-    def hole(cx, cy, rx, ry, turn=0.0):
-        for ox in (-w, 0, w):
-            a, b_ = x - cx - ox, y - cy
-            q = np.hypot((a * math.cos(turn) + b_ * math.sin(turn)) / rx, (b_ * math.cos(turn) - a * math.sin(turn)) / ry)
-            m = np.clip((1 - q) * min(rx, ry), 0, 1)
-            deep[:] = deep - m * 11 * np.clip(1.6 - q, 0, 1)
-            dark[:] = np.maximum(dark, m)
-
-    def skull(cx, cy, r):
-        """Rounded, with a broad muzzle: the kind that Koopas have."""
-        c, z, lean = some() * 1.05, 6, rng.uniform(-0.1, 0.1)
-        ball(cx, cy - 0.16 * r, z, r, 0.92 * r, r, c)
-        ball(cx + lean * r, cy + 0.5 * r, z + 0.35 * r, 0.78 * r, 0.44 * r, 0.85 * r, c)
-        for k in (-1, 1):
-            ball(cx + k * 0.74 * r, cy + 0.26 * r, z, 0.3 * r, 0.3 * r, 0.7 * r, c)
-        for k in (-1, 1):
-            hole(cx + k * 0.4 * r, cy - 0.12 * r, 0.27 * r, 0.36 * r, k * 0.25)
-            hole(cx + (lean + k * 0.13) * r, cy + 0.36 * r, 0.06 * r, 0.09 * r)
-        for k in range(-3, 4):
-            hole(cx + (lean + k * 0.17) * r, cy + 0.82 * r, 0.03 * r, 0.12 * r)
-
-    def beast(cx, cy, r):
-        """The skull of something with horns and fangs, three times as big as the others."""
-        c = np.array(BONE) * (1.0, 0.96, 0.88)
-        for k in (-1, 1):
-            for t in np.linspace(0, 1, 26):
-                ball(cx + k * r * (0.62 + 0.95 * math.sin(1.7 * t)), cy - r * (0.42 + 0.72 * t ** 1.6), 10 + 8 * t, r * 0.25 * (1.08 - t), r * 0.25 * (1.08 - t), r * 0.26 * (1.1 - t), c * (1 - 0.22 * t))
-        ball(cx, cy - 0.2 * r, 10, 0.94 * r, 0.7 * r, 0.8 * r, c)
-        ball(cx, cy + 0.34 * r, 14, 0.56 * r, 0.52 * r, 0.8 * r, c)
-        for k in (-1, 1):
-            ball(cx + k * 0.7 * r, cy + 0.16 * r, 12, 0.3 * r, 0.26 * r, 0.6 * r, c)
-            for t in np.linspace(0, 1, 9):  # an angry brow
-                ball(cx + k * r * (0.2 + 0.62 * t), cy - r * (0.2 + 0.3 * t), 15 + 0.62 * r, 0.13 * r, 0.12 * r, 0.16 * r, c * 1.03)
-        for k in (-1, 1):
-            hole(cx + k * 0.42 * r, cy - 0.08 * r, 0.27 * r, 0.2 * r, k * -0.4)
-            hole(cx + k * 0.15 * r, cy + 0.32 * r, 0.07 * r, 0.13 * r, k * 0.3)
-        for k, long_ in ((-2, 0.42), (-1, 0.24), (0, 0.2), (1, 0.24), (2, 0.42)):
-            for t in np.linspace(0, 1, 10):
-                ball(cx + k * 0.2 * r, cy + r * (0.74 + long_ * t), 40, 0.1 * r * (1.1 - t), 0.1 * r * (1.1 - t), 0.12 * r, c * 1.08)
-
-    def stem(cx, cy, size, turn, r):
-        """A leg bone that stands or leans between the skulls."""
-        c, z = some() * 0.94, rng.uniform(-9, -5)
-        ax, ay = math.sin(turn), math.cos(turn)
-        for ox in (-w, 0, w):
-            a, b_ = (x - cx - ox) * ax + (y - cy) * ay, (x - cx - ox) * ay - (y - cy) * ax
-            thick = r * (0.6 + 0.4 * np.clip(np.abs(a) / size, 0, 1) ** 4)
-            q = b_ / thick
-            add(np.where((np.abs(q) < 1) & (np.abs(a) < size), z + thick * np.sqrt(np.clip(1 - q * q, 0, 1)), -99), c)
-        for end in (-1, 1):
-            for k in (-1, 1):
-                ball(cx + end * size * ax + k * 0.62 * r * ay, cy + end * size * ay - k * 0.62 * r * ax, z + 1, 0.85 * r, 0.85 * r, r, c)
-
-    for top in (0, 128):
-        # From the back to the front: ends that look out, bones that lean, the skulls, and what holds it all.
-        for row, cy in enumerate((26, 50, 78, 104)):
-            for k in range(15):
-                knob(w / 15 * (k + 0.5 * (row % 2)), top + cy, 18)
-        count = 5
-        for k in range(count):
-            at = w / count * k
-            stem(at + rng.uniform(-3, 3), top + 62, 33, rng.uniform(-0.28, 0.28), 8.5)
-            stem(at + rng.uniform(-2, 2), top + 66, 31, rng.choice((-1, 1)) * rng.uniform(0.5, 0.8), 8)
-        big = 1 if top == 0 else 3
-        for k in range(count):
-            if k != big:
-                skull(w / count * (k + 0.5) + rng.uniform(-2, 2), top + 62 + rng.uniform(-2, 2), 37 * rng.uniform(0.95, 1.05))
-        for k in range(4):
-            at = w / 4 * (k + rng.uniform(-0.04, 0.04))
-            long(at + 12, at + w / 4 - 13, top + 116, 9.5)
-            long(at + 74, at + w / 4 + 48, top + 10, 8.5)
-        beast(w / count * (big + 0.5), top + 62, 47)
-    # Light from above, dark in the gaps.
-    wrap = lambda a, n: blur(np.concatenate([a[:, -60:], a, a[:, :60]], 1), n)[:, 60:-60]
-    gx, gy = np.gradient(np.maximum(deep, -14), 0.5, axis=(1, 0))
-    n = np.dstack([-gx, -gy, np.ones(gx.shape)])
-    n /= np.linalg.norm(n, axis=-1, keepdims=True)
-    light = 0.62 + 0.52 * np.clip(-0.35 * n[..., 0] - 0.62 * n[..., 1] + 0.7 * n[..., 2], 0, 1)
-    d = np.maximum(deep, -22)
-    low = np.clip((wrap(d, 7) - d) / 15, 0, 1) * 0.65 + np.clip((wrap(d, 22) - d) / 24, 0, 1) * 0.55
-    grain = noise(w * 2, h * 2, 120, 60, 7) - 0.5
-    stain = noise(w * 2, h * 2, 14, 7, 8)
-    c = tone * (0.9, 0.87, 0.84) * (light * (1 + 0.14 * grain))[..., None]
-    c = c + (np.array((190, 138, 92)) * light[..., None] - c) * (np.clip(stain - 0.5, 0, 1) * 0.7)[..., None]
-    c = c + (np.array((74, 40, 30)) - c) * np.clip(low * 1.15, 0, 0.95)[..., None]
-    c = c + (np.array((48, 24, 22)) - c) * (0.9 * dark)[..., None]
-    c[deep < -39] = (52, 28, 24)
-    img = Image.fromarray(np.dstack([c.clip(0, 255), np.full(x.shape, 255.0)]).astype(np.uint8), "RGBA")
-    return img.resize((w, h), Image.LANCZOS)
+def tar():
+    """Wet and black, in slow folds. The low sun is on them."""
+    w = 128
+    s = Sheet(w, w)
+    x, y = grid(s)
+    a, b_ = s.noise(2, 2, 61), s.noise(3, 3, 62)
+    folds = np.sin(2 * math.pi * ((2 * y + x) / 128 + 1.1 * a + 0.6 * b_))
+    high = blur(4.6 * folds + 5 * b_, OVER * 2.6)
+    gx, gy = (np.roll(high, -OVER, k) - np.roll(high, OVER, k) for k in (1, 0))
+    facing = -0.55 * gx - 0.85 * gy
+    facing = facing / np.percentile(np.abs(facing), 97)
+    shine = np.clip((facing - 0.5) / 0.45, 0, 1) ** 1.5
+    dull = np.clip(facing * 0.5 + 0.5, 0, 1)
+    s.color = np.array(TAR) * (0.7 + 1.0 * dull)[..., None] + np.array((30, 16, 30)) * np.clip(-facing, 0, 1)[..., None]
+    s.color = s.color + (np.array(TAR_LIGHT) - s.color) * (0.7 * shine)[..., None]
+    s.high[:] = 0
+    return s.done(0, 0)
 
 
 def bone_cap():
@@ -777,7 +719,7 @@ def scoreboard():
 
 def own_textures():
     return {
-        "bone": bone(), "sandstone": sandstone(), "fossil_wall": fossil_wall(), "bone_wall": bone_wall(), "bone_cap": bone_cap(), "cliff": cliff(), "sand": sand(), "dirt": dirt(),
+        "bone": bone(), "sandstone": sandstone(), "fossil_wall": fossil_wall(), "basalt": basalt(), "slag": slag(), "tar": tar(), "bone_cap": bone_cap(), "cliff": cliff(), "sand": sand(), "dirt": dirt(),
         "dig": dig(), "bench": bench(), "frill": frill(), "awning": awning(), "canvas": canvas(), "dugout": dugout(), "ember": ember(), "scrub": scrub(), "plants": plants(), "tumbleweed": tumbleweed().resize((96, 96), Image.LANCZOS), "sky": sky(),
         "scoreboard": scoreboard(), "dark": plain(NIGHT, 161), "timber": plain((128, 88, 58), 163, 0.3),
     }
