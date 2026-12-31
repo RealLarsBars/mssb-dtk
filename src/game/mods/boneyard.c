@@ -694,7 +694,6 @@ static void burstWeed(int number) {
 
     getComponentsFromRad(-weed->heading / TO_DEGREES, &x, &z);
     throwPieces(PIECES_TWIGS, &weed->place, x, z, 1.6f);
-    raiseDust(weed->place.x, weed->place.y, weed->place.z);
     weed->way = -(f32)WEED_AWAY;
     weed->size = 0.0f;
 }
@@ -919,11 +918,13 @@ void boneyard_aimTestHit(void) {
         goal.x = goals[target][0];
         goal.y = goals[target][1];
         goal.z = goals[target][2];
-        for (i = 0; target < 2 && i < PUDDLE_COUNT; i++) {
-            if (tar.puddles[i].batters > 0 && !tar.puddles[i].isWaiting) {
-                goal.x = tar.puddles[i].place.x;
-                goal.z = tar.puddles[i].place.z;
-            }
+        if (target < 2) {
+            // Tar that is already there.
+            tar.puddles[0].place.x = goal.x = -34.0f;
+            tar.puddles[0].place.z = goal.z = 66.0f;
+            tar.puddles[0].size = 1.0f;
+            tar.puddles[0].batters = 1;
+            tar.puddles[0].isWaiting = FALSE;
         }
         for (i = 0; target == TEST_HITS - 1 && i < WEED_COUNT; i++) {
             if (isWeedThere(&weeds[i]) && weeds[i].place.z < 95.0f) {

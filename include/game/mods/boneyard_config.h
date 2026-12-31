@@ -6,7 +6,7 @@
 
 // The tar that the pit in left field spits out during a play.
 #define TAR_SPITS 3          // in a play that lasts long enough
-#define TAR_FIRST 6          // frames after the hit
+#define TAR_FIRST 1          // frames after the hit
 #define TAR_WAIT 44          // from one to the next
 #define TAR_WAIT_MORE 30     // and up to this much more
 #define TAR_AIMED 60         // percent that go to where the ball is going, if that is in left field
@@ -15,9 +15,9 @@
 #define TAR_NEAREST 48.0f    // from home plate
 #define TAR_FARTHEST 97.0f
 #define TAR_APART 5.0f       // from one puddle to the next
-#define TAR_SWELL_FRAMES 44  // the bubble that it comes out of. Tar is slow
-#define TAR_FLY_FRAMES 130   // about as long as a thing that heavy is in the air
-#define TAR_FLY_HEIGHT 7.0f
+#define TAR_SWELL_FRAMES 26  // the bubble that it comes out of. Tar is slow
+#define TAR_FLY_FRAMES 116   // about as long as a thing that heavy is in the air
+#define TAR_FLY_HEIGHT 6.0f
 #define TAR_ERUPT_HEIGHT 12.0f
 #define TAR_LEAD 58.0f       // frames ahead of a ball on the ground
 #define TAR_SIZE 1.15f       // of what flies
