@@ -48,7 +48,7 @@
 #define CAR_MOST_TOUCHES 4
 #define CAR_REST_FRAMES 6
 #define CAR_STARTLE_FRAMES 75    // that he stands still after a hit
-#define CAR_LOOK_FRAMES 30        // how often the computer's fielders look again where the ball is after it hit the car
+#define CAR_LOOK_FRAMES 15        // how often the computer looks again who should run after the ball that hit the car
 #define CAR_LIFT_FRAMES 16        // a throw starts to rise so long before the car, and is down again so long after it
 #define CAR_LIFT_ROOM 0.3f        // meters between a throw and the car
 #define CAR_LIFT_START_FRAMES 3   // out of the hand of the thrower

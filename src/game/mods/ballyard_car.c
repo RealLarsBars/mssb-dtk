@@ -33,7 +33,8 @@ typedef struct _CarBox {
     f32 back, front, side, top;
 } CarBox;
 
-static const CarBox boxes[] = { { -2.75f, 2.65f, 1.25f, 1.75f }, { -1.2f, 0.7f, 0.95f, 2.95f } };
+// Then the rolled up roof behind the back seat.
+static const CarBox boxes[] = { { -2.75f, 2.65f, 1.25f, 1.75f }, { -1.2f, 0.7f, 0.95f, 2.95f }, { -2.75f, -1.2f, 1.1f, 1.92f } };
 
 // All that a replay needs to play a hit again.
 typedef struct _CarDrive {
@@ -551,6 +552,7 @@ BOOL ballyardCar_isBetween(int fielderIndex) {
     f32 height = MIN(g_Ball.ballPosition.y, fielder->hitbox[3]);
     f32 from[2], to[2];
     f32 x, z;
+    int i;
 
     if (mods_areHazardsOff()) {
         return FALSE;
@@ -563,7 +565,12 @@ BOOL ballyardCar_isBetween(int fielderIndex) {
     z = fielder->pos.z - place.z;
     to[0] = x * ahead.x + z * ahead.z;
     to[1] = x * ahead.z - z * ahead.x;
-    return isCrossing(&boxes[0], height, from, to) || isCrossing(&boxes[1], height, from, to);
+    for (i = 0; i < ARRAY_COUNT(boxes); i++) {
+        if (isCrossing(&boxes[i], height, from, to)) {
+            return TRUE;
+        }
+    }
+    return FALSE;
 }
 
 // Looks a few frames back and ahead on the way of the throw. Only the picture changes: the throw arrives as it always does.
@@ -588,7 +595,7 @@ f32 ballyardCar_getThrowLift(void) {
 
         height = MAX(height, 0.0f);
         share = share * share * (3.0f - 2.0f * share);
-        for (k = 0; k < 2; k++) {
+        for (k = 0; k < ARRAY_COUNT(boxes); k++) {
             CarBox box = boxes[k];
 
             // The ball has a size too.
@@ -620,27 +627,38 @@ static void bounceBall(void) {
     f32 z = ball->z - place.z;
     f32 along = x * ahead.x + z * ahead.z;
     f32 across = x * ahead.z - z * ahead.x;
-    f32 alongSpeed, acrossSpeed, wasAlong, wasAcross, wasHeight, side;
-    const CarBox* box;
+    f32 height = ball->y;
+    f32 alongSpeed = speed->x * ahead.x + speed->z * ahead.z;
+    f32 acrossSpeed = speed->x * ahead.z - speed->z * ahead.x;
+    f32 wasAlong, wasAcross, wasHeight, side;
+    const CarBox* box = NULL;
     f32 up, fast;
     Vec dust;
+    int i, k;
 
     // A ball between the car and the wall gets out after a few bounces.
     if (drive.rest > 0 || drive.touches >= CAR_MOST_TOUCHES) {
         return;
     }
-    if (isInside(&boxes[1], along, ball->y, across)) {
-        box = &boxes[1];
-    } else if (isInside(&boxes[0], along, ball->y, across)) {
-        box = &boxes[0];
-    } else {
+    // A fast ball could jump over a corner, so half a step ahead counts too.
+    for (i = 0; i < 2 && box == NULL; i++) {
+        if (i > 0) {
+            along += 0.5f * alongSpeed;
+            across += 0.5f * acrossSpeed;
+            height += 0.5f * speed->y;
+        }
+        for (k = ARRAY_COUNT(boxes) - 1; k >= 0 && box == NULL; k--) {
+            if (isInside(&boxes[k], along, height, across)) {
+                box = &boxes[k];
+            }
+        }
+    }
+    if (box == NULL) {
         return;
     }
-    alongSpeed = speed->x * ahead.x + speed->z * ahead.z;
-    acrossSpeed = speed->x * ahead.z - speed->z * ahead.x;
     wasAlong = along - alongSpeed;
     wasAcross = across - acrossSpeed;
-    wasHeight = ball->y - speed->y;
+    wasHeight = height - speed->y;
     if (g_Ball.ballState == BALL_STATE_HIT) {
         fairOrFoulBall(BALL_COLLISION_TYPE_UNCLIMBABLE_WALL);
     }
@@ -698,6 +716,41 @@ static void bounceBall(void) {
     }
 }
 
+// The computer's fielders go to where a ball was going to land, and the game's own second look can send an infielder who then leaves the
+// ball to the outfielders. So the closest player who won't leave it goes after it.
+static void sendSomebody(void) {
+    const VecXYZ* there = &g_Ball.physicsSubstruct.futureCoordsAndDist[60].pos;
+    f32 best = 1000.0f;
+    int bestFielder = -1;
+    int i;
+
+    for (i = 0; i < PLAYERS_PER_TEAM; i++) {
+        const InMemFielder* fielder = &g_Fielders[i];
+        f32 x = fielder->pos.x - there->x;
+        f32 z = fielder->pos.z - there->z;
+        f32 far = dolsqrtf2(x * x + z * z);
+
+        if (i < FIELDING_POSITION_LEFT_FIELD && fielder->distanceFromHomePlate + 1.0f < g_Ball.ballDistanceFromHome) {
+            continue;
+        }
+        if (fielder->knockoutStatus != KNOCKOUT_STATUS_NONE) {
+            far += 0.1f * (f32)fielder->knockOutCountDown;
+        }
+        if (g_FieldingLogic.fielderAutoMovementCode[i] == FIELDER_MOVEMENT_CODE_GO_TO_BALL) {
+            far -= 4.0f; // no changing back and forth
+        }
+        if (far < best) {
+            best = far;
+            bestFielder = i;
+        }
+    }
+    if (bestFielder >= 0 && g_Fielders[bestFielder].catchAnimation == CATCH_ANIMATION_NONE) {
+        releaseCoverAssignment_outOfLine(bestFielder);
+        assignFielderAutoMovement(bestFielder, AUTO_MOVEMENT_GO_TO_BALL_AI);
+        setIntendedLocToInterceptBall(bestFielder);
+    }
+}
+
 void ballyardCar_updateBall(BOOL isNewHit) {
     if (mods_areHazardsOff()) {
         return;
@@ -726,10 +779,9 @@ void ballyardCar_updateBall(BOOL isNewHit) {
     followSteps();
     if (isLiveHit() || isLooseBall()) {
         bounceBall();
-        // The computer's fielders go to where a ball was going to land, and wait there. Whoever plays himself sees the ball.
-        if (drive.lookTime >= 0 && ++drive.lookTime % CAR_LOOK_FRAMES == 0 &&
-            g_GameLogic.fieldingAIInd[g_GameLogic.fieldingTeamIsHome]) {
-            g_FieldingLogic.fieldersNeedReassignInd = 1;
+        // Whoever plays himself sees the ball.
+        if (drive.lookTime >= 0 && ++drive.lookTime % CAR_LOOK_FRAMES == 2 && g_GameLogic.fieldingAIInd[g_GameLogic.fieldingTeamIsHome]) {
+            sendSomebody();
         }
     }
 }
