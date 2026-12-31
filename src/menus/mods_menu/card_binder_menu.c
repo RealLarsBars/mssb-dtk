@@ -28,7 +28,12 @@
 #define OPTIONS_Y 83.0f
 #define OPTION_WIDTH 190.0f
 #define OPTION_PITCH 200.0f
-#define KIND_PITCH 118.0f
+#define TAB_PITCH 99.0f
+
+// All kinds together, then each CARD_KIND
+#define TAB_ALL 0
+#define TAB_OF_KIND(kind) ((kind) + 1)
+#define TAB_COUNT TAB_OF_KIND(CARD_KIND_COUNT)
 
 // What the player has to confirm
 typedef enum _QUESTION { QUESTION_NONE, QUESTION_UPGRADE, QUESTION_GIVE_UP } QUESTION;
@@ -42,7 +47,7 @@ static CardTeam* team;
 static int teamNumber;
 static int profile;
 static int cursor; // the place of a card in `shown`
-static CARD_KIND kind; // the cards on the page. In Ultimate Team every kind has its own pages
+static int tab; // which cards are on the pages in Ultimate Team
 static BOOL isLooking;
 static QUESTION question; // the same button again is the yes
 static const char* warning;
@@ -52,13 +57,14 @@ static CARD_SORTING sorting; // both stay for the next time
 static BOOL isEveryCard; // also those that the profile hasn't pulled
 
 // The cards on the pages, in their order. The season only has those of the team.
-#define MOST_SHOWN MAX(SEASON_MOST_PACKS * SEASON_PACK_CARDS, CARD_COUNT)
+#define MOST_SHOWN ALL_CARDS
 
 typedef struct ShownCard {
     Card card;
     u8 rating;
     u8 tier; // CARD_BASE
     s8 position; // where it plays best
+    u8 isOwned;
 } ShownCard;
 
 static ShownCard shown[MOST_SHOWN];
@@ -75,8 +81,8 @@ static BOOL isBefore(const ShownCard* card, const ShownCard* other) {
     if (sorting == SORTING_TIER) {
         return card->tier != other->tier ? card->tier > other->tier : card->rating > other->rating;
     }
-    if ((countCopies(&card->card) != 0) != (countCopies(&other->card) != 0)) {
-        return countCopies(&card->card) != 0;
+    if (card->isOwned != other->isOwned) {
+        return card->isOwned;
     }
     if (sorting == SORTING_POSITION) {
         order = other->position - card->position;
@@ -110,6 +116,7 @@ static void addShown(int number, CARD_KIND cardKind) {
     added.rating = cardBox_rate(&added.card);
     added.tier = cardDraw_getBase(&added.card);
     added.position = findPosition(&added.card);
+    added.isOwned = countCopies(&added.card) != 0;
     for (i = shownCount++; i > 0 && isBefore(&added, &shown[i - 1]); i--) {
         shown[i] = shown[i - 1];
     }
@@ -123,7 +130,7 @@ static void listCards(void) {
 
     shownCount = 0;
     for (k = CARD_KIND_COUNT - 1; k >= 0; k--) {
-        if (!cardClub_isSeason() && k != kind) {
+        if (!cardClub_isSeason() && tab != TAB_ALL && tab != TAB_OF_KIND(k)) {
             continue;
         }
         for (i = 0; i < CARD_COUNT && shownCount < MOST_SHOWN; i++) {
@@ -183,7 +190,7 @@ void cardBinderMenu_open(int number) {
     team = &cardTeams[number];
     profile = team->profile;
     cursor = 0;
-    kind = CARD_NORMAL;
+    tab = TAB_ALL;
     option = OPTION_NONE;
     isLooking = FALSE;
     question = QUESTION_NONE;
@@ -193,25 +200,30 @@ void cardBinderMenu_open(int number) {
     playModsMenuSound(MENU_SFX_OPEN);
 }
 
-// Lists the cards again, with the cursor on the same one if it is still there
-static void updateCards(int number) {
+// Lists the cards of a tab, with the cursor on this one, or else on another kind of it
+static void showCard(int newTab, Card card) {
+    BOOL isFound = FALSE;
     int i;
 
+    tab = newTab;
     listCards();
     cursor = 0;
-    for (i = 0; i < shownCount; i++) {
-        if (shown[i].card.number == number) {
+    for (i = 0; i < shownCount && !isFound; i++) {
+        if (shown[i].card.number == card.number) {
             cursor = i;
+            isFound = shown[i].card.kind == card.kind;
         }
     }
     loadPage();
 }
 
-static void setKind(CARD_KIND newKind) {
-    int number = shownCount == 0 ? 0 : shown[cursor].card.number;
+static void setTab(int newTab) {
+    Card card = { 0, CARD_NORMAL };
 
-    kind = newKind;
-    updateCards(number);
+    if (shownCount != 0) {
+        card = shown[cursor].card;
+    }
+    showCard(newTab, card);
 }
 
 static void changeOption(void) {
@@ -262,7 +274,7 @@ static void giveUp(void) {
         playModsMenuSound(MENU_SFX_OPEN);
         return;
     } else {
-        ultimateTeam_giveUp(profile, shown[cursor].card.number, kind);
+        ultimateTeam_giveUp(profile, shown[cursor].card.number, (CARD_KIND)shown[cursor].card.kind);
         question = QUESTION_NONE;
         warning = "One copy is dust now.";
         playModsMenuSound(MENU_SFX_SCORE_UPDATE);
@@ -272,11 +284,11 @@ static void giveUp(void) {
 }
 
 static void upgrade(void) {
-    int number = shown[cursor].card.number;
-    int price = ultimateTeam_getUpgradePrice(profile, number, kind);
+    Card card = shown[cursor].card;
+    int price = ultimateTeam_getUpgradePrice(profile, card.number, (CARD_KIND)card.kind);
 
     if (price == 0) {
-        warning = kind == CARD_LEGEND ? "This card can not get any better." : "You have enough copies of its next kind.";
+        warning = card.kind == CARD_LEGEND ? "This card can not get any better." : "You have enough copies of its next kind.";
     } else if (ultimateTeam_getDust(profile) < price) {
         warning = "Not enough dust for the next kind.";
     } else if (question != QUESTION_UPGRADE) {
@@ -284,9 +296,10 @@ static void upgrade(void) {
         playModsMenuSound(MENU_SFX_OPEN);
         return;
     } else {
-        ultimateTeam_upgrade(profile, number, kind);
+        ultimateTeam_upgrade(profile, card.number, (CARD_KIND)card.kind);
         question = QUESTION_NONE;
-        setKind((CARD_KIND)(kind + 1));
+        card.kind++;
+        showCard(tab == TAB_ALL ? TAB_ALL : TAB_OF_KIND(card.kind), card);
         warning = "New card. You keep the old one too.";
         playModsMenuSound(MENU_SFX_SCORE_UPDATE);
         return;
@@ -345,7 +358,7 @@ BOOL cardBinderMenu_update(u16 pressed, u16 repeated) {
     } else if (cardClub_isSeason() && shownCount > 0 && (pressed & (INPUT_TRIGGER_L | INPUT_TRIGGER_R))) {
         moveCursor((pressed & INPUT_TRIGGER_L) ? -PAGE_CARDS : PAGE_CARDS);
     } else if (!cardClub_isSeason() && (pressed & (INPUT_TRIGGER_L | INPUT_TRIGGER_R))) {
-        setKind((CARD_KIND)((kind + CARD_KIND_COUNT + ((pressed & INPUT_TRIGGER_L) ? -1 : 1)) % CARD_KIND_COUNT));
+        setTab((tab + TAB_COUNT + ((pressed & INPUT_TRIGGER_L) ? -1 : 1)) % TAB_COUNT);
         playModsMenuSound(MENU_SFX_CURSOR);
     } else if (option != OPTION_NONE || shownCount == 0) {
         updateOptions(pressed, repeated);
@@ -376,18 +389,21 @@ BOOL cardBinderMenu_update(u16 pressed, u16 repeated) {
 }
 
 // The kinds, with how many of each the profile has. L and R go through them.
-static void drawKinds(void) {
+static void drawTabs(void) {
     int i;
 
-    for (i = 0; i < CARD_KIND_COUNT; i++) {
-        f32 x = 320.0f + (i - CARD_KIND_COUNT / 2) * KIND_PITCH;
+    for (i = 0; i < TAB_COUNT; i++) {
+        CARD_KIND kind = (CARD_KIND)(i - TAB_OF_KIND(0));
+        f32 x = 320.0f + (i - 0.5f * (TAB_COUNT - 1)) * TAB_PITCH;
         char text[32];
+        char* end;
 
-        if (i == kind) {
-            menuDraw_orangePill(x - 0.5f * KIND_PITCH + 3.0f, KINDS_Y, KIND_PITCH - 6.0f, 18.0f);
+        if (i == tab) {
+            menuDraw_orangePill(x - 0.5f * TAB_PITCH + 2.0f, KINDS_Y, TAB_PITCH - 4.0f, 18.0f);
         }
-        menuFrame_writeNumber(menuFrame_append(menuFrame_append(text, cardDraw_getKindName((CARD_KIND)i)), " "), ultimateTeam_count(profile, (CARD_KIND)i));
-        menuDraw_text(text, x, KINDS_Y, 10.0f, &menuValueText, MENU_TEXT_CENTER, KIND_PITCH - 18.0f);
+        end = menuFrame_append(menuFrame_append(text, i == TAB_ALL ? "All Tiers" : cardDraw_getKindName(kind)), " ");
+        menuFrame_writeNumber(end, i == TAB_ALL ? ultimateTeam_countAll(profile) : ultimateTeam_count(profile, kind));
+        menuDraw_text(text, x, KINDS_Y, 10.0f, &menuValueText, MENU_TEXT_CENTER, TAB_PITCH - 16.0f);
     }
 }
 
@@ -429,7 +445,7 @@ static void drawTitles(void) {
     menuDraw_text(text, 30.0f, TITLES_Y, 11.0f, &menuSelectedText, MENU_TEXT_LEFT, 300.0f);
     menuFrame_append(menuFrame_writeNumber(text, ultimateTeam_getDust(profile)), " dust");
     menuDraw_text(text, 610.0f, TITLES_Y, 11.0f, &menuValueText, MENU_TEXT_RIGHT, 210.0f);
-    drawKinds();
+    drawTabs();
 }
 
 static void drawPage(void) {
@@ -462,7 +478,7 @@ static void drawHelp(void) {
     int price;
 
     if (shownCount == 0) {
-        menuDraw_text("You have none of these yet.", 320.0f, FIRST_Y + ROW_PITCH, 12.0f, &menuValueText, MENU_TEXT_CENTER, 0.0f);
+        menuDraw_text(tab == TAB_ALL ? "You have no cards yet." : "You have none of these yet.", 320.0f, FIRST_Y + ROW_PITCH, 12.0f, &menuValueText, MENU_TEXT_CENTER, 0.0f);
         return;
     }
     if (option != OPTION_NONE) {
@@ -474,14 +490,14 @@ static void drawHelp(void) {
     end = menuFrame_append(menuFrame_append(text, isFaceUp(cursor) ? characterNames[cardBox_getCharacter(card.number)] : "Not pulled yet"), " - ");
     end = menuFrame_append(end, cardDraw_getTierName(&card));
     if (!cardClub_isSeason() && hasCard(cursor)) {
-        price = ultimateTeam_getUpgradePrice(profile, card.number, kind);
+        price = ultimateTeam_getUpgradePrice(profile, card.number, (CARD_KIND)card.kind);
         if (question == QUESTION_GIVE_UP) {
             end = menuFrame_append(text, "Press START again to turn a copy into ");
-            menuFrame_append(menuFrame_writeNumber(end, ultimateTeam_getCardDust(card.number, kind)), " dust.");
+            menuFrame_append(menuFrame_writeNumber(end, ultimateTeam_getCardDust(card.number, (CARD_KIND)card.kind)), " dust.");
         } else if (question == QUESTION_UPGRADE) {
             menuFrame_append(menuFrame_writeNumber(menuFrame_append(text, "Press X again to spend "), price), " dust on this card.");
         } else if (price != 0) {
-            end = menuFrame_append(menuFrame_append(end, " - "), cardDraw_getKindName((CARD_KIND)(kind + 1)));
+            end = menuFrame_append(menuFrame_append(end, " - "), cardDraw_getKindName((CARD_KIND)(card.kind + 1)));
             menuFrame_append(menuFrame_writeNumber(menuFrame_append(end, " for "), price), " dust");
         }
     }
