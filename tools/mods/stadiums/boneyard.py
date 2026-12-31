@@ -907,6 +907,8 @@ def build_tar(b):
     """What the game moves: what the pit spits, what it leaves on the grass, and the bubbles in the pit."""
     b.part("glob", origin=(0, 0, 0), copies=[(0.8 * k, -20.0, 64.0) for k in range(GLOB_COUNT)])
     blob(b, lambda x, y, z: (x, y, z), (0, 0, 0), (0.8, 0.8, 0.8), "tar_ball", (262, 250, 246), 10, 6, uv=(1, 1))
+    b.part("glob_shadow", origin=(0, 0, 0), copies=[(0.8 * k, -20.0, 66.0) for k in range(GLOB_COUNT)])
+    b.quad("tar_shadow", (-1, 0.05, -1), (1, 0.05, -1), (1, 0.05, 1), (-1, 0.05, 1), wrap=(0, 0), normal=(0, 1, 0), lit=False)
     b.part("drop", origin=(0, 0, 0), copies=[(0.5 * k, -20.0, 62.0) for k in range(8)])
     blob(b, lambda x, y, z: (x, y, z), (0, 0, 0), (0.24, 0.24, 0.24), "tar_ball", (262, 250, 246), 5, 3, uv=(1, 1))
     b.part("bubble", origin=(0, 0, 0), copies=[(x, TAR_Y - 0.1, z, size, 0.0) for x, z, size in bubble_places()])
@@ -1200,7 +1202,7 @@ def build_collision():
     return c
 
 
-FORMATS = {name: (CI8, False) for name in ("scoreboard", "crowd0", "crowd1", "crowd2", "fans", "grass_edge", "chalk", "plate", "awning", "scrub", "frill", "tumbleweed", "crest", "tar_splat", "tar_splat2", "tar_ball")}
+FORMATS = {name: (CI8, False) for name in ("scoreboard", "crowd0", "crowd1", "crowd2", "fans", "grass_edge", "chalk", "plate", "awning", "scrub", "frill", "tumbleweed", "crest", "tar_splat", "tar_splat2", "tar_ball", "tar_shadow")}
 MIPMAPS = ("grass", "dirt", "sand", "bone", "sandstone", "fossil_wall", "slag", "tar", "tar_wall", "bone_cap", "bench", "cliff", "canvas", "timber", "dig", "skull")
 
 # The pictures that the game changes come first in the file (src/game/mods/park_show.c).

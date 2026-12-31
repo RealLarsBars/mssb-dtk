@@ -394,6 +394,14 @@ def tar_splat(seed):
     return shrink(Image.fromarray(c.clip(0, 255).astype(np.uint8), "RGBA"), SPLAT, SPLAT)
 
 
+def tar_shadow():
+    """Under a drop of tar in the air."""
+    y, x = np.mgrid[-15.5:16, -15.5:16] / 16
+    c = np.zeros((32, 32, 4))
+    c[..., 3] = 120 * np.clip((1 - np.hypot(x, y)) / 0.35, 0, 1)
+    return Image.fromarray(c.astype(np.uint8), "RGBA")
+
+
 def tar_ball():
     """Around a bubble or a drop in the air, from its foot to its top."""
     w, h, k = 64, 64, 4
@@ -407,7 +415,7 @@ def tar_ball():
     for cx, cy, rx, ry in ((14, 0.70, 5.5, 0.085), (46, 0.70, 5.5, 0.085), (22.5, 0.60, 1.8, 0.04), (54.5, 0.60, 1.8, 0.04)):
         d = ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2
         c = c + (np.array(TAR_GLINT) - c) * step(-d, -1.1, -0.8)
-    return shrink(Image.fromarray(c[::-1].clip(0, 255).astype(np.uint8)), w, h).convert("RGBA")
+    return shrink(Image.fromarray(c[::-1].clip(0, 255).astype(np.uint8)), w // 2, h).convert("RGBA")
 
 
 def slag():
@@ -826,7 +834,7 @@ def scoreboard():
 
 def own_textures():
     return {
-        "bone": bone(), "sandstone": sandstone(), "fossil_wall": fossil_wall(), "slag": slag(), "tar": tar(), "tar_wall": tar_wall(), "tar_splat": tar_splat(23), "tar_splat2": tar_splat(31), "tar_ball": tar_ball(), "bone_cap": bone_cap(), "cliff": cliff(), "sand": sand(), "dirt": dirt(),
+        "bone": bone(), "sandstone": sandstone(), "fossil_wall": fossil_wall(), "slag": slag(), "tar": tar(), "tar_wall": tar_wall(), "tar_splat": tar_splat(23), "tar_splat2": tar_splat(31), "tar_ball": tar_ball(), "tar_shadow": tar_shadow(), "bone_cap": bone_cap(), "cliff": cliff(), "sand": sand(), "dirt": dirt(),
         "dig": dig(), "bench": bench(), "frill": frill(), "awning": awning(), "canvas": canvas(), "dugout": dugout(), "ember": ember(), "scrub": scrub(), "plants": plants(), "tumbleweed": tumbleweed().resize((96, 96), Image.LANCZOS), "sky": sky(),
         "scoreboard": scoreboard(), "dark": plain(NIGHT, 161), "timber": plain((128, 88, 58), 163, 0.3),
     }

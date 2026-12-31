@@ -27,6 +27,9 @@
 #define TAR_OOZE 0.03f      // and it always slides on this fast until it is out
 #define TAR_BOUNCE 0.015f   // the most that a ball comes up again
 #define TAR_SLOW 0.4f       // share of the way that a player loses in it
+#define TAR_HIT 1.6f         // how close to a player it has to land to hit them
+#define TAR_HIT_HEIGHT 2.0f  // not if they jump higher than this
+#define TAR_FREEZE_FRAMES 30 // that they can't move then
 
 // The ribs in right field. Every wall leaves a ball 30% of its speed, and this comes on top of that.
 #define RIB_KEPT 1.8f

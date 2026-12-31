@@ -71,6 +71,7 @@ static Tar tarAtHit;
 static Tar tarInGame;
 static Control* puddleModels[PUDDLE_COUNT];
 static Control* globModels[GLOB_COUNT];
+static Control* globShadows[GLOB_COUNT];
 static Control* bubbleModels[BUBBLE_COUNT];
 static int lastBatter;
 static BOOL hasErupted;
@@ -116,6 +117,7 @@ static Weed weeds[WEED_COUNT];
 static Weed weedsAtHit[WEED_COUNT];
 static Control* weedModels[WEED_COUNT];
 static s16 slowed[PLAYERS_PER_TEAM]; // frames left for each player
+static s16 frozen[PLAYERS_PER_TEAM]; // the same, for a player that tar has landed on
 static s16 weedRest;                 // frames until one can touch the ball again
 static BOOL isBallTime;              // the ball has moved them in this frame
 static BOOL isInWeed;                // the wall that the ball hits is a tumbleweed
@@ -344,6 +346,19 @@ static void erupt(void) {
     }
 }
 
+// Whoever stands where it lands can't move for a moment.
+static void hitFielders(const Vec* place) {
+    int i;
+
+    for (i = 0; i < PLAYERS_PER_TEAM; i++) {
+        const InMemFielder* fielder = &g_Fielders[i];
+
+        if (fielder->pos.y < TAR_HIT_HEIGHT && getDistance(fielder->pos.x - place->x, fielder->pos.z - place->z) < TAR_HIT) {
+            frozen[i] = TAR_FREEZE_FRAMES;
+        }
+    }
+}
+
 // Once a frame, and during a play once for every frame of the ball.
 static void moveTar(BOOL isPlay) {
     int i;
@@ -365,16 +380,13 @@ static void moveTar(BOOL isPlay) {
             throwPieces(PIECES_DROPS, &glob->from, 0.7071f, -0.7071f, 1.5f);
             playAt(SFX_BALL_SPLASH, &glob->from);
         }
-        // The shadow grows where it is going to land.
-        if (puddle != NULL && glob->frames > 0) {
-            puddle->size = 0.45f * (f32)glob->frames / (f32)TAR_FLY_FRAMES;
-        }
         if (glob->frames >= TAR_FLY_FRAMES) {
             throwPieces(PIECES_DROPS, &glob->to, 0.7071f, -0.7071f, 2.0f);
             playAt(SFX_BALL_SPLASH, &glob->to);
             glob->frames = GLOB_GONE;
             if (puddle != NULL) {
                 puddle->isWaiting = FALSE;
+                hitFielders(&glob->to);
             }
         }
     }
@@ -410,7 +422,7 @@ static void showTar(void) {
         const Glob* glob = &tar.globs[i];
         f32 height = glob->puddle >= 0 ? TAR_FLY_HEIGHT : TAR_ERUPT_HEIGHT;
         f32 t = (f32)glob->frames / (f32)TAR_FLY_FRAMES;
-        f32 size;
+        f32 size, x, z;
 
         if (glob->frames != GLOB_GONE && glob->frames < 0 && glob->frames > -TAR_SWELL_FRAMES) {
             swell[glob->bubble] = 1.0f + t * (f32)TAR_FLY_FRAMES / (f32)TAR_SWELL_FRAMES;
@@ -420,6 +432,7 @@ static void showTar(void) {
         }
         if (glob->frames == GLOB_GONE || glob->frames < 0) {
             hide(globModels[i]);
+            hide(globShadows[i]);
             continue;
         }
         size = 1.25f + 0.15f * parkShow_sway(glob->frames, 24); // it wobbles
@@ -427,6 +440,17 @@ static void showTar(void) {
                            -(glob->from.y + (glob->to.y - glob->from.y) * t + 4.0f * height * t * (1.0f - t)),
                            glob->from.z + (glob->to.z - glob->from.z) * t);
         CTRLSetScale(globModels[i], size, 2.5f - size, size);
+        // It has a shadow under it, once it is over the field.
+        x = glob->from.x + (glob->to.x - glob->from.x) * t;
+        z = glob->from.z + (glob->to.z - glob->from.z) * t;
+        if (globShadows[i] == NULL) {
+            continue;
+        }
+        if (glob->puddle < 0 || z - x > PIT_LINE - 2.0f) {
+            hide(globShadows[i]);
+        } else {
+            CTRLSetTranslation(globShadows[i], x, 0.0f, z);
+        }
     }
     for (i = 0; i < PUDDLE_COUNT; i++) {
         const Puddle* puddle = &tar.puddles[i];
@@ -703,11 +727,18 @@ void boneyard_moveFielders(void) {
     }
     if (g_GameLogic.gameStatus != GAME_STATUS_LIVE_BALL) {
         memset(slowed, 0, sizeof(slowed));
+        memset(frozen, 0, sizeof(frozen));
         return;
     }
     for (i = 0; i < PLAYERS_PER_TEAM; i++) {
         InMemFielder* fielder = &g_Fielders[i];
 
+        if (frozen[i] > 0) {
+            frozen[i]--;
+            fielder->pos.x -= fielder->velocityX;
+            fielder->pos.z -= fielder->velocityZ;
+            continue;
+        }
         if (slowed[i] > 0) {
             slowed[i]--;
             fielder->pos.x -= WEED_SLOW * fielder->velocityX;
@@ -903,6 +934,7 @@ void boneyard_load(void) {
     isBallTime = FALSE;
     isInWeed = FALSE;
     memset(slowed, 0, sizeof(slowed));
+    memset(frozen, 0, sizeof(frozen));
     memset(&tar, 0, sizeof(tar));
     tar.random = RandomInt_Game(0x7FFF);
     for (i = 0; i < PUDDLE_COUNT; i++) {
@@ -913,6 +945,8 @@ void boneyard_load(void) {
         globModels[i] = parkShow_findModel("glob", i);
         tar.globs[i].frames = GLOB_GONE;
         hide(globModels[i]);
+        globShadows[i] = parkShow_findModel("glob_shadow", i);
+        hide(globShadows[i]);
     }
     for (i = 0; i < BUBBLE_COUNT; i++) {
         bubbleModels[i] = parkShow_findModel("bubble", i);
