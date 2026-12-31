@@ -185,6 +185,10 @@ BOOL stadiumOrgan_isNext(void) {
     return isUsed() && (isPlaying() || plan == ORGAN_PLAN_TUNE || plan == ORGAN_PLAN_RALLY);
 }
 
+BOOL stadiumOrgan_isQuietBetweenInnings(void) {
+    return isUsed();
+}
+
 BOOL stadiumOrgan_takeJingle(int track) {
     if (!isUsed()) {
         return FALSE;
@@ -203,7 +207,6 @@ BOOL stadiumOrgan_takeJingle(int track) {
     case MUSIC_TRACK_STAR_CHANCE_CUTSCENE:
         play(takeNext(rallyTunes, ARRAY_COUNT(rallyTunes), &nextRally));
         return TRUE;
-    case MUSIC_TRACK_INNING_CHANGE:
     case MUSIC_TRACK_VS_SCREEN:
     case MUSIC_TRACK_BATTER_CELEBRATION:
         if (isPlaying() && fadeFrames == 0) {
