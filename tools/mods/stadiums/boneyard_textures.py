@@ -255,50 +255,10 @@ def fossil_wall():
 
 
 TAR, TAR_LIGHT = (30, 20, 20), (236, 150, 92)
-BASALT = (116, 80, 72)
-
-
-def basalt():
-    """The wall in left field: columns of basalt, as they grow where a volcano cools down. The picture is as high as the wall."""
-    w, h = 256, 128
-    s = Sheet(w, h, (34, 24, 26))
-    x, y = grid(s)
-    rng = np.random.default_rng(41)
-    rough = s.noise(70, 40, 42)
-    edges = np.cumsum(rng.uniform(17, 34, 10))
-    edges = np.r_[0, edges / edges[-1] * w]
-    tone, high = np.zeros(x.shape), np.zeros(x.shape)
-    for left, right in zip(edges, edges[1:]):
-        width = right - left
-        a, c = left + width * rng.uniform(0.2, 0.34), left + width * rng.uniform(0.66, 0.8)  # each shows three of its sides
-        top = rng.uniform(-3, 5)
-        base = rng.uniform(0.86, 1.12)
-        for lo, hi, light, h0, h1 in ((left + 0.6, a, 0.86, 1.5, 5), (a, c, 1.12, 5, 5.4), (c, right - 0.6, 0.66, 5, 1.5)):
-            m = (x >= lo) & (x < hi) & (y > top)
-            t = np.clip((x - lo) / (hi - lo), 0, 1)
-            tone[m], high[m] = base * light, (h0 + (h1 - h0) * t)[m]
-        # It has cracked across, a little higher or lower than its neighbors.
-        at = top + rng.uniform(18, 34)
-        while at < h:
-            line_ = np.abs(y - at - 1.6 * np.sin((x - left) / width * math.pi))
-            m = np.clip(1.4 - line_, 0, 1) * ((x > left) & (x < right))
-            tone *= 1 - 0.55 * m
-            high -= 2.2 * m
-            under = np.clip(1 - np.abs(y - at - 3.5) / 2, 0, 1) * ((x > left) & (x < right))
-            tone *= 1 + 0.16 * under
-            at += rng.uniform(22, 46)
-    warm = np.array(BASALT) * (1 + 0.10 * (s.noise(9, 4, 43) - 0.5))[..., None]
-    on = tone > 0
-    s.color = np.where(on[..., None], warm * (tone * (0.86 + 0.26 * rough))[..., None], s.color)
-    # Red dust from the canyon lies on it, most of all at the foot.
-    dust = np.clip((y - 92) / 40, 0, 1) * 0.55 + 0.16 * s.noise(6, 5, 44)
-    s.color = s.color + (np.array((172, 96, 66)) * (0.8 + 0.3 * rough)[..., None] - s.color) * (dust * on)[..., None]
-    s.high = high + 0.8 * rough
-    return s.done(0.7, 0.35)
 
 
 def slag():
-    """The flank of the volcano: burnt rock with gullies that run down. Up is up."""
+    """The rim of the tar pit: burnt rock with gullies that run down. Up is up."""
     w = 256
     s = Sheet(w, w)
     x, y = grid(s)
@@ -719,7 +679,7 @@ def scoreboard():
 
 def own_textures():
     return {
-        "bone": bone(), "sandstone": sandstone(), "fossil_wall": fossil_wall(), "basalt": basalt(), "slag": slag(), "tar": tar(), "bone_cap": bone_cap(), "cliff": cliff(), "sand": sand(), "dirt": dirt(),
+        "bone": bone(), "sandstone": sandstone(), "fossil_wall": fossil_wall(), "slag": slag(), "tar": tar(), "bone_cap": bone_cap(), "cliff": cliff(), "sand": sand(), "dirt": dirt(),
         "dig": dig(), "bench": bench(), "frill": frill(), "awning": awning(), "canvas": canvas(), "dugout": dugout(), "ember": ember(), "scrub": scrub(), "plants": plants(), "tumbleweed": tumbleweed().resize((96, 96), Image.LANCZOS), "sky": sky(),
         "scoreboard": scoreboard(), "dark": plain(NIGHT, 161), "timber": plain((128, 88, 58), 163, 0.3),
     }

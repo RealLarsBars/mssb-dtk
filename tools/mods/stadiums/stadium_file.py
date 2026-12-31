@@ -398,43 +398,42 @@ class Collision:
     def __init__(self):
         self.triangles = []
 
-    def triangle(self, points, kind, normal, mark=0):
-        """normal: the side that stops the ball. The other side lets it through. mark: a number for the park's own code, which the
-        game doesn't read."""
+    def triangle(self, points, kind, normal):
+        """normal: the side that stops the ball. The other side lets it through."""
         a, b, c = (np.array(p, float) for p in points)
         n = np.cross(b - a, c - a)
         if np.linalg.norm(n) < 1e-6:
             return
         # The collision code wants the corners the other way round than the models.
-        self.triangles.append(((a, c, b) if np.dot(n, normal) > 0 else (a, b, c), kind, mark))
+        self.triangles.append(((a, c, b) if np.dot(n, normal) > 0 else (a, b, c), kind))
 
-    def quad(self, a, b, c, d, kind, normal, mark=0):
-        self.triangle((a, b, c), kind, normal, mark)
-        self.triangle((a, c, d), kind, normal, mark)
+    def quad(self, a, b, c, d, kind, normal):
+        self.triangle((a, b, c), kind, normal)
+        self.triangle((a, c, d), kind, normal)
 
     def write(self):
         cells = {}
-        for corners, kind, mark in self.triangles:
+        for corners, kind in self.triangles:
             p = np.array(corners) * (1, -1, 1)
             low, high = np.floor(p.min(0) / CELL).astype(int), np.floor(p.max(0) / CELL).astype(int)
             for x in range(low[0], high[0] + 1):
                 for z in range(low[2], high[2] + 1):
                     if touches(p[:, [0, 2]], x * CELL, z * CELL):
-                        cells.setdefault((x, z), []).append((p, kind, mark))
+                        cells.setdefault((x, z), []).append((p, kind))
         # The ball is checked against at most 256 boxes.
         assert len(cells) <= 200, len(cells)
         out = bytearray(4 + 4 * (len(cells) + 1))
         struct.pack_into(">H", out, 0, len(cells))
         struct.pack_into(">I", out, 4, align(out, 4))
         for (x, z), triangles in cells.items():
-            y = np.concatenate([p[:, 1] for p, _, _ in triangles])
+            y = np.concatenate([p[:, 1] for p, _ in triangles])
             out += struct.pack(">6f", x * CELL - 0.01, y.min() - 0.1, z * CELL - 0.01, (x + 1) * CELL + 0.01, y.max() + 0.1, (z + 1) * CELL + 0.01)
         for i, triangles in enumerate(cells.values()):
             struct.pack_into(">I", out, 8 + 4 * i, len(out))
             out += struct.pack(">BBH", 0, 0, len(triangles))
-            for p, kind, mark in triangles:
+            for p, kind in triangles:
                 for q in p:
-                    out += struct.pack(">3fHH", *q, kind, mark)
+                    out += struct.pack(">3fHH", *q, kind, 0)
             out += bytes(4)
         align(out)
         return bytes(out)
