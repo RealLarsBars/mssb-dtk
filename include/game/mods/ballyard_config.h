@@ -44,6 +44,7 @@
 #define CAR_POP 0.05f             // up, off its side
 #define CAR_POP_TOP 0.09f         // and off its top
 #define CAR_PUSH_TOP 0.12f        // toward the infield, off its top
+#define CAR_MOST_TOUCHES 4
 #define CAR_REST_FRAMES 6
 #define CAR_STARTLE_FRAMES 75    // that he stands still after a hit
 #define CAR_LOOK_FRAMES 30        // how often the computer's fielders look again where the ball is after it hit the car

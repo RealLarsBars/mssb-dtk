@@ -63,6 +63,7 @@ typedef struct _CarDrive {
     s16 startle; // frames that are left of the shock after a hit
     s16 rest;    // frames until the ball can hit the car again
     s8 isHurrying; // after this hit
+    s8 touches;    // of the ball since the hit
     s16 lookTime; // frames since the ball bounced off the car, or -1
 } CarDrive;
 
@@ -288,7 +289,8 @@ static void bounceBall(void) {
     f32 kept, up;
     Vec dust;
 
-    if (drive.rest > 0) {
+    // A ball between the car and the wall gets out after a few bounces.
+    if (drive.rest > 0 || drive.touches >= CAR_MOST_TOUCHES) {
         return;
     }
     if (isInside(&boxes[1], along, ball->y, across)) {
@@ -312,7 +314,7 @@ static void bounceBall(void) {
 
         kept = 1.0f;
         ball->y = box->top + 0.05f;
-        up = absolute(speed->y) + (drive.startle > 0 ? 0.0f : CAR_POP_TOP);
+        up = absolute(speed->y) + (drive.touches > 0 ? 0.0f : CAR_POP_TOP);
         alongSpeed = 0.3f * alongSpeed - CAR_PUSH_TOP * (place.x * ahead.x + place.z * ahead.z) / length;
         acrossSpeed = 0.3f * acrossSpeed - CAR_PUSH_TOP * (place.x * ahead.z - place.z * ahead.x) / length;
     } else if (wasAlong >= box->front || wasAlong <= box->back) {
@@ -332,7 +334,7 @@ static void bounceBall(void) {
     g_FieldingLogic.fieldersNeedReassignInd = 1; // it isn't where they expected it
     drive.rest = CAR_REST_FRAMES;
     drive.lookTime = 0;
-    if (drive.startle == 0) {
+    if (drive.touches++ == 0) {
         dust = *ball;
         dust.y = -dust.y; // y is down for the particles
         spawnDust(&dust);
@@ -352,6 +354,7 @@ void ballyardCar_updateBall(BOOL isNewHit) {
         // A replay has to find the car where it was.
         if (g_Stats.replayInd == 0) {
             drive.rest = 0;
+            drive.touches = 0;
             drive.lookTime = -1;
             drive.luck += (u32)(int)(100000.0f * (absolute(speed->x) + speed->z));
             drive.isHurrying = !PARK_TEST && 100.0f * roll() < CAR_HURRY_CHANCE;
@@ -497,7 +500,7 @@ void ballyardCar_move(BOOL isNewReplay) {
 }
 
 void ballyardCar_load(void) {
-    static const CarDrive start = { 0.0f, 0.0f, -1.0f, 0.0f, 0, 0, 0, 0, FALSE, -1 };
+    static const CarDrive start = { 0.0f, 0.0f, -1.0f, 0.0f, 0, 0, 0, 0, FALSE, 0, -1 };
     int i;
 
     drive = start;
