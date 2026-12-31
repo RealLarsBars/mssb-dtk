@@ -3022,7 +3022,9 @@ void manageScoreboardGraphic(void) {
             overrideUIPartTexture(scene, REC_SCOREBOARD_TEAM_0_HITS, 1, LANG_US_JP(0xC4, 0xBE), value / 10);
         }
     }
-    if (g_MatchHudState[MATCH_HUD_SCOREBOARD_INNING] >= 2 || g_MatchHudState[MATCH_HUD_SCOREBOARD_HALF_INNING] != 0) {
+    // A match from Start Mid-Game can end in the first inning before the home team bats.
+    if (g_MatchHudState[MATCH_HUD_SCOREBOARD_INNING] >= 2 || g_MatchHudState[MATCH_HUD_SCOREBOARD_HALF_INNING] != 0 ||
+        g_GameLogic.gameStatus == GAME_STATUS_MVP_END_GAME) {
         UI_RECORD(scene, REC_SCOREBOARD_TEAM_1_RUNS)->flags |= UI_FLAG_VISIBLE;
         UI_RECORD(scene, REC_SCOREBOARD_TEAM_1_HITS)->flags |= UI_FLAG_VISIBLE;
         value = g_Scores.scores[1].total;
