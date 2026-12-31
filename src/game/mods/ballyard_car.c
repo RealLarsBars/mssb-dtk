@@ -349,6 +349,11 @@ static BOOL isLiveHit(void) {
            g_Ball.hitStadiumObjectInd == 0;
 }
 
+// A ball that a fielder has dropped.
+static BOOL isLooseBall(void) {
+    return wasHit && g_Ball.ballState == BALL_STATE_LOOSE && g_Ball.fielderWBallIndex < 0 && g_Ball.deadBallReason == DEAD_BALL_REASON_NONE;
+}
+
 // He gets excited about some hits, and drives to where he can meet the ball. Only if he can make it. Returns the speed for that, or 0.
 static f32 findHurry(void) {
     const Vec* ball = (const Vec*)&g_Ball.ballPosition;
@@ -510,6 +515,102 @@ static BOOL isInside(const CarBox* box, f32 along, f32 height, f32 across) {
     return along > box->back && along < box->front && absolute(across) < box->side && height < box->top;
 }
 
+// Whether a straight line at one height goes through the box. A line that starts in it doesn't count.
+static BOOL isCrossing(const CarBox* box, f32 height, const f32* from, const f32* to) {
+    f32 least[2], most[2];
+    f32 start = 0.0f, end = 1.0f;
+    int i;
+
+    if (height >= box->top || isInside(box, from[0], height, from[1])) {
+        return FALSE;
+    }
+    least[0] = box->back;
+    most[0] = box->front;
+    least[1] = -box->side;
+    most[1] = box->side;
+    for (i = 0; i < 2; i++) {
+        f32 way = to[i] - from[i];
+
+        if (absolute(way) < 0.001f) {
+            if (from[i] <= least[i] || from[i] >= most[i]) {
+                return FALSE;
+            }
+        } else {
+            f32 a = (least[i] - from[i]) / way;
+            f32 b = (most[i] - from[i]) / way;
+
+            start = MAX(start, MIN(a, b));
+            end = MIN(end, MAX(a, b));
+        }
+    }
+    return start < end;
+}
+
+BOOL ballyardCar_isBetween(int fielderIndex) {
+    const InMemFielder* fielder = &g_Fielders[fielderIndex];
+    f32 height = MIN(g_Ball.ballPosition.y, fielder->hitbox[3]);
+    f32 from[2], to[2];
+    f32 x, z;
+
+    if (mods_areHazardsOff()) {
+        return FALSE;
+    }
+    x = g_Ball.ballPosition.x - place.x;
+    z = g_Ball.ballPosition.z - place.z;
+    from[0] = x * ahead.x + z * ahead.z;
+    from[1] = x * ahead.z - z * ahead.x;
+    x = fielder->pos.x - place.x;
+    z = fielder->pos.z - place.z;
+    to[0] = x * ahead.x + z * ahead.z;
+    to[1] = x * ahead.z - z * ahead.x;
+    return isCrossing(&boxes[0], height, from, to) || isCrossing(&boxes[1], height, from, to);
+}
+
+// Looks a few frames back and ahead on the way of the throw. Only the picture changes: the throw arrives as it always does.
+f32 ballyardCar_getThrowLift(void) {
+    const VecXYZ* speed = &g_Ball.physicsSubstruct.velocity;
+    f32 x = g_Ball.ballPosition.x - place.x;
+    f32 z = g_Ball.ballPosition.z - place.z;
+    f32 alongSpeed = speed->x * ahead.x + speed->z * ahead.z;
+    f32 acrossSpeed = speed->x * ahead.z - speed->z * ahead.x;
+    f32 along = x * ahead.x + z * ahead.z;
+    f32 across = x * ahead.z - z * ahead.x;
+    f32 lift = 0.0f;
+    f32 near;
+    int i, k;
+
+    if (mods_areHazardsOff()) {
+        return 0.0f;
+    }
+    for (i = -CAR_LIFT_FRAMES; i <= CAR_LIFT_FRAMES; i++) {
+        f32 height = g_Ball.ballPosition.y + (speed->y - 0.5f * g_Ball.physicsSubstruct.gravity * i) * i;
+        f32 share = 1.0f - absolute((f32)i) / CAR_LIFT_FRAMES;
+
+        height = MAX(height, 0.0f);
+        share = share * share * (3.0f - 2.0f * share);
+        for (k = 0; k < 2; k++) {
+            CarBox box = boxes[k];
+
+            // The ball has a size too.
+            box.back -= CAR_LIFT_ROOM;
+            box.front += CAR_LIFT_ROOM;
+            box.side += CAR_LIFT_ROOM;
+            box.top += CAR_LIFT_ROOM;
+            if (isInside(&box, along + i * alongSpeed, height, across + i * acrossSpeed)) {
+                lift = MAX(lift, share * (box.top - height));
+            }
+        }
+    }
+    // It leaves one hand and ends in another.
+    if (g_Ball.framesSinceThrowStarted < CAR_LIFT_START_FRAMES) {
+        lift *= (f32)g_Ball.framesSinceThrowStarted / CAR_LIFT_START_FRAMES;
+    }
+    x = g_Ball.throwTarget.x - g_Ball.ballPosition.x;
+    z = g_Ball.throwTarget.z - g_Ball.ballPosition.z;
+    near = dolsqrtf2(x * x + z * z) / CAR_LIFT_END;
+    return lift * MIN(near, 1.0f);
+}
+
 // A ball that hits the car bounces back into play, and he honks. The game takes it for a ball that has hit a wall, so it is alive
 // and no out anymore. height, along and across are as seen from the car.
 static void bounceBall(void) {
@@ -540,7 +641,10 @@ static void bounceBall(void) {
     wasAlong = along - alongSpeed;
     wasAcross = across - acrossSpeed;
     wasHeight = ball->y - speed->y;
-    fairOrFoulBall(BALL_COLLISION_TYPE_UNCLIMBABLE_WALL);
+    if (g_Ball.ballState == BALL_STATE_HIT) {
+        fairOrFoulBall(BALL_COLLISION_TYPE_UNCLIMBABLE_WALL);
+    }
+    cancelAllFielderCatches(); // whoever was about to catch it has to run after it
     up = absolute(speed->y) + CAR_POP;
     if (wasHeight >= box->top && speed->y < 0.0f) {
         // Onto it: a hop toward the infield. The next hop is a small one.
@@ -620,7 +724,7 @@ void ballyardCar_updateBall(BOOL isNewHit) {
     isBallMoved = TRUE;
     driveOn();
     followSteps();
-    if (isLiveHit()) {
+    if (isLiveHit() || isLooseBall()) {
         bounceBall();
         // The computer's fielders go to where a ball was going to land, and wait there. Whoever plays himself sees the ball.
         if (drive.lookTime >= 0 && ++drive.lookTime % CAR_LOOK_FRAMES == 0 &&

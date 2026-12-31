@@ -426,6 +426,14 @@ void ballyard_moveFielders(void) {
     }
 }
 
+BOOL ballyard_isBallBehindCar(int fielderIndex) {
+    return isHere() && g_Ball.ballState != BALL_STATE_THROWN && ballyardCar_isBetween(fielderIndex);
+}
+
+f32 ballyard_getBallLift(void) {
+    return isHere() && g_Ball.ballState == BALL_STATE_THROWN ? ballyardCar_getThrowLift() : 0.0f;
+}
+
 // Turns a flat model toward the camera, and leans it into the field as far as that shows from there.
 static void showFlat(Control* model, const Vec* place, f32 lean, f32 height) {
     const camera_803c639c_s* camera = getDrawCamera(0);

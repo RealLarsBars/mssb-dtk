@@ -13415,6 +13415,9 @@ void checkForCatchBallAction(int fielderIndex) {
     if (g_Ball.ballState == BALL_STATE_HELD) {
         return;
     }
+    if (ballyard_isBallBehindCar(fielderIndex)) {
+        return;
+    }
     if (fielder->knockoutStatus != KNOCKOUT_STATUS_NONE) {
         return;
     }
@@ -14833,6 +14836,11 @@ void catchAnimationProgression(int fielderIndex) {
         if (dist < 5.0f) {
             g_FieldingLogic.fielderAtLandingSpotInd = 1;
         }
+        return;
+    }
+
+    if (g_Ball.catchAnimationTotalFrames == 0 && ballyard_isBallBehindCar(fielderIndex)) {
+        finishFielderCatchAnimation(fielderIndex);
         return;
     }
 

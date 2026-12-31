@@ -49,6 +49,10 @@
 #define CAR_REST_FRAMES 6
 #define CAR_STARTLE_FRAMES 75    // that he stands still after a hit
 #define CAR_LOOK_FRAMES 30        // how often the computer's fielders look again where the ball is after it hit the car
+#define CAR_LIFT_FRAMES 16        // a throw starts to rise so long before the car, and is down again so long after it
+#define CAR_LIFT_ROOM 0.3f        // meters between a throw and the car
+#define CAR_LIFT_START_FRAMES 3   // out of the hand of the thrower
+#define CAR_LIFT_END 4.0f         // the last meters before the target
 #define CAR_ROOM 1.5f              // how far players stay from the line through the car
 #define CAR_ROOM_AHEAD 1.8f       // half the length of that line
 #define CAR_PUSH_HOME 0.12f       // the least speed toward the infield, for a ball from there

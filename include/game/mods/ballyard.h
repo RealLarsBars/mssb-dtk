@@ -18,6 +18,12 @@ void ballyard_hitWall(void);
 // Every frame of the fielders, after they have moved. Keeps them out of the car.
 void ballyard_moveFielders(void);
 
+// Whether something of the park stands between a ball that isn't thrown and a fielder: no catch and no pickup then.
+BOOL ballyard_isBallBehindCar(int fielderIndex);
+
+// How much higher than it is the ball has to be drawn.
+f32 ballyard_getBallLift(void);
+
 // Called when the bat has hit the ball. Does something only in a test build.
 void ballyard_aimTestHit(void);
 

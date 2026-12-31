@@ -17,6 +17,12 @@ void ballyardCar_move(BOOL isNewReplay);
 
 void ballyardCar_moveFielders(void);
 
+// Whether the car stands between the ball and a fielder, so that the fielder can't reach it.
+BOOL ballyardCar_isBetween(int fielderIndex);
+
+// How much higher a throw is drawn, so that it goes over the car.
+f32 ballyardCar_getThrowLift(void);
+
 // Where the car will be in so many frames, for the test build.
 void ballyardCar_getTestGoal(int frames, Vec* goal);
 
