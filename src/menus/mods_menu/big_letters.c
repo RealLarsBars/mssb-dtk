@@ -3,7 +3,8 @@
 #include "Dolphin/os.h"
 #include "string.h"
 
-#define BIG_LETTERS "-AFGHILRSadeglmnortuPCB0123456789" // of the names of the tiers, the positions and numbers
+// Those of the names of the gold cards and the better kinds, the positions and numbers. There is hardly room for more.
+#define BIG_LETTERS "-ABCFGILPRSadegilmnort0123456789"
 
 #define DETAIL 3 // big pixels for each pixel of the font
 #define SHEET_WIDTH 512
