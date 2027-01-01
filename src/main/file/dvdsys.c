@@ -12,6 +12,7 @@
 #include "main/file/convert_path.h"
 #include "main/file/dvd_init.h"
 #include "main/mods/new_parks.h"
+#include "main/mods/rollback_state.h"
 #include "main/system/main.h"
 #include "Dolphin/os.h"
 
@@ -260,6 +261,9 @@ void* ARAMTransfer(void* file, s32 destination, s32 mode, s32 aram) {
     s32 size;
     s32 chunk;
 
+#if ROLLBACK_TEST
+    rollback.loads++;
+#endif
     file = newParks_getFile(file);
     cancelPendingRead();
     g_DiskLoader.compressionConstants = ((AssetLoadInstructions*)file)->compressionConstants;

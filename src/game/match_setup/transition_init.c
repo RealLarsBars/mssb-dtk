@@ -1,3 +1,4 @@
+#include "game/mods/rollback_test.h"
 #include "game/match_setup/transition_init.h"
 #include "game/hud/match_hud_state.h"
 #include "game/ball/ball_visuals.h"
@@ -60,6 +61,12 @@ void graphicsFunction_nonMiniGame(void) {
             hideAllRunnerModels();
             hideBallModel4();
             g_HudEventQueue.currentEvent = HUD_BANNER_NONE;
+#if ROLLBACK_TEST
+        } else if (rollbackTest_skipsGraphics()) { // a repeated frame only needs where the players are and how they stand
+            animateDefence();
+            animateOffence();
+            return;
+#endif
         } else {
             ballAnimations();
             displayBallTrail();

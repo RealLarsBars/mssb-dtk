@@ -39,6 +39,32 @@
 #include "game/match_setup/match_main.h"
 #include "main/team_management/character_tables.h"
 #include "main/team_management/roster_data.h"
+#include "main/mods/rollback_state.h"
+#include "main/mods/sound_replay.h"
+
+// Frames that the rollback test runs again leave the 3D sounds alone: the sound library has them in a list, which it
+// goes through in an interrupt.
+#if ROLLBACK_TEST
+#define IS_REPEAT (soundReplayMode == SOUND_REPLAY_REPEAT)
+#define sndAddEmitter(...) (IS_REPEAT ? 0 : sndAddEmitter(__VA_ARGS__))
+#define sndUpdateEmitter(...) (IS_REPEAT ? 0 : sndUpdateEmitter(__VA_ARGS__))
+#define sndRemoveEmitter(em) (IS_REPEAT ? 0 : sndRemoveEmitter(em))
+#define sndUpdateListener(...) (IS_REPEAT ? 0 : sndUpdateListener(__VA_ARGS__))
+
+static BOOL checkEmitter(SND_EMITTER* em) {
+    BOOL isPlaying;
+
+    if (IS_REPEAT) {
+        return soundReplay_repeat((u32)em);
+    }
+    isPlaying = sndCheckEmitter(em);
+    if (soundReplayMode == SOUND_REPLAY_RECORD) {
+        soundReplay_record((u32)em, isPlaying);
+    }
+    return isPlaying;
+}
+#define sndCheckEmitter checkEmitter
+#endif
 
 #if VERSION >= VERSION_JP // the demos have no queue of stream commands
 extern void processStreamCommandQueue(void);

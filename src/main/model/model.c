@@ -1,3 +1,5 @@
+#include "main/mods/rollback_state.h"
+#include "main/mods/sound_replay.h"
 #include "main/mods/start_point.h"
 #include "main/model/model.h"
 #include "main/ui/ui_records.h"
@@ -2842,6 +2844,9 @@ BOOL stepCharacterModelLoad(u8* state, s32 slot, E(u8, CHAR_ID) charId, u8 team,
                 fileIndex++;
             }
             if (obj->isBatter && variant == 1 && hugeAnimStruct.loadSlots[2].index == charId) {
+#if ROLLBACK_TEST
+                rollback.loads++;
+#endif
                 memcpy(obj->modelData, hugeAnimStruct.loadSlots[2].dest, hugeAnimStruct.loadSlots[2].size);
 #if VERSION >= VERSION_EU
                 DCStoreRange(obj->modelData, hugeAnimStruct.loadSlots[2].size);
@@ -2849,6 +2854,9 @@ BOOL stepCharacterModelLoad(u8* state, s32 slot, E(u8, CHAR_ID) charId, u8 team,
                 goto finish;
             }
             if (objIndex >= ACTOR_SLOT_FIRST_RUNNER && objIndex <= ACTOR_SLOT_FIRST_RUNNER + 2 && variant == 0 && hugeAnimStruct.loadSlots[0].index == charId) {
+#if ROLLBACK_TEST
+                rollback.loads++;
+#endif
                 memcpy(obj->modelData, hugeAnimStruct.loadSlots[0].dest, hugeAnimStruct.loadSlots[0].size);
 #if VERSION >= VERSION_EU
                 DCStoreRange(obj->modelData, hugeAnimStruct.loadSlots[0].size);
@@ -4667,6 +4675,11 @@ void advanceCharacterAnimations(u32* changedMask) {
         } else {
             time = ACTGetAnimTime(hugeAnimStruct.actorTables[0]->entries[obj->actorSlot].actor);
         }
+#if ROLLBACK_TEST
+        if (soundReplayMode == SOUND_REPLAY_REPEAT) {
+            continue;
+        }
+#endif
         if (highLevelSimulationFlag[0] == 0) {
             runAnimEffect(obj, obj->animId, getStadiumSurface(g_d_GameSettings.StadiumID, obj->surfaceType), time);
         }
@@ -4756,6 +4769,9 @@ int loadAndAnimateCharacter(int charSlot, int objSlot) {
             }
             ARAMTransfer(&((MatchFileDescriptor*)characterFiles)[idx], SLOT_ANIM_BANK(0, SLOT_BANK_BATTING), 0, 0);
         } else if (charSlot == hugeAnimStruct.loadSlots[1].index) {
+#if ROLLBACK_TEST
+                rollback.loads++;
+#endif
             memcpy(hugeAnimStruct.animBanks[0], hugeAnimStruct.loadSlots[1].dest, hugeAnimStruct.loadSlots[1].size);
             goto attach;
         } else {
@@ -5446,6 +5462,31 @@ void applyCharacterActorControls(void) {
         applyActorControls(hugeAnimStruct.actorTables[0]);
     }
 }
+
+#if ROLLBACK_TEST
+void rollback_advanceAnimations(void) {
+    u32 changedMask;
+    int i;
+
+    if (hugeAnimStruct.drawMode == HUGE_ANIM_DRAW_OFF || hugeAnimStruct.modelsReady == 0) {
+        return;
+    }
+    if (g_System.animationsFrozen != 0) {
+        highLevelSimulationFlag[0] = 1;
+    }
+    advanceCharacterAnimations(&changedMask);
+    for (i = 0; i < hugeAnimStruct.actorTables[0]->count; i++) {
+        hugeAnimStruct.actorTables[0]->entries[i].applyControl = 0;
+    }
+    for (i = 0; i < HUGE_ANIM_OBJECT_COUNT; i++) {
+        if (hugeAnimStruct.objectPtrs[i] != NULL) {
+            updateModelControl(hugeAnimStruct.objectPtrs[i]);
+        }
+    }
+    updateCharacterActors(hugeAnimStruct.actorTables[0]);
+    highLevelSimulationFlag[0] = 0;
+}
+#endif
 
 void resetGameStadiumStateOnExit(void) {
     s32 i;

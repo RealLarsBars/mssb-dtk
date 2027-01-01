@@ -67,6 +67,7 @@
 #include "game/mods/lab_game.h"
 #include "game/mods/match_mods.h"
 #include "game/mods/replay_cameras.h"
+#include "game/mods/rollback_test.h"
 
 CutsceneState cutsceneStateStorage;
 CutsceneState* g_pCutsceneState;
@@ -76,7 +77,17 @@ CutsceneState* g_pCutsceneState;
 
 
 // .text:0x0005B0C4 size:0x15C mapped:0x8069A158
+#if ROLLBACK_TEST
+static void runGameFrame(void);
+
 void gameSimulationFunction(void) {
+    rollbackTest_runFrame(runGameFrame);
+}
+
+static void runGameFrame(void) {
+#else
+void gameSimulationFunction(void) {
+#endif
     g_d_GameSettings.FrameCountWhileNotAtMainMenu++;
     g_System.animationsFrozen = 0;
     g_System.animationsFrozen = 0;
@@ -104,6 +115,9 @@ void gameSimulationFunction(void) {
         simulate1FrameOfTheGame();
     }
 graphics:
+#if ROLLBACK_TEST
+    rollbackTest_startGraphics();
+#endif
     if (g_d_GameSettings.minigamesEnabled) {
         graphicsFunction_minigames();
     } else {
@@ -112,8 +126,19 @@ graphics:
             practice_updatePropModels();
         }
     }
+#if ROLLBACK_TEST
+    rollbackTest_startCamera();
+#endif
     cameraControl();
+#if ROLLBACK_TEST
+    if (rollbackTest_skipsSound()) {
+        goto end;
+    }
+#endif
     soundControl();
+#if ROLLBACK_TEST
+end:
+#endif
     FrameCountOfEntireGame.ballRandomInt1 = g_Ball.StaticRandomInt1;
     FrameCountOfEntireGame.ballRandomInt2 = g_Ball.StaticRandomInt2;
     FrameCountOfEntireGame.unused_totalFrameCount++;

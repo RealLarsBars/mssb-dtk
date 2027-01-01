@@ -1,3 +1,4 @@
+#include "main/mods/rollback_state.h"
 #include "main/graphics/graphic.h"
 #include "main/graphics/graphic_state.h"
 #include "Dolphin/os.h"
@@ -99,7 +100,13 @@ void initDrawCallbackList(DrawCallbackNode* first, s32 count) {
 }
 
 void waitRetraceAndCopyDisp(void) {
+#if ROLLBACK_TEST
+    rollback_startWait();
+#endif
     OSSleepThread(&g_Graphic.retraceQueue);
+#if ROLLBACK_TEST
+    rollback_endWait();
+#endif
     GXSetColorUpdate(GX_TRUE);
     VIFlush();
     GXDrawDone();

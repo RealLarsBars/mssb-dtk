@@ -1,4 +1,5 @@
 #include "main/system/memory_stack.h"
+#include "main/mods/rollback_state.h"
 
 #define HEADER(block) ((MemoryStackHeader*)(block) - 1)
 #define ROUND_UP4(n) (((n) + 3) & ~3)
@@ -49,6 +50,11 @@ void* _OSAllocFromHeap(s32 alignment, s32 size) {
     s32 used;
     s32 freeSize;
     MemoryStackHeader* header;
+#if ROLLBACK_TEST
+    register u32 caller;
+
+    asm { mflr caller }
+#endif
 
     rounded = ROUND_UP4(size);
     lo = g_MemoryStack.lo;
@@ -62,6 +68,9 @@ void* _OSAllocFromHeap(s32 alignment, s32 size) {
     header->size = used;
     g_MemoryStack.freeSize = freeSize;
     g_MemoryStack.lo = (u8*)rounded;
+#if ROLLBACK_TEST
+    rollback_noteBlock(block, size, caller);
+#endif
     return block;
 }
 

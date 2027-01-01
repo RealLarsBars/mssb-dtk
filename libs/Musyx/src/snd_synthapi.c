@@ -21,6 +21,19 @@
 
 #include "musyx/synth.h"
 #include <stdarg.h>
+#include "main/mods/rollback_state.h"
+#include "main/mods/sound_replay.h"
+
+// Frames that the rollback test runs again don't make their sounds again.
+#if ROLLBACK_TEST
+#define REPEAT_SOUND(id) \
+    if (soundReplayMode == SOUND_REPLAY_REPEAT) return soundReplay_repeat(id)
+#define RECORD_SOUND(id, result) \
+    if (soundReplayMode == SOUND_REPLAY_RECORD) soundReplay_record(id, result)
+#else
+#define REPEAT_SOUND(id)
+#define RECORD_SOUND(id, result)
+#endif
 
 /*
 
@@ -37,9 +50,12 @@ bool32 sndFXCtrl(SND_VOICEID vid, u8 ctrl, u8 value)
 {
     bool32 ret;
 
+    REPEAT_SOUND((1 << 28) + ctrl * 256 + value);
+
     hwDisableIrq();
     ret = synthFXSetCtrl(vid, ctrl, value);
     hwEnableIrq();
+    RECORD_SOUND((1 << 28) + ctrl * 256 + value, ret);
     return ret;
 }
 
@@ -53,9 +69,12 @@ bool32 sndFXCtrl14(SND_VOICEID vid, u8 ctrl, u16 value)
 {
     bool32 ret;
 
+    REPEAT_SOUND((2 << 28) + ctrl * 65536 + value);
+
     hwDisableIrq();
     ret = synthFXSetCtrl14(vid, ctrl, value);
     hwEnableIrq();
+    RECORD_SOUND((2 << 28) + ctrl * 65536 + value, ret);
     return ret;
 }
 
@@ -69,9 +88,12 @@ bool32 sndFXKeyOff(SND_VOICEID vid)
 {
     bool32 ret;
 
+    REPEAT_SOUND((3 << 28));
+
     hwDisableIrq();
     ret = synthSendKeyOff(vid);
     hwEnableIrq();
+    RECORD_SOUND((3 << 28), ret);
     return ret;
 }
 
@@ -85,9 +107,12 @@ SND_VOICEID sndFXStartEx(SND_FXID fid, u8 vol, u8 pan, u8 studio)
 {
     SND_VOICEID v;
 
+    REPEAT_SOUND((4 << 28) + fid * 65536 + vol * 256 + pan);
+
     hwDisableIrq();
     v = synthFXStart(fid, 0xff, vol, pan, studio, synthITDDefault[studio].sfx);
     hwEnableIrq();
+    RECORD_SOUND((4 << 28) + fid * 65536 + vol * 256 + pan, v);
     return v;
 }
 
@@ -183,6 +208,8 @@ SND_VOICEID sndFXStartParaInfo(SND_FXID fid, u8 vol, u8 pan, u8 studio,
 SND_VOICEID sndFXCheck(SND_VOICEID vid)
 {
     SND_VOICEID v;
+
+    REPEAT_SOUND((5 << 28));
     hwDisableIrq();
 
     if (vidGetInternalId(vid) == -1)
@@ -190,6 +217,7 @@ SND_VOICEID sndFXCheck(SND_VOICEID vid)
         vid = -1;
     }
     hwEnableIrq();
+    RECORD_SOUND((5 << 28), vid);
     return vid;
 }
 
