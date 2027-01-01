@@ -57,6 +57,10 @@ BOOL ultimateTeam_isPackEarned(void); // whether it gave everybody a pack as wel
 BOOL ultimateTeam_takeNews(void); // TRUE once after a game of another mode that earned something
 BOOL ultimateTeam_takeReward(void); // TRUE once after such a game, for the menus to open the packs
 
+// Whether the player of a card bats with the other hand than usual, in all games with cards
+BOOL ultimateTeam_hasOtherHand(int profile, int number);
+void ultimateTeam_switchHand(int profile, int number);
+
 void ultimateTeam_erase(int profile);
 
 // What a profile has apart from its cards, for the save file

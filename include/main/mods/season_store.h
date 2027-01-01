@@ -124,7 +124,7 @@ typedef struct SeasonTeam {
     u8 packs;    // that it has opened
     u8 newPacks; // that wait to be opened
     u8 hasKeepsake; // its owner has kept a card of it for good
-    u8 spare[2];
+    u8 otherHands[2]; // a bit for each of SeasonCards.players who bats with the other hand, for a team without a profile
     union {
         SavedTeam fixed;
         SeasonCards cards;

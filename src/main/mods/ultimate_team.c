@@ -24,6 +24,7 @@ typedef struct ClubCopies {
 
 static ClubSave clubs[PROFILE_COUNT];
 static ClubCopies copies[PROFILE_COUNT];
+static u8 otherHands[PROFILE_COUNT][HAND_SET_BYTES];
 static BOOL hasReward;
 static BOOL hasNews;
 static BOOL isPackEarned; // by everybody in the last match
@@ -352,11 +353,27 @@ BOOL ultimateTeam_takeReward(void) {
     return result;
 }
 
+// ---- Batting hands ----
+
+BOOL ultimateTeam_hasOtherHand(int profile, int number) {
+    return cardSet_has(otherHands[profile], number, CARD_NORMAL);
+}
+
+void ultimateTeam_switchHand(int profile, int number) {
+    if (ultimateTeam_hasOtherHand(profile, number)) {
+        cardSet_remove(otherHands[profile], number, CARD_NORMAL);
+    } else {
+        cardSet_add(otherHands[profile], number, CARD_NORMAL);
+    }
+    profiles_noteChange();
+}
+
 // ---- For the save file ----
 
 void ultimateTeam_erase(int profile) {
     memset(&clubs[profile], 0, sizeof(clubs[profile]));
     memset(&copies[profile], 0, sizeof(copies[profile]));
+    memset(otherHands[profile], 0, sizeof(otherHands[profile]));
 }
 
 void ultimateTeam_getClub(int profile, ClubSave* club) {

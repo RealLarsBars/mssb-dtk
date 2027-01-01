@@ -146,8 +146,13 @@ void matchCards_draw(void) {
     }
     if (state == CARDS_LOOK) {
         int team = getTeam();
+        const Card* card = getCard();
+        StatTable stats;
 
-        cardLook_draw(getCard(), 0, g_GameLogic.teamIsCPU[team] ? PROFILE_NONE : profiles_getShownForTeam(g_GameLogic.teamPort[team]), frame);
+        cardDraw_getStats(card, &stats);
+        cardLook_draw(card, 0, g_GameLogic.teamIsCPU[team] ? PROFILE_NONE : profiles_getShownForTeam(g_GameLogic.teamPort[team]),
+                      stats.BattingStance != inMemRoster[team][g_GameLogic.battingOrderAndPositionMapping[side][slot][0]].stats.BattingStance,
+                      frame);
         return;
     }
     menuFrame_drawHeader("Cards", ICON_FIELDING);

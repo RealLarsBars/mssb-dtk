@@ -577,6 +577,7 @@ void cardBinderMenu_draw(int frame) {
         menuFrame_drawFooter(footer, ARRAY_COUNT(footer));
     }
     if (isLooking) {
-        cardLook_draw(&shown[cursor].card, CARD_PLACE(teamNumber, cursor % PAGE_CARDS), profile, frame);
+        cardLook_draw(&shown[cursor].card, CARD_PLACE(teamNumber, cursor % PAGE_CARDS), profile,
+                      ultimateTeam_hasOtherHand(profile, shown[cursor].card.number), frame);
     }
 }

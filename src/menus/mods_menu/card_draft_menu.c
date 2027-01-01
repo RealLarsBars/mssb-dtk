@@ -253,6 +253,6 @@ void cardDraftMenu_draw(int frame, const char* note) {
     }
     menuFrame_drawFooter(footer, ARRAY_COUNT(footer));
     if (isLooking) {
-        cardLook_draw(&table[cursor].card, table[cursor].place, PROFILE_NONE, frame);
+        cardLook_draw(&table[cursor].card, table[cursor].place, PROFILE_NONE, FALSE, frame);
     }
 }

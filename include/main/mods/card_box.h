@@ -48,6 +48,9 @@ void cardSet_add(u8* set, int number, CARD_KIND kind);
 void cardSet_remove(u8* set, int number, CARD_KIND kind);
 int cardSet_count(const u8* set, CARD_KIND kind);
 
+// The cards whose players bat with their other hand. All kinds of a card have the same bit, the one of CARD_NORMAL.
+#define HAND_SET_BYTES ((CARD_COUNT + 7) / 8)
+
 // A team in a game with card packs. It stays until the end of a series, for the next game's lineup.
 typedef struct CardTeam {
     char name[PROFILE_NAME_LENGTH + 1];
@@ -59,6 +62,7 @@ typedef struct CardTeam {
     s8 spots[TEAM_CARDS];      // the card at each FIELDING_POSITION, then those on the bench. NO_CARD until they are picked
     s8 order[PLAYERS_PER_TEAM]; // the cards of the nine as they bat
     u8 isOrdered;               // the player changed the batting order, so it stays
+    u8 otherHands[HAND_SET_BYTES]; // of a team without a profile. The others are in ultimate_team.h
 } CardTeam;
 
 extern CardTeam cardTeams[TEAMS_PER_GAME];

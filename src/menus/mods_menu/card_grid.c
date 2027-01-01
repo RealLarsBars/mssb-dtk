@@ -4,6 +4,7 @@
 #include "main/mods/card_pictures.h"
 #include "main/mods/character_names.h"
 #include "main/mods/menu_frame.h"
+#include "main/mods/ultimate_team.h"
 #include "main/system/input_types.h"
 #include "menus/mods_menu/mods_menu.h"
 
@@ -206,6 +207,9 @@ void cardGrid_draw(int frame) {
 
 void cardGrid_drawLook(int frame) {
     if (isLooking) {
-        cardLook_draw(cardGrid_getChosen(), CARD_PLACE(team, cursor % PAGE_CARDS), profile, frame);
+        const Card* card = cardGrid_getChosen();
+
+        cardLook_draw(card, CARD_PLACE(team, cursor % PAGE_CARDS), profile,
+                      profile != PROFILE_NONE && ultimateTeam_hasOtherHand(profile, card->number), frame);
     }
 }

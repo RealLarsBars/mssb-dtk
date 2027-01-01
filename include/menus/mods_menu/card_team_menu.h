@@ -25,6 +25,9 @@ int cardTeamMenu_findPlace(const CardTeam* team, const Card* card);
 // The FIELDING_POSITION of a card, or NO_CARD on the bench
 int cardTeamMenu_getPosition(const CardTeam* team, int card);
 
+// Whether a card's player bats with the other hand than usual
+BOOL cardTeamMenu_hasOtherHand(const CardTeam* team, int card);
+
 // How many cards of a team have good chemistry with a character, and the mark for such a card
 int cardTeamMenu_countFriends(int team, int character);
 void cardTeamMenu_drawFriendMark(f32 x, f32 y);

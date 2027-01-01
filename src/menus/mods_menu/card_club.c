@@ -112,6 +112,9 @@ static void loadSeasonTeam(const SeasonCards* saved, const SeasonTeam* from, Car
     for (i = 0; i < TEAM_CARDS; i++) {
         readCard(from, saved->players[i], &team->cards[i]);
         team->spots[i] = i;
+        if (from->otherHands[i / 8] >> i % 8 & 1) {
+            cardSet_add(team->otherHands, team->cards[i].number, CARD_NORMAL);
+        }
     }
     memcpy(team->order, saved->order, sizeof(team->order));
     team->count = TEAM_CARDS;
@@ -143,7 +146,9 @@ static void keepSeasonTeam(SeasonTeam* to, const CardTeam* team) {
     int i;
     int k;
 
+    memset(to->otherHands, 0, sizeof(to->otherHands));
     for (i = 0; i < TEAM_CARDS; i++) {
+        to->otherHands[i / 8] |= cardTeamMenu_hasOtherHand(team, team->spots[i]) << i % 8;
         saved->players[i] = findCard(to, &team->cards[team->spots[i]], saved->players, i);
         for (k = 0; k < PLAYERS_PER_TEAM; k++) {
             if (team->order[k] == team->spots[i]) {

@@ -1318,6 +1318,7 @@ static void makeTeam(const CardTeam* team, int takenCaptain, SavedTeam* made, u3
         cardDraw_getStats(card, &stats);
         player->character = stats.CharID;
         player->position = cardTeamMenu_getPosition(team, team->order[place]);
+        stats.BattingStance ^= cardTeamMenu_hasOtherHand(team, team->order[place]);
         player->hands = stats.BattingStance + stats.FieldingArm * 2 + SAVED_PLAYER_CARD * (card->number - cardBox_getFirst(stats.CharID));
         *kinds |= (u32)card->kind << KIND_BITS * player->position;
     }
@@ -1331,6 +1332,7 @@ void cardPacks_makeCpuTeam(int number, SavedTeam* team, u32* kinds) {
     CardTeam cards;
 
     memset(&cards, 0, sizeof(cards));
+    cards.profile = PROFILE_NONE;
     memset(cards.spots, NO_CARD, sizeof(cards.spots));
     menuFrame_writeNumber(menuFrame_append(cards.name, "CPU "), number);
     if (!cardBox_hasTeam()) {

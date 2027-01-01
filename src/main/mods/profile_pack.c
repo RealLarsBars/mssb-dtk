@@ -159,6 +159,14 @@ static void passUltimateTeam(BitStream* stream, int profile) {
     }
     // v1.4.0 and older end here. Reading past the end gives 0, and those versions don't look at what follows.
     club.topPacks = passInt(stream, club.topPacks);
+    // And v1.5.0 here
+    for (i = 0; i < cardCount; i++) {
+        BOOL hasOtherHand = ultimateTeam_hasOtherHand(profile, i);
+
+        if (passFlag(stream, hasOtherHand) != hasOtherHand) {
+            ultimateTeam_switchHand(profile, i);
+        }
+    }
     if (stream->isReading) {
         ultimateTeam_setClub(profile, &club);
     }

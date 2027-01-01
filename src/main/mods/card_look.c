@@ -238,7 +238,7 @@ static void drawSkills(const StatTable* own, const StatTable* stats) {
     }
 }
 
-void cardLook_draw(const Card* card, int place, int profile, int frame) {
+void cardLook_draw(const Card* card, int place, int profile, BOOL hasOtherHand, int frame) {
     static const FooterItem footer[] = { { FOOTER_ARROWS, "More stats" }, { FOOTER_B, "Back" } };
     Card normal;
     StatTable own;
@@ -260,6 +260,7 @@ void cardLook_draw(const Card* card, int place, int profile, int frame) {
         normal.kind = CARD_NORMAL;
         cardDraw_getStats(&normal, &own);
         cardDraw_getStats(card, &stats);
+        stats.BattingStance ^= hasOtherHand;
         if (page == 1) {
             drawNumbers(&own, &stats);
         } else {

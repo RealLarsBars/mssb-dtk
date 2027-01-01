@@ -3,6 +3,7 @@
 #include "main/mods/menu_frame.h"
 #include "main/mods/smart_batting_order.h"
 #include "main/mods/smart_random_teams.h"
+#include "main/mods/ultimate_team.h"
 #include "main/mods/stat_bars.h"
 #include "menus/mods_menu/card_club.h"
 #include "menus/mods_menu/card_grid.h"
@@ -522,6 +523,37 @@ static void pickBestNine(void) {
     }
 }
 
+// ---- Batting hands ----
+
+BOOL cardTeamMenu_hasOtherHand(const CardTeam* cards, int card) {
+    int number = cards->cards[card].number;
+
+    return cards->profile != PROFILE_NONE ? ultimateTeam_hasOtherHand(cards->profile, number)
+                                          : cardSet_has(cards->otherHands, number, CARD_NORMAL);
+}
+
+static const char* getHandName(int card) {
+    StatTable stats;
+
+    cardDraw_getStats(&team->cards[card], &stats);
+    return (stats.BattingStance ^ cardTeamMenu_hasOtherHand(team, card)) == BATTING_HAND_LEFT ? "left" : "right";
+}
+
+static void switchHand(int card) {
+    int number = team->cards[card].number;
+
+    if (team->profile != PROFILE_NONE) {
+        ultimateTeam_switchHand(team->profile, number);
+    } else if (cardTeamMenu_hasOtherHand(team, card)) {
+        cardSet_remove(team->otherHands, number, CARD_NORMAL);
+    } else {
+        cardSet_add(team->otherHands, number, CARD_NORMAL);
+    }
+    menuFrame_append(menuFrame_append(menuFrame_append(news, getName(&team->cards[card])), " bats "), getHandName(card));
+    strcat(news, "-handed now.");
+    playModsMenuSound(MENU_SFX_CONFIRM);
+}
+
 // ---- Input ----
 
 static void openPage(TEAM_PAGE next) {
@@ -627,6 +659,8 @@ BOOL cardTeamMenu_update(u16 pressed, u16 repeated) {
     }
     if (isReplacing) {
         updateReplacing(pressed, repeated);
+    } else if (pressed & INPUT_TRIGGER_L) {
+        switchHand(getShownCard());
     } else if (isLooking) {
         if (cardLook_update(pressed, repeated)) {
             isLooking = FALSE;
@@ -784,6 +818,8 @@ static void drawOrder(int frame) {
     menuDraw_text(places[cursor], 140.0f, BIG_CARD_Y - 14.0f, 22.0f, &positionText, MENU_TEXT_CENTER, 210.0f);
     menuFrame_append(menuFrame_append(text, "Plays "), positionNames[position]);
     menuDraw_text(text, 140.0f, BIG_CARD_Y + 18.0f, 12.0f, &menuValueText, MENU_TEXT_CENTER, 210.0f);
+    menuFrame_append(menuFrame_append(menuFrame_append(text, "Bats "), getHandName(shown)), "-handed");
+    menuDraw_text(text, 140.0f, BIG_CARD_Y + 38.0f, 12.0f, &menuValueText, MENU_TEXT_CENTER, 210.0f);
     menuDraw_text(characterNames[cardBox_getCharacter(card->number)], 500.0f, BIG_CARD_Y - 14.0f, 14.0f, &menuValueText,
                   MENU_TEXT_CENTER, 210.0f);
     menuDraw_text(cardDraw_getTierName(card), 500.0f, BIG_CARD_Y + 12.0f, 11.0f, &positionText, MENU_TEXT_CENTER, 210.0f);
@@ -808,7 +844,7 @@ static void drawPlayer(const CardTeam* cards, int place, f32 x, f32 y, f32 width
 }
 
 static void drawHelp(const char* note) {
-    char text[96];
+    char text[128];
 
     if (news[0] != '\0') {
         note = news;
@@ -819,14 +855,15 @@ static void drawHelp(const char* note) {
         menuDraw_text(page == TEAM_PAGE_FIELD ? "Pick the card to swap with." : "Left and right move this batter.", 320.0f, HELP_Y, 10.0f,
                       &menuSelectedText, MENU_TEXT_CENTER, 580.0f);
     } else if (page == TEAM_PAGE_ORDER) {
-        menuDraw_text("CHEM links two batters in a row with good chemistry.", 320.0f, HELP_Y, 10.0f, &helpText, MENU_TEXT_CENTER,
+        menuDraw_text("L switches the batting hand. CHEM links two batters with good chemistry.", 320.0f, HELP_Y, 10.0f, &helpText, MENU_TEXT_CENTER,
                       580.0f);
     } else {
         const Card* card = &team->cards[getShownCard()];
         const char* name = characterNames[cardBox_getCharacter(card->number)];
 
         cardDraw_writePositions(card, menuFrame_append(menuFrame_append(text, name), " plays best at "));
-        strcat(text, hasMore ? ". R picks your best team." : ". CHEM marks good chemistry.");
+        menuFrame_append(menuFrame_append(text + strlen(text), " and bats "), getHandName(getShownCard()));
+        strcat(text, hasMore ? ". L switches hands, R picks your best team." : ". L switches hands.");
         menuDraw_text(text, 320.0f, HELP_Y, 10.0f, &helpText, MENU_TEXT_CENTER, 580.0f);
     }
 }
@@ -880,7 +917,8 @@ void cardTeamMenu_draw(int frame, const char* note) {
     }
     drawHelp(note);
     if (isLooking) {
-        cardLook_draw(&team->cards[getShownCard()], team->places[getShownCard()], team->profile, frame);
+        cardLook_draw(&team->cards[getShownCard()], team->places[getShownCard()], team->profile,
+                      cardTeamMenu_hasOtherHand(team, getShownCard()), frame);
     }
 }
 
