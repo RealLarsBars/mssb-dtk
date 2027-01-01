@@ -1,5 +1,5 @@
 // The matrix, vector and quaternion functions of the GameCube's SDK that are written in its own vector instructions,
-// in plain C for the 3DS's processor, which has none.
+// in plain C for the 3DS's processor, which has none. fast.S has the ones used most.
 #include "Dolphin/mtx.h"
 
 #define ROOT(x) __builtin_sqrtf(x)
@@ -49,38 +49,6 @@ f32 PSVECDistance(const Vec* a, const Vec* b) {
     return ROOT(PSVECSquareDistance(a, b));
 }
 
-void PSMTXIdentity(Mtx m) {
-    f32 one = 1.0f, zero = 0.0f;
-
-    m[0][0] = one, m[0][1] = zero, m[0][2] = zero, m[0][3] = zero;
-    m[1][0] = zero, m[1][1] = one, m[1][2] = zero, m[1][3] = zero;
-    m[2][0] = zero, m[2][1] = zero, m[2][2] = one, m[2][3] = zero;
-}
-
-void PSMTXCopy(const Mtx from, Mtx to) {
-    if (from != to) {
-        __builtin_memcpy(to, from, sizeof(Mtx));
-    }
-}
-
-void PSMTXConcat(const Mtx a, const Mtx b, Mtx out) { // all of b is read before the first write, as out may be a or b
-    f32 b00 = b[0][0], b01 = b[0][1], b02 = b[0][2], b03 = b[0][3];
-    f32 b10 = b[1][0], b11 = b[1][1], b12 = b[1][2], b13 = b[1][3];
-    f32 b20 = b[2][0], b21 = b[2][1], b22 = b[2][2], b23 = b[2][3];
-
-#define ROW(i) { \
-        f32 x = a[i][0], y = a[i][1], z = a[i][2], w = a[i][3]; \
-        out[i][0] = x * b00 + y * b10 + z * b20; \
-        out[i][1] = x * b01 + y * b11 + z * b21; \
-        out[i][2] = x * b02 + y * b12 + z * b22; \
-        out[i][3] = x * b03 + y * b13 + z * b23 + w; \
-    }
-    ROW(0)
-    ROW(1)
-    ROW(2)
-#undef ROW
-}
-
 void PSMTXTranspose(const Mtx in, Mtx out) {
     Mtx result;
     int i, j;
@@ -119,13 +87,6 @@ u32 PSMTXInverse(const Mtx m, Mtx out) {
     }
     PSMTXCopy(r, out);
     return 1;
-}
-
-void PSMTXMultVec(const Mtx m, const Vec* in, Vec* out) {
-    f32 x = in->x, y = in->y, z = in->z;
-    out->x = m[0][0] * x + m[0][1] * y + m[0][2] * z + m[0][3];
-    out->y = m[1][0] * x + m[1][1] * y + m[1][2] * z + m[1][3];
-    out->z = m[2][0] * x + m[2][1] * y + m[2][2] * z + m[2][3];
 }
 
 void PSMTXMultVecArray(const Mtx m, const Vec* in, Vec* out, u32 count) {

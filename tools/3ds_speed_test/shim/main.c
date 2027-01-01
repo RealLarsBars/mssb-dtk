@@ -32,6 +32,8 @@
 #include "game/match_setup/match_loading.h"
 #include "menus/system/menu_screen.h"
 #include "game/replay/replay_inputs.h"
+#include "game/baserunning/runner_types.h"
+#include "game/fielding/fielder_types.h"
 #include "host.h"
 
 extern AssetLoadInstructions rosterFileDescriptorMenus;
@@ -48,6 +50,7 @@ static u8 drawLists[2][0x40] __attribute__((aligned(4)));
 static int drawList;
 static BOOL isMatchRunning;
 extern BOOL skipSkin;
+void buildAllLateMatrices(void);
 int speedTest_stadium = -1; // -1: what the game picks
 
 static void setUpMatch(void) {
@@ -134,6 +137,7 @@ static void runDrawCallbacks(u32 phase) { // drawThreadMain
 }
 
 void game_draw(void) {
+    buildAllLateMatrices();
     applyCharacterActorControls();
     drawShadowMap();
     runDrawCallbacks(2);
@@ -143,7 +147,35 @@ void game_draw(void) {
     drawList ^= 1;
 }
 
+// A number for the state of the ball and everyone on the field, to see if a change to the code changes the play. Addresses
+// differ from build to build, so they are left out.
+static u32 sum(u32 hash, const void* state, u32 size) {
+    const u32* word = state;
+    u32 i;
+
+    for (i = 0; i < size / 4; i++) {
+        if (word[i] < 0x00100000 || word[i] >= 0x04000000) {
+            hash = (hash ^ word[i]) * 16777619;
+        }
+    }
+    return hash;
+}
+
+static u32 playHash = 2166136261u;
+void speedTest_addToHash(void) {
+    f32* shadow = &g_Ball.physicsSubstruct.twoFrameLookback[1]; // the height of the ball's shadow: left unset without ground under it
+    u32 before = (u32)shadow - (u32)&g_Ball;
+
+    playHash = sum(playHash, &g_Ball, before);
+    playHash = sum(playHash, shadow + 1, sizeof(g_Ball) - before - 4);
+    playHash = sum(playHash, &g_Pitcher, sizeof(g_Pitcher));
+    playHash = sum(playHash, &g_Batter, sizeof(g_Batter));
+    playHash = sum(playHash, g_Runners, sizeof(g_Runners));
+    playHash = sum(playHash, g_Fielders, sizeof(g_Fielders));
+}
+
 void speedTest_report(int frame) {
+    OSReport("play %x ", playHash);
     OSReport("frame %d: status %d, scene %d, batting %d, strikes %d, balls %d, outs %d, inning %d, score %d:%d, files %d\n", frame, g_GameLogic.gameStatus,
              g_GameLogic.sceneID, g_GameLogic.battingTeamIsHome, g_BallsStrikesOuts.strikes, g_BallsStrikesOuts.balls,
              g_BallsStrikesOuts.outs, g_Scores.Inning, *(s16*)&g_Scores.scores[0], *(s16*)&g_Scores.scores[1], filesRead);
@@ -164,7 +196,9 @@ int game_getState(int which) {
 void game_setOption(int which, int value) {
     if (which == 0) {
         speedTest_stadium = value;
-    } else {
+    } else if (which == 1) {
         skipSkin = value;
+    } else {
+        noPicture = value;
     }
 }

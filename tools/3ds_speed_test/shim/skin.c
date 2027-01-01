@@ -1,5 +1,6 @@
 // Bends the players' bodies: each point and its normal moves with one bone, two bones or several. libs/C3 does this with
-// the GameCube's vector instructions. This is the same work in plain C.
+// the GameCube's vector instructions. This is the same work with whole numbers, which the 3DS's processor multiplies two at
+// a time (fast.S), and in plain C for a bone that stretches a body to more than its double size.
 #include "C3/skinning/SKNControl.h"
 #include "C3/actor.h"
 #include "C3/skinning.h"
@@ -34,56 +35,77 @@ void SKNLoadFile(void* file, void* pal) {
     }
 }
 
-static inline void turn(Mtx m, const s16* from, f32* to) {
-    f32 x = from[0], y = from[1], z = from[2];
-    to[0] = m[0][0] * x + m[0][1] * y + m[0][2] * z;
-    to[1] = m[1][0] * x + m[1][1] * y + m[1][2] * z;
-    to[2] = m[2][0] * x + m[2][1] * y + m[2][2] * z;
+typedef struct Bone {
+    s32 move[3];
+    s16 turn[3][2]; // the first two of each row
+    s16 turnZ[4];
+} Bone;
+
+void movePoints(const Point* from, Point* to, const Point* end, const Bone* bone);
+void blendPoints(const Point* a, Point* to, const Point* b, const u8* shares, int count);
+void addPoints(const Point* from, Point* to, const u16* index, const u8* shares, int count);
+
+#define ONE 16384.0f
+#define PIECE 64
+static Point moved[2][PIECE];
+
+static void movePointsSlowly(const Point* from, Point* to, const Point* end, Mtx m, f32 scale) {
+    int i;
+
+    for (; from != end; from++, to++) {
+        for (i = 0; i < 3; i++) {
+            to->place[i] = m[i][0] * from->place[0] + m[i][1] * from->place[1] + m[i][2] * from->place[2] + m[i][3] * scale;
+            to->normal[i] = m[i][0] * from->normal[0] + m[i][1] * from->normal[1] + m[i][2] * from->normal[2];
+        }
+    }
+}
+
+static void move(const Point* from, Point* to, int count, Mtx m, f32 scale) {
+    Bone bone;
+    int i, j;
+
+    if (count == 0) {
+        return;
+    }
+    for (i = 0; i < 3; i++) {
+        for (j = 0; j < 3; j++) {
+            if (!(m[i][j] < 1.999f && m[i][j] > -1.999f)) {
+                movePointsSlowly(from, to, from + count, m, scale);
+                return;
+            }
+        }
+        bone.turn[i][0] = m[i][0] * ONE;
+        bone.turn[i][1] = m[i][1] * ONE;
+        bone.turnZ[i == 2 ? 3 : i] = m[i][2] * ONE;
+        bone.move[i] = (s32)(m[i][3] * scale * ONE) + 8192;
+    }
+    movePoints(from, to, from + count, &bone);
 }
 
 void SKNItS16(sBone** bones, sHdr* hdr, void* points) {
     f32 scale = 1 << hdr->posNrmShift;
     u32 i, j;
-    int k;
 
     if (skipSkin) {
         return;
     }
     for (i = 0; i < hdr->numSk1List; i++) {
         SK1List* list = &hdr->sk1ListArray[i];
-        Point* from = (Point*)((u32)list->vertSrc + list->vertSrcOffset);
-        Point* to = (Point*)((u32)list->vertDst + (u32)points + list->vertSrcOffset);
-        MtxPtr m = bones[list->boneIndex]->skinMtx;
-        f32 x = m[0][3] * scale, y = m[1][3] * scale, z = m[2][3] * scale;
 
-        for (j = 0; j < list->count; j++, from++, to++) {
-            f32 place[3], normal[3];
-            turn(m, from->place, place);
-            turn(m, from->normal, normal);
-            to->place[0] = place[0] + x, to->place[1] = place[1] + y, to->place[2] = place[2] + z;
-            to->normal[0] = normal[0], to->normal[1] = normal[1], to->normal[2] = normal[2];
-        }
+        move((Point*)((u32)list->vertSrc + list->vertSrcOffset), (Point*)((u32)list->vertDst + (u32)points + list->vertSrcOffset), list->count,
+             bones[list->boneIndex]->skinMtx, scale);
     }
     for (i = 0; i < hdr->numSk2List; i++) {
         SK2List* list = &hdr->sk2ListArray[i];
         Point* from = (Point*)((u32)list->vertSrc + list->vertSrcOffset);
         Point* to = (Point*)((u32)list->vertDst + (u32)points + list->vertSrcOffset);
-        MtxPtr a = bones[list->bone0Index]->skinMtx, b = bones[list->bone1Index]->skinMtx;
-        u8* share = (u8*)list->weights;
 
-        for (j = 0; j < list->count; j++, from++, to++, share += 2) {
-            f32 first = share[0] * (1.0f / 256.0f), second = share[1] * (1.0f / 256.0f);
-            f32 x[3], y[3];
-            turn(a, from->place, x);
-            turn(b, from->place, y);
-            for (k = 0; k < 3; k++) {
-                to->place[k] = (x[k] + a[k][3] * scale) * first + (y[k] + b[k][3] * scale) * second;
-            }
-            turn(a, from->normal, x);
-            turn(b, from->normal, y);
-            for (k = 0; k < 3; k++) {
-                to->normal[k] = x[k] * first + y[k] * second;
-            }
+        for (j = 0; j < list->count; j += PIECE) {
+            int count = list->count - j < PIECE ? list->count - j : PIECE;
+
+            move(from + j, moved[0], count, bones[list->bone0Index]->skinMtx, scale);
+            move(from + j, moved[1], count, bones[list->bone1Index]->skinMtx, scale);
+            blendPoints(moved[0], to + j, moved[1], (u8*)list->weights + j * 2, count);
         }
     }
     if (hdr->numSkAccList != 0 && hdr->skBzeroSize != 0) {
@@ -91,23 +113,12 @@ void SKNItS16(sBone** bones, sHdr* hdr, void* points) {
     }
     for (i = 0; i < hdr->numSkAccList; i++) {
         SKAccList* list = &hdr->skAccListArray[i];
-        Point* from = (Point*)list->vertSrc;
-        u16* index = (u16*)list->vertIndices;
-        u8* share = (u8*)list->weights;
-        MtxPtr m = bones[list->boneIndex]->skinMtx;
 
-        for (j = 0; j < list->count; j++, from++) {
-            Point* to = (Point*)((u32)list->vertDst + (u32)points) + index[j];
-            f32 part = share[j] * (1.0f / 256.0f);
-            f32 x[3];
-            turn(m, from->place, x);
-            for (k = 0; k < 3; k++) {
-                to->place[k] += (s16)((x[k] + m[k][3] * scale) * part);
-            }
-            turn(m, from->normal, x);
-            for (k = 0; k < 3; k++) {
-                to->normal[k] += (s16)(x[k] * part);
-            }
+        for (j = 0; j < list->count; j += PIECE) {
+            int count = list->count - j < PIECE ? list->count - j : PIECE;
+
+            move((Point*)list->vertSrc + j, moved[0], count, bones[list->boneIndex]->skinMtx, scale);
+            addPoints(moved[0], (Point*)((u32)list->vertDst + (u32)points), (u16*)list->vertIndices + j, (u8*)list->weights + j, count);
         }
     }
 }

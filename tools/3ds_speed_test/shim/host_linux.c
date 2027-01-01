@@ -1,4 +1,4 @@
-// The program around the game for a test on a PC: qemu-armeb WORK/speedtest FOLDER_WITH_THE_GAME'S_FILES [FRAMES] [STADIUM]
+// The program around the game for a test on a PC: qemu-armeb WORK/speedtest FOLDER_WITH_THE_GAME'S_FILES [FRAMES] [STADIUM] [STEPS_A_PICTURE]
 #ifndef SPEED_TEST_3DS
 #include "host.h"
 
@@ -32,11 +32,13 @@ static int number(const char* s) { int n = 0, minus = *s == '-'; for (s += minus
 static unsigned now(void) { int t[2]; call(263, 1, (long)t, 0, 0, 0, 0); return t[0] * 1000000u + t[1] / 1000; }
 
 void speedTest_report(int frame);
+void speedTest_addToHash(void);
 
 __attribute__((used)) static void start(long* stack) {
     static const char* names[3] = { "/aaaa.dat", "/ZZZZ.dat", "/own_files.bin" };
     char path[512];
     int frames = stack[0] > 2 ? number((char*)stack[3]) : 600, i;
+    int steps = stack[0] > 4 ? number((char*)stack[5]) : 1;
     unsigned at = 0, update = 0, draw = 0;
 
     if (stack[0] > 3) speedTest_stadium = number((char*)stack[4]);
@@ -46,12 +48,14 @@ __attribute__((used)) static void start(long* stack) {
     }
     game_boot();
     for (i = 0; i < frames; i++) {
+        noPicture = i % steps != steps - 1;
         at = now();
         game_update();
         update += now() - at;
         at = now();
-        game_draw();
+        if (!noPicture) game_draw();
         draw += now() - at;
+        speedTest_addToHash();
         if (i % 60 == 59) {
             speedTest_report(i + 1);
             OSReport("   update %d us, draw %d us\n", update / 60, draw / 60);

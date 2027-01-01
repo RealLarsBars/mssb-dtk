@@ -11,6 +11,31 @@ The computer plays both teams. Each step does everything that the GameCube's pro
 - `shim/` stands in for the GameCube's SDK. Files load at once, without threads. `shim/main.c` sets up the match that the title screen's demo plays, in exhibition mode.
 - `app/` is the 3DS program with the timing screen.
 
+## Steps and pictures
+
+The rules run at 60 steps a second, as on the GameCube, but a picture is drawn only for every second step. The rules themselves take a small part of the time (about 150,000 instructions a step), and nearly everything else only shows. So a step without a picture leaves that out:
+
+- The animations' time moves on, but the bones are posed and placed only if something asks for them (`shim/picture.c`): the ball in a hand, a camera or the bat.
+- The HUD's time moves on, but nothing is blended or drawn.
+- Moving shapes and the test of what is on the screen wait for the next picture.
+
+The work that is left is faster too. `shim/fast.S` has the matrices in assembly and bends the bodies with whole numbers, two at a time. Against the first version, in floating point, a coordinate is off by at most 6/1024 of a unit.
+
+None of this changes the play. `speedtest` prints a number (`play`) for the state of the ball, the pitcher, the batter, the runners and the fielders at all steps so far. With a picture at each step or at every second one (the fourth argument), and with the version before these changes, it was the same for 11,000 steps in both stadiums. Check this again after a change:
+
+```
+qemu-armeb WORK/speedtest DATA 11000 0 1 | grep -a ^play > each.txt
+qemu-armeb WORK/speedtest DATA 11000 0 2 | grep -a ^play > second.txt
+cmp each.txt second.txt
+```
+
+Average instructions for two steps and one picture, out of 8.9 million cycles that a 3DS has for them:
+
+| | Mario Stadium | Peach Garden |
+|---|---|---|
+| First version | 4.76M | 5.50M |
+| Now | 2.78M | 2.86M |
+
 ## Build
 
 You need devkitARM and libctru, and `aaaa.dat` and `ZZZZ.dat` from your own disc in one folder, with `own_files.bin` next to them: the 128 bytes of `ownFiles` (`src/main/mods/new_parks.c`) as `tools/mods/pack_code.py` filled them in, from `main.dol`. Build the normal game once first, as some headers are generated.
@@ -23,7 +48,7 @@ python tools/3ds_speed_test/pack.py DATA WORK/files.bin run0.txt run4.txt
 python tools/3ds_speed_test/build.py WORK --devkitarm /opt/devkitpro/devkitARM --pack WORK/files.bin
 ```
 
-The first build also makes `speedtest`, a Linux program for `qemu-armeb` that plays the same match. Its arguments are the folder, the number of steps and the stadium. It prints the files that the match reads, and `pack.py` puts only those in the app. `baseball-speed-test.3dsx` then holds game files, so never commit or share it.
+The first build also makes `speedtest`, a Linux program for `qemu-armeb` that plays the same match. Its arguments are the folder, the number of steps, the stadium and how many steps there are to a picture. It prints the files that the match reads, and `pack.py` puts only those in the app. `baseball-speed-test.3dsx` then holds game files, so never commit or share it.
 
 ## Limits
 

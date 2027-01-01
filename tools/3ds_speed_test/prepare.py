@@ -47,7 +47,7 @@ CHANGES = {
     "src/game/match_setup/game_rel_entry.c": replaced((r"\b_prolog\b", "gameProlog"), (r"\b_epilog\b", "gameEpilog")),
     "src/game/minigame/minigame_winner_spotlight.c": lambda t: t.replace("0xCC008000", "fifoSink"),
     # Words of its display lists are at odd addresses, where this processor can only read and write whole numbers
-    "src/main/graphics/sprt.c": lambda t: re.sub(r"\*\((u16|u32)\*\)", r"*(Loose_\1*)", t),
+    "src/main/graphics/sprt.c": lambda t: re.sub(r"\*\((u16|u32)\*\)", r"*(Loose_\1*)", t).replace("currentSpriteLayer >= spriteCover", "noPicture || currentSpriteLayer >= spriteCover"),
     # No sounds are loaded
     "src/main/sound/sound_setup.c": replaced((r"(audioFileDescriptors\.files\[task->fileIndex\] = )ARAMTransfer\([^;]*;", r"\1speedTest_makeSoundFile();")),
     # The code is already there
@@ -56,6 +56,47 @@ CHANGES = {
         (r"module = node->module; *\\\n *\(\(void \(\*\)\(void\)\)module->epilog\)\(\); *\\\n *OSUnlink\(&module->info\); *\\", r"speedTest_endCode(); \\"),
         (r"node->module = \(OSModuleHeader\*\)ARAMTransfer\([^;]*;", "")),
     "libs/C3/src/control/control.c": lambda t: re.sub(r"\bcosf\b", "cosfOwn", re.sub(r"\bsinf\b", "sinfOwn", t)),
+    # A step without a picture skips what only shows; shim/picture.c has the other half of this
+    "libs/C3/src/actor/act.c": replaced((r"^void ACTBuildMatrices\(", "void ACTBuildMatricesNow("), (r"^int ACTGetVisibility\(", "int ACTGetVisibilityNow("),
+                                             (r"(    if \(actor->rootMotionStartBone != actor->rootMotionEndBone\) \{\n)", r"\1        poseLateBones(actor);\n")),
+    "libs/C3/src/actor/actorAnim.c": replaced((r"^void AnimateActorBones\(", "void AnimateActorBonesNow("), (r"(    struct ANIMAnimTrack\* track = NULL;\n)(\n    for)", r"\1    buildLateMatrices(actor);\n\2")),
+    "libs/C3/src/anim/animPipe.c": replaced((r"(    ANIMGetKeyFrameFromTrack\(animPipe->currentTrack, animPipe->time, &currentFrame)", r"    if (posesAreLate && !(animPipe->currentTrack->animType & ANIM_TYPE_MTX)) goto advance;\n\1"),
+                                            (r"^    (animPipe->unk04 = animPipe->time;)", r"advance:\n    \1")),
+    "src/main/model/morph_tracks.c": replaced(
+        (r"^void applyMorphTrack\(", "void applyMorphTrackNow("),
+        (r"(\} else if \(elemSize == 1\) \{.*?start = rec->spans\[k\]\.start;\n)\s*for \(j = 0.*?\n {28}\}\n", r"""\1                            n = rec->spans[k].count * comps;
+                            morphBytes(dst + start * comps, srcA + off, srcB + off, n, w24, morphBias);
+                            off += n;
+"""),
+        (r"(\} else if \(elemSize == 2\) \{.*?start = rec->spans\[k\]\.start;\n)\s*for \(j = 0.*?\n {28}\}\n", r"""\1                            n = rec->spans[k].count * comps;
+                            morphHalves((s16*)dst + start * comps, srcA + off, srcB + off, n, w16, morphBias);
+                            off += n * 2;
+""")),
+    "src/main/model/bone_look_at.c": replaced((r"(    actor = entry->actor;\n)", r"\1    buildLateMatrices(actor);\n")),
+    "src/main/model/body_physics.c": replaced(
+        (r"(    actor = hugeAnimStruct\.actorTables\[0\]->entries\[obj->actorSlot\]\.actor;\n)", r"\1    buildLateMatrices(actor);\n"),
+        (r"(void trackedBodyUpdate\([^{;]*\{)", r"\1 buildLateMatrices(actor);")),
+    "src/game/mods/replay_contact.c": replaced((r"(    actor = getAnimObjectActor\(\(CharacterModel\*\)batter\)->actor;\n)", r"\1    buildLateMatrices(actor);\n")),
+    "src/game/stadium/stadium_framework.c": replaced(
+        (r"(PSMTXConcat\(view, obj->worldMtx, world\);\n)", r"""\1            if (noPicture) {
+                if (obj->effect != NULL && HAZARDS_ANIMATE && obj->nodeDrawFlags != 0) advanceMorphTrack(&obj->effect->ctl);
+                continue;
+            }
+"""),
+        (r"(    if \(g_d_GameSettings\.StadiumID == STADIUM_ID_WARIO_PALACE &&\n[^{]*\{\n        palace_sortObjectsByDepth)", r"    if (noPicture) return;\n\1")),
+    "src/game/stadium/sta_c4.c": replaced((r"        for \(x = 0; x < 128; x\+\+\) \{\n            for \(y = 0; y < 128; y\+\+\) \{\n                if \(y == 0\) \{\n                    prev = noiseTex.*?\n        \}\n", "        scrollNoise(noiseTex);\n")),
+    "src/main/ui/ui_keyframe.c": replaced(
+        (r"(            fromColor = \(\(UIKeyframe\*\)fromRow\))", r"            if (i != 0 && colorStep == 0) { out->colors[i] = out->colors[0]; continue; }\n\1"),
+        (r"PSMTXTrans\(trans, -pivotX, -pivotY, 0\.0f\);(\s*PSMTXScale\([^;]*;\s*)PSMTXConcat\(scale, trans, scale\);", r"\1scale[0][3] = scale[0][0] * -pivotX, scale[1][3] = scale[1][1] * -pivotY;"),
+        (r"PSMTXTrans\(trans, pivotX, pivotY, 0\.0f\);(\s*if \(from->onPath\).*?)PSMTXConcat\(trans, scale, dest\);", r"trans[0][3] = pivotX, trans[1][3] = pivotY, trans[2][3] = 0.0f;\1PSMTXCopy(scale, dest);\n    for (i = 0; i < 3; i++) dest[i][3] += trans[i][3];")),
+    "src/main/ui/ui_draw.c": replaced(
+        (r"(    for \(i = 0; i < 4; i\+\+\) \{\n)(        r\[i\])", r"""    u32 first = block->colors[0].rgba;
+
+\1        if (i != 0 && block->colors[i].rgba == first) { block->colors[i] = block->colors[0]; continue; }
+\2"""),
+        (r"(    partPtr = &elem->parts\[elementIndex\];\n    uiSprite\._7F = 0;\n)(    corners =|\n)", r"\1    if (noPicture && uiSprite.drawCallback == NULL) return result;\n\2"),
+        (r"for \(i = 0; i < 2; i\+\+\)( \{\s*switch)", r"frames[1].mode = UI_KEYFRAME_NONE;\n                for (i = 0; i < (noPicture ? 1 : 2); i++)\1"),
+        (r"flagBits \|= blendUIKeyframes\([^;]*;\s*PSMTXConcat\(mtx, m1, m1\);\s*modulateColors\(&block, tint\);", r"if (!noPicture) { \g<0> }")),
     "src/main/file/disk_read.c": unpacker,
     "src/main/mcard/mcard.c": own_statics("mcardWorkArea", "mcardStat", "mcardComment", "mcardFileName", "mcardSerialNo"),
     "src/main/graphics/shadow_blob.c": own_statics("g_ShadowBlobTable"),

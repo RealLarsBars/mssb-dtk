@@ -9,14 +9,63 @@
 int filesRead, bytesRead;
 void* speedTest_getAram(u32 address);
 
+// What DecompressDiskData does, without its queue of pieces from the disc: bits from the bottom of each word up
+static const u32* nextWord;
+static u32 bitsLeft, bits;
+static inline u32 readBits(u32 count) {
+    u32 value;
+
+    if (bitsLeft >= count) {
+        bitsLeft -= count;
+    } else {
+        u32 more = count - bitsLeft;
+        u32 word = *nextWord++;
+
+        value = bits << more | (word & ((1 << more) - 1));
+        bits = word >> more;
+        bitsLeft = 32 - more;
+        return value;
+    }
+    value = bits & ((1 << count) - 1);
+    bits >>= count;
+    return value;
+}
+
+static BOOL unpackAll(const void* from, u8* to, s32 size, u32 backBits, u32 countBits) {
+    u8 *start = to, *end = to + size;
+
+    nextWord = from;
+    bitsLeft = bits = 0;
+    while (to < end) {
+        if (readBits(1)) {
+            *to++ = readBits(8);
+        } else {
+            u32 back = readBits(backBits) + 1;
+            u32 count = readBits(countBits) + 2;
+
+            if (count > end - to || back > to - start) {
+                return FALSE;
+            }
+            if (back >= 4) {
+                for (; count >= 4; count -= 4, to += 4) {
+                    *(Loose_u32*)to = *(Loose_u32*)(to - back);
+                }
+            }
+            for (; count != 0; count--, to++) {
+                *to = to[-(s32)back];
+            }
+        }
+    }
+    return TRUE;
+}
+
 static void unpack(AssetLoadInstructions* file, void* from, void* to) {
     if (file->compressionFlag == 0) {
         memcpy(to, from, file->originalDiskSize);
         return;
     }
     SetReadParameters(file, from, to, 0);
-    DecompressDiskData();
-    if (gDataDecompressorValues.error) {
+    if (!unpackAll(from, to, gDataDecompressorValues.BytesToRead, gDataDecompressorValues.LookBackSize, gDataDecompressorValues.RepetitionSize)) {
         OSPanic("files.c", 0, "can't unpack the file at %x", file->diskLocation);
     }
     gDataDecompressorValues.ShouldWriteDataFlag = FALSE;

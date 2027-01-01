@@ -11,6 +11,7 @@ NO_LOOP_CALLS void* memcpy(void* to, const void* from, unsigned long size) {
     u8* d = to;
     const u8* s = from;
 
+    if (to == from) return to; // libs/C3 copies a bone to itself
     while (((u32)d & 3) && size) *d++ = *s++, size--;
     if (((u32)s & 3) == 0) {
         for (; size >= 32; size -= 32, d += 32, s += 32) {
@@ -47,12 +48,6 @@ NO_LOOP_CALLS void* memset(void* to, int value, unsigned long size) {
     return to;
 }
 
-int memcmp(const void* a, const void* b, unsigned long size) {
-    const u8 *x = a, *y = b;
-
-    for (; size--; x++, y++) if (*x != *y) return *x - *y;
-    return 0;
-}
 NO_LOOP_CALLS unsigned long strlen(const char* s) { const char* p = s; while (*p) p++; return p - s; }
 char* strcpy(char* to, const char* from) { char* d = to; while ((*d++ = *from++)) {} return to; }
 char* strncpy(char* to, const char* from, unsigned long n) { char* d = to; while (n && (*d = *from)) d++, from++, n--; while (n--) *d++ = 0; return to; }

@@ -9,7 +9,7 @@
 #define GAME_CODE 0x00102000u // as in game.ld
 #define GAME_DATA 0x0A000000u
 #define TICKS_PER_SECOND 268111856.0
-#define STEPS_PER_PART 600 // 10 seconds of play
+#define PICTURES_PER_PART 300 // 10 seconds of play
 #define PARTS 18
 #define RESULT_PATH "sdmc:/baseball-speed-test.txt"
 
@@ -22,7 +22,7 @@ int callGame(int a, int b, u32 entry);
 enum { GAME_BOOT, GAME_UPDATE, GAME_DRAW, GAME_GET_STATE, GAME_SET_OPTION };
 #define GAME(entry, a, b) callGame(a, b, GAME_CODE + (entry) * 4)
 enum { STATE_RUNNING, STATE_FILES, STATE_INNING, STATE_OUTS, STATE_AWAY, STATE_HOME, STATE_STATUS }; // game_getState
-enum { OPTION_STADIUM, OPTION_SKIP_SKIN };                                                          // game_setOption
+enum { OPTION_STADIUM, OPTION_SKIP_SKIN, OPTION_NO_PICTURE };                                       // game_setOption
 
 static PrintConsole top, bottom;
 static FILE* pack;
@@ -116,15 +116,23 @@ static void loadGame(void) {
 // ---- Timing
 typedef struct Times {
     double update, draw, worst;
-    int steps, slow60, loads;
+    int pictures, slow, loads;
 } Times;
 #define MS(ticks) ((ticks) * 1000.0 / TICKS_PER_SECOND)
 
-static void addStep(Times* t) {
+// Two steps of the rules and one picture, which have 1/30 s: 60 steps and 30 pictures a second
+static void addPicture(Times* t) {
     int files = GAME(GAME_GET_STATE, STATE_FILES, 0);
-    u64 a = svcGetSystemTick(), b, c;
+    u64 a, b, c;
     double update, draw;
 
+    GAME(GAME_SET_OPTION, OPTION_NO_PICTURE, 1); // it leaves out what only shows
+    a = svcGetSystemTick();
+    GAME(GAME_UPDATE, 0, 0);
+    b = svcGetSystemTick();
+    update = MS(b - a);
+    GAME(GAME_SET_OPTION, OPTION_NO_PICTURE, 0);
+    a = svcGetSystemTick();
     GAME(GAME_UPDATE, 0, 0);
     b = svcGetSystemTick();
     GAME(GAME_DRAW, 0, 0);
@@ -133,29 +141,25 @@ static void addStep(Times* t) {
         t->loads++;
         return;
     }
-    update = MS(b - a), draw = MS(c - b);
+    update += MS(b - a), draw = MS(c - b);
     t->update += update;
     t->draw += draw;
     if (update + draw > t->worst) t->worst = update + draw;
-    if (update + draw > 1000.0 / 60) t->slow60++;
-    t->steps++;
+    if (update + draw > 1000.0 / 30) t->slow++;
+    t->pictures++;
 }
 
 static void showPart(const char* name, const Times* t) {
-    double update = t->update / t->steps, draw = t->draw / t->steps;
+    double update = t->update / t->pictures, draw = t->draw / t->pictures;
 
-    say("%-9s %5.1f %5.1f %5.1f %6.1f %5d%%\n", name, update, draw, update + draw, t->worst, t->slow60 * 100 / t->steps);
+    say("%-9s %5.1f %5.1f %5.1f %6.1f %5d%%\n", name, update, draw, update + draw, t->worst, t->slow * 100 / t->pictures);
 }
 static void join(Times* all, const Times* t) {
-    all->update += t->update, all->draw += t->draw, all->steps += t->steps, all->slow60 += t->slow60;
+    all->update += t->update, all->draw += t->draw, all->pictures += t->pictures, all->slow += t->slow;
     if (t->worst > all->worst) all->worst = t->worst;
 }
 static void showSummary(const char* name, const Times* t) {
-    double update = t->update / t->steps, draw = t->draw / t->steps;
-    // 60 steps a second, a picture for every second one
-    double busy = (update * 2 + draw) / (1000.0 / 30) * 100;
-
-    say("%s%.0f%% of the processor\n", name, busy);
+    say("%s%.0f%% of the processor\n", name, (t->update + t->draw) / t->pictures / (1000.0 / 30) * 100);
 }
 
 int main(void) {
@@ -170,7 +174,7 @@ int main(void) {
     consoleSelect(&bottom);
     osSetSpeedupEnable(false); // a New 3DS runs at the old one's speed
     APT_CheckNew3DS(&isNew);
-    printf("Baseball speed test\n\nThe computer plays a match against\nitself with no picture or sound. The\ntest times the rules, the players'\n"
+    printf("Baseball speed test 2\n\nThe computer plays a match against\nitself with no picture or sound. The\ntest times the rules, the players'\n"
            "movements and the work before drawing.\n\nIt takes a few minutes. Every third\npart is \"light\": the bodies don't bend,\nwhich the graphics chip could do.\n\n");
     if ((u32)&callGame < 0x00100000 || *(u32*)GAME_CODE >> 24 != 0xEA) stop("the code isn't where it should be");
     openPack();
@@ -202,16 +206,16 @@ int main(void) {
         if (i > 6000) stop("the match didn't start");
     }
     consoleSelect(&top);
-    say("%s 3DS, %s, milliseconds a step\n", isNew ? "New" : "Old", stadium ? "Peach Garden" : "Mario Stadium");
-    say("Part      rules  draw total  worst  >16.7ms\n");
+    say("%s 3DS, %s, milliseconds a picture\n", isNew ? "New" : "Old", stadium ? "Peach Garden" : "Mario Stadium");
+    say("Part      rules  draw total  worst  >33.3ms\n");
     for (part = 0; part < PARTS && aptMainLoop(); part++) {
         Times t = { 0 };
         bool skip = part % 3 == 2; // every third part without bending the bodies, which the graphics chip could do
 
         GAME(GAME_SET_OPTION, OPTION_SKIP_SKIN, skip);
-        for (i = 0; i < STEPS_PER_PART; i++) {
-            addStep(&t);
-            if (i % 60 == 0) {
+        for (i = 0; i < PICTURES_PER_PART; i++) {
+            addPicture(&t);
+            if (i % 30 == 0) {
                 consoleSelect(&bottom);
                 printf("\rInning %d, %d out, score %d:%d  (%d/%d) ", GAME(GAME_GET_STATE, STATE_INNING, 0), GAME(GAME_GET_STATE, STATE_OUTS, 0),
                        GAME(GAME_GET_STATE, STATE_AWAY, 0), GAME(GAME_GET_STATE, STATE_HOME, 0), part + 1, PARTS);
@@ -219,22 +223,22 @@ int main(void) {
                 gfxFlushBuffers();
                 hidScanInput();
                 if (!aptMainLoop() || (hidKeysHeld() & KEY_START)) { // aptMainLoop also answers the HOME button
-                    i = STEPS_PER_PART;
+                    i = PICTURES_PER_PART;
                     part = PARTS;
                 }
             }
         }
-        if (t.steps == 0) continue;
+        if (t.pictures == 0) continue;
         snprintf(name, sizeof(name), "%d%s", part >= PARTS ? 0 : part + 1, skip ? " light" : "");
         showPart(name, &t);
         join(&all[skip], &t);
         if (result) fflush(result);
     }
-    if (all[0].steps) showPart("All", &all[0]);
-    if (all[1].steps) showPart("Light", &all[1]);
-    say("60 steps and 30 pictures a second would take\n");
-    if (all[0].steps) showSummary("as it is: ", &all[0]);
-    if (all[1].steps) showSummary("light:    ", &all[1]);
+    if (all[0].pictures) showPart("All", &all[0]);
+    if (all[1].pictures) showPart("Light", &all[1]);
+    say("60 steps and 30 pictures a second take\n");
+    if (all[0].pictures) showSummary("as it is: ", &all[0]);
+    if (all[1].pictures) showSummary("light:    ", &all[1]);
     if (result) {
         fclose(result);
         result = NULL;
