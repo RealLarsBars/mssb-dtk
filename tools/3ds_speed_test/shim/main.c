@@ -1,0 +1,170 @@
+// Runs a match that the computer plays against itself, as the game does when nobody touches the title screen, without the
+// menus before it. The app times each step.
+#include "main/system/main.h"
+#include "main/system/system_state.h"
+#include "main/system/scene_task_list.h"
+#include "main/system/scene_task_run.h"
+#include "main/system/rel_loader.h"
+#include "main/system/controller.h"
+#include "main/system/controller_init.h"
+#include "main/system/memory_stack.h"
+#include "main/graphics/graphic.h"
+#include "main/graphics/graphic_state.h"
+#include "main/graphics/shadow_map.h"
+#include "main/graphics/screen_capture.h"
+#include "main/graphics/sprt.h"
+#include "main/graphics/debug_font.h"
+#include "main/effects/particle_effects.h"
+#include "main/effects/ball_water.h"
+#include "main/file/dvdsys.h"
+#include "main/file/disk_read.h"
+#include "main/file/dvd_cancel.h"
+#include "main/mods/mod_settings.h"
+#include "main/mods/new_parks.h"
+#include "main/mods/resume_game.h"
+#include "main/model/model.h"
+#include "main/sound/sound_setup.h"
+#include "main/team_management/character_tables.h"
+#include "main/ui/spani_default.h"
+#include "main/ui/ui_records.h"
+#include "static/menu_control.h"
+#include "game/match_setup/game_rel_entry.h"
+#include "game/match_setup/match_loading.h"
+#include "menus/system/menu_screen.h"
+#include "game/replay/replay_inputs.h"
+#include "host.h"
+
+extern AssetLoadInstructions rosterFileDescriptorMenus;
+extern MatchFileDescriptor ownFiles[]; // new_parks.c; packing a disc fills in where they are
+void gameProlog(void);
+void gameEpilog(void);
+void title_setupDemoMatch(void);
+void speedTest_nextFrame(void);
+void initMemoryCards(void);
+void statEdits_onTableLoaded(void);
+void mods_onChemistryLoaded(void);
+
+static u8 drawLists[2][0x40] __attribute__((aligned(4)));
+static int drawList;
+static BOOL isMatchRunning;
+extern BOOL skipSkin;
+int speedTest_stadium = -1; // -1: what the game picks
+
+static void setUpMatch(void) {
+    ARAMTransfer(&rosterFileDescriptorMenus, (s32)&Static_Stats_Tables, DISK_LOAD_RAW, 0);
+    statEdits_onTableLoaded();
+    mods_onChemistryLoaded();
+    title_setupDemoMatch();
+    g_d_GameSettings.GameModeSelected = GAME_TYPE_EXHIBITION_GAME; // a demo ends after half an inning
+    g_d_GameSettings.exhibitionMatchInd = 1;
+    if (speedTest_stadium >= 0) {
+        g_d_GameSettings.StadiumID = speedTest_stadium;
+    }
+    OSReport("The match is at stadium %d\n", g_d_GameSettings.StadiumID);
+    currentDrawingItem->currentDrawingItem->state = 1;
+    removeCurrentDrawingItem();
+}
+
+// In place of the code files. The menus' one only sets the match up, and the match's one is the game's.
+void speedTest_startCode(BOOL isMatch) {
+    g_System.heapLoAfterRel = (u32)g_MemoryStack.lo;
+    if (isMatch) {
+        gameProlog();
+        isMatchRunning = TRUE;
+    } else {
+        menuControlVariables = &g_MenuControl;
+        g_MenuControl.currentScreen = MENU_SCREEN_NONE;
+        insertSceneTask(setUpMatch, 0x8000);
+    }
+}
+void speedTest_endCode(void) {
+    if (isMatchRunning) {
+        gameEpilog();
+    }
+    isMatchRunning = FALSE;
+}
+int game_isMatchRunning(void) { return isMatchRunning; }
+
+void game_boot(void) {
+    if (!host_read(HOST_FILE_OWN_LIST, 0, 8 * sizeof(MatchFileDescriptor), ownFiles)) {
+        OSPanic("main.c", 0, "no list of files");
+    }
+    initRenderMode(NULL, 0x40000, 0x10);
+    initShadowMaps(1);
+    initDiscErrorTexture();
+    initDebugFontTexture();
+    initializeDVDSystem();
+    f_initSound();
+    initInputDevices();
+    resetAllDrawingStructs_tonop();
+    initDrawCallbackList((DrawCallbackNode*)drawLists[0], 0x10);
+    initMemoryCards();
+    DrawShadows(0);
+    initUISystem();
+    resetUIRecords();
+    initParticleSystem();
+    initScreenBlur();
+    resetEffectState();
+    g_System.animationsFrozen = 0;
+    resetCharGridTransitions();
+    loadDefaultMinigameRecords();
+}
+
+void game_update(void) {
+    speedTest_nextFrame();
+    initDrawCallbackList((DrawCallbackNode*)drawLists[drawList], 0x10);
+    readControllers();
+    resumeGame_update();
+    runSceneTasks();
+    flushSpriteLayers();
+}
+
+typedef void (*DrawCallback)(DrawCallbackNode* node);
+
+static void runDrawCallbacks(u32 phase) { // drawThreadMain
+    DrawCallbackNode* node = (DrawCallbackNode*)g_Graphic.callbacks;
+    u32 link;
+
+    while ((link = node->link) != 0) {
+        if (!(link & 1) && (link & 2) == phase && node->func != NULL) {
+            ((DrawCallback)node->func)(node);
+        }
+        node = (DrawCallbackNode*)(link & ~3);
+    }
+}
+
+void game_draw(void) {
+    applyCharacterActorControls();
+    drawShadowMap();
+    runDrawCallbacks(2);
+    drawScene3D();
+    runDrawCallbacks(0);
+    captureBlurFrame();
+    drawList ^= 1;
+}
+
+void speedTest_report(int frame) {
+    OSReport("frame %d: status %d, scene %d, batting %d, strikes %d, balls %d, outs %d, inning %d, score %d:%d, files %d\n", frame, g_GameLogic.gameStatus,
+             g_GameLogic.sceneID, g_GameLogic.battingTeamIsHome, g_BallsStrikesOuts.strikes, g_BallsStrikesOuts.balls,
+             g_BallsStrikesOuts.outs, g_Scores.Inning, *(s16*)&g_Scores.scores[0], *(s16*)&g_Scores.scores[1], filesRead);
+}
+
+// What the app on the 3DS asks for, by the numbers in app/main.c
+int game_getState(int which) {
+    switch (which) {
+    case 0: return isMatchRunning;
+    case 1: return filesRead;
+    case 2: return g_Scores.Inning;
+    case 3: return g_BallsStrikesOuts.outs;
+    case 4: return *(s16*)&g_Scores.scores[0];
+    case 5: return *(s16*)&g_Scores.scores[1];
+    default: return g_GameLogic.gameStatus;
+    }
+}
+void game_setOption(int which, int value) {
+    if (which == 0) {
+        speedTest_stadium = value;
+    } else {
+        skipSkin = value;
+    }
+}
