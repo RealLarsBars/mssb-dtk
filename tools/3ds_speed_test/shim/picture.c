@@ -19,10 +19,12 @@ int noPicture;
 typedef struct Late {
     Actor* actor;
     sBone** bones; // to notice that the model is gone
+    int step, files;
     BOOL pose, build;
 } Late;
 static Late late[64];
-static int lateCount, lateFiles;
+static int lateCount;
+int stepNumber;
 int posesAreLate; // ANIMTick then only moves the time on
 
 static Late* find(Actor* actor) {
@@ -40,13 +42,14 @@ static Late* add(Actor* actor) { // NULL if there is no room
     Late* it = find(actor);
 
     if (it == NULL && lateCount < ARRAY_COUNT(late)) {
-        lateFiles = filesRead;
         it = &late[lateCount++];
         it->actor = actor;
         it->pose = it->build = FALSE;
     }
     if (it != NULL) {
         it->bones = actor->boneArray;
+        it->step = stepNumber;
+        it->files = filesRead;
     }
     return it;
 }
@@ -80,13 +83,13 @@ static void finish(Late* it) {
 }
 
 void AnimateActorBones(void* actor) {
-    Late* it = noPicture ? add(actor) : find(actor);
+    Late* it = add(actor);
 
     if (it != NULL) {
-        it->pose = noPicture;
+        it->pose = TRUE;
         it->build = FALSE;
     }
-    posesAreLate = noPicture && it != NULL;
+    posesAreLate = it != NULL;
     AnimateActorBonesNow(actor);
     posesAreLate = FALSE;
 }
@@ -109,28 +112,25 @@ void buildLateMatrices(void* actor) {
 }
 
 void buildAllLateMatrices(void) { // before drawing
-    while (lateCount != 0) {
-        Late* last = &late[lateCount - 1];
+    int i;
 
-        if (lateFiles == filesRead && last->actor->boneArray == last->bones) {
-            finish(last);
-        } else {
-            lateCount--;
+    for (i = lateCount - 1; i >= 0; i--) {
+        if ((late[i].step != stepNumber && late[i].files != filesRead) || late[i].actor->boneArray != late[i].bones) {
+            late[i] = late[--lateCount]; // it may be gone
+        } else if (late[i].actor->skinObject == NULL || late[i].actor->drawFlags & ACT_DRAW_ANY_VIEW(ACT_DRAW_VISIBILITY_MASK)) {
+            finish(&late[i]);
         }
     }
 }
 
 void ACTBuildMatrices(Actor* actor) {
-    Late* it = noPicture ? add(actor) : find(actor);
+    Late* it = add(actor);
 
     if (it == NULL) {
         ACTBuildMatricesNow(actor);
         return;
     }
     it->build = TRUE;
-    if (!noPicture) {
-        finish(it);
-    }
 }
 
 void ACTGetBonePosition(void* actor, u16 bone, Vec* out) {
@@ -146,9 +146,32 @@ void ACTGetBoneMtx(Actor* actor, u16 bone, Mtx out) {
     PSMTXCopy(((Mtx*)actor->forwardMtxArray)[bone], out);
 }
 
+// A player who isn't in the picture needs only the bones up to the one that says so.
+static void buildBounds(Actor* actor) {
+    Mtx place;
+
+    if (actor->skinObject == NULL || actor->mirrorBoneMap != NULL || actor->blendWeight < 1.0f) {
+        buildLateMatrices(actor);
+        return;
+    }
+    poseLateBones(actor);
+    CTRLBuildMatrix(&actor->worldControl, place);
+    ACTBuildBoneChainMatrices(actor, actor->boneArray[actor->boundsBone], place);
+}
+
 int ACTGetVisibility(s32 view, Actor* actor, Mtx camera) {
     if (noPicture) {
         return actor->drawFlags >> (view * 3) & ACT_DRAW_VISIBILITY_MASK;
+    }
+    if (lateCount != 0 && find(actor) != NULL) {
+        int seen;
+
+        buildBounds(actor);
+        seen = ACTGetVisibilityNow(view, actor, camera);
+        if (seen == 0) {
+            return 0;
+        }
+        buildLateMatrices(actor);
     }
     return ACTGetVisibilityNow(view, actor, camera);
 }

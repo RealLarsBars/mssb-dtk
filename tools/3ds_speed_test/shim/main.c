@@ -51,6 +51,7 @@ static int drawList;
 static BOOL isMatchRunning;
 extern BOOL skipSkin;
 void buildAllLateMatrices(void);
+extern int stepNumber;
 int speedTest_stadium = -1; // -1: what the game picks
 
 static void setUpMatch(void) {
@@ -114,6 +115,7 @@ void game_boot(void) {
 }
 
 void game_update(void) {
+    stepNumber++;
     speedTest_nextFrame();
     initDrawCallbackList((DrawCallbackNode*)drawLists[drawList], 0x10);
     readControllers();

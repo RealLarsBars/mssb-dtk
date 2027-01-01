@@ -19,6 +19,8 @@ The rules run at 60 steps a second, as on the GameCube, but a picture is drawn o
 - The HUD's time moves on, but nothing is blended or drawn.
 - Moving shapes and the test of what is on the screen wait for the next picture.
 
+A player who isn't in the picture is neither posed nor bent.
+
 The work that is left is faster too. `shim/fast.S` has the matrices in assembly and bends the bodies with whole numbers, two at a time. Against the first version, in floating point, a coordinate is off by at most 6/1024 of a unit.
 
 None of this changes the play. `speedtest` prints a number (`play`) for the state of the ball, the pitcher, the batter, the runners and the fielders at all steps so far. With a picture at each step or at every second one (the fourth argument), and with the version before these changes, it was the same for 11,000 steps in both stadiums. Check this again after a change:
@@ -29,12 +31,12 @@ qemu-armeb WORK/speedtest DATA 11000 0 2 | grep -a ^play > second.txt
 cmp each.txt second.txt
 ```
 
-Average instructions for two steps and one picture, out of 8.9 million cycles that a 3DS has for them:
+Average instructions for two steps and one picture, out of 8.9 million cycles that a 3DS has for them (steps 600 to 3,000, which unpack a few files):
 
 | | Mario Stadium | Peach Garden |
 |---|---|---|
 | First version | 4.76M | 5.50M |
-| Now | 2.78M | 2.86M |
+| Now | 2.50M | 2.63M |
 
 ## Build
 
@@ -49,6 +51,10 @@ python tools/3ds_speed_test/build.py WORK --devkitarm /opt/devkitpro/devkitARM -
 ```
 
 The first build also makes `speedtest`, a Linux program for `qemu-armeb` that plays the same match. Its arguments are the folder, the number of steps, the stadium and how many steps there are to a picture. It prints the files that the match reads, and `pack.py` puts only those in the app. `baseball-speed-test.3dsx` then holds game files, so never commit or share it.
+
+## The 3DS's slow memory
+
+The emulators' times leave out how long the processor waits for memory, and an original 3DS has only 16 KB of cache for code and 16 KB for data. `cache_model.c` counts what such caches would miss: about 9,000 lines of code, 27,000 reads and 9,000 writes for two steps and a picture. What a miss costs on the chip wasn't measured. With a guess of 40 to 80 cycles for each, and 1.2 to 1.8 cycles for an instruction, the match takes about 60% to 100% of the processor, where the first version would have taken 95% to 165%. Only the app on a real 3DS can say which.
 
 ## Limits
 

@@ -126,7 +126,8 @@ function movePoints
     ldmia r3!, {r4-r6}
     stmia sp, {r4-r6}
     ldmia r3, {r3-r7}           // m00:m01 m10:m11 m20:m21 m02:m12 m22
-1:  ldmia r0!, {r8-r10}         // x:y z:nx ny:nz
+1:  pld [r0, #64]
+    ldmia r0!, {r8-r10}         // x:y z:nx ny:nz
     ldmia sp, {r11, r12, lr}
     smlad r11, r3, r8, r11
     smlad r12, r4, r8, r12
