@@ -4,7 +4,7 @@
 #include <3ds.h>
 
 #define GAME_CODE 0x00102000u // as in game.ld
-#define GAME_DATA 0x0A000000u
+#define GAME_DATA 0x09800000u
 int callGame(int a, int b, u32 entry);
 enum { GAME_BOOT, GAME_UPDATE, GAME_DRAW, GAME_GET_STATE, GAME_SET_OPTION, GAME_SET_MEMORY, GAME_START_PICTURE, GAME_END_PICTURE, GAME_GET_COUNT }; // game_entries.S
 #define GAME(entry, a, b) callGame((int)(a), (int)(b), GAME_CODE + (entry) * 4)

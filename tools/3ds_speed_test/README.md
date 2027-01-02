@@ -103,6 +103,8 @@ Not drawn: what the game first copies from the finished picture (the water of Pe
 
 A real chip stops at things that an emulator draws well. Version 1 froze on an original 3DS XL (2027-01-02) before the first pitch: the corners of the score display had rows of 24 bytes with only 12 in use, and a row has to be the sum of its parts. `shim/host_linux_check.c` now checks each picture in `speedtest` against the known rules and prints `WRONG:` with what it found. Look for that after each change to the drawing. If the chip still stops, the app notices it after 4 seconds and saves what it was doing in `stopped-001.bin` next to the log.
 
+Version 2 crashed on the same console after step 100 of loading: the game's memory went past 0x0C000000, and a picture's address without its top bits was turned into one 64 MB too low. Azahar reads zeros there and only logs it. So after each change, `azahar_log.txt` must have no line with `unmapped`. For a crash on the console, Luma's dump (`/luma/dumps/arm11/`) has the program counter: `arm-none-eabi-addr2line -f -i -e app/game.elf` names the place.
+
 Azahar's software renderer draws pictures wrongly and crashes; use its OpenGL renderer. Its times for the processor are far too short.
 
 ## Limits

@@ -55,7 +55,7 @@ def build_app(tools, work, objects, pack, graphics):
     run(tools / "arm-none-eabi-objcopy", "-O", "binary", "-j", ".data", game, app / "data.bin")
     symbols = {line.split()[2]: int(line.split()[0], 16) for line in run(tools / "arm-none-eabi-nm", "-n", game).splitlines() if len(line.split()) == 3}
     data = (app / "data.bin").read_bytes()
-    (app / "data.bin").write_bytes(data + bytes(-len(data) % 4) + (symbols["game_end"] - 0x0A000000).to_bytes(4, "little"))
+    (app / "data.bin").write_bytes(data + bytes(-len(data) % 4) + (symbols["game_end"] - symbols["game_start"]).to_bytes(4, "little"))
     # The SDK's layout, with the game's code at a fixed place behind the start code
     layout = (tools.parent / "arm-none-eabi/lib/3dsx.ld").read_text()
     start = "\t\tKEEP( *(.init) )\n\t\t. = ALIGN(4);\n"

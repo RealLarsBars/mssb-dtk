@@ -2,7 +2,7 @@
 #define PICTURES_PER_PART 300 // 10 seconds of play
 #define PARTS 18
 #define NAME "Baseball graphics test"
-#define VERSION "2"
+#define VERSION "3"
 #define LOG_FOLDER "sdmc:/baseball-graphics-test"
 #include <citro3d.h>
 #include "common.h"

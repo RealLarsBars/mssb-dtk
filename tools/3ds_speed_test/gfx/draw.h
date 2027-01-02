@@ -43,9 +43,15 @@ static inline u32 physicalOf(const Arena* arena, const void* p) { return arena->
 #define PAGE_SHIFT 12
 extern u16 pageChanges[];
 u32 changesOf(const void* start, u32 size);
-// The chip's addresses leave out the top bits
+// The chip's addresses leave out the top bits. What lies below the game's memory on the 3DS is its code and constants,
+// where those bits are 0 (see app/game.ld). The Linux program has no game_start, and everything in its first 64 MB.
+extern u8 game_start[] __attribute__((weak));
 extern u8 __attribute__((aligned(4))) gameMemory[];
-static inline void* gameAddress(u32 physical) { return (void*)((physical & 0x03FFFFFF) | ((u32)&gfxWords & 0xFC000000)); }
+static inline void* gameAddress(u32 physical) {
+    u32 start = (u32)game_start;
+    u32 low = physical & 0x03FFFFFF;
+    return (void*)(low < (start & 0x03FFFFFF) ? low : low | (start & 0xFC000000));
+}
 
 // ---- Textures (texture.c)
 typedef struct Texture {
