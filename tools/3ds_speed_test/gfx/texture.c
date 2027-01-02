@@ -111,9 +111,43 @@ static u32 levelBytes(u32 format, u32 width, u32 height) {
 }
 
 static u32 alphaOf(const Level* level, const u16* colors, u32 form) { // 0 none, 1 only all or nothing, 2 more
-    u32 result = 0, x, y;
+    u32 result = 0, x, y, i, bytes = levelBytes(level->format, level->width, level->height);
 
     if (level->format == RGB565 || (colors != NULL && form == 1)) return 0;
+    if (((level->width | level->height) & 7) == 0) { // without dots beyond the edge, so all of the memory counts
+        if (colors != NULL) {
+            u8 kinds[256];
+            u32 count = level->format == C4 ? 16 : 256, any = 0;
+
+            for (i = 0; i < count; i++) {
+                u32 a = paletteColor(colors, form, i) & 255;
+                any |= kinds[i] = a == 255 ? 0 : a == 0 ? 1 : 2;
+            }
+            if (any == 0) return 0;
+            for (i = 0; i < bytes; i++) {
+                u32 c = level->data[i];
+                result |= count == 16 ? kinds[c >> 4] | kinds[c & 15] : kinds[c];
+                if (result & 2) return 2;
+            }
+            return result;
+        }
+        if (level->format == CMPR) {
+            for (i = 0; i < bytes; i += 8) {
+                u32 both = *(const u32*)(level->data + i), which = *(const u32*)(level->data + i + 4);
+                if (both >> 16 <= (both & 0xFFFF) && (which & which >> 1 & 0x55555555)) return 1;
+            }
+            return 0;
+        }
+        if (level->format == RGB5A3) {
+            for (i = 0; i < bytes; i += 2) {
+                u32 c = *(const u16*)(level->data + i);
+                if ((c & 0x8000) || (c & 0x7000) == 0x7000) continue;
+                if (c & 0x7000) return 2;
+                result = 1;
+            }
+            return result;
+        }
+    }
     for (y = 0; y < level->height; y++) {
         for (x = 0; x < level->width; x++) {
             u32 c = dot(level, x, y), a;
@@ -129,11 +163,89 @@ static u32 alphaOf(const Level* level, const u16* colors, u32 form) { // 0 none,
     return result;
 }
 
+static inline u32 stored(u32 c) { return (c << 8 | c >> 8) & 0xFFFF; } // as the chip reads it
+
+// Eight by eight dots at once, which are also whole blocks of the game's form. FALSE: not for this form
+static BOOL writeSquare(const Level* level, u32 x, u32 y, u8* to) {
+    // Where the dots are that come one after the other for the chip, in rows of eight and in a block of 4 by 4
+    static const u8 order[32] = { 0, 1, 8, 9, 2, 3, 10, 11, 16, 17, 24, 25, 18, 19, 26, 27, 4, 5, 12, 13, 6, 7, 14, 15, 20, 21, 28, 29, 22, 23, 30, 31 };
+    static const u8 small[16] = { 0, 1, 4, 5, 2, 3, 6, 7, 8, 9, 12, 13, 10, 11, 14, 15 };
+    u16* out = (u16*)to;
+    u32 i, k;
+
+    switch (level->format) {
+    case C4:
+    case I4: {
+        const u8* from = level->data + ((y >> 3) * ((level->width + 7) >> 3) + (x >> 3)) * 32;
+
+        for (k = 0; k < 2; k++, from += 16) {
+            for (i = 0; i < 32; i += 2) { // two dots side by side are in one byte
+                u32 both = from[order[i] >> 1];
+
+                if (level->format == C4) out[0] = stored(palette[both >> 4]), out[1] = stored(palette[both & 15]), out += 2;
+                else to[0] = (both >> 4) * 17, to[1] = (both & 15) * 17, to += 2;
+            }
+        }
+        return TRUE;
+    }
+    case C8:
+    case I8:
+    case IA4: {
+        u32 row = (level->width + 7) >> 3;
+        const u8* from = level->data + ((y >> 2) * row + (x >> 3)) * 32;
+
+        for (k = 0; k < 2; k++, from += row * 32) {
+            if (level->format == C8) for (i = 0; i < 32; i++) *out++ = stored(palette[from[order[i]]]);
+            else if (level->format == I8) for (i = 0; i < 32; i++) *out++ = from[order[i]] * 0x101;
+            else for (i = 0; i < 32; i++) *to++ = from[order[i]] << 4 | from[order[i]] >> 4;
+        }
+        return TRUE;
+    }
+    case IA8:
+    case RGB565:
+    case RGB5A3: {
+        u32 row = (level->width + 3) >> 2;
+
+        for (k = 0; k < 4; k++) {
+            const u16* from = (const u16*)level->data + (((y >> 2) + (k >> 1)) * row + (x >> 2) + (k & 1)) * 16;
+
+            if (level->format == IA8) for (i = 0; i < 16; i++) *out++ = from[small[i]];
+            else if (level->format == RGB565) for (i = 0; i < 16; i++) *out++ = stored(from[small[i]]);
+            else for (i = 0; i < 16; i++) *out++ = stored(inForm(from5A3(from[small[i]])));
+        }
+        return TRUE;
+    }
+    case CMPR: {
+        const u8* from = level->data + ((y >> 3) * ((level->width + 7) >> 3) + (x >> 3)) * 32;
+
+        for (k = 0; k < 4; k++, from += 8) {
+            u32 both = *(const u32*)from, which = *(const u32*)(from + 4), c0 = both >> 16, c1 = both & 0xFFFF, a = from565(c0), b = from565(c1);
+            u16 colors[4];
+
+            colors[0] = stored(inForm(a)), colors[1] = stored(inForm(b));
+            if (c0 > c1) {
+                colors[2] = stored(inForm(mix(a, b, 5, 3, 3))), colors[3] = stored(inForm(mix(a, b, 3, 5, 3)));
+            } else {
+                a = mix(a, b, 1, 1, 1);
+                colors[2] = stored(inForm(a)), colors[3] = stored(inForm(a & ~255));
+            }
+            for (i = 0; i < 16; i++) *out++ = colors[which >> (30 - 2 * small[i]) & 3];
+        }
+        return TRUE;
+    }
+    }
+    return FALSE;
+}
+
 static void writeLevel(const Level* level, u8* to, u32 width, u32 height) {
-    u32 x, y, i;
+    u32 x, y, i, bytes = kind == PICA_LA4 ? 64 : kind == PICA_RGBA8 ? 256 : 128;
 
     for (y = 0; y < height; y += 8) {
         for (x = 0; x < width; x += 8) {
+            if (x + 8 <= level->width && y + 8 <= level->height && writeSquare(level, x, y, to)) {
+                to += bytes;
+                continue;
+            }
             for (i = 0; i < 64; i++) {
                 u32 dx = (i & 1) | (i >> 1 & 2) | (i >> 2 & 4), dy = (i >> 1 & 1) | (i >> 2 & 2) | (i >> 3 & 4);
                 u32 px = x + dx, py = y + dy, c;
@@ -157,6 +269,45 @@ static void writeLevel(const Level* level, u8* to, u32 width, u32 height) {
             }
         }
     }
+}
+
+// The next smaller copy of a picture in the chip's own form. In its order the four dots that become one always lie side by side,
+// and four squares become one.
+static void writeHalf(const u16* from, u16* to, u32 width, u32 height) {
+    u32 x, y, k, i;
+
+    for (y = 0; y < height; y += 16) {
+        for (x = 0; x < width; x += 16) {
+            for (k = 0; k < 4; k++) {
+                const u16* dots = from + ((y + (k >> 1) * 8) * width + (x + (k & 1) * 8) * 8);
+
+                for (i = 0; i < 16; i++, dots += 4) {
+                    u32 a = stored(dots[0]), b = stored(dots[1]), c = stored(dots[2]), d = stored(dots[3]);
+
+                    if (kind == PICA_RGB565) {
+#define SPREAD(c) (((c) | (c) << 16) & 0x07E0F81F)
+                        a = (SPREAD(a) + SPREAD(b) + SPREAD(c) + SPREAD(d) + 0x00401002) >> 2 & 0x07E0F81F;
+                        a = (a | a >> 16) & 0xFFFF;
+                    } else { // what is see-through doesn't count for the color
+                        u32 all = (a & 15) + (b & 15) + (c & 15) + (d & 15), shift, out = (all + 2) >> 2;
+
+                        for (shift = 4; shift < 16 && all != 0; shift += 4) {
+                            out |= (((a >> shift & 15) * (a & 15) + (b >> shift & 15) * (b & 15) + (c >> shift & 15) * (c & 15) + (d >> shift & 15) * (d & 15) + all / 2) / all) << shift;
+                        }
+                        a = out;
+                    }
+                    *to++ = stored(a);
+                }
+            }
+        }
+    }
+}
+// Most pictures come without smaller copies. On this screen, with half the dots, those far away would flicker, and the chip would
+// have to fetch far more of them than it shows.
+#define MADE_LEVELS 3
+static BOOL wantsCopies(u32 format, u32 width, u32 height) {
+    if (width < 64 || height < 64 || (width & (width - 1)) != 0 || (height & (height - 1)) != 0) return FALSE;
+    return kind == PICA_RGB565 || (kind == PICA_RGBA4 && format == C8 && width == 128 && height == 128);
 }
 
 static u32 sideFor(u32 size) {
@@ -282,7 +433,7 @@ static void promote(Texture* tex) {
 
 static void convert(Texture* tex, const u8* data, u32 format, u32 width, u32 height, u32 levels) {
     Level level = { data, width, height, format };
-    u32 w = sideFor(width), h = sideFor(height), i, bytes = 0, alpha, bits = 16;
+    u32 w = sideFor(width), h = sideFor(height), i, bytes = 0, alpha, bits = 16, own = 0;
     const u16* colors = format == C4 || format == C8 ? gameAddress(tex->key[2] & ~31) : NULL;
     u32 form = tex->key[2] & 3;
     u8* to;
@@ -295,8 +446,9 @@ static void convert(Texture* tex, const u8* data, u32 format, u32 width, u32 hei
     if (colors != NULL) {
         for (i = 0; i < (format == C4 ? 16 : 256); i++) palette[i] = inForm(paletteColor(colors, form, i));
     }
-    for (i = 0; i < levels && (w >> i) >= 8 && (h >> i) >= 8; i++) bytes += (w >> i) * (h >> i) * bits / 8;
-    levels = i;
+    if (levels == 1 && wantsCopies(format, width, height)) own = MADE_LEVELS - 1;
+    for (i = 0; i < levels + own && (w >> i) >= 8 && (h >> i) >= 8; i++) bytes += (w >> i) * (h >> i) * bits / 8;
+    levels = i - own;
 
     if (!getPlace(tex, (bytes + 127) & ~127)) {
         return;
@@ -309,6 +461,11 @@ static void convert(Texture* tex, const u8* data, u32 format, u32 width, u32 hei
         if (level.width > 1) level.width /= 2;
         if (level.height > 1) level.height /= 2;
     }
+    for (i = 1; i <= own; i++) {
+        writeHalf((u16*)(to - (w >> (i - 1)) * (h >> (i - 1)) * 2), (u16*)to, w >> (i - 1), h >> (i - 1));
+        to += (w >> i) * (h >> i) * 2;
+    }
+    levels += own;
     tex->words[0] = h | w << 16;
     tex->words[2] = kind;
     tex->lod = (levels - 1) << 16;
@@ -385,6 +542,7 @@ static BOOL makeLive(Texture* tex, u32 format, u32 width, u32 height, u32 levels
     tex->live = ++liveCount;
     gfxCounts.textureBytes += bytes;
     tex->to = tex->place = to, tex->bytes = bytes, tex->isFast = FALSE;
+    tex->levels = 1, tex->lod = 0;
     tex->address = tex->words[1] = physicalOf(arena, to) >> 3;
     return TRUE;
 }

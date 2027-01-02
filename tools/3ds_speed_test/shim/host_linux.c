@@ -29,6 +29,7 @@ int host_read(int file, unsigned offset, unsigned size, void* to) {
     call(19, files[file], offset, 0, 0, 0, 0);
     return call(3, files[file], (long)to, size, 0, 0, 0) == size;
 }
+unsigned* host_split(unsigned count) { return 0; }
 static int number(const char* s) { int n = 0, minus = *s == '-'; for (s += minus; *s; s++) n = n * 10 + *s - '0'; return minus ? -n : n; }
 static unsigned now(void) { int t[2]; call(263, 1, (long)t, 0, 0, 0, 0); return t[0] * 1000000u + t[1] / 1000; }
 

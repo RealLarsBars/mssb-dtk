@@ -14,10 +14,13 @@ enum { COUNT_DRAWS, COUNT_TRIANGLES, COUNT_NEW_MESHES, COUNT_CHANGED_MESHES, COU
        COUNT_CORNERS, COUNT_LOOSE_SHAPES, COUNT_GONE = 13, COUNT_BLANKS, COUNT_MEMORY = 32, COUNT_JUMPS = 60, COUNT_MOVES = 64 }; // as GfxCounts in gfx/draw.h
 typedef struct PictureTimes {
     u64 waited, made, sent; // when the chip was ready for it, when its words were made, and when they were on their way
-    float chip;             // ms that the chip took for the one before
+    float chip;             // ms from the chip's start to its end for the one before
+    u32 shown;              // the screen's count when that one was ready
 } PictureTimes;
 const char* picture_init(void); // what went wrong, or NULL
 bool picture_draw(PictureTimes* times); // false: the chip stopped
+void picture_show(void); // as soon as the chip is done with it
+u32* picture_split(u32 count); // from the game's side: as host_split in shim/host.h
 void picture_saveStop(const char* path); // what the chip was doing
 void picture_describe(char* text, u32 size);
 

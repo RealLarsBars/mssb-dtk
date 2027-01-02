@@ -18,6 +18,24 @@ static u32 *sentWords, sentCount, sentMoves[16][3], sentMoveCount;
 #define WORDS_BYTES 0x100000
 #define CLEAR_COLOR 0x000000FF
 
+static gxCmdQueue_s* queue; // the SDK's list of orders for the chip
+static void (*sdkDone)(gxCmdQueue_s*);
+static vu32 lastOrder; // the one that copies the picture to where the screen gets it
+static u64 began, done, drawn;
+static bool wasDrawn; // all of it, before it was to be shown
+static u32 doneFrame;
+static void onDone(gxCmdQueue_s* orders) { // each time that the chip has nothing left to do, also between the parts of a picture
+    if (lastOrder != 0 && orders->lastEntry >= lastOrder) {
+        lastOrder = 0;
+        done = svcGetSystemTick(), doneFrame = C3D_FrameCounter(0);
+        if (!wasDrawn) drawn = done;
+        gfxScreenSwapBuffers(GFX_TOP, false);
+    } else if (lastOrder == 0) {
+        drawn = svcGetSystemTick();
+    }
+    sdkDone(orders);
+}
+
 static void* vramAs(vramAllocPos bank, u32* size) { // as much as there is, in steps of 64 KB
     void* p = NULL;
 
@@ -32,7 +50,7 @@ const char* picture_init(void) {
     if (!C3D_Init(WORDS_BYTES)) return "the graphics chip didn't start";
     target = C3D_RenderTargetCreate(240, 400, GPU_RB_RGBA8, GPU_RB_DEPTH24_STENCIL8);
     if (!target) return "no memory for the picture";
-    C3D_RenderTargetSetOutput(target, GFX_TOP, GFX_LEFT, GX_TRANSFER_IN_FORMAT(GX_TRANSFER_FMT_RGBA8) | GX_TRANSFER_OUT_FORMAT(GX_TRANSFER_FMT_RGB8));
+    sdkDone = queue->callback, queue->callback = onDone;
     shadows = C3D_RenderTargetCreate(256, 256, GPU_RB_RGB565, -1);
     if (!shadows) return "no memory for the shadows";
     GAME(GAME_SET_MEMORY, 101, osConvertVirtToPhys(shadows->frameBuf.colorBuf));
@@ -98,6 +116,7 @@ void picture_saveStop(const char* path) {
 // The SDK ends the words here and adds its own. With jumps in them (gfx/draw.c), the chip is told the length of the first stretch,
 // and that of the last one goes into the jump to it.
 static bool hasWords;
+static u32 wordsAt; // in the SDK's memory for words, where the game's begin
 void __real_GPUCMD_Split(u32** at, u32* size);
 void __wrap_GPUCMD_Split(u32** at, u32* size) {
     u32 *words, count, *firstEnd;
@@ -112,8 +131,45 @@ void __wrap_GPUCMD_Split(u32** at, u32* size) {
     if (size) *size = count;
 }
 
+// The SDK would only start the chip at the end of a picture. Here each part goes as soon as it is made: what it reads has to be in
+// memory before that, and the SDK's own end of a picture leaves that out (GX_CMDLIST_FLUSH) and has nothing more to send.
+extern u32 __ctru_linear_heap, __ctru_linear_heap_size;
+void __real_GX_BindQueue(gxCmdQueue_s* to);
+void __wrap_GX_BindQueue(gxCmdQueue_s* to) {
+    if (to) queue = to;
+    __real_GX_BindQueue(to);
+}
+static void sendPart(void) {
+    u32 *words, size;
+
+    GPUCMD_AddMaskedWrite(GPUREG_PRIMITIVE_CONFIG, 0x8, 0);
+    GPUCMD_AddWrite(GPUREG_FRAMEBUFFER_FLUSH, 1);
+    GPUCMD_AddWrite(GPUREG_FRAMEBUFFER_INVALIDATE, 1);
+    hasWords = true;
+    GPUCMD_Split(&words, &size);
+    GSPGPU_FlushDataCache((void*)__ctru_linear_heap, __ctru_linear_heap_size);
+    GX_ProcessCommandList(words, size * 4, 0);
+    if (began == 0) began = svcGetSystemTick();
+    gxCmdQueueRun(queue);
+}
+u32* picture_split(u32 count) {
+    u32* words;
+
+    GPUCMD_SetBufferOffset(wordsAt + count);
+    sendPart();
+    GPUCMD_GetBuffer(&words, NULL, NULL);
+    wordsAt = 0;
+    return words;
+}
+void picture_show(void) {
+    wasDrawn = queue->lastEntry == queue->numEntries;
+    lastOrder = queue->numEntries + 1;
+    C3D_FrameBufTransfer(&target->frameBuf, GFX_TOP, GFX_LEFT, GX_TRANSFER_IN_FORMAT(GX_TRANSFER_FMT_RGBA8) | GX_TRANSFER_OUT_FORMAT(GX_TRANSFER_FMT_RGB8));
+    C3D_FrameEnd(GX_CMDLIST_FLUSH);
+}
+
 bool picture_draw(PictureTimes* times) {
-    u32 *words, size, at, i;
+    u32 *words, *first, size, at, i;
     u64 since = osGetTime();
 
     while (!C3D_FrameBegin(C3D_FRAME_NONBLOCK)) { // until the chip is done with the picture before
@@ -121,7 +177,8 @@ bool picture_draw(PictureTimes* times) {
         svcSleepThread(50000);
     }
     times->waited = svcGetSystemTick();
-    times->chip = C3D_GetDrawingTime();
+    times->chip = (drawn - began) * 1000.0f / SYSCLOCK_ARM11, times->shown = doneFrame;
+    began = 0;
     for (i = 0; GAME(GAME_GET_COUNT, COUNT_MOVES + i * 3 + 2, 0) != 0; i++) { // new pictures, into the chip's own memory
         if (i < 16) sentMoves[i][0] = GAME(GAME_GET_COUNT, COUNT_MOVES + i * 3, 0), sentMoves[i][1] = GAME(GAME_GET_COUNT, COUNT_MOVES + i * 3 + 1, 0), sentMoves[i][2] = GAME(GAME_GET_COUNT, COUNT_MOVES + i * 3 + 2, 0);
         C3D_SyncTextureCopy((u32*)GAME(GAME_GET_COUNT, COUNT_MOVES + i * 3, 0), 0, (u32*)GAME(GAME_GET_COUNT, COUNT_MOVES + i * 3 + 1, 0), 0,
@@ -142,13 +199,15 @@ bool picture_draw(PictureTimes* times) {
             GAME(GAME_SET_MEMORY, 102, size - at - 0x100);
             GAME(GAME_SET_MEMORY, 103, words + at);
         }
+        first = words, wordsAt = at;
         GAME(GAME_DRAW, i == 0, 0);
-        at += GAME(GAME_END_PICTURE, 0, 0);
-        GPUCMD_SetBufferOffset(at);
+        wordsAt += GAME(GAME_END_PICTURE, 0, 0);
+        GPUCMD_SetBufferOffset(wordsAt);
     }
-    sentWords = words, sentCount = at, hasWords = true;
+    GPUCMD_GetBuffer(&words, NULL, NULL);
+    sentWords = first, sentCount = words + wordsAt - first;
     times->made = svcGetSystemTick();
-    C3D_FrameEnd(0);
+    sendPart();
     times->sent = svcGetSystemTick();
     return true;
 }

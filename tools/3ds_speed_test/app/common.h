@@ -149,6 +149,7 @@ static void hostPrint(const char* text) {
     if (!isTiming) saveLog();
 }
 static void hostStop(const char* text) { stop(text); }
+static void (*hostSplit)(); // picture_split, with graphics
 static int hostRead(u32 file, u32 offset, u32 size, void* to) {
     u32 i;
 
@@ -282,14 +283,14 @@ static void placeGame(u32 total) { // the speed test found that its place makes 
 static void loadGame(void) {
     u32 size = gameDataEnd - gameData, i;
     u32 total;
-    void (*table[3])() = { (void (*)())hostPrint, (void (*)())hostStop, (void (*)())hostRead };
+    void (*table[4])() = { (void (*)())hostPrint, (void (*)())hostStop, (void (*)())hostRead, hostSplit };
 
     // size of data and bss together, which the build writes after the data
     memcpy(&total, gameDataEnd - 4, 4);
     placeGame((total + 0xFFFFF) & ~0xFFFFF);
     memset((void*)GAME_DATA, 0, total);
     memcpy((void*)GAME_DATA, gameData, size - 4);
-    for (i = 0; i < 3; i++) ((u32*)GAME_DATA)[i] = (u32)table[i];
+    for (i = 0; i < 4; i++) ((u32*)GAME_DATA)[i] = (u32)table[i];
 }
 
 #endif

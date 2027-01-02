@@ -27,9 +27,9 @@ FLAGS = ["-munaligned-access", "-g", "-w", "-std=gnu11", "-fpermissive", "-fcomm
 
 def run(*args, **kwargs):
     done = subprocess.run([str(a) for a in args], capture_output=True, text=True, **kwargs)
-    errors = [l for l in done.stderr.splitlines() if "multiple definition" not in l and "first defined here" not in l and "in function" not in l]
+    errors = [l for l in done.stderr.splitlines() if "multiple definition" not in l and "first defined here" not in l and ("in function" not in l or "undefined" in l)]
     if done.returncode:
-        sys.exit("\n".join(errors[:20]))
+        sys.exit("\n".join(sorted(errors, key=lambda l: "error" not in l and "undefined" not in l)[:20]))
     return done.stdout
 
 
@@ -73,7 +73,7 @@ def build_app(tools, work, objects, pack, graphics, key):
         sources, libraries, name = [HERE / "app/graphics.c", HERE / "app/picture.c", "-Wa,--defsym,GRAPHICS=1"], ["-lcitro3d"], "baseball-graphics-test"
         title, about = "Baseball graphics test", "Draws and times a match"
     run(tools / "arm-none-eabi-gcc", "-march=armv6k", "-mtune=mpcore", "-mfloat-abi=hard", "-mtp=soft", "-O2", "-Wall", "-Wno-unused-function", "-D__3DS__", *define, f'-DLINK_KEY="{key}"', f'-DBUILD_ID="{int(time.time()):x}"', f"-I{sdk}/libctru/include",
-        *sources, HERE / "app/call.s", f"-Wa,-I{app}", f"-specs={app / 'app.specs'}", f"-L{sdk}/libctru/lib", *libraries, "-Wl,--wrap=GPUCMD_Split", "-lctru", "-lm", "-o", app / "app.elf")
+        *sources, HERE / "app/call.s", f"-Wa,-I{app}", f"-specs={app / 'app.specs'}", f"-L{sdk}/libctru/lib", *libraries, "-Wl,--wrap=GPUCMD_Split,--wrap=GX_BindQueue", "-lctru", "-lm", "-o", app / "app.elf")
     romfs = app / "romfs"
     romfs.mkdir(exist_ok=True)
     (romfs / "files.bin").write_bytes(pack.read_bytes())

@@ -160,6 +160,7 @@ static u32 placeChanges(const Mesh* mesh) {
 
 #define SPOTS 16384
 static u16 spots[SPOTS]; // finds a corner that was there already
+static u32 spotCount; // in use for this list, a power of two
 static const u8* corners[16384];
 static u16 triangles[3 * 16384];
 
@@ -167,7 +168,7 @@ static u32 cornerNumber(Mesh* mesh, const u8* corner, u32 bytes) {
     u32 hash = 2166136261u, i, at;
 
     for (i = 0; i < bytes; i++) hash = (hash ^ corner[i]) * 16777619;
-    for (at = (hash ^ hash >> 15) % SPOTS; spots[at] != 0xFFFF; at = (at + 1) % SPOTS) {
+    for (at = (hash ^ hash >> 15) & (spotCount - 1); spots[at] != 0xFFFF; at = (at + 1) & (spotCount - 1)) {
         const u8* other = corners[spots[at]];
         for (i = 0; i < bytes && corner[i] == other[i]; i++) {}
         if (i == bytes) return spots[at];
@@ -180,7 +181,8 @@ static u32 cornerNumber(Mesh* mesh, const u8* corner, u32 bytes) {
 static BOOL readList(Mesh* mesh, const u8* list, u32 size, const Layout* layout) {
     const u8 *start = list, *end = list + size;
 
-    memset(spots, 0xFF, sizeof(spots));
+    for (spotCount = 64; spotCount < SPOTS && spotCount * layout->bytes < size * 2; spotCount *= 2) {}
+    memset(spots, 0xFF, spotCount * sizeof(spots[0]));
     while (list < end) {
         u32 kind = *list, count, i, first = 0, before = 0, last = 0;
 

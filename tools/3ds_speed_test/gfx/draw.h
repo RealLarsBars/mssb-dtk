@@ -151,6 +151,7 @@ void gfx_writePatch(const Patch* patch);
 void gfx_startObject(void); // tells what is the same for all objects
 void gfx_startOver(void);   // everything else is told again
 BOOL gfx_hasRoom(u32 words);
+void gfx_letChipBegin(void); // between two objects
 BOOL gfx_isDrawing(void);
 void gfx_forgetObjects(void);
 BOOL gfx_hasNoRoom(void); // for the words of objects, so they start anew

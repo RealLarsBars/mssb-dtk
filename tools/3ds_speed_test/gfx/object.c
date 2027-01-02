@@ -194,6 +194,7 @@ BOOL gfx_drawKept(struct DODisplayObj* object, MtxPtr camera) {
     gfx_flushVertices();
     if (gx->dirtyState) __GXSetDirtyState();
     gfx_endShapes();
+    gfx_letChipBegin();
     look(object, looks);
     for (record = table[hash & 255]; record != NULL; record = record->next) {
         if (record->object != object) continue;

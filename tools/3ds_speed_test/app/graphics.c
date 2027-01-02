@@ -3,7 +3,7 @@
 #define PARTS 18
 #define LONGEST_PART 3600 // when somebody plays: two minutes, or sooner when the game reads files, as the log takes time too
 #define NAME "Baseball graphics test"
-#define VERSION "8"
+#define VERSION "9"
 #define LOG_FOLDER "sdmc:/baseball-graphics-test"
 #define COPY_FILE LOG_FOLDER "/copy-words-" VERSION ".txt" // there if the chip stopped once: then it does without jumps (gfx/draw.c)
 #define APP_FILE "baseball-graphics-test"
@@ -19,16 +19,16 @@ typedef struct Picture {
     float rules, wait, draw, send, chip, whole; // ms; whole: from the picture before to this one
     u16 draws, corners;
     u32 triangles, words;
-    u8 loaded, lost, unknown, blanks, gone, newThings, inning, outs, status;
+    u8 screens, loaded, lost, unknown, blanks, gone, newThings, inning, outs, status;
 } Picture;
 static Picture pictures[LONGEST_PART];
 static int pictureCount;
 typedef struct Sums {
     double rules, wait, draw, send, chip, whole, worst, worstChip, triangles, draws;
-    int pictures, late;
+    int pictures, late, uneven;
 } Sums;
 static u64 shownAt;
-static u32 shownFrame;
+static u32 shownFrame, readyFrame;
 
 static u32 picturesDrawn;
 static void drawPicture(PictureTimes* times) {
@@ -73,9 +73,10 @@ static void givePad(bool isSecond) {
     GAME(GAME_SET_OPTION, OPTION_PAD, padOf(keys, (s16)stick, (s16)(stick >> 16)));
 }
 
-// Two steps of the rules and one picture. 30 pictures a second is the game's speed. If isFree, the next one starts as soon
-// as it can, which shows how much room there is.
-static void addPicture(Sums* sums, bool isFree) {
+// Two steps of the rules and one picture. 30 pictures a second is the game's speed. The chip may be done with a picture before or
+// after the screen's second refresh. If each went on the screen when it is ready, some would stay for three refreshes and others for
+// one, so none goes there before the third. That leaves room for a picture that takes longer.
+static void addPicture(Sums* sums) {
     Picture* picture = &pictures[pictureCount++];
     PictureTimes times;
     int files = GAME(GAME_GET_STATE, STATE_FILES, 0);
@@ -91,18 +92,18 @@ static void addPicture(Sums* sums, bool isFree) {
     GAME(GAME_UPDATE, 0, 0);
     ruled = svcGetSystemTick();
     drawPicture(&times);
-    if (!isFree) {
-        while (C3D_FrameCounter(0) - shownFrame < 2) gspWaitForVBlank();
-        shownFrame = C3D_FrameCounter(0);
-    }
+    while (C3D_FrameCounter(0) - shownFrame < 2) gspWaitForVBlank();
+    shownFrame = C3D_FrameCounter(0);
+    picture_show();
     now = svcGetSystemTick();
     isTiming = false;
     *picture = (Picture){ MS(ruled - start), MS(times.waited - ruled), MS(times.made - times.waited), MS(times.sent - times.made), times.chip, MS(now - shownAt),
                           GAME(GAME_GET_COUNT, COUNT_DRAWS, 0), GAME(GAME_GET_COUNT, COUNT_CORNERS, 0), GAME(GAME_GET_COUNT, COUNT_TRIANGLES, 0),
-                          GAME(GAME_GET_COUNT, COUNT_WORDS, 0), GAME(GAME_GET_STATE, STATE_FILES, 0) - files, GAME(GAME_GET_COUNT, COUNT_LOST, 0),
+                          GAME(GAME_GET_COUNT, COUNT_WORDS, 0), times.shown - readyFrame, GAME(GAME_GET_STATE, STATE_FILES, 0) - files, GAME(GAME_GET_COUNT, COUNT_LOST, 0),
                           GAME(GAME_GET_COUNT, COUNT_UNKNOWN, 0), GAME(GAME_GET_COUNT, COUNT_BLANKS, 0), GAME(GAME_GET_COUNT, COUNT_GONE, 0), GAME(GAME_GET_COUNT, COUNT_NEW_MESHES, 0) + GAME(GAME_GET_COUNT, COUNT_NEW_TEXTURES, 0),
                           GAME(GAME_GET_STATE, STATE_INNING, 0), GAME(GAME_GET_STATE, STATE_OUTS, 0), GAME(GAME_GET_STATE, STATE_STATUS, 0) };
-    shownAt = now;
+    shownAt = now, readyFrame = times.shown;
+    if (picture->screens != 2) sums->uneven++;
     if (picture->loaded) return; // reading from the SD card isn't what this is about
     sums->rules += picture->rules, sums->wait += picture->wait, sums->draw += picture->draw, sums->send += picture->send;
     sums->chip += picture->chip, sums->whole += picture->whole, sums->triangles += picture->triangles, sums->draws += picture->draws;
@@ -116,16 +117,16 @@ static void showSums(const char* name, const Sums* s) {
 
     say("%-6s%5.1f%6.1f%6.1f%6.1f%5d%%\n", name, 1000 * n / s->whole, (s->rules) / n, (s->draw + s->send) / n, s->chip / n, (int)(s->late * 100 / n));
     note("  ms a picture: rules %.2f, waiting for the chip %.2f, making the drawing %.2f, sending %.2f, chip %.2f (most %.2f), from one to the next %.2f (most %.2f)\n"
-         "  a picture: %.0f shapes, %.0f triangles; %d of %d late\n", s->rules / n, s->wait / n, s->draw / n, s->send / n, s->chip / n, s->worstChip, s->whole / n, s->worst,
-         s->draws / n, s->triangles / n, s->late, s->pictures);
+         "  a picture: %.0f shapes, %.0f triangles; %d of %d late, %d not for two refreshes of the screen\n", s->rules / n, s->wait / n, s->draw / n, s->send / n, s->chip / n, s->worstChip, s->whole / n, s->worst,
+         s->draws / n, s->triangles / n, s->late, s->pictures, s->uneven);
 }
 static void join(Sums* all, const Sums* s) {
     all->rules += s->rules, all->wait += s->wait, all->draw += s->draw, all->send += s->send, all->chip += s->chip, all->whole += s->whole;
-    all->triangles += s->triangles, all->draws += s->draws, all->pictures += s->pictures, all->late += s->late;
+    all->triangles += s->triangles, all->draws += s->draws, all->pictures += s->pictures, all->late += s->late, all->uneven += s->uneven;
     if (s->worst > all->worst) all->worst = s->worst;
     if (s->worstChip > all->worstChip) all->worstChip = s->worstChip;
 }
-static void savePictures(int part, bool isFree) {
+static void savePictures(int part) {
     FILE* file = result ? fopen(picturesPath, "a") : NULL;
     int i, k;
 
@@ -134,17 +135,17 @@ static void savePictures(int part, bool isFree) {
     for (i = 0; i < 6; i++) note(" %d", GAME(GAME_GET_COUNT, COUNT_MEMORY + i, 0) / 1024);
     note("\n");
     if (!file) return;
-    if (part == 0) fprintf(file, "part,picture,free,rules ms,wait ms,draw ms,send ms,chip ms,whole ms,shapes,triangles,words,changed corners,new things,lost,unknown,pictures not there yet,thrown out,files,inning,outs,status\n");
+    if (part == 0) fprintf(file, "part,picture,refreshes of the one before,rules ms,wait ms,draw ms,send ms,chip ms,whole ms,shapes,triangles,words,changed corners,new things,lost,unknown,pictures not there yet,thrown out,files,inning,outs,status\n");
     for (k = 0; k < pictureCount; k++) {
         const Picture* p = &pictures[k];
-        fprintf(file, "%d,%d,%d,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%d,%lu,%lu,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d\n", part + 1, k + 1, isFree, p->rules, p->wait, p->draw, p->send, p->chip, p->whole, p->draws,
+        fprintf(file, "%d,%d,%d,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%d,%lu,%lu,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d\n", part + 1, k + 1, p->screens, p->rules, p->wait, p->draw, p->send, p->chip, p->whole, p->draws,
                 p->triangles, p->words, p->corners, p->newThings, p->lost, p->unknown, p->blanks, p->gone, p->loaded, p->inning, p->outs, p->status);
     }
     fclose(file);
 }
 
 int main(int argc, char** argv) {
-    static Sums all[2];
+    static Sums all;
     PictureTimes times;
     bool isNew = false, left = false, isSaid = false;
     int part, i, stadium = 0;
@@ -161,6 +162,7 @@ int main(int argc, char** argv) {
     saveLog();
     if ((u32)&callGame < 0x00100000 || *(u32*)GAME_CODE >> 24 != 0xEA) stop("the code isn't where it should be");
     openPack();
+    hostSplit = (void (*)())picture_split;
     loadGame();
     error = picture_init();
     if (error) stop(error);
@@ -212,7 +214,7 @@ int main(int argc, char** argv) {
     for (i = 0; GAME(GAME_GET_STATE, STATE_STATUS, 0) != 1 || !GAME(GAME_GET_STATE, STATE_RUNNING, 0); i++) { // until the first pitch
         GAME(GAME_UPDATE, 0, 0);
         hidScanInput();
-        if (!(hidKeysHeld() & KEY_Y) || i % 32 == 0) drawPicture(&times); // Y: sooner at the first pitch
+        if (!(hidKeysHeld() & KEY_Y) || i % 32 == 0) drawPicture(&times), picture_show(); // Y: sooner at the first pitch
         if (i % 20 == 0) {
             note("Step %d, %.1f s: %d shapes, %d words\n", i, (osGetTime() - began) / 1000.0, GAME(GAME_GET_COUNT, COUNT_DRAWS, 0), GAME(GAME_GET_COUNT, COUNT_WORDS, 0));
             saveLog();
@@ -231,11 +233,10 @@ int main(int argc, char** argv) {
     shownAt = svcGetSystemTick(), shownFrame = C3D_FrameCounter(0);
     for (part = 0; (isPlayed || part < PARTS) && !left; part++) {
         Sums sums = { 0 };
-        bool isFree = !isPlayed && part % 3 == 2;
 
         pictureCount = 0;
         for (i = 0; i < (isPlayed ? LONGEST_PART : PICTURES_PER_PART) && !left; i++) {
-            addPicture(&sums, isFree);
+            addPicture(&sums);
             if (GAME(GAME_GET_STATE, STATE_OVER, 0)) {
                 note("The match is over\n");
                 left = true;
@@ -246,17 +247,16 @@ int main(int argc, char** argv) {
             if (isPlayed && i >= 3 * PICTURES_PER_PART && pictures[i].loaded) break;
         }
         if (sums.pictures) {
-            snprintf(text, sizeof(text), "%d%s", part + 1, isFree ? "free" : "");
+            snprintf(text, sizeof(text), "%d", part + 1);
             showSums(text, &sums);
-            join(&all[isFree], &sums);
+            join(&all, &sums);
         }
-        savePictures(part, isFree);
+        savePictures(part);
         if (left && !GAME(GAME_GET_STATE, STATE_OVER, 0)) note("Left early in part %d\n", part + 1);
         saveLog();
         shownAt = svcGetSystemTick(), shownFrame = C3D_FrameCounter(0);
     }
-    if (all[0].pictures) showSums("All", &all[0]);
-    if (all[1].pictures) showSums("Free", &all[1]);
+    if (all.pictures) showSums("All", &all);
     note("Done\n");
     if (result) {
         saveLog();

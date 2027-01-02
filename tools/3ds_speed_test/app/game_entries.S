@@ -31,6 +31,7 @@ game_entries: // the app jumps to these by their numbers; main.c has the list
     tohost host_print, 0
     tohost host_stop, 1
     tohost host_read, 2
+    tohost host_split, 3
     .ltorg
 
     .section .hosttable, "aw", %progbits // the app writes its functions' addresses here

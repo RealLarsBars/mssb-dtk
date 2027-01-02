@@ -4,6 +4,7 @@
 #include "C3/actor/act.h"
 #include "C3/control/frustum.h"
 #include "stl/math.h"
+#include "game/replay/replay_inputs.h"
 #include "host.h"
 
 void ACTBuildMatricesNow(Actor* actor);
@@ -69,6 +70,7 @@ static inline void clearBits(u32* bits) {
 #ifndef SMALL
 #define SMALL 30.0f // how tall, in the 3DS's points
 #endif
+#define SMALL_IN_PLAY 16.0f // with the ball in play everybody looks at a fielder, and 15 poses a second would show
 typedef struct Far {
     Actor* actor;
     sBone** bones;
@@ -91,9 +93,9 @@ static Far* farOf(const Actor* actor) { // NULL: it was never small
 }
 
 static void decideRest(s32 view, Actor* actor, Mtx camera) {
-    f32 distance = -camera[2][3];
+    f32 distance = -camera[2][3], small = g_GameLogic.gameStatus == GAME_STATUS_LIVE_BALL ? SMALL_IN_PLAY : SMALL;
     BOOL isSmall = actor->skinObject != NULL && distance > 1.0f
-                   && (actor->skinObject->maxY - actor->skinObject->minY) * cullFrustums[view].proj[1][1] * 120.0f < SMALL * distance;
+                   && (actor->skinObject->maxY - actor->skinObject->minY) * cullFrustums[view].proj[1][1] * 120.0f < small * distance;
     Far* far = farOf(actor);
 
     if (far == NULL) {

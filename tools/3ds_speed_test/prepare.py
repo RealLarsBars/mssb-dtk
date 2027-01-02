@@ -84,7 +84,40 @@ CHANGES = {
         (r"(void trackedBodyUpdate\([^{;]*\{)", r"\1 buildLateMatrices(actor);")),
     "src/game/mods/replay_contact.c": replaced((r"(    actor = getAnimObjectActor\(\(CharacterModel\*\)batter\)->actor;\n)", r"\1    buildLateMatrices(actor);\n")),
     # A picture is drawn in the step that made it, so nothing waits in the other of the two lists
-    "src/main/model/model.c": replaced((r"stadiumDrawHooks\[drawBufferIndex == 0\]", "stadiumDrawHooks[drawBufferIndex]")),
+    # 25 to 27: the second ball of Wario's and Waluigi's star pitch, and its shadow (see ball_visuals.c below)
+    "src/main/model/model.c": replaced((r"stadiumDrawHooks\[drawBufferIndex == 0\]", "stadiumDrawHooks[drawBufferIndex]"),
+        (r"#define BALL_MODEL_COUNT 25", "#define BALL_MODEL_COUNT 28"), (r"for \(i = 0; i < 25; i\+\+\)", "for (i = 0; i < BALL_MODEL_COUNT; i++)"),
+        (r"(ballModelFileSets\[0x54\] = \{[^}]*?22, 23, )0, 0, 0,", r"\g<1>12, 13, 1,")),
+    # Those pitches show the ball in two places, in one at every odd step and in the other at every even one. With a picture every
+    # second step that is always the same place, so here both balls are drawn in every picture
+    "src/game/ball/ball_visuals.c": replaced(
+        (r"(    BALL_MODELS\[16\]\.visible = FALSE;\n)", r"\1    BALL_MODELS[25].visible = BALL_MODELS[26].visible = BALL_MODELS[27].visible = FALSE;\n    secondBall = NULL;\n"),
+        (r"^(void ballAnimations\(void\) \{)", r"static BallModel* secondBall;\n\n\1"),
+        (r"SWERVING && \(g_Pitcher\.pitchTotalTimeCounter & 1\)\) \{\n        model->pos\.x = (.*?;)\n", r"""SWERVING) {
+        secondBall = &BALL_MODELS[g_Pitcher.starPitchType == CAPTAIN_STAR_TYPE_WARIO ? 25 : 26];
+        *secondBall = *model;
+        secondBall->pos.x = \1
+"""),
+        (r"(    ballShadow_update\(model->visible\);\n)(    ballVisuals)", r"""    if (secondBall != NULL) {
+        secondBall->visible = model->visible;
+        baseballCTRLSetScale(scale, scale, scale, secondBall - BALL_MODELS);
+    }
+\1    if (BALL_MODELS[27].visible) BALL_MODELS[27].visible = BALL_MODELS[BALL_SLOT_SHADOW].visible;
+\2"""),
+        (r"if \(g_Ball\.framesSinceHit & 1\) \{\n(.*?)        \}\n", r"""{
+            models[27] = models[BALL_SLOT_SHADOW];
+            models[27].pos.x = g_Ball.warioStarHitCoords[2].x;
+            models[27].pos.z = g_Ball.warioStarHitCoords[2].z;
+            models[27].visible = TRUE;
+            baseballCTRLSetScale(ballShadowScales[0], 1.0f, ballShadowScales[0], 27);
+        }
+"""),
+        (r"SWERVING && \(g_Pitcher\.pitchTotalTimeCounter & 1\)\) \{\n        models\[BALL_SLOT_SHADOW\]\.pos\.x = (.*?;)\n", r"""SWERVING) {
+        models[27] = models[BALL_SLOT_SHADOW];
+        models[27].pos.x = \1
+        models[27].visible = TRUE;
+        baseballCTRLSetScale(ballShadowScales[0], 1.0f, ballShadowScales[0], 27);
+""")),
     "src/game/stadium/stadium_draw.c": replaced((r"!drawBufferIndex", "drawBufferIndex")),
     "src/game/stadium/stadium_framework.c": replaced(
         (r"(PSMTXConcat\(view, obj->worldMtx, world\);\n)", r"""\1            if (noPicture) {
@@ -117,6 +150,17 @@ CHANGES = {
         (r"PSMTXTrans\(trans, pivotX, pivotY, 0\.0f\);(\s*if \(from->onPath\).*?)PSMTXConcat\(trans, scale, dest\);", r"trans[0][3] = pivotX, trans[1][3] = pivotY, trans[2][3] = 0.0f;\1PSMTXCopy(scale, dest);\n    for (i = 0; i < 3; i++) dest[i][3] += trans[i][3];")),
     # This walk only tells an element's children where its parts are, and few elements have children
     "src/main/ui/ui_draw.c": replaced(
+        # Parts that only almost touch leave a line of dots between them, as on the scoreboard: a thousandth of the number is exact enough
+        (r"(^static void SetVertexPos)", r"""static inline f32 rounded(f32 f) {
+    union { f32 f; u32 w; } u;
+
+    u.f = f;
+    u.w = (u.w + 0x1000) & ~0x1FFF;
+    return u.f;
+}
+
+\1"""),
+        (r"(    vtx->pos\.x = )corner\[0\];(\n    vtx->pos\.y = )corner\[1\];", r"\1rounded(corner[0]);\2rounded(corner[1]);"),
         (r"(^int runUIElementAttachCallbacks\([^{]*\{.*?\n    do \{\n        part = \*partPtr--;\n)", r"\1        if (!isPartWanted(path)) { path[1] += 1; continue; }\n"),
         (r"if \(frames\[0\]\.mode == UI_KEYFRAME_ELEMENT\) (\{\s*childFrame)", r"if (0) \1"), # a child's part is in its parent's own element
         (r"(    for \(i = 0; i < 4; i\+\+\) \{\n)(        r\[i\])", r"""    u32 first = block->colors[0].rgba;

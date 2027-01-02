@@ -838,11 +838,29 @@ static void setUp(void) {
     putRegister(0x06D, 1);
     putPart(0x100, 15, 0x00E40100); // blending
 }
+// The chip begins while the rest is still being made, so that the picture is ready sooner. After each third of the shapes, by
+// those of the picture before: all that the words so far point to is written only once in a picture
+#define PARTS_OF_PICTURE 3
+#define WORTH_IT 200 // shapes
+static u32 partsSent, shapesBefore;
+unsigned* host_split(unsigned count);
+void gfx_letChipBegin(void) {
+    u32* next;
+
+    if (isForShadows || !isDrawing || partsSent >= PARTS_OF_PICTURE - 1 || shapesBefore < WORTH_IT || gfxCounts.draws * PARTS_OF_PICTURE < shapesBefore * (partsSent + 1)) return;
+    partsSent++;
+    next = (u32*)host_split(gfxWords - wordsStart);
+    if (next == NULL) return;
+    gfxCounts.words += gfxWords - wordsStart;
+    gfxWords = wordsStart = next;
+    jumps.firstEnd = NULL;
+}
 u32 gfx_endPicture(void) { // how many words there are
     gfx_flushVertices();
     gfx_endShapes();
     if (isDrawing) putRegister(0x2B0, 0x7FFF0000); // for the dot that the next picture starts with
     isDrawing = FALSE;
+    if (!isForShadows) shapesBefore = gfxCounts.draws, partsSent = 0;
     gfxCounts.words += gfxWords - wordsStart;
     return gfxWords - wordsStart;
 }
