@@ -1,0 +1,101 @@
+; The program for each corner: as the GameCube's graphics chip does it, for what the game uses of that.
+.fvec projection[4]
+.fvec view[3]
+.fvec normals[3]
+.fvec coordinate0[2]
+.fvec coordinate1[2]
+.fvec coordinate2[2]
+.fvec material
+.fvec ambient
+.fvec light[8]          ; place and color of each
+.constf unit(1.0, 0.0, 0.00392156862745098, 0.5)
+.bool isLit, hasColor, hasSecond, fromNormal, fromPosition, fromFirst, hasThird, thirdFromFirst
+.ivec lights
+
+.out outPosition position
+.out outColor color
+.out outFirst texcoord0
+.out outSecond texcoord1
+.out outThird texcoord2
+
+.in place
+.in normal
+.in vertexColor
+.in texture0
+.in texture1
+
+.proc main
+    dp4 r1.x, view[0], place
+    dp4 r1.y, view[1], place
+    dp4 r1.z, view[2], place
+    mov r1.w, unit.xxxx
+    dp4 outPosition.x, projection[0], r1
+    dp4 outPosition.y, projection[1], r1
+    dp4 outPosition.z, projection[2], r1
+    dp4 outPosition.w, projection[3], r1
+
+    ifu hasColor
+        mul r2, unit.zzzz, vertexColor
+    .else
+        mov r2, material
+    .end
+    ifu isLit
+        dp3 r3.x, normals[0], normal
+        dp3 r3.y, normals[1], normal
+        dp3 r3.z, normals[2], normal
+        mov r4, ambient
+        for lights
+            add r5, light[aL], -r1
+            dp3 r6.x, r5, r5
+            rsq r6.x, r6.x
+            mul r5, r5, r6.xxxx
+            dp3 r6.x, r5, r3
+            max r6.x, unit.yyyy, r6.xxxx
+            mul r7, light[aL+1], r6.xxxx
+            add r4, r4, r7
+        .end
+        min r4, unit.xxxx, r4
+        mul r2.xyz, r2, r4
+    .end
+    mov outColor, r2
+
+    mov r8.xy, texture0
+    mov r8.z, unit.yyyy
+    mov r8.w, unit.xxxx
+    dp4 outFirst.x, coordinate0[0], r8
+    dp4 outFirst.y, coordinate0[1], r8
+    mov outFirst.zw, unit.yyyy
+    ifu hasSecond
+        ifu fromFirst
+            mov r8.xy, texture0
+        .else
+            mov r8.xy, texture1
+        .end
+        ifu fromNormal
+            mov r8.xyz, normal
+        .end
+        ifu fromPosition
+            mov r8, place
+        .end
+        dp4 outSecond.x, coordinate1[0], r8
+        dp4 outSecond.y, coordinate1[1], r8
+        mov outSecond.zw, unit.yyyy
+    .else
+        mov outSecond, unit.yyyy
+    .end
+    ifu hasThird
+        mov r8.z, unit.yyyy
+        mov r8.w, unit.xxxx
+        ifu thirdFromFirst
+            mov r8.xy, texture0
+        .else
+            mov r8.xy, texture1
+        .end
+        dp4 outThird.x, coordinate2[0], r8
+        dp4 outThird.y, coordinate2[1], r8
+        mov outThird.zw, unit.yyyy
+    .else
+        mov outThird, unit.yyyy
+    .end
+    end
+.end

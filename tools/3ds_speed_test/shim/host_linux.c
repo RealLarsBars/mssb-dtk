@@ -31,6 +31,32 @@ int host_read(int file, unsigned offset, unsigned size, void* to) {
 static int number(const char* s) { int n = 0, minus = *s == '-'; for (s += minus; *s; s++) n = n * 10 + *s - '0'; return minus ? -n : n; }
 static unsigned now(void) { int t[2]; call(263, 1, (long)t, 0, 0, 0, 0); return t[0] * 1000000u + t[1] / 1000; }
 
+#ifdef GRAPHICS // the words for the 3DS's graphics chip are made, but nobody draws
+void gfx_setMemory(unsigned which, unsigned value);
+void gfx_startPicture(unsigned* words, unsigned count);
+unsigned gfx_endPicture(void);
+unsigned gfx_getCount(unsigned which);
+static void drawPicture(void) {
+    static unsigned char memory[6][0x300000] __attribute__((aligned(128)));
+    static unsigned words[0x80000];
+    static int count;
+    unsigned i;
+
+    if (count++ == 0) {
+        for (i = 0; i < 18; i++) gfx_setMemory(i, i % 3 == 2 ? sizeof(memory[0]) : (unsigned)memory[i / 3]);
+        gfx_setMemory(100, (unsigned)memory[0]);
+    }
+    gfx_startPicture(words, sizeof(words) / 4);
+    game_draw();
+    gfx_endPicture();
+    if (count % 60 == 0) {
+        static const char* names[] = { "draws", "triangles", "new meshes", "changed meshes", "new textures", "texture bytes", "words", "lost", "unknown", "changed corners", "loose shapes" };
+        for (i = 0; i < 11; i++) OSReport("%s %d, ", names[i], gfx_getCount(i));
+        OSReport("meshes %d bytes, picture %d\n", gfx_getCount(32), gfx_getCount(33));
+    }
+}
+#endif
+
 void speedTest_report(int frame);
 void speedTest_addToHash(void);
 
@@ -58,7 +84,11 @@ __attribute__((used)) static void start(long* stack) {
         game_update();
         update += now() - at;
         at = now();
+#ifdef GRAPHICS
+        if (!noPicture) drawPicture();
+#else
         if (!noPicture) game_draw();
+#endif
         draw += now() - at;
         speedTest_addToHash();
         if (i % 60 == 59) {

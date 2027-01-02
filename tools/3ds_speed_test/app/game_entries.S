@@ -9,6 +9,12 @@ game_entries: // the app jumps to these by their numbers; main.c has the list
     b game_draw
     b game_getState
     b game_setOption
+#ifdef GRAPHICS
+    b gfx_setMemory
+    b gfx_startPicture
+    b gfx_endPicture
+    b gfx_getCount
+#endif
 
     .macro tohost name, slot
     .global \name

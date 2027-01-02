@@ -10,6 +10,7 @@
 u8 fifoSink[32];
 BOOL skipSkin;
 
+#ifndef GRAPHICS
 // ---- Graphics
 GXRenderModeObj GXNtsc480IntDf = { 0, 640, 480, 480, 40, 0, 640, 480, 1, GX_FALSE, GX_FALSE, {}, { 8, 8, 10, 12, 10, 8, 8 } };
 GXRenderModeObj GXNtsc480Int, GXMpal480IntDf, GXPal528IntDf;
@@ -102,6 +103,7 @@ void GXProject(f32 x, f32 y, f32 z, const Mtx m, const f32* pm, const f32* vp, f
     *sy = vp[3] / 2 + vp[1] + w * (-cy * vp[3] / 2);
     *sz = vp[5] + w * (cz * (vp[5] - vp[4]));
 }
+#endif
 
 // ---- Memory. The lower half of the audio memory only holds sounds.
 #define ARAM_LOWEST 0x00804000

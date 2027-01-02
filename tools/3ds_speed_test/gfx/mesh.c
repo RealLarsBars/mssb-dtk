@@ -1,0 +1,341 @@
+#include "mesh.h"
+
+#define MESHES 3072
+static Mesh* meshes; // in the chip's memory, as there is much room
+static Mesh* table[2048];
+static u32 meshCount;
+
+void readLayout(Layout* out, u32 format) {
+    static const u8 sizes[8] = { 1, 1, 2, 2, 4, 0, 0, 0 }, colorSizes[8] = { 2, 3, 4, 2, 3, 4, 0, 0 };
+    u32 low = cpReg[0x50], high = cpReg[0x60], a = cpReg[0x70 + format], b = cpReg[0x80 + format], c = cpReg[0x90 + format];
+    u32 i;
+
+    memset(out, 0, sizeof(*out));
+    for (i = 0; i < 9; i++) out->skip += low >> i & 1;
+    out->bytes = out->skip;
+    for (i = 0; i < ATTRIBUTES; i++) {
+        Attribute* part = &out->parts[i];
+        u32 shift = 0, bytes;
+
+        part->how = i < 4 ? low >> (9 + 2 * i) & 3 : high >> (2 * (i - 4)) & 3;
+        if (part->how == 0) continue;
+        switch (i) {
+        case 0: part->count = 2 + (a & 1), part->form = a >> 1 & 7, shift = a >> 4 & 31; break;
+        case 1: part->count = a >> 9 & 1 ? 9 : 3, part->form = a >> 10 & 7, shift = part->form == 1 ? 6 : part->form == 3 ? 14 : 0; break;
+        case 2: part->count = 1, part->form = a >> 14 & 7; break;
+        case 3: part->count = 1, part->form = a >> 18 & 7; break;
+        case 4: part->count = 1 + (a >> 21 & 1), part->form = a >> 22 & 7, shift = a >> 25 & 31; break;
+        case 5: part->count = 1 + (b & 1), part->form = b >> 1 & 7, shift = b >> 4 & 31; break;
+        case 6: part->count = 1 + (b >> 9 & 1), part->form = b >> 10 & 7, shift = b >> 13 & 31; break;
+        case 7: part->count = 1 + (b >> 18 & 1), part->form = b >> 19 & 7, shift = b >> 22 & 31; break;
+        case 8: part->count = 1 + (b >> 27 & 1), part->form = b >> 28 & 7, shift = c & 31; break;
+        case 9: part->count = 1 + (c >> 5 & 1), part->form = c >> 6 & 7, shift = c >> 9 & 31; break;
+        case 10: part->count = 1 + (c >> 14 & 1), part->form = c >> 15 & 7, shift = c >> 18 & 31; break;
+        case 11: part->count = 1 + (c >> 23 & 1), part->form = c >> 24 & 7, shift = c >> 27 & 31; break;
+        }
+        bytes = i == 2 || i == 3 ? colorSizes[part->form] : sizes[part->form] * part->count;
+        part->scale = part->form == 4 ? 1.0f : 1.0f / (1u << shift);
+        part->bytes = part->how == 1 ? bytes : part->how - 1;
+        part->data = gameAddress(cpReg[0xA0 + i]);
+        part->step = cpReg[0xB0 + i] & 255;
+        out->bytes += part->bytes;
+    }
+}
+
+u32 readColor(const u8* from, u32 form) {
+    u32 c = from[0] << 8 | from[1];
+
+    switch (form) {
+    case 0: return (c >> 11) * 255 / 31 << 24 | (c >> 5 & 63) * 255 / 63 << 16 | (c & 31) * 255 / 31 << 8 | 255;
+    case 1: case 2: return from[0] << 24 | from[1] << 16 | from[2] << 8 | 255;
+    case 3: return (c >> 12) * 17 << 24 | (c >> 8 & 15) * 17 << 16 | (c >> 4 & 15) * 17 << 8 | (c & 15) * 17;
+    case 4: c = from[0] << 16 | from[1] << 8 | from[2];
+        return (c >> 18) * 255 / 63 << 24 | (c >> 12 & 63) * 255 / 63 << 16 | (c >> 6 & 63) * 255 / 63 << 8 | (c & 63) * 255 / 63;
+    default: return from[0] << 24 | from[1] << 16 | from[2] << 8 | from[3];
+    }
+}
+
+BOOL isKept(void) { return (cpReg[0x50] >> 9 & 3) >= 2; }
+
+static f32 number(const u8* from, u32 form) {
+    switch (form) {
+    case 0: return *from;
+    case 1: return *(s8*)from;
+    case 2: return *(u16*)from;
+    case 3: return *(s16*)from;
+    default: return *(f32*)from;
+    }
+}
+static inline u16 half(u32 v) { return (v & 255) << 8 | (v >> 8 & 255); }
+
+// The places and normals of all corners, as the game has them now
+static void gatherPlaces(Mesh* mesh, const Layout* layout) {
+    const Attribute *place = &layout->parts[AT_PLACE], *normal = &layout->parts[AT_NORMAL];
+    const u16* from = mesh->sources;
+    u8* to = mesh->placeData;
+    u32 i, k;
+
+    if (!(mesh->flags & WIDE_PLACE) && place->count == 3 && (!(mesh->flags & HAS_NORMAL) || normal->form == 3)) { // the usual one
+        const u8 *places = place->data, *normals = normal->data;
+        u32 step = place->step, normalStep = normal->step;
+        u32* out = (u32*)to;
+
+        if (mesh->flags & HAS_NORMAL) {
+            for (i = mesh->vertices; i != 0; i--, from += 2, out += 3) {
+                const u16* p = (const u16*)(places + from[0] * step);
+                const u8* n = normals + from[1] * normalStep;
+                u32 x = p[0], y = p[1], z = p[2];
+
+                out[0] = __builtin_bswap32(y << 16 | x);
+                out[1] = __builtin_bswap32(1 << 16 | z);
+                out[2] = n[0] << 24 | n[2] << 16 | n[4] << 8; // the high half of each is enough
+            }
+        } else {
+            for (i = mesh->vertices; i != 0; i--, from += 2, out += 2) {
+                const u16* p = (const u16*)(places + from[0] * step);
+
+                out[0] = __builtin_bswap32((u32)p[1] << 16 | p[0]);
+                out[1] = __builtin_bswap32(1 << 16 | p[2]);
+            }
+        }
+        return;
+    }
+    for (i = 0; i < mesh->vertices; i++, from += 2) {
+        const u8* p = place->data + from[0] * place->step;
+        u32 size = place->form == 4 ? 4 : place->form >= 2 ? 2 : 1;
+
+        if (mesh->flags & WIDE_PLACE) {
+            for (k = 0; k < 3; k++, to += 4) *(u32*)to = reversed(floatWord(k < place->count ? number(p + k * size, place->form) : 0.0f));
+        } else {
+            for (k = 0; k < 3; k++, to += 2) *(u16*)to = k < place->count ? half(((u16*)p)[k]) : 0;
+            *(u16*)to = half(1), to += 2;
+        }
+        if (mesh->flags & HAS_NORMAL) {
+            const u8* n = normal->data + from[1] * normal->step;
+
+            for (k = 0; k < 3; k++) {
+                *to++ = normal->form == 1 ? n[k] : normal->form == 3 ? n[k * 2] : (u8)(s8)(((f32*)n)[k] * 64.0f);
+            }
+            *to++ = 0;
+        }
+    }
+}
+
+static u32 placeChanges(const Mesh* mesh, const Layout* layout) {
+    u32 sum = changesOf(layout->parts[AT_PLACE].data, mesh->placeEnd);
+
+    return mesh->flags & HAS_NORMAL ? sum + changesOf(layout->parts[AT_NORMAL].data, mesh->normalEnd) : sum;
+}
+
+#define SPOTS 16384
+static u16 spots[SPOTS]; // finds a corner that was there already
+static const u8* corners[16384];
+static u16 triangles[3 * 16384];
+
+static u32 cornerNumber(Mesh* mesh, const u8* corner, u32 bytes) {
+    u32 hash = 2166136261u, i, at;
+
+    for (i = 0; i < bytes; i++) hash = (hash ^ corner[i]) * 16777619;
+    for (at = (hash ^ hash >> 15) % SPOTS; spots[at] != 0xFFFF; at = (at + 1) % SPOTS) {
+        const u8* other = corners[spots[at]];
+        for (i = 0; i < bytes && corner[i] == other[i]; i++) {}
+        if (i == bytes) return spots[at];
+    }
+    spots[at] = mesh->vertices;
+    corners[mesh->vertices] = corner;
+    return mesh->vertices++;
+}
+
+static BOOL readList(Mesh* mesh, const u8* list, u32 size, const Layout* layout) {
+    const u8 *start = list, *end = list + size;
+
+    memset(spots, 0xFF, sizeof(spots));
+    while (list < end) {
+        u32 kind = *list, count, i, first = 0, before = 0, last = 0;
+
+        mesh->bytes = list - start;
+        if (kind != 0 && kind < 0x80) return TRUE; // a setting
+        if (kind == 0) {
+            list++;
+            continue;
+        }
+        count = list[1] << 8 | list[2];
+        list += 3;
+        if (mesh->vertices + count > SPOTS - 64 || mesh->indices + count * 3 > 3 * 16384) {
+            gfx_unknown("a list with too many corners", mesh->vertices);
+            return FALSE;
+        }
+        for (i = 0; i < count; i++, list += layout->bytes) {
+            u32 number = cornerNumber(mesh, list + layout->skip, layout->bytes - layout->skip), k = mesh->indices;
+            BOOL isWhole = FALSE;
+            u32 a = 0, b = 0;
+
+            switch (kind & 0xF8) {
+            case 0x80: case 0x88: // squares
+                if (i % 4 == 0) first = number;
+                isWhole = i % 4 >= 2, a = first, b = last;
+                break;
+            case 0x90:
+                isWhole = i % 3 == 2, a = before, b = last;
+                break;
+            case 0x98: // a strip, where every second one is turned
+                isWhole = i >= 2, a = i & 1 ? last : before, b = i & 1 ? before : last;
+                break;
+            case 0xA0: // a fan
+                if (i == 0) first = number;
+                isWhole = i >= 2, a = first, b = last;
+                break;
+            }
+            if (isWhole && a != b && b != number && a != number) {
+                triangles[k] = half(a), triangles[k + 1] = half(b), triangles[k + 2] = half(number);
+                mesh->indices += 3;
+            }
+            before = last, last = number;
+        }
+    }
+    mesh->bytes = size;
+    return TRUE;
+}
+
+static u32 indexAt(const u8* corner, const Attribute* part) { return part->how == 2 ? *corner : corner[0] << 8 | corner[1]; }
+
+static BOOL build(Mesh* mesh, const u8* list, u32 size, const Layout* layout) {
+    const Attribute* parts = layout->parts;
+    Arena* arena = &arenas[ARENA_MESHES];
+    u32 i, k, offsets[ATTRIBUTES], at = 0;
+    u8 *colors, *to;
+    u16* triangleList;
+
+    mesh->vertices = mesh->indices = 0;
+    mesh->bytes = size;
+    if (layout->bytes - layout->skip == 0 || !readList(mesh, list, size, layout) || mesh->indices == 0) {
+        return FALSE;
+    }
+    mesh->flags = (parts[AT_NORMAL].how ? HAS_NORMAL : 0) | (parts[AT_COLOR].how ? HAS_COLOR : 0) | (parts[AT_FIRST].how ? HAS_FIRST : 0)
+                | (parts[AT_SECOND].how ? HAS_SECOND : 0) | (parts[AT_PLACE].form != 3 ? WIDE_PLACE : 0)
+                | (parts[AT_FIRST].how && parts[AT_FIRST].form != 3 ? WIDE_FIRST : 0) | (parts[AT_SECOND].how && parts[AT_SECOND].form != 3 ? WIDE_SECOND : 0);
+    mesh->placeScale = parts[AT_PLACE].scale;
+    mesh->normalScale = 1.0f / 64.0f;
+    mesh->firstScale = parts[AT_FIRST].scale;
+    mesh->secondScale = parts[AT_SECOND].scale;
+    for (i = 0; i < ATTRIBUTES; i++) offsets[i] = at, at += parts[i].bytes;
+
+    mesh->placeBytes = (mesh->flags & WIDE_PLACE ? 12 : 8) + (mesh->flags & HAS_NORMAL ? 4 : 0);
+    mesh->colorBytes = (mesh->flags & HAS_COLOR ? 4 : 0) + (mesh->flags & HAS_FIRST ? (mesh->flags & WIDE_FIRST ? 8 : 4) : 0)
+                     + (mesh->flags & HAS_SECOND ? (mesh->flags & WIDE_SECOND ? 8 : 4) : 0);
+    mesh->placeData = takeMemory(arena, mesh->vertices * mesh->placeBytes, 16);
+    colors = takeMemory(arena, mesh->vertices * mesh->colorBytes, 16);
+    triangleList = takeMemory(arena, mesh->indices * 2, 16);
+    mesh->sources = takeMemory(arena, mesh->vertices * 4, 4);
+    if (mesh->placeData == NULL || colors == NULL || triangleList == NULL || mesh->sources == NULL) {
+        gfx_unknown("no room for a shape of", mesh->vertices);
+        isFull = TRUE;
+        return FALSE;
+    }
+    mesh->place = physicalOf(arena, mesh->placeData), mesh->colors = physicalOf(arena, colors), mesh->list = physicalOf(arena, triangleList);
+    memcpy(triangleList, triangles, mesh->indices * 2);
+    mesh->placeEnd = mesh->normalEnd = 0;
+    for (i = 0, to = colors; i < mesh->vertices; i++) {
+        u32 place = indexAt(corners[i], &parts[AT_PLACE]), normal = parts[AT_NORMAL].how ? indexAt(corners[i] + offsets[AT_NORMAL], &parts[AT_NORMAL]) : 0;
+
+        mesh->sources[i * 2] = place, mesh->sources[i * 2 + 1] = normal;
+        if ((place + 1) * parts[AT_PLACE].step > mesh->placeEnd) mesh->placeEnd = (place + 1) * parts[AT_PLACE].step;
+        if ((normal + 1) * parts[AT_NORMAL].step > mesh->normalEnd) mesh->normalEnd = (normal + 1) * parts[AT_NORMAL].step;
+        for (k = AT_COLOR; k <= AT_SECOND; k++) {
+            const Attribute* part = &parts[k];
+            const u8* from;
+
+            if (k == AT_COLOR + 1 || part->how == 0) continue;
+            from = corners[i] + offsets[k];
+            if (part->how > 1) from = part->data + indexAt(from, part) * part->step;
+            if (k == AT_COLOR) {
+                *(u32*)to = readColor(from, part->form), to += 4;
+            } else if (part->form == 3) {
+                *(u16*)to = half(*(u16*)from);
+                *(u16*)(to + 2) = part->count > 1 ? half(((u16*)from)[1]) : 0;
+                to += 4;
+            } else {
+                u32 bytes = part->form == 4 ? 4 : part->form >= 2 ? 2 : 1;
+                *(u32*)to = reversed(floatWord(number(from, part->form)));
+                *(u32*)(to + 4) = reversed(floatWord(part->count > 1 ? number(from + bytes, part->form) : 0.0f));
+                to += 8;
+            }
+        }
+    }
+    gatherPlaces(mesh, layout);
+    return TRUE;
+}
+
+Mesh* getMesh(const u8* list, u32 size) {
+    u32 key[14], i, hash, changes, moves, format, low = cpReg[0x50], high = cpReg[0x60];
+    Layout layout;
+    Mesh* mesh;
+    Mesh** slot;
+    BOOL isBuilt;
+
+    format = *list & 7;
+    key[0] = (u32)list, key[1] = low, key[2] = high;
+    key[3] = cpReg[0x70 + format], key[4] = cpReg[0x80 + format], key[5] = cpReg[0x90 + format];
+    key[6] = cpReg[0xA0];
+    key[7] = low & 3 << 11 ? cpReg[0xA1] : 0;
+    key[8] = low & 2 << 13 ? cpReg[0xA2] : 0;
+    key[9] = high & 2 ? cpReg[0xA4] : 0;
+    key[10] = high & 8 ? cpReg[0xA5] : 0;
+    key[11] = cpReg[0xB0] | cpReg[0xB1] << 8 | cpReg[0xB2] << 16;
+    key[12] = cpReg[0xB4] | cpReg[0xB5] << 8;
+    key[13] = size;
+    hash = key[0] >> 5 ^ key[6] >> 4 ^ key[6] >> 14;
+    slot = &table[hash & 2047];
+    for (mesh = *slot; mesh != NULL; mesh = mesh->next) {
+        for (i = 0; i < 14 && mesh->key[i] == key[i]; i++) {}
+        if (i == 14) break;
+    }
+    if (mesh != NULL && mesh->checked == pictureNumber) {
+        return mesh;
+    }
+    readLayout(&layout, format);
+    changes = changesOf(list, mesh != NULL ? mesh->bytes : size); // colors and the rest don't change in the game without a new list
+    if (mesh != NULL && mesh->rest != changes && checksum(list, mesh->bytes) == mesh->sum) {
+        mesh->rest = changes; // it was something else on the same page
+    }
+    if (mesh == NULL || mesh->rest != changes) {
+        if (mesh == NULL) {
+            if (meshes == NULL) meshes = takeMemory(&arenas[ARENA_MESHES], MESHES * sizeof(Mesh), 16);
+            if (meshCount == MESHES || meshes == NULL) {
+                gfx_unknown("too many shapes", meshCount);
+                isFull = TRUE;
+                return NULL;
+            }
+            mesh = &meshes[meshCount++];
+            memcpy(mesh->key, key, sizeof(key));
+            mesh->next = *slot, *slot = mesh;
+        }
+        gfxCounts.newMeshes++;
+        mesh->checked = pictureNumber;
+        isBuilt = build(mesh, list, size, &layout);
+        mesh->rest = changesOf(list, mesh->bytes), mesh->sum = checksum(list, mesh->bytes);
+        if (!isBuilt) {
+            mesh->indices = 0;
+            return mesh;
+        }
+        mesh->moves = placeChanges(mesh, &layout);
+        return mesh;
+    }
+    mesh->checked = pictureNumber;
+    if (mesh->indices == 0) return mesh;
+    moves = placeChanges(mesh, &layout);
+    if (moves != mesh->moves) {
+        mesh->moves = moves;
+        gatherPlaces(mesh, &layout);
+        gfxCounts.changedMeshes++;
+        gfxCounts.vertices += mesh->vertices;
+    }
+    return mesh;
+}
+
+void gfx_forgetMeshes(void) {
+    memset(table, 0, sizeof(table));
+    meshCount = 0;
+    meshes = NULL;
+    arenas[ARENA_MESHES].used = 0;
+}

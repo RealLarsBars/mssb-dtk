@@ -42,12 +42,13 @@ def link(tools, work, objects, script, output):
         output, cwd=work)
 
 
-def build_app(tools, work, objects, pack):
+def build_app(tools, work, objects, pack, graphics):
     """The app: the game's side as plain bytes inside a program for the 3DS."""
     app = work / "app"
     app.mkdir(exist_ok=True)
     entries = app / "entries.o"
-    run(tools / "arm-none-eabi-gcc", *CPU, "-c", HERE / "app/game_entries.S", "-o", entries)
+    define = ["-DGRAPHICS"] if graphics else []
+    run(tools / "arm-none-eabi-gcc", *CPU, *define, "-c", HERE / "app/game_entries.S", "-o", entries)
     game = app / "game.elf"
     link(tools, work, [entries, *(o for o in objects if "host_linux" not in o.name)], ["-Wl,-T," + str(HERE / "app/game.ld")], game)
     run(tools / "arm-none-eabi-objcopy", "-O", "binary", "-j", ".entries", "-j", ".text", game, app / "code.bin")
@@ -64,15 +65,20 @@ def build_app(tools, work, objects, pack):
     specs = (tools.parent / "arm-none-eabi/lib/3dsx.specs").read_text().replace("3dsx.ld%s", str(app / "app.ld"))
     (app / "app.specs").write_text(specs)
     sdk = tools.parents[1]
-    run(tools / "arm-none-eabi-gcc", "-march=armv6k", "-mtune=mpcore", "-mfloat-abi=hard", "-mtp=soft", "-O2", "-Wall", "-D__3DS__", f"-I{sdk}/libctru/include",
-        HERE / "app/main.c", HERE / "app/call.s", f"-Wa,-I{app}", f"-specs={app / 'app.specs'}", f"-L{sdk}/libctru/lib", "-lctru", "-lm", "-o", app / "app.elf")
+    sources, libraries, name, title, about = [HERE / "app/main.c"], [], "baseball-speed-test", "Baseball speed test", "Times a match without graphics"
+    if graphics:
+        run(sdk / "tools/bin/picasso", "-o", app / "program.shbin", HERE / "gfx/program.v.pica")
+        sources, libraries, name = [HERE / "app/graphics.c", HERE / "app/picture.c", "-Wa,--defsym,GRAPHICS=1"], ["-lcitro3d"], "baseball-graphics-test"
+        title, about = "Baseball graphics test", "Draws and times a match"
+    run(tools / "arm-none-eabi-gcc", "-march=armv6k", "-mtune=mpcore", "-mfloat-abi=hard", "-mtp=soft", "-O2", "-Wall", "-Wno-unused-function", "-D__3DS__", *define, f"-I{sdk}/libctru/include",
+        *sources, HERE / "app/call.s", f"-Wa,-I{app}", f"-specs={app / 'app.specs'}", f"-L{sdk}/libctru/lib", *libraries, "-lctru", "-lm", "-o", app / "app.elf")
     romfs = app / "romfs"
     romfs.mkdir(exist_ok=True)
     (romfs / "files.bin").write_bytes(pack.read_bytes())
     sdk_tools = sdk / "tools/bin"
-    run(sdk_tools / "smdhtool", "--create", "Baseball speed test", "Times a match without graphics", "MSSB decomp", sdk / "libctru/default_icon.png", app / "app.smdh")
-    run(sdk_tools / "3dsxtool", app / "app.elf", work / "baseball-speed-test.3dsx", f"--smdh={app / 'app.smdh'}", f"--romfs={romfs}")
-    print(work / "baseball-speed-test.3dsx")
+    run(sdk_tools / "smdhtool", "--create", title, about, "MSSB decomp", sdk / "libctru/default_icon.png", app / "app.smdh")
+    run(sdk_tools / "3dsxtool", app / "app.elf", work / f"{name}.3dsx", f"--smdh={app / 'app.smdh'}", f"--romfs={romfs}")
+    print(work / f"{name}.3dsx")
 
 
 def main():
@@ -81,9 +87,11 @@ def main():
     parser.add_argument("--devkitarm", required=True)
     parser.add_argument("--opt", default="-O2")
     parser.add_argument("--pack", type=Path, help="the game's files from pack.py: makes the app too")
+    parser.add_argument("--graphics", action="store_true", help="the test that draws the match; needs a work folder of its own")
     args = parser.parse_args()
     work = args.work.resolve()
-    subprocess.run([sys.executable, HERE / "prepare.py", work / "src"], check=True)
+    graphics = ["--graphics"] if args.graphics else []
+    subprocess.run([sys.executable, HERE / "prepare.py", work / "src", *graphics], check=True)
     inc = work / "inc"
     if not (inc / "dolphin").exists():
         (inc / "dolphin").symlink_to("Dolphin")
@@ -92,14 +100,16 @@ def main():
     gcc = f"{args.devkitarm}/bin/arm-none-eabi-gcc"
     includes = [f"-I{HERE / 'inc'}", f"-I{inc}"] + [f"-I{ROOT / i}" for i in INCLUDES]
     sources = sorted((work / "src").rglob("*.c")) + sorted((HERE / "shim").glob("*.[cS]"))
-    newest = max(p.stat().st_mtime for p in (HERE / "build.py", HERE / "compat.h", *(HERE / "inc").rglob("*.*")))
+    if args.graphics:
+        sources += sorted((HERE / "gfx").glob("*.c"))
+    newest = max(p.stat().st_mtime for p in (HERE / "build.py", HERE / "compat.h", *(HERE / "inc").rglob("*.*"), *(HERE / "gfx").glob("*.h")))
 
     def compile_one(path):
         base = work / "src" if path.is_relative_to(work) else HERE
         out = obj / (path.relative_to(base).as_posix().replace("/", "_") + ".o")
         if out.exists() and out.stat().st_mtime > max(path.stat().st_mtime, newest):
             return None
-        pre = [] if path.suffix == ".S" else ["-include", str(HERE / "compat.h")]
+        pre = [] if path.suffix == ".S" else ["-include", str(HERE / "compat.h"), *(["-DGRAPHICS", "-include", str(HERE / "gfx/registers.h")] if graphics else [])]
         run = subprocess.run([gcc, *CPU, args.opt, *FLAGS, *pre, *includes, "-c", str(path), "-o", str(out)],
                              capture_output=True, text=True, cwd=ROOT)
         if run.returncode:
@@ -117,7 +127,7 @@ def main():
     tools = Path(args.devkitarm) / "bin"
     link(tools, work, objects, ["-Wl,-e,_start,-Ttext-segment=0x00100000"], work / "speedtest")
     if args.pack:
-        build_app(tools, work, objects, args.pack)
+        build_app(tools, work, objects, args.pack, args.graphics)
     return False
 
 

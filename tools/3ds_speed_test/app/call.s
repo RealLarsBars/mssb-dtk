@@ -18,3 +18,14 @@ callGame:
 gameData:
     .incbin "data.bin"
 gameDataEnd:
+
+    .ifdef GRAPHICS
+    .global programData, programSize
+    .balign 4
+programData:
+    .incbin "program.shbin"
+programDataEnd:
+    .balign 4
+programSize:
+    .word programDataEnd - programData
+    .endif

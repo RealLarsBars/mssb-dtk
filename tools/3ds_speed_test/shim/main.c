@@ -141,11 +141,15 @@ static void runDrawCallbacks(u32 phase) { // drawThreadMain
 void game_draw(void) {
     buildAllLateMatrices();
     applyCharacterActorControls();
+#ifndef GRAPHICS // these make textures from what was drawn, which the graphics test doesn't do yet
     drawShadowMap();
+#endif
     runDrawCallbacks(2);
     drawScene3D();
     runDrawCallbacks(0);
+#ifndef GRAPHICS
     captureBlurFrame();
+#endif
     drawList ^= 1;
 }
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Copies the game's C source to a work folder and changes the few places that only the GameCube compiler accepts.
 
-    python tools/3ds_speed_test/prepare.py OUTPUT_DIR
+    python tools/3ds_speed_test/prepare.py OUTPUT_DIR [--graphics]
 """
 
 import re
@@ -10,6 +10,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = Path(sys.argv[1]).resolve()
+GRAPHICS = "--graphics" in sys.argv[2:]
 FOLDERS = ("src/main", "src/game", "src/menus", "libs/C3/src", "libs/Dolphin/src/mtx", "libs/Dolphin/src/gd", "libs/PowerPC_EABI_Support/src/MSL_C/MSL_Common_Embedded/Math")
 SKIP = {"src/main/movie/movie.c", "libs/C3/src/skinning/GQRSetup.c", "libs/C3/src/skinning/SKNAsm.c", "libs/C3/src/skinning/SKNControl.c", "libs/Dolphin/src/mtx/vec.c", "libs/Dolphin/src/mtx/psmtx.c",
         "libs/Dolphin/src/mtx/mtx44vec.c"}
@@ -47,7 +48,7 @@ CHANGES = {
     "src/game/match_setup/game_rel_entry.c": replaced((r"\b_prolog\b", "gameProlog"), (r"\b_epilog\b", "gameEpilog")),
     "src/game/minigame/minigame_winner_spotlight.c": lambda t: t.replace("0xCC008000", "fifoSink"),
     # Words of its display lists are at odd addresses, where this processor can only read and write whole numbers
-    "src/main/graphics/sprt.c": lambda t: re.sub(r"\*\((u16|u32)\*\)", r"*(Loose_\1*)", t).replace("currentSpriteLayer >= spriteCover", "noPicture || currentSpriteLayer >= spriteCover"),
+    "src/main/graphics/sprt.c": lambda t: re.sub(r"\*\((u16|u32)\*\)", r"*(Loose_\1*)", t).replace("spriteWhiteTexture[8] =", "spriteWhiteTexture[8] __attribute__((aligned(32))) =").replace("currentSpriteLayer >= spriteCover", "noPicture || currentSpriteLayer >= spriteCover"),
     # No sounds are loaded
     "src/main/sound/sound_setup.c": replaced((r"(audioFileDescriptors\.files\[task->fileIndex\] = )ARAMTransfer\([^;]*;", r"\1speedTest_makeSoundFile();")),
     # The code is already there
@@ -132,6 +133,34 @@ int isPartWanted(const s16* path) {
         (r"(    do \{\n)(        f = \(clipBox\[i\]\.x < -1\.0f\))", r"\1        PSMTXMultVec(mtx, &box[i], &worldBox[i]);\n        PSMTX44MultVec(cullFrustums[slot].proj, &worldBox[i], &clipBox[i]);\n\2")),
 }
 
+# The graphics test uses the SDK's own graphics functions, whose writes to the graphics chip go to gfx/registers.c
+GX_FILES = ("GXAttr", "GXBump", "GXDisplayList", "GXFrameBuf", "GXGeometry", "GXLight", "GXPixel", "GXTev", "GXTexture", "GXTransform")
+C_PARTS = """
+static void copyWords(void* to, const void* from, int count) { u32* t = to; const u32* f = from; while (count--) *t++ = *f++; }
+"""
+BODIES = {
+    "WriteProjPS": "copyWords(fifo, src, 6); fifo += 24;",
+    "Copy6Floats": "copyWords((void*)dst, (void*)src, 6);",
+    "WriteMTXPS4x3": "copyWords(fifo, src, 12); fifo += 48;",
+    "WriteMTXPS4x2": "copyWords(fifo, src, 8); fifo += 32;",
+    "WriteMTXPS3x3": "copyWords(fifo, src[0], 3); copyWords(fifo + 12, src[1], 3); copyWords(fifo + 24, src[2], 3); fifo += 36;",
+    "PushLight": "copyWords(fifo, lt_obj, 16); fifo += 64;",
+}
+
+
+def to_registers(text):
+    """Writes to the graphics chip's pipe become calls."""
+    text = re.sub(r"#define GX_WRITE_(\w+)\(val\) .*", lambda m: f"#define GX_WRITE_{m[1]}(val) fifoPut_{m[1].lower()}(val)", text)
+    text = re.sub(r"\bGXWGFifo\.(\w+)\s*= ([^;]*);", r"fifoPut_\1(\2);", text)
+    text = text.replace("&GXWGFifo", "fifo").replace("(volatile void*)GXFIFO_ADDR", "fifo").replace("(void*)GXFIFO_ADDR", "fifo")
+    text = re.sub(r"#define GX_BP_LOAD_REG\(data\).*?\n\n", "#define GX_BP_LOAD_REG(data) gfx_bp(data);\n\n", text, flags=re.S)
+    text = re.sub(r"#define GX_CP_LOAD_REG\(addr, data\).*?\n\n", "#define GX_CP_LOAD_REG(addr, data) gfx_cp(addr, data);\n\n", text, flags=re.S)
+    text = re.sub(r"#define GX_XF_LOAD_REG_HDR\(addr\).*?\n\n", "#define GX_XF_LOAD_REG_HDR(addr) gfx_xf(addr);\n\n", text, flags=re.S)
+    text = re.sub(r"#define GX_XF_LOAD_REG\(addr, data\).*?\n\n", "#define GX_XF_LOAD_REG(addr, data) gfx_xfRegister(addr, data);\n\n", text, flags=re.S)
+    for name, body in BODIES.items():
+        text = re.sub(rf"^((?:static |inline |void )+{name}\([^)]*\))\s*\{{.*?^\}}", lambda m: f"{m[1]} {{ {body} }}", text, flags=re.S | re.M)
+    return text.replace('#include "Dolphin/gx.h"\n', '#include "Dolphin/gx.h"\n' + C_PARTS, 1) if "copyWords" in text else text
+
 
 def keep_c_functions(text):
     """Drops the functions that are written in assembly or use it. shim/matrix.c has those in C."""
@@ -152,10 +181,11 @@ def keep_c_functions(text):
 
 def main():
     wanted = set()
-    for folder in FOLDERS:
+    gx = "libs/Dolphin/src/gx"
+    for folder in (*FOLDERS, gx) if GRAPHICS else FOLDERS:
         for path in sorted((ROOT / folder).rglob("*.c")):
             name = path.relative_to(ROOT).as_posix()
-            if name in SKIP:
+            if name in SKIP or (folder == gx and path.stem not in GX_FILES):
                 continue
             text = path.read_text(encoding="utf-8", errors="surrogateescape")
             text = re.sub(r"static inline f64 fabs\(", "static inline f64 fabsOwn(", text)
@@ -163,6 +193,10 @@ def main():
                 text = re.sub(r"(static inline f64 fabsOwn\(.*?\n\})", r"\1\n#define fabs fabsOwn", text, count=1, flags=re.S)
             if name in CHANGES:
                 text = CHANGES[name](text)
+            if GRAPHICS:
+                text = to_registers(text)
+                if name.endswith("gx/GXTexture.c"):  # a picture has to start at a multiple of 32 bytes, for which GCC needs to be told
+                    text = re.sub(r"(^void GXInitTexObj\([^{]*\{.*?)(\n\tmemset|\n\n)", r"\1" + "\n\tif ((u32)imagePtr & 31) gfx_unknown(\"a picture at an odd place\", (u32)imagePtr);" + r"\2", text, count=1, flags=re.S | re.M)
             if name.startswith("libs/Dolphin/src/mtx/"):
                 text = keep_c_functions(text)
             text = f'#line 1 "{name}"\n{text}'
@@ -176,6 +210,8 @@ def main():
     for path in sorted(sdk.rglob("*.h")):  # writes to the graphics chip and the console's fixed addresses go to plain memory
         text = path.read_text(encoding="utf-8", errors="surrogateescape")
         text = text.replace("#define GXFIFO_ADDR 0xCC008000", "extern unsigned char fifoSink[32];\n#define GXFIFO_ADDR fifoSink")
+        if GRAPHICS:
+            text = to_registers(text)
         target = OUT.parent / "inc" / path.relative_to(sdk)
         target.parent.mkdir(parents=True, exist_ok=True)
         data = text.encode("utf-8", errors="surrogateescape")

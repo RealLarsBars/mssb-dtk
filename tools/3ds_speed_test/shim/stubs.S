@@ -1,10 +1,10 @@
-// The console's functions that the test doesn't need: they only return.
+// The console's functions that the test doesn't need: they only return. The graphics test has some of them.
     .syntax unified
     .arm
     .text
     .macro returns0 names:vararg
     .irp name, \names
-    .global \name
+    .weak \name
     .type \name, %function
 \name:
     .endr
