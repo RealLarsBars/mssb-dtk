@@ -62,3 +62,7 @@ The emulators' times leave out how long the processor waits for memory, and an o
 - On a New 3DS the app turns the faster clock and the extra cache off, but an old one is still the better test.
 - The match isn't checked step by step against the GameCube. Square roots, sines and a few other functions are written anew, so a play can go differently.
 - Which files a match reads depends on the play. If a play needs a file that isn't packed, the app stops and says so. The results up to there are on the SD card.
+
+## Logs
+
+Each run writes two new files to `/baseball-speed-test/` on the SD card and never overwrites an older run: `log-001.txt` has the results, the console's details, the slowest pictures, the loading and what the game printed, and `pictures-001.csv` has the times of every picture. Both are saved after each part (10 seconds of play), so a run that is stopped or crashes keeps the parts before. After a crash, Luma3DS has more in `/luma/dumps/arm11/`, if its crash screen is on.
