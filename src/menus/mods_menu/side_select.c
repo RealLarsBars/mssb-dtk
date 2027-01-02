@@ -8,6 +8,8 @@
 #include "main/mods/tournament.h"
 #include "main/system/input_types.h"
 #include "main/system/scene_task_list.h"
+#include "main/team_management/character_tables.h"
+#include "main/team_management/orderchange.h"
 #include "main/team_management/roster_data.h"
 #include "main/ui/scene_transition.h"
 #include "main/ui/spani_default.h"
@@ -55,6 +57,8 @@ enum {
 #define FIRST_SIDE_X 255.0f
 #define SIDE_WIDTH 115.0f
 #define SLIDE_SPEED 0.2f // how much of the way a player's tag goes each frame
+#define SHUFFLE_TURNS 8  // how often the tags trade places before the random teams stand
+#define SHUFFLE_TURN_FRAMES 7
 
 typedef enum _SIDE { SIDE_LEFT, SIDE_NONE, SIDE_RIGHT, SIDE_COUNT } SIDE;
 
@@ -90,6 +94,7 @@ static BOOL isBackFromRules;
 static int lastPort; // the controller that did something last. The help is about its profile
 static f32 tagX[PAD_MAX_CONTROLLERS];
 static u8 stops[PAD_MAX_CONTROLLERS]; // STOP
+static int shuffleTimer; // the frames until the random teams stand, or 0
 
 typedef enum _TEAMS_FROM {
     TEAMS_FROM_ANYONE,
@@ -295,6 +300,43 @@ static void tryStart(int port) {
     leave(TRUE);
 }
 
+// Everybody who is here gets a team. With an odd number of them, chance also says which team is bigger.
+static void dealSides(void) {
+    u8 ports[PAD_MAX_CONTROLLERS];
+    int first = randRangeInclusive(0, 1);
+    int count = 0;
+    int port;
+    int i;
+
+    for (port = 0; port < PAD_MAX_CONTROLLERS; port++) {
+        if (isShown(port)) {
+            int place = randRangeInclusive(0, count);
+
+            ports[count++] = ports[place];
+            ports[place] = port;
+        }
+    }
+    for (i = 0; i < count; i++) {
+        sides[ports[i]] = (i + first) % 2 == 0 ? SIDE_LEFT : SIDE_RIGHT;
+    }
+}
+
+static void startShuffle(void) {
+    menuRandomSeed += OSGetTick();
+    shuffleTimer = SHUFFLE_TURNS * SHUFFLE_TURN_FRAMES;
+}
+
+static void updateShuffle(void) {
+    if (shuffleTimer % SHUFFLE_TURN_FRAMES == 0) {
+        dealSides();
+        playModsMenuSound(MENU_SFX_CURSOR);
+    }
+    shuffleTimer--;
+    if (shuffleTimer == 0) {
+        playModsMenuSound(MENU_SFX_CONFIRM);
+    }
+}
+
 static void changeStop(int port, int by) {
     switch (stops[port]) {
         case STOP_PROFILE:
@@ -336,6 +378,10 @@ static void confirmStop(int port) {
 static void updateInput(void) {
     int port;
 
+    if (shuffleTimer > 0) {
+        updateShuffle();
+        return;
+    }
     for (port = 0; port < PAD_MAX_CONTROLLERS && step == SIDE_SELECT_STEP_INPUT; port++) {
         const PadInput* pad = &g_RealPads[port];
 
@@ -352,6 +398,9 @@ static void updateInput(void) {
             leave(FALSE);
         } else if (pad->trg & INPUT_BUTTON_START) {
             tryStart(port);
+        } else if ((pad->trg & INPUT_BUTTON_X) && hasSides()) {
+            startShuffle();
+            return;
         } else if (pad->trg & INPUT_BUTTON_A) {
             confirmStop(port);
         } else if (pad->rep & (INPUT_BUTTON_UP | INPUT_BUTTON_DOWN)) {
@@ -524,7 +573,13 @@ static void drawSideHelp(const char* note) {
 }
 
 static void drawProfileHelp(int port) {
-    if (profiles_getPicked(port) == PROFILE_NONE) {
+    if (isFromClub && profiles_getPicked(port) == PROFILE_NONE) {
+        menuFrame_drawHelp("Guest", "A guest plays with the cards of 3 new packs, only for this game.\nPress Z to play with "
+                                    "the Ultimate Team of a profile.", "");
+    } else if (isFromClub) {
+        menuFrame_drawHelp("Your Ultimate Team", "You play with the Ultimate Team of this profile.\nPress Z to play with "
+                                                 "another one.", "");
+    } else if (profiles_getPicked(port) == PROFILE_NONE) {
         menuFrame_drawHelp("Guest", "Nothing is saved for a guest.\nPress Z to pick a profile or make a new one.",
                            "");
     } else {
@@ -556,7 +611,7 @@ static void drawHelp(void) {
         "8 teams play for the cup. The champion wins 3 rounds.\nLosing one round knocks a team out.",
     };
     int port = isShown(lastPort) ? lastPort : 0;
-    char series[120];
+    char series[160];
     const char* note = "";
     const char* profileNote;
 
@@ -577,9 +632,12 @@ static void drawHelp(void) {
     if (stops[port] == STOP_START && note[0] != '\0') { // there is room for both
         menuFrame_append(menuFrame_append(series + strlen(series), "\n"), note);
         note = "";
+    } else if (isFromClub) {
+        menuFrame_append(series + strlen(series), hasSides() ? "\nNext, each team picks whose Ultimate Team it plays with."
+                                                             : "\nNext, you set up your Ultimate Team.");
     }
     if (note[0] == '\0') {
-        note = profileNote;
+        note = countShown() > 2 && profiles_getPicked(port) != PROFILE_NONE ? "Press X to put everybody on random teams." : profileNote;
     }
     switch (stops[port]) {
         case STOP_PROFILE:
@@ -612,9 +670,10 @@ static void drawFooter(void) {
         { FOOTER_ARROWS, "Change" },
         { FOOTER_A, "Next" },
         { FOOTER_B, "Back" },
+        { FOOTER_X, "Random Teams" },
     };
     int port = isShown(lastPort) ? lastPort : 0;
-    int count = ARRAY_COUNT(footer);
+    int count = ARRAY_COUNT(footer) - !hasSides();
 
     if (hasSides() && getSide(port) == SIDE_NONE && (stops[port] == STOP_START || stops[port] == STOP_SIDE)) {
         footer[2].text = "Join";
@@ -624,6 +683,7 @@ static void drawFooter(void) {
         footer[2].text = "Change";
         footer[1] = footer[2];
         footer[2] = footer[3];
+        footer[3] = footer[4];
         count--;
     }
     menuFrame_drawFooter(footer, count);
@@ -714,6 +774,7 @@ void sideSelectScreen(void) {
             break;
         case SIDE_SELECT_STEP_OPEN:
             isClosing = isDone = isResuming = isOpeningRules = FALSE;
+            shuffleTimer = 0;
             startPoint_reset();
             dropErased();
             if (!isFromClub && teamsFrom == TEAMS_FROM_CLUB) {

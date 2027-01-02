@@ -184,6 +184,10 @@ static u8 tournamentPlayers; // who make their teams for a tournament, or 0 for 
 static BOOL hasTournamentTeams;
 static u8 lastHome; // home_AwaySetting of the game before
 
+typedef enum _HOME_TEAM { HOME_TEAM_LEFT, HOME_TEAM_RANDOM, HOME_TEAM_RIGHT, HOME_TEAM_COUNT } HOME_TEAM;
+static u8 homeTeam = HOME_TEAM_RANDOM;   // of the next game
+static u8 wantedHome = HOME_TEAM_RANDOM; // what the players chose for a first game, kept for the one after
+
 // The pack that is being opened
 static Card* pack;
 static BOOL isOpeningAll; // all waiting packs at once
@@ -1216,6 +1220,12 @@ static void updateMatchup(void) {
     } else if (isCpu && !isSeason && (pressed & INPUT_BUTTON_X)) {
         cpuLevel = (cpuLevel + 1) % 3;
         playModsMenuSound(MENU_SFX_CURSOR);
+    } else if (!isSeason && (pressed & INPUT_BUTTON_Y)) {
+        homeTeam = (homeTeam + 1) % HOME_TEAM_COUNT;
+        if (!isNextGame) {
+            wantedHome = homeTeam;
+        }
+        playModsMenuSound(MENU_SFX_CURSOR);
     }
 }
 
@@ -1393,6 +1403,11 @@ void cardPacks_addBonuses(int matchTeam, const SavedTeam* team, u32 kinds) {
     }
 }
 
+// The team that bats first, which is the one that isn't at home
+static int pickBattingFirst(void) {
+    return homeTeam == HOME_TEAM_RANDOM ? randRangeInclusive(0, 1) : homeTeam == HOME_TEAM_LEFT;
+}
+
 static void prepareMatch(void) {
     static const u8 aiLevels[] = { 3, 2, 1 }; // InningSettings.aiDifficulty
     SavedTeam teams[TEAMS_PER_GAME];
@@ -1434,14 +1449,14 @@ static void prepareMatch(void) {
     gameSettings.step = GAME_SETTINGS_STEP_STADIUM_SELECT; // that screen isn't open
     applyGameSettings();
     if (isNextGame) {
-        g_d_GameSettings.home_AwaySetting = lastHome;
         series_goOn();
+        g_d_GameSettings.home_AwaySetting = pickBattingFirst();
     } else if (isSeason) {
         g_d_GameSettings.home_AwaySetting = season_isAtHome(0);
         season_startMatch();
         tournament_startGame();
     } else {
-        g_d_GameSettings.home_AwaySetting = randRangeInclusive(0, 1);
+        g_d_GameSettings.home_AwaySetting = pickBattingFirst();
     }
 }
 
@@ -2139,30 +2154,43 @@ static void drawHaul(void) {
 
 // ---- Drawing the matchup ----
 
-#define LEVEL_Y 376.0f
+#define HOME_Y 372.0f
+#define LEVEL_Y 399.0f
 
-// How well the CPU's team plays
-static void drawLevels(void) {
-    static const char* const levels[] = { "Weak", "Normal", "Strong" };
+// A button's choices, in a row
+static void drawChoice(const char* button, const char* name, const char* const* choices, int chosen, f32 y) {
     int i;
 
-    menuDraw_text("X", 124.0f, LEVEL_Y, 13.0f, &menuSelectedText, MENU_TEXT_CENTER, 0.0f);
-    menuDraw_text("CPU", 182.0f, LEVEL_Y, 11.0f, &menuValueText, MENU_TEXT_RIGHT, 0.0f);
-    menuDraw_pill(190.0f, LEVEL_Y, 260.0f, 28.0f, 0x10588EFF);
-    for (i = 0; i < ARRAY_COUNT(levels); i++) {
+    menuDraw_text(button, 118.0f, y, 13.0f, &menuSelectedText, MENU_TEXT_CENTER, 0.0f);
+    menuDraw_text(name, 182.0f, y, 11.0f, &menuValueText, MENU_TEXT_RIGHT, 0.0f);
+    menuDraw_pill(190.0f, y, 260.0f, 26.0f, 0x10588EFF);
+    for (i = 0; i < 3; i++) {
         f32 x = 320.0f + (i - 1) * 82.0f;
 
-        if (i == cpuLevel) {
-            menuDraw_orangePill(x - 38.0f, LEVEL_Y, 76.0f, 22.0f);
+        if (i == chosen) {
+            menuDraw_orangePill(x - 38.0f, y, 76.0f, 20.0f);
         }
-        menuDraw_text(levels[i], x, LEVEL_Y, 10.0f, &menuValueText, MENU_TEXT_CENTER, 70.0f);
+        menuDraw_text(choices[i], x, y, 10.0f, &menuValueText, MENU_TEXT_CENTER, 66.0f);
     }
 }
 
+static void drawHomeTeam(void) {
+    const char* choices[HOME_TEAM_COUNT];
+
+    choices[HOME_TEAM_LEFT] = cardTeams[0].name;
+    choices[HOME_TEAM_RANDOM] = "Random";
+    choices[HOME_TEAM_RIGHT] = cardTeams[1].name;
+    drawChoice("Y", "HOME", choices, homeTeam, HOME_Y);
+    menuDraw_text("bats last", 458.0f, HOME_Y, 9.0f, &menuValueText, MENU_TEXT_LEFT, 0.0f);
+}
+
 static void drawMatchup(void) {
-    static const FooterItem footer[] = { { FOOTER_ARROWS, "Stadium" }, { FOOTER_A, "Play Ball" }, { FOOTER_B, "Back" } };
+    static const char* const levels[] = { "Weak", "Normal", "Strong" };
+    static const FooterItem footer[] = {
+        { FOOTER_ARROWS, "Stadium" }, { FOOTER_Y, "Home Team" }, { FOOTER_A, "Play Ball" }, { FOOTER_B, "Back" },
+    };
     static const FooterItem cpuFooter[] = {
-        { FOOTER_ARROWS, "Stadium" }, { FOOTER_X, "CPU Level" }, { FOOTER_A, "Play Ball" }, { FOOTER_B, "Back" },
+        { FOOTER_ARROWS, "Stadium" }, { FOOTER_Y, "Home" }, { FOOTER_X, "CPU" }, { FOOTER_A, "Play Ball" }, { FOOTER_B, "Back" },
     };
 
     menuFrame_drawHeader(isSeason ? "Season Game" : isUltimate ? "Ultimate Team" : "Card Packs", ICON_TEAMS);
@@ -2179,12 +2207,13 @@ static void drawMatchup(void) {
 
         menuFrame_append(menuFrame_append(text, cardTeams[season_isAtHome(1)].name), " is at home, so they bat last.");
         menuFrame_drawHelpLines(text, "");
-        menuFrame_drawFooter(&footer[1], ARRAY_COUNT(footer) - 1);
+        menuFrame_drawFooter(&footer[2], ARRAY_COUNT(footer) - 2);
     } else if (cardTeams[1].isHuman) {
-        menuFrame_drawHelpLines("The game picks who bats first.", "");
+        drawHomeTeam();
         menuFrame_drawFooter(footer, ARRAY_COUNT(footer));
     } else {
-        drawLevels();
+        drawHomeTeam();
+        drawChoice("X", "CPU", levels, cpuLevel, LEVEL_Y);
         menuFrame_drawFooter(cpuFooter, ARRAY_COUNT(cpuFooter));
     }
 }
@@ -2344,6 +2373,7 @@ static void startNextGame(void) {
     }
     stadium = rematch_getStadium();
     cpuLevel = 3 - inningSetting.aiDifficulty;
+    homeTeam = lastHome ? HOME_TEAM_RIGHT : HOME_TEAM_LEFT; // the teams take turns
     startTeam(0);
 }
 
@@ -2382,6 +2412,7 @@ void cardPacksScreen(void) {
         isSeasonWanted = FALSE;
         isHome = isHomeWanted;
         isHomeWanted = isPlayWanted = FALSE;
+        homeTeam = wantedHome;
         isUltimate = !isSeason && (isHome || isReward || (isNextGame ? cardBox_isUltimate() : tournamentPlayers == 0 && sideSelect_isUltimateTeam()));
         hasClubs = isUltimate || isSeason;
         cardBox_setKept(hasClubs);

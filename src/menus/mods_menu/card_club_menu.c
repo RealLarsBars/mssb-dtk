@@ -15,9 +15,13 @@
 #include "menus/mods_menu/mods_menu.h"
 #include "string.h"
 
-#define ICON_TEAMS 30 // a picture of UI_TAG_GLYPH_SHEETS
+// Pictures of UI_TAG_GLYPH_SHEETS
+#define ICON_TEAMS 30
+#define ICON_PLAYER_1 208 // P1, then P2 to P4
+#define ICON_ARROW_UP 346
 
 typedef enum _CLUB_ROW {
+    CLUB_ROW_OWNER, // whose cards the team plays with
     CLUB_ROW_PLAY,
     CLUB_ROW_TEAM,
     CLUB_ROW_CARDS,
@@ -33,6 +37,9 @@ typedef enum _SHOP_ROW { SHOP_ROW_OPEN, SHOP_ROW_BUY, SHOP_ROW_COUNT } SHOP_ROW;
 #define WINDOW_Y 46.0f
 #define WINDOW_WIDTH 420.0f
 #define ROW_PITCH 27.0f
+#define OWNERS_X 222.0f
+#define OWNERS_WIDTH 280.0f
+#define PLAYER_TAG_PITCH 30.0f
 #define TEAM_Y 318.0f
 #define TEAM_PITCH 66.0f
 #define TEAM_CARD 90.0f
@@ -49,12 +56,16 @@ static int cursor;
 static BOOL hasTeam;
 static BOOL isHome;
 static BOOL hasMates; // the team can take the cards of another teammate instead
+static int lastNumber = -1; // the team that had the page open last
 static BOOL isShop; // its page is open
 static int shopCursor;
 static const char* warning; // about the last button, or NULL
 static char earned[160];
 
 static BOOL isShown(CLUB_ROW row) {
+    if (row == CLUB_ROW_OWNER) {
+        return hasMates;
+    }
     return isHome || (row != CLUB_ROW_TEAM && row != CLUB_ROW_TRADE && row != CLUB_ROW_INVENTORY);
 }
 
@@ -62,6 +73,7 @@ void cardClubMenu_setHome(BOOL isOpenAlone) {
     isHome = isOpenAlone;
     isShop = FALSE;
     cursor = CLUB_ROW_PLAY;
+    lastNumber = -1;
 }
 
 static void openShop(void) {
@@ -82,6 +94,11 @@ static const char* getSeasonHelp(void) {
     menuFrame_append(menuFrame_writeNumber(menuFrame_append(text, "Season packs, only for this season. You get "), packs),
                      " more after each game.");
     return text;
+}
+
+// Packs are the first thing to do.
+static CLUB_ROW getFirstRow(void) {
+    return cardClub_getPacks(team - cardTeams) > 0 ? CLUB_ROW_SHOP : CLUB_ROW_PLAY;
 }
 
 static void loadPictures(void) {
@@ -115,9 +132,12 @@ void cardClubMenu_open(int number) {
     }
     if (isShop) {
         openShop(); // after a pack from there
+    } else if (hasMates && (number != lastNumber || cursor == CLUB_ROW_OWNER)) {
+        cursor = CLUB_ROW_OWNER;
     } else if (!isHome || !hasTeam) {
-        cursor = cardClub_getPacks(number) > 0 ? CLUB_ROW_SHOP : CLUB_ROW_PLAY;
+        cursor = getFirstRow();
     }
+    lastNumber = number;
     if (!cardClub_isSeason() && ultimateTeam_getEarnedDust(team->profile) != 0) {
         menuFrame_append(menuFrame_writeNumber(menuFrame_append(earned, "Your last game earned "),
                                                ultimateTeam_getEarnedDust(team->profile)), ultimateTeam_isPackEarned() ? " bonus dust." : " dust.");
@@ -164,6 +184,10 @@ static CLUB_ACTION openPack(void) {
 
 static CLUB_ACTION chooseRow(void) {
     switch (cursor) {
+    case CLUB_ROW_OWNER:
+        cursor = getFirstRow();
+        playModsMenuSound(MENU_SFX_CURSOR);
+        return CLUB_ACTION_NONE;
     case CLUB_ROW_SHOP:
         if (cardClub_isSeason()) {
             return openPack();
@@ -218,6 +242,9 @@ CLUB_ACTION cardClubMenu_update(u16 pressed, u16 repeated) {
     if ((isHome || hasMates) && (pressed & (INPUT_TRIGGER_L | INPUT_TRIGGER_R))) {
         return (pressed & INPUT_TRIGGER_L) ? CLUB_ACTION_LAST_PROFILE : CLUB_ACTION_NEXT_PROFILE;
     }
+    if (cursor == CLUB_ROW_OWNER && (repeated & (INPUT_BUTTON_LEFT | INPUT_BUTTON_RIGHT))) {
+        return (repeated & INPUT_BUTTON_LEFT) ? CLUB_ACTION_LAST_PROFILE : CLUB_ACTION_NEXT_PROFILE;
+    }
     if (pressed & INPUT_BUTTON_START) {
         cursor = CLUB_ROW_PLAY;
         return chooseRow();
@@ -264,11 +291,28 @@ static void writeValue(CLUB_ROW row, char* text) {
     }
 }
 
+// Before a match, the controllers that the page belongs to. Returns where the name goes.
+static f32 drawPlayers(f32 x, f32 y) {
+    int number = team - cardTeams;
+    int count = isHome || cardClub_isSeason() ? 0 : doubles_isOn() ? doubles_getPlayerCount(number) : 1;
+    int i;
+
+    for (i = 0; i < count; i++) {
+        screenDraw_icon(UI_TAG_GLYPH_SHEETS, ICON_PLAYER_1 + (doubles_isOn() ? doubles_getPort(number, i) : number), x + 10.0f, y,
+                        17.0f, 0, COLOR_WHITE);
+        x += PLAYER_TAG_PITCH;
+    }
+    return x;
+}
+
 static void drawWindow(int rows) {
     char text[32];
+    f32 nameX;
 
     menuDraw_window(WINDOW_X, WINDOW_Y, WINDOW_WIDTH, MENU_WINDOW_TOP + rows * ROW_PITCH + MENU_WINDOW_BOTTOM);
-    menuDraw_text(team->name, WINDOW_X + 22.0f, WINDOW_Y + 15.0f, 11.0f, &titleText, MENU_TEXT_LEFT, 200.0f);
+    nameX = drawPlayers(WINDOW_X + 22.0f, WINDOW_Y + 15.0f);
+    menuFrame_append(menuFrame_append(text, team->name), cardClub_isSeason() ? "" : "'S TEAM");
+    menuDraw_text(text, nameX, WINDOW_Y + 15.0f, 11.0f, &titleText, MENU_TEXT_LEFT, WINDOW_X + 290.0f - nameX);
     if (!cardClub_isSeason()) {
         menuFrame_append(menuFrame_writeNumber(text, ultimateTeam_getDust(team->profile)), " dust");
         menuDraw_text(text, WINDOW_X + WINDOW_WIDTH - 22.0f, WINDOW_Y + 15.0f, 11.0f, &titleText, MENU_TEXT_RIGHT, 0.0f);
@@ -285,15 +329,44 @@ static void drawRow(int place, const char* name, const char* value, BOOL isSelec
     menuDraw_text(value, WINDOW_X + WINDOW_WIDTH - 36.0f, y, 12.0f, &menuValueText, MENU_TEXT_RIGHT, 0.0f);
 }
 
+// Every teammate's name, with the one whose cards are in use marked
+static void drawOwners(int place) {
+    f32 y = WINDOW_Y + MENU_WINDOW_TOP + (place + 0.5f) * ROW_PITCH;
+    s8 mates[PAD_MAX_CONTROLLERS];
+    int count = profiles_getForTeam(team - cardTeams, mates);
+    f32 width = OWNERS_WIDTH / count;
+    int i;
+
+    menuDraw_pill(OWNERS_X, y, OWNERS_WIDTH, ROW_PITCH - 5.0f, 0x10588EFF);
+    for (i = 0; i < count; i++) {
+        BOOL isChosen = mates[i] == team->profile;
+
+        if (isChosen) {
+            menuDraw_orangePill(OWNERS_X + i * width + 1.0f, y, width - 2.0f, ROW_PITCH - 7.0f);
+        }
+        menuDraw_text(profiles_getName(mates[i]), OWNERS_X + (i + 0.5f) * width, y, 10.0f, &menuValueText, MENU_TEXT_CENTER,
+                      width - 12.0f);
+    }
+    if (cursor == CLUB_ROW_OWNER) {
+        screenDraw_icon(UI_TAG_GLYPH_SHEETS, ICON_ARROW_UP, OWNERS_X - 9.0f, y, 14.0f, 3, COLOR_WHITE);
+        screenDraw_icon(UI_TAG_GLYPH_SHEETS, ICON_ARROW_UP, OWNERS_X + OWNERS_WIDTH + 9.0f, y, 14.0f, 1, COLOR_WHITE);
+    }
+}
+
 static void drawRows(void) {
-    static const char* const names[CLUB_ROW_COUNT] = { "Play", "Edit Team", "My Cards", "Pack Shop", "Trade Cards", "Inventory and Achievements" };
+    static const char* const names[CLUB_ROW_COUNT] = { "Team", "Play", "Edit Team", "My Cards", "Pack Shop", "Trade Cards", "Inventory and Achievements" };
     char text[32];
     int place = 0;
     int i;
 
-    drawWindow(isHome ? CLUB_ROW_COUNT : CLUB_ROW_COUNT - 3);
+    drawWindow((isHome ? CLUB_ROW_COUNT - 1 : CLUB_ROW_COUNT - 4) + hasMates);
     for (i = 0; i < CLUB_ROW_COUNT; i++) {
         if (isShown((CLUB_ROW)i)) {
+            if (i == CLUB_ROW_OWNER) {
+                drawRow(place, names[i], "", FALSE);
+                drawOwners(place++);
+                continue;
+            }
             writeValue((CLUB_ROW)i, text);
             drawRow(place++, cardClub_isSeason() && i == CLUB_ROW_SHOP ? "Season Packs" : names[i], text, i == cursor);
         }
@@ -350,6 +423,7 @@ static void drawShop(void) {
 void cardClubMenu_draw(int frame) {
     static const FooterItem footer[] = { { FOOTER_A, "Choose" }, { FOOTER_B, "Back" }, { FOOTER_X, "Best Team" } };
     static const char* const help[CLUB_ROW_COUNT] = {
+        "Choose whose Ultimate Team your side plays with. Left and right change it.",
         "Set up your nine and your batting order, then play.",
         "Put your cards on the field and set the batting order.",
         "Look at your cards, put them on your team or upgrade them.",
@@ -368,11 +442,11 @@ void cardClubMenu_draw(int frame) {
     } else if (cardClub_isSeason() && cursor == CLUB_ROW_CARDS) {
         text = "Look at your cards of this season and put them on your team.";
     } else if (isHome && cursor == CLUB_ROW_PLAY) {
-        text = "Pick the players and the series, then play with your Ultimate Teams.";
+        text = "Play with this team. Pick the players and the series first.";
     }
     menuFrame_drawHeader(cardClub_isSeason() ? "Season Cards" : "Ultimate Team", ICON_TEAMS);
     if (hasMates && cursor == CLUB_ROW_PLAY) {
-        text = "Your side plays with this team. L and R change to your teammate's cards.";
+        text = "Your side plays with this team. Go up to play with a teammate's.";
     }
     if (isHome || hasMates) {
         menuFrame_drawPageArrows();
