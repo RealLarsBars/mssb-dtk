@@ -56,6 +56,17 @@ The first build also makes `speedtest`, a Linux program for `qemu-armeb` that pl
 
 The emulators' times leave out how long the processor waits for memory, and an original 3DS has only 16 KB of cache for code and 16 KB for data. `cache_model.c` counts what such caches would miss: about 9,000 lines of code, 27,000 reads and 9,000 writes for two steps and a picture. What a miss costs on the chip wasn't measured. With a guess of 40 to 80 cycles for each, and 1.2 to 1.8 cycles for an instruction, the match takes about 60% to 100% of the processor, where the first version would have taken 95% to 165%. Only the app on a real 3DS can say which.
 
+It was 76% in Mario Stadium and 81% in Peach Garden on a real original 3DS XL (version 3, 2027-01-01):
+
+| Milliseconds | Mario Stadium | Peach Garden |
+|---|---|---|
+| Two steps and the work before drawing, average | 25.3 | 27.0 |
+| 95 of 100 pictures are faster than | 30.8 | 31.6 |
+| Slowest, files not counted | 39.0 | 42.0 |
+| Time for a picture at 30 a second | 33.4 | 33.4 |
+
+About 7 ms a picture are left on average, and 2 ms in the busy moments, for drawing and sound, which the test leaves out. If they took 5 ms, 13% and 37% of the pictures would be late. Not bending the bodies ("light") saved 1 ms or less. 16 MB of memory were free during the match.
+
 ## Limits
 
 - Only a real 3DS gives real times. An emulator counts one cycle for each instruction, so its times are too short.
