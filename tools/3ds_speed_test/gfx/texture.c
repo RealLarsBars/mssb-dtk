@@ -1,5 +1,6 @@
 // The game's pictures in the form that the 3DS's chip reads: small squares in a winding order, each side a power of two.
 #include "draw.h"
+#include "main/graphics/shadow_map.h"
 
 enum { I4, I8, IA4, IA8, RGB565, RGB5A3, RGBA8, C4 = 8, C8, C14X2, CMPR = 14 };
 enum { PICA_RGBA8 = 0, PICA_RGBA5551 = 2, PICA_RGB565 = 3, PICA_RGBA4 = 4, PICA_LA8 = 5, PICA_LA4 = 9 };
@@ -205,33 +206,38 @@ u32 gfx_getMove(u32 which) {
 
 static u32 fullPicture; // the one in which no more could be moved
 static BOOL getPlace(Texture* tex, u32 bytes) { // FALSE: not in this picture
-    Arena* arena;
+    u32 arena, latest = pictureNumber > 300 ? pictureNumber - 300 : 1;
     u8 *from, *to = NULL;
 
     if (tex->bytes < bytes) {
-        for (arena = &arenas[ARENA_TEXTURES]; arena < &arenas[ARENAS]; arena++) {
-            if (arena != &arenas[ARENAS - 1] && bytes + 0x8000 > pictureArena->size) continue; // it could never be moved there
-            if (arena != &arenas[ARENAS - 1] && arena->used + bytes <= arena->size && pictureArena->used + bytes + 0x8000 > pictureArena->size) {
-                break; // there is room, but no more can be moved for now
-            }
-            to = takeMemory(arena, bytes, 128);
-            if (to != NULL) break;
+        if (tex->bytes != 0) { // it was a smaller one
+            leaveRoom(tex->arena, tex->to);
+            gfxCounts.textureBytes -= tex->bytes;
+            tex->bytes = 0;
         }
-        if (arena == &arenas[ARENAS]) {
-            gfx_unknown("no room for a picture of", bytes);
-            isFull = TRUE;
+        for (arena = ARENA_TEXTURES; to == NULL; arena++) {
+            if (arena == ARENAS) { // what was there ten seconds ago may come back, so it only goes if there is no other way
+                if (latest == ~0) break;
+                arena = ARENA_TEXTURES, latest = ~0;
+            }
+            // Those in the fast memory have to be moved there
+            if (arena != ARENAS - 1 && (pictureArena->used + bytes + 0x8000 > pictureArena->size || moveCount[moving] == 16)) continue;
+            to = takeTextureRoom(arena, tex, bytes, latest);
         }
         if (to == NULL) {
+            gfx_unknown("no room for a picture of", bytes);
+            isFull = TRUE;
             tex->words[1] = 0;
             fullPicture = pictureNumber;
             tex->changes = ~0, tex->sum = ~tex->sum; // again in the next one
             return FALSE;
         }
+        arena--;
         gfxCounts.textureBytes += bytes;
         tex->bytes = bytes;
         tex->to = to;
-        tex->address = physicalOf(arena, to) >> 3;
-        tex->isFast = arena != &arenas[ARENAS - 1];
+        tex->address = physicalOf(&arenas[arena], to) >> 3;
+        tex->isFast = arena != ARENAS - 1, tex->arena = arena;
     }
     if (!tex->isFast) {
         tex->place = tex->to;
@@ -247,6 +253,31 @@ static BOOL getPlace(Texture* tex, u32 bytes) { // FALSE: not in this picture
     tex->place = from;
     tex->words[1] = physicalOf(pictureArena, from) >> 3;
     return TRUE;
+}
+
+// At the start of a scene there are more new pictures than can go through a picture's own memory. The rest go to the slower
+// memory first, and from there to the fast one, a few at a time
+#define PROMOTED_BYTES 0x40000
+static u32 promoted, promotedPicture;
+static void promote(Texture* tex) {
+    u32 arena;
+    u8* to = NULL;
+
+    if (promotedPicture != pictureNumber) promotedPicture = pictureNumber, promoted = 0;
+    if (promoted + tex->bytes > PROMOTED_BYTES || moveCount[moving] == 16 || movedCount == 256) return;
+    for (arena = ARENA_TEXTURES; arena < ARENAS - 1 && to == NULL; arena++) {
+        to = takeTextureRoom(arena, tex, tex->bytes, pictureNumber > 300 ? pictureNumber - 300 : 1);
+    }
+    if (to == NULL) {
+        promoted = PROMOTED_BYTES; // enough looking for now
+        return;
+    }
+    addMove(tex->to, to, tex->bytes);
+    leaveRoom(tex->arena, tex->to);
+    promoted += tex->bytes;
+    moved[movedCount++] = tex;
+    tex->arena = arena - 1, tex->isFast = TRUE;
+    tex->to = to, tex->address = physicalOf(&arenas[tex->arena], to) >> 3; // the chip reads it from there in the next picture
 }
 
 static void convert(Texture* tex, const u8* data, u32 format, u32 width, u32 height, u32 levels) {
@@ -338,8 +369,10 @@ static BOOL makeLive(Texture* tex, u32 format, u32 width, u32 height, u32 levels
         || width * height > SQUARES * 1024) {
         return FALSE;
     }
-    to = takeMemory(arena, bytes, 128);
+    to = takeTextureRoom(ARENAS - 1, tex, bytes, 0);
     if (to == NULL) return FALSE;
+    if (tex->bytes != 0) leaveRoom(tex->arena, tex->to), gfxCounts.textureBytes -= tex->bytes;
+    tex->arena = ARENAS - 1;
     live[liveCount].tex = tex;
     for (i = 0; i < SQUARES; i++) live[liveCount].sums[i] = 0xFFFFFFFF;
     tex->live = ++liveCount;
@@ -360,7 +393,10 @@ static void update(Texture* tex) {
     changes = changesOf(gameAddress(address), bytes);
     if (colors != 0) changes += changesOf(gameAddress(colors & ~31), format == C4 ? 32 : 512);
     tex->checked = pictureNumber;
-    if (tex->bytes != 0 && tex->changes == changes) return;
+    if (tex->bytes != 0 && tex->changes == changes) {
+        if (!tex->isFast && !tex->live && tex->words[1] != 0) promote(tex);
+        return;
+    }
     if (tex->live) {
         if ((pictureNumber + tex->live) & 1) return; // every second picture is enough
         tex->changes = changes;
@@ -385,7 +421,20 @@ static void update(Texture* tex) {
     }
     convert(tex, gameAddress(address), format, width, height, levels);
 }
+// What the players' shadows were drawn on in this picture stands for the texture that the game copies them to
+static Texture shadows;
+void gfx_setShadows(u32 address) {
+    shadows.words[0] = SHADOW_SIDE | SHADOW_SIDE << 16, shadows.words[1] = address >> 3, shadows.words[2] = 3; // two bytes a dot
+    shadows.levels = 1, shadows.scaleS = shadows.scaleT = 1.0f;
+}
+static BOOL isShadows(u32 address) {
+    const ShadowState* state = getShadowState();
+
+    return shadows.words[1] != 0 && state->texBuffers != NULL && gameAddress(address) == state->texBuffers[0];
+}
+
 void refreshTexture(Texture* tex) {
+    if (tex == &shadows) return;
     if (tex->checked != pictureNumber) update(tex);
 }
 
@@ -402,6 +451,7 @@ Texture* getTexture(u32 map) {
     Texture* tex;
     Texture** slot;
 
+    if (format == C4 && isShadows(address)) return &shadows;
     if (format == C4 || format == C8) {
         u32 lut = bpReg[at + 0x18];
         colors = tlutAddress[lut & 1023] | (lut >> 10 & 3);
@@ -436,5 +486,5 @@ void gfx_forgetTextures(void) {
     textureCount = liveCount = 0;
     gfxCounts.textureBytes = 0;
     movedCount = moveCount[0] = moveCount[1] = 0;
-    for (i = ARENA_TEXTURES; i < ARENAS; i++) arenas[i].used = 0;
+    for (i = ARENA_TEXTURES; i < ARENAS; i++) forgetRoom(i);
 }

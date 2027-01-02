@@ -12,7 +12,7 @@ int host_read(int file, unsigned offset, unsigned size, void* to); // TRUE if al
 #define GAME_HEAP_BYTES (22 * 1024 * 1024)
 void game_boot(void);
 void game_update(void);
-void game_draw(void);
+void game_draw(int isForShadows);
 int game_isMatchRunning(void);
 extern int filesRead, bytesRead; // since the start
 

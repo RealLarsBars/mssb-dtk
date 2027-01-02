@@ -11,7 +11,7 @@ enum { GAME_BOOT, GAME_UPDATE, GAME_DRAW, GAME_GET_STATE, GAME_SET_OPTION, GAME_
 
 // The graphics test (picture.c)
 enum { COUNT_DRAWS, COUNT_TRIANGLES, COUNT_NEW_MESHES, COUNT_CHANGED_MESHES, COUNT_NEW_TEXTURES, COUNT_TEXTURE_BYTES, COUNT_WORDS, COUNT_LOST, COUNT_UNKNOWN,
-       COUNT_CORNERS, COUNT_LOOSE_SHAPES, COUNT_MEMORY = 32, COUNT_MOVES = 64 }; // as GfxCounts in gfx/draw.h
+       COUNT_CORNERS, COUNT_LOOSE_SHAPES, COUNT_GONE = 13, COUNT_BLANKS, COUNT_MEMORY = 32, COUNT_MOVES = 64 }; // as GfxCounts in gfx/draw.h
 typedef struct PictureTimes {
     u64 waited, made, sent; // when the chip was ready for it, when its words were made, and when they were on their way
     float chip;             // ms that the chip took for the one before

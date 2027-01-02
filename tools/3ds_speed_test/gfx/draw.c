@@ -42,7 +42,7 @@ void* takeMemory(Arena* arena, u32 size, u32 alignment) {
 
 // ---- Uniforms, by their places in program.v.pica
 enum { U_PROJECTION = 0, U_VIEW = 4, U_NORMALS = 7, U_FIRST = 10, U_SECOND = 12, U_THIRD = 14, U_MATERIAL = 16 };
-enum { B_LIT = 1, B_COLOR = 2, B_SECOND = 4, B_FROM_NORMAL = 8, B_FROM_PLACE = 16, B_FROM_FIRST = 32, B_THIRD = 64, B_THIRD_FROM_FIRST = 128 };
+enum { B_LIT = 1, B_COLOR = 2, B_SECOND = 4, B_FROM_NORMAL = 8, B_FROM_PLACE = 16, B_FROM_FIRST = 32, B_THIRD = 64, B_THIRD_FROM_FIRST = 128, B_THIRD_FROM_PLACE = 256 };
 #define XF(at) (*(f32*)&xfReg[at])
 
 static void startUniforms(u32 first, u32 rows) {
@@ -93,6 +93,8 @@ static struct {
     u32 normalMatrix;        // the lit shapes need it, so it can be late
 } told;
 
+BOOL isForShadows;
+
 static void tellView(void) {
     f32 rows[4][4], x[4] = { 0 }, y[4] = { 0 }, z[4] = { 0 }, w[4] = { 0 };
     f32 scaleX = XF(0x101A), scaleY = XF(0x101B), scaleZ = XF(0x101C), offsetX = XF(0x101D) - 342.0f, offsetY = XF(0x101E) - 342.0f, offsetZ = XF(0x101F);
@@ -104,6 +106,17 @@ static void tellView(void) {
         x[0] = XF(0x1020), x[2] = XF(0x1021), y[1] = XF(0x1022), y[2] = XF(0x1023), z[2] = XF(0x1024), z[3] = XF(0x1025), w[2] = -1.0f;
     } else {
         x[0] = XF(0x1020), x[3] = XF(0x1021), y[1] = XF(0x1022), y[3] = XF(0x1023), z[2] = XF(0x1024), z[3] = XF(0x1025), w[3] = 1.0f;
+    }
+    top = bpReg[0x20], bottom = bpReg[0x21];
+    if (isForShadows) { // all that the game draws for it to all of a square, which isn't turned
+        for (i = 0; i < 4; i++) rows[0][i] = x[i], rows[1][i] = y[i], rows[2][i] = z[i], rows[3][i] = w[i];
+        putRows(U_PROJECTION, rows, 4);
+        putRegister(0x04D, float24(scaleZ / 16777216.0f));
+        putRegister(0x04E, float24(offsetZ / 16777216.0f));
+        putRegister(0x065, 3);
+        putRegister(0x066, 1 | 1 << 16); // its edge stays clear: it is what everything farther away shows
+        putRegister(0x067, (SHADOW_SIDE - 2) | (SHADOW_SIDE - 2) << 16);
+        return;
     }
     // The game's 640 by 448 dots go to 320 by 240 in the middle of the 3DS's 400, and its screen is turned
     across = scaleX / 400.0f, acrossStart = (offsetX / 2.0f + 40.0f) / 200.0f - 1.0f;
@@ -117,7 +130,6 @@ static void tellView(void) {
     putRows(U_PROJECTION, rows, 4);
     putRegister(0x04D, float24(scaleZ / 16777216.0f));
     putRegister(0x04E, float24(offsetZ / 16777216.0f));
-    top = bpReg[0x20], bottom = bpReg[0x21];
     x0 = ((s32)(top >> 12 & 0x7FF) - 342) / 2 + 40, y0 = ((s32)(top & 0x7FF) - 342) * 240 / 448;
     x1 = ((s32)(bottom >> 12 & 0x7FF) - 341) / 2 + 40, y1 = ((s32)(bottom & 0x7FF) - 341) * 240 / 448;
     if (x0 < 40) x0 = 40;
@@ -157,6 +169,7 @@ static void tellBlending(void) {
         else putRegister(0x104, 1 | compares[first] << 4 | (alpha & 255) << 8);
     }
     mask = (mode & 8 ? 0x700 : 0) | (mode & 16 ? 0x800 : 0) | ((depth & 0x11) == 0x11 ? 0x1000 : 0);
+    if (isForShadows) mask = 0xF00, depth = 0; // all lie on the ground
     putRegister(0x107, (depth & 1) | compares[depth & 1 ? depth >> 1 & 7 : 7] << 4 | mask);
     putRegister(0x040, cull == 0 ? 0 : cull == 1 ? 1 : 2);
     if (cull == 3) gfx_unknown("shapes that don't show", cull);
@@ -226,6 +239,7 @@ static BOOL tellTextures(const Combiner* c) { // TRUE: another part of a picture
         }
         if (tex == NULL || tex->words[1] == 0) { // not there yet. The chip mustn't read from a unit that is off
             recording.isOn = FALSE;
+            gfxCounts.blanks++;
             if (blank.words[1] == 0) continue;
             tex = &blank;
         }
@@ -313,9 +327,9 @@ static void tellCoordinate(u32 which, u32 coordinate, const Shape* shape, u32* b
         if (which == 0 ? source != 5 : source > 6 && source - 5 + AT_FIRST != secondList()) gfx_unknown("places on a picture from another list", source << 8 | which);
         if (source == 5 && which != 0) *bools |= which == 1 ? B_FROM_FIRST : B_THIRD_FROM_FIRST;
     } else {
-        *bools |= source == 1 ? B_FROM_NORMAL : B_FROM_PLACE;
+        *bools |= source == 1 ? B_FROM_NORMAL : which == 2 ? B_THIRD_FROM_PLACE : B_FROM_PLACE;
         scale = source == 1 ? shape->normalScale : shape->placeScale;
-        if (which != 1) gfx_unknown("another picture than the second placed by", source);
+        if (which == 0 || (which == 2 && source != 0)) gfx_unknown("another picture than the second placed by", source);
         if (source > 1) gfx_unknown("places on a picture from", source);
         if (recording.isOn) gfx_notePatch(PATCH_COORDINATE, scale, which, coordinate, told.pictureScale[which]);
     }
@@ -460,7 +474,7 @@ static void drawShape(const Shape* shape) {
         bools |= sources;
         told.firstScale = shape->firstScale, told.secondScale = shape->secondScale;
     } else {
-        bools |= told.bools & (B_FROM_NORMAL | B_FROM_PLACE | B_FROM_FIRST | B_THIRD_FROM_FIRST);
+        bools |= told.bools & (B_FROM_NORMAL | B_FROM_PLACE | B_FROM_FIRST | B_THIRD_FROM_FIRST | B_THIRD_FROM_PLACE);
     }
     told.placeScale = shape->placeScale;
     if (bools != told.bools) {
@@ -606,7 +620,7 @@ static const u8* looseShape(const u8* list) {
     return end;
 }
 
-static void drawMesh(const Mesh* mesh) {
+void drawMesh(const Mesh* mesh) {
     Shape shape;
 
     if (recording.isOn) gfx_noteMesh((Mesh*)mesh);
@@ -657,17 +671,22 @@ void gfx_drawList(const u8* list, u32 size) {
     }
 }
 
-void gfx_copy(u32 value) { gfx_unknown("the picture as a texture or for the screen", bpReg[0x4B]); }
+void gfx_copy(u32 value) { if (!isForShadows) gfx_unknown("the picture as a texture or for the screen", bpReg[0x4B]); }
 
 u32 gfx_getMove(u32 which);
 
 // ---- From the app. Its numbers for the memory are those of the arenas, with three values each: where it is, where it is for
 // the chip, and its size.
-#define GFX_BASE 100
+enum { GFX_BASE = 100, GFX_SHADOWS, GFX_ROOM, GFX_GO_ON };
+static u32 room;
+static void goOn(u32* words, u32 count);
 void gfx_setMemory(u32 which, u32 value) {
     Arena* arena = &arenas[which / 3];
 
     if (which == GFX_BASE) chipBase = value;
+    else if (which == GFX_SHADOWS) gfx_setShadows(value);
+    else if (which == GFX_ROOM) room = value;
+    else if (which == GFX_GO_ON) goOn((u32*)value, room);
     else if (which >= ARENAS * 3) return;
     else if (which % 3 == 0) arena->start = (u8*)value, arena->used = 0;
     else if (which % 3 == 1) arena->physical = value;
@@ -695,7 +714,9 @@ void gfx_writePatch(const Patch* patch) {
         break;
     }
 }
-void gfx_startPicture(u32* words, u32 count) {
+static void setUp(void);
+void gfx_startPicture(u32* words, u32 count) { // what comes first are the shadows
+    isForShadows = TRUE;
     pictureNumber++;
     if (isFull || isMeshFull) { // what the scenes before this one left takes the room
         if (isFull) gfx_forgetTextures();
@@ -704,7 +725,7 @@ void gfx_startPicture(u32* words, u32 count) {
         isFull = isMeshFull = FALSE;
     }
     memset(&gfxCounts, 0, (u32)&gfxCounts.textureBytes - (u32)&gfxCounts);
-    gfxCounts.words = gfxCounts.lost = gfxCounts.unknown = gfxCounts.vertices = gfxCounts.shapes = gfxCounts.kept = 0;
+    gfxCounts.words = gfxCounts.lost = gfxCounts.unknown = gfxCounts.vertices = gfxCounts.shapes = gfxCounts.kept = gfxCounts.gone = gfxCounts.blanks = 0;
     gfxWords = wordsStart = words, wordsEnd = words + count;
     gfx_startOver();
     gfx_changes = GFX_ALL;
@@ -720,6 +741,17 @@ void gfx_startPicture(u32* words, u32 count) {
     looseCorners = NULL, looseFrom = NULL;
     isDrawing = words != NULL;
     if (!isDrawing) return;
+    setUp();
+}
+// The shadows are done: now the picture itself, with words of its own
+static void goOn(u32* words, u32 count) {
+    gfxWords = wordsStart = words, wordsEnd = words + count;
+    gfx_startOver();
+    gfx_changes = GFX_ALL;
+    isForShadows = FALSE, isDrawing = TRUE;
+    setUp();
+}
+static void setUp(void) {
     putRegister(0x200, chipBase >> 3);
     putPart(0x2B9, 11, 0xA0000004); // five parts a corner
     putRegister(0x242, 4);
@@ -732,8 +764,8 @@ u32 gfx_endPicture(void) { // how many words there are
     gfx_endShapes();
     if (isDrawing) putRegister(0x2B0, 0x7FFF0000); // for the dot that the next picture starts with
     isDrawing = FALSE;
-    gfxCounts.words = gfxWords - wordsStart;
-    return gfxCounts.words;
+    gfxCounts.words += gfxWords - wordsStart;
+    return gfxWords - wordsStart;
 }
 u32 gfx_getCount(u32 which) { // from 32: bytes used of each part of the memory; from 64: what to move, before the next picture
     if (which >= 64) return gfx_getMove(which - 64);

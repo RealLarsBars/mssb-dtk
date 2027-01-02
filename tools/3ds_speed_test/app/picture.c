@@ -6,7 +6,7 @@
 
 extern const u8 programData[];
 extern const u32 programSize;
-static C3D_RenderTarget* target;
+static C3D_RenderTarget *target, *shadows; // the players' shadows, as seen from the sun
 static shaderProgram_s program;
 static C3D_BufInfo buffer;
 static struct { void* at; u32 size; } places[6]; // as the arenas in gfx/draw.h
@@ -31,6 +31,9 @@ const char* picture_init(void) {
     target = C3D_RenderTargetCreate(240, 400, GPU_RB_RGBA8, GPU_RB_DEPTH24_STENCIL8);
     if (!target) return "no memory for the picture";
     C3D_RenderTargetSetOutput(target, GFX_TOP, GFX_LEFT, GX_TRANSFER_IN_FORMAT(GX_TRANSFER_FMT_RGBA8) | GX_TRANSFER_OUT_FORMAT(GX_TRANSFER_FMT_RGB8));
+    shadows = C3D_RenderTargetCreate(256, 256, GPU_RB_RGB565, -1);
+    if (!shadows) return "no memory for the shadows";
+    GAME(GAME_SET_MEMORY, 101, osConvertVirtToPhys(shadows->frameBuf.colorBuf));
     DVLB_s* parsed = DVLB_ParseFile((u32*)programData, programSize);
     shaderProgramInit(&program);
     shaderProgramSetVsh(&program, &parsed->DVLE[0]);
@@ -101,14 +104,22 @@ bool picture_draw(PictureTimes* times) {
     }
     sentMoveCount = i;
     C3D_RenderTargetClear(target, C3D_CLEAR_ALL, CLEAR_COLOR, 0xFFFFFF);
-    C3D_FrameDrawOn(target);
-    drawNothing();
-    GPUCMD_GetBuffer(&words, &size, &at);
-    at = (at + 1) & ~1;
-    GAME(GAME_START_PICTURE, words + at, size - at - 0x100);
-    GAME(GAME_DRAW, 0, 0);
-    at += GAME(GAME_END_PICTURE, 0, 0);
-    GPUCMD_SetBufferOffset(at);
+    C3D_RenderTargetClear(shadows, C3D_CLEAR_COLOR, 0, 0);
+    for (i = 0; i < 2; i++) {
+        C3D_FrameDrawOn(i == 0 ? shadows : target);
+        drawNothing();
+        GPUCMD_GetBuffer(&words, &size, &at);
+        at = (at + 1) & ~1;
+        if (i == 0) {
+            GAME(GAME_START_PICTURE, words + at, size - at - 0x100);
+        } else {
+            GAME(GAME_SET_MEMORY, 102, size - at - 0x100);
+            GAME(GAME_SET_MEMORY, 103, words + at);
+        }
+        GAME(GAME_DRAW, i == 0, 0);
+        at += GAME(GAME_END_PICTURE, 0, 0);
+        GPUCMD_SetBufferOffset(at);
+    }
     sentWords = words, sentCount = at;
     times->made = svcGetSystemTick();
     C3D_FrameEnd(0);

@@ -79,6 +79,8 @@ def build_app(tools, work, objects, pack, graphics, key):
     sdk_tools = sdk / "tools/bin"
     run(sdk_tools / "smdhtool", "--create", title, about, "MSSB decomp", sdk / "libctru/default_icon.png", app / "app.smdh")
     run(sdk_tools / "3dsxtool", app / "app.elf", work / f"{name}.3dsx", f"--smdh={app / 'app.smdh'}", f"--romfs={romfs}")
+    # For a 3DS that has the whole app already: only the program, which is what goes there over Wi-Fi
+    run(sdk_tools / "3dsxtool", app / "app.elf", work / f"{name}-program.3dsx", f"--smdh={app / 'app.smdh'}")
     print(work / f"{name}.3dsx")
 
 

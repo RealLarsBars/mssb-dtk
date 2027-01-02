@@ -138,16 +138,23 @@ static void runDrawCallbacks(u32 phase) { // drawThreadMain
     }
 }
 
-void game_draw(void) {
+void game_draw(int isForShadows) {
+#ifdef GRAPHICS // the players' shadows are a picture of their own, which the app puts first
+    if (isForShadows) {
+        buildAllLateMatrices();
+        applyCharacterActorControls();
+        drawShadowMap();
+        return;
+    }
+#else
     buildAllLateMatrices();
     applyCharacterActorControls();
-#ifndef GRAPHICS // these make textures from what was drawn, which the graphics test doesn't do yet
     drawShadowMap();
 #endif
     runDrawCallbacks(2);
     drawScene3D();
     runDrawCallbacks(0);
-#ifndef GRAPHICS
+#ifndef GRAPHICS // makes a texture from what was drawn, which the graphics test doesn't do yet
     captureBlurFrame();
 #endif
     drawList ^= 1;

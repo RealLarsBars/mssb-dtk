@@ -315,3 +315,32 @@ void gfx_keepObject(void) { // after its shapes
     *record = draft;
     record->next = next;
 }
+
+// A shape of a shadow: instead of the game's own, which sets up pictures and lists that a shadow doesn't use
+void drawDisplayObjectFlat(struct DODisplayObj* object, MtxPtr camera, int flag) {
+    const DisplayStateList* state = object->displayData->displayStateList;
+    u32 i, places = (u32)object->positionData->positionArray & 0x3FFFFFFF;
+    Mtx whole;
+
+    if (!gfx_isDrawing()) return;
+    PSMTXConcat(camera, object->worldMatrix, whole);
+    GXLoadPosMtxImm(whole, GX_PNMTX0);
+    GXSetCurrentMtx(GX_PNMTX0);
+    gfx_flushVertices();
+    if (gx->dirtyState) __GXSetDirtyState();
+    for (i = object->displayData->numStateEntries; i != 0; i--, state++) {
+        const u8 *list = state->primitiveList, *end = list + state->listSize;
+
+        while (list != NULL && list < end) {
+            const Mesh* mesh;
+
+            while (list < end && *list < 0x80) { // the settings between the shapes
+                list += *list == 0x61 ? 5 : *list == 8 ? 6 : *list == 0x10 ? 9 + 4 * (list[1] << 8 | list[2]) : 1;
+            }
+            mesh = list < end ? findMesh(list, end - list, places) : NULL;
+            if (mesh == NULL) break;
+            drawMesh(mesh);
+            list += mesh->bytes;
+        }
+    }
+}

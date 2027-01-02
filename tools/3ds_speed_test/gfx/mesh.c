@@ -223,10 +223,12 @@ static u32 indexAt(const u8* corner, const Attribute* part) { return part->how =
 static BOOL build(Mesh* mesh, const u8* list, u32 size, Layout* layout, u32 second) {
     Attribute* parts = layout->parts;
     Arena* arena = &arenas[ARENA_MESHES];
-    u32 i, k, offsets[ATTRIBUTES], at = 0;
+    u32 i, k, offsets[ATTRIBUTES], at = 0, colorStart, listStart, sourceStart;
     u8 *colors, *to;
     u16* triangleList;
 
+    if (mesh->placeData != NULL && !mesh->isGone) leaveRoom(ARENA_MESHES, mesh->placeData);
+    mesh->placeData = NULL, mesh->isGone = FALSE;
     mesh->vertices = mesh->indices = 0;
     mesh->bytes = size;
     if (layout->bytes - layout->skip == 0 || !readList(mesh, list, size, layout) || mesh->indices == 0) {
@@ -244,15 +246,16 @@ static BOOL build(Mesh* mesh, const u8* list, u32 size, Layout* layout, u32 seco
     mesh->placeBytes = (mesh->flags & WIDE_PLACE ? 12 : 8) + (mesh->flags & HAS_NORMAL ? 4 : 0);
     mesh->colorBytes = (mesh->flags & HAS_COLOR ? 4 : 0) + (mesh->flags & HAS_FIRST ? (mesh->flags & WIDE_FIRST ? 8 : 4) : 0)
                      + (mesh->flags & HAS_SECOND ? (mesh->flags & WIDE_SECOND ? 8 : 4) : 0);
-    mesh->placeData = takeMemory(arena, mesh->vertices * mesh->placeBytes, 16);
-    colors = takeMemory(arena, mesh->vertices * mesh->colorBytes, 16);
-    triangleList = takeMemory(arena, mesh->indices * 2, 16);
-    mesh->sources = takeMemory(arena, mesh->vertices * 4, 4);
-    if (mesh->placeData == NULL || colors == NULL || triangleList == NULL || mesh->sources == NULL) {
+    colorStart = (mesh->vertices * mesh->placeBytes + 15) & ~15;
+    listStart = (colorStart + mesh->vertices * mesh->colorBytes + 15) & ~15;
+    sourceStart = (listStart + mesh->indices * 2 + 3) & ~3;
+    mesh->placeData = takeMeshRoom(mesh, sourceStart + mesh->vertices * 4);
+    if (mesh->placeData == NULL) {
         gfx_unknown("no room for a shape of", mesh->vertices);
         isMeshFull = TRUE;
         return FALSE;
     }
+    colors = mesh->placeData + colorStart, triangleList = (u16*)(mesh->placeData + listStart), mesh->sources = (u16*)(mesh->placeData + sourceStart);
     mesh->place = physicalOf(arena, mesh->placeData), mesh->colors = physicalOf(arena, colors), mesh->list = physicalOf(arena, triangleList);
     memcpy(triangleList, triangles, mesh->indices * 2);
     mesh->placeEnd = mesh->normalEnd = 0;
@@ -288,6 +291,15 @@ static BOOL build(Mesh* mesh, const u8* list, u32 size, Layout* layout, u32 seco
     mesh->normalScale = 1.0f / (64 << mesh->normalShift);
     gatherPlaces(mesh);
     return TRUE;
+}
+
+// For a shadow the corners of the body itself will do, if it was drawn before: whatever else the game says of them, a shadow
+// has one color
+Mesh* findMesh(const u8* list, u32 size, u32 places) {
+    Mesh* mesh = table[((u32)list >> 5 ^ places >> 4 ^ places >> 14) & 2047];
+
+    while (mesh != NULL && (mesh->key[0] != (u32)list || mesh->key[6] != places || mesh->key[13] != size)) mesh = mesh->next;
+    return mesh != NULL && (mesh->checked == pictureNumber || refreshMesh(mesh)) ? mesh : NULL;
 }
 
 Mesh* getMesh(const u8* list, u32 size, u32 second) {
@@ -327,6 +339,7 @@ Mesh* getMesh(const u8* list, u32 size, u32 second) {
                 return NULL;
             }
             mesh = &meshes[meshCount++];
+            mesh->placeData = NULL, mesh->isGone = FALSE;
             memcpy(mesh->key, key, sizeof(key));
             mesh->next = *slot, *slot = mesh;
         }
@@ -343,6 +356,7 @@ BOOL refreshMesh(Mesh* mesh) {
     const u8* list = (const u8*)mesh->key[0];
     u32 changes, moves;
 
+    if (mesh->isGone) return FALSE;
     if (mesh->checked == pictureNumber) return TRUE;
     changes = changesOf(list, mesh->bytes); // colors and the rest don't change in the game without a new list
     if (mesh->rest != changes) {
@@ -365,5 +379,5 @@ void gfx_forgetMeshes(void) {
     memset(table, 0, sizeof(table));
     meshCount = 0;
     meshes = NULL;
-    arenas[ARENA_MESHES].used = 0;
+    forgetRoom(ARENA_MESHES);
 }

@@ -126,6 +126,7 @@ void ARQPostRequest(ARQRequest* request, u32 owner, u32 type, u32 priority, u32 
         memcpy(speedTest_getAram(to), (void*)from, size);
     } else {
         memcpy((void*)to, speedTest_getAram(from), size);
+        DCStoreRange((void*)to, size);
     }
     if (callback != NULL) {
         callback((u32)request);

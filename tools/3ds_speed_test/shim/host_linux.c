@@ -37,23 +37,32 @@ void gfx_startPicture(unsigned* words, unsigned count);
 unsigned gfx_endPicture(void);
 unsigned gfx_getCount(unsigned which);
 extern unsigned gfx_wrongs;
-void checkWords(const unsigned* words, unsigned count, unsigned start, unsigned end); // host_linux_check.c
+void checkWords(const unsigned* words, unsigned count, unsigned start, unsigned end, unsigned width, unsigned height); // host_linux_check.c
 static void drawPicture(void) {
-    static unsigned char memory[6][0x300000] __attribute__((aligned(128)));
+    static unsigned char memory[0x1500000] __attribute__((aligned(128)));
+    static const unsigned sizes[6] = { 0x600000, 0xC0000, 0xC0000, 2560 << 10, 2688 << 10, 0x600000 }; // about as on the 3DS
+    static unsigned places[7];
     static unsigned words[0x80000];
     static int count;
     unsigned i;
 
     if (count++ == 0) {
-        for (i = 0; i < 18; i++) gfx_setMemory(i, i % 3 == 2 ? sizeof(memory[0]) : (unsigned)memory[i / 3]);
-        gfx_setMemory(100, (unsigned)memory[0]);
+        places[0] = (unsigned)memory;
+        for (i = 0; i < 6; i++) places[i + 1] = places[i] + sizes[i];
+        for (i = 0; i < 18; i++) gfx_setMemory(i, i % 3 == 2 ? sizes[i / 3] : places[i / 3]);
+        gfx_setMemory(100, places[0]);
+        gfx_setMemory(101, places[6]);
     }
     gfx_startPicture(words, sizeof(words) / 4);
-    game_draw();
-    checkWords(words, gfx_endPicture(), (unsigned)memory, (unsigned)memory + sizeof(memory));
+    game_draw(1);
+    checkWords(words, gfx_endPicture(), (unsigned)memory, (unsigned)memory + sizeof(memory), 256, 256);
+    gfx_setMemory(102, sizeof(words) / 4);
+    gfx_setMemory(103, (unsigned)words);
+    game_draw(0);
+    checkWords(words, gfx_endPicture(), (unsigned)memory, (unsigned)memory + sizeof(memory), 240, 400);
     if (count % 60 == 0) {
-        static const char* names[] = { "draws", "triangles", "new meshes", "changed meshes", "new textures", "texture bytes", "words", "lost", "unknown", "changed corners", "loose shapes", "states", "kept objects" };
-        for (i = 0; i < 13; i++) OSReport("%s %d, ", names[i], gfx_getCount(i));
+        static const char* names[] = { "draws", "triangles", "new meshes", "changed meshes", "new textures", "texture bytes", "words", "lost", "unknown", "changed corners", "loose shapes", "states", "kept objects", "thrown out", "pictures not there yet" };
+        for (i = 0; i < 15; i++) OSReport("%s %d, ", names[i], gfx_getCount(i));
         OSReport("meshes %d bytes, picture %d, wrong so far %d\n", gfx_getCount(32), gfx_getCount(33), gfx_wrongs);
     }
 }
@@ -89,7 +98,7 @@ __attribute__((used)) static void start(long* stack) {
 #ifdef GRAPHICS
         if (!noPicture) drawPicture();
 #else
-        if (!noPicture) game_draw();
+        if (!noPicture) game_draw(0);
 #endif
         draw += now() - at;
         speedTest_addToHash();

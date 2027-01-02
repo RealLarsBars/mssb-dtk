@@ -115,7 +115,8 @@ static void checkStages(const unsigned* reg) {
     }
 }
 
-void checkWords(const unsigned* words, unsigned count, unsigned start, unsigned end) {
+// width and height: of what it draws on
+void checkWords(const unsigned* words, unsigned count, unsigned start, unsigned end, unsigned width, unsigned height) {
     static unsigned reg[0x300];
     unsigned at = 0, row = 0, column = 0, i, k, shown[3] = { 0 };
     int hasForgotten = 0;
@@ -145,7 +146,7 @@ void checkWords(const unsigned* words, unsigned count, unsigned start, unsigned 
                 checkPictures(reg, shown, hasForgotten);
                 checkStages(reg);
                 hasForgotten = 0;
-                if ((reg[0x66] & 1023) > 239 || (reg[0x67] & 1023) > 239 || reg[0x66] >> 16 > 399 || reg[0x67] >> 16 > 399
+                if ((reg[0x66] & 1023) >= width || (reg[0x67] & 1023) >= width || reg[0x66] >> 16 >= height || reg[0x67] >> 16 >= height
                     || (reg[0x66] & 1023) > (reg[0x67] & 1023) || reg[0x66] >> 16 > reg[0x67] >> 16) {
                     wrong("the edges", reg[0x66], reg[0x67]);
                 }

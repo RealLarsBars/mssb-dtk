@@ -2,7 +2,7 @@
 #define PICTURES_PER_PART 300 // 10 seconds of play
 #define PARTS 18
 #define NAME "Baseball graphics test"
-#define VERSION "4"
+#define VERSION "6"
 #define LOG_FOLDER "sdmc:/baseball-graphics-test"
 #define APP_FILE "baseball-graphics-test"
 #include <citro3d.h>
@@ -17,7 +17,7 @@ typedef struct Picture {
     float rules, wait, draw, send, chip, whole; // ms; whole: from the picture before to this one
     u16 draws, corners;
     u32 triangles, words;
-    u8 loaded, lost, unknown, newThings, inning, outs, status;
+    u8 loaded, lost, unknown, blanks, gone, newThings, inning, outs, status;
 } Picture;
 static Picture pictures[PICTURES_PER_PART];
 static int pictureCount;
@@ -67,7 +67,7 @@ static void addPicture(Sums* sums, bool isFree) {
     *picture = (Picture){ MS(ruled - start), MS(times.waited - ruled), MS(times.made - times.waited), MS(times.sent - times.made), times.chip, MS(now - shownAt),
                           GAME(GAME_GET_COUNT, COUNT_DRAWS, 0), GAME(GAME_GET_COUNT, COUNT_CORNERS, 0), GAME(GAME_GET_COUNT, COUNT_TRIANGLES, 0),
                           GAME(GAME_GET_COUNT, COUNT_WORDS, 0), GAME(GAME_GET_STATE, STATE_FILES, 0) - files, GAME(GAME_GET_COUNT, COUNT_LOST, 0),
-                          GAME(GAME_GET_COUNT, COUNT_UNKNOWN, 0), GAME(GAME_GET_COUNT, COUNT_NEW_MESHES, 0) + GAME(GAME_GET_COUNT, COUNT_NEW_TEXTURES, 0),
+                          GAME(GAME_GET_COUNT, COUNT_UNKNOWN, 0), GAME(GAME_GET_COUNT, COUNT_BLANKS, 0), GAME(GAME_GET_COUNT, COUNT_GONE, 0), GAME(GAME_GET_COUNT, COUNT_NEW_MESHES, 0) + GAME(GAME_GET_COUNT, COUNT_NEW_TEXTURES, 0),
                           GAME(GAME_GET_STATE, STATE_INNING, 0), GAME(GAME_GET_STATE, STATE_OUTS, 0), GAME(GAME_GET_STATE, STATE_STATUS, 0) };
     shownAt = now;
     if (picture->loaded) return; // reading from the SD card isn't what this is about
@@ -101,11 +101,11 @@ static void savePictures(int part, bool isFree) {
     for (i = 0; i < 6; i++) note(" %d", GAME(GAME_GET_COUNT, COUNT_MEMORY + i, 0) / 1024);
     note("\n");
     if (!file) return;
-    if (part == 0) fprintf(file, "part,picture,free,rules ms,wait ms,draw ms,send ms,chip ms,whole ms,shapes,triangles,words,changed corners,new things,lost,unknown,files,inning,outs,status\n");
+    if (part == 0) fprintf(file, "part,picture,free,rules ms,wait ms,draw ms,send ms,chip ms,whole ms,shapes,triangles,words,changed corners,new things,lost,unknown,pictures not there yet,thrown out,files,inning,outs,status\n");
     for (k = 0; k < pictureCount; k++) {
         const Picture* p = &pictures[k];
-        fprintf(file, "%d,%d,%d,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%d,%lu,%lu,%d,%d,%d,%d,%d,%d,%d,%d\n", part + 1, k + 1, isFree, p->rules, p->wait, p->draw, p->send, p->chip, p->whole, p->draws,
-                p->triangles, p->words, p->corners, p->newThings, p->lost, p->unknown, p->loaded, p->inning, p->outs, p->status);
+        fprintf(file, "%d,%d,%d,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%d,%lu,%lu,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d\n", part + 1, k + 1, isFree, p->rules, p->wait, p->draw, p->send, p->chip, p->whole, p->draws,
+                p->triangles, p->words, p->corners, p->newThings, p->lost, p->unknown, p->blanks, p->gone, p->loaded, p->inning, p->outs, p->status);
     }
     fclose(file);
 }

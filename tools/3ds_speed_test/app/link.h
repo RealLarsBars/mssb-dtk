@@ -74,7 +74,9 @@ static bool link_get(int s, void* to, u32 size) {
     u8* at = to;
 
     while (size != 0) {
-        int n = link_wait(s, POLLIN) ? recv(s, at, size > 0x4000 ? 0x4000 : size, 0) : -1;
+        int n;
+        if (!link_wait(s, POLLIN)) return false;
+        n = recv(s, at, size > 0x4000 ? 0x4000 : size, 0);
         if (n < 0 && errno == EAGAIN) continue;
         if (n <= 0) return false;
         at += n, size -= n;
@@ -85,7 +87,9 @@ static bool link_put(int s, const void* from, u32 size) {
     const u8* at = from;
 
     while (size != 0) {
-        int n = link_wait(s, POLLOUT) ? send(s, at, size > 0x4000 ? 0x4000 : size, 0) : -1;
+        int n;
+        if (!link_wait(s, POLLOUT)) return false;
+        n = send(s, at, size > 0x4000 ? 0x4000 : size, 0);
         if (n < 0 && errno == EAGAIN) continue;
         if (n <= 0) return false;
         at += n, size -= n;
@@ -148,6 +152,14 @@ static bool link_sendFile(int s, const char* path, u8* space, u32 room) {
     return isGood;
 }
 
+static u32 filesIn(const char* path) { // where in an app's file the game's files begin, 0: it has none
+    u32 head[11] = { 0 };
+    FILE* file = fopen(path, "rb");
+
+    if (file) fread(head, 4, 11, file), fclose(file);
+    return head[0] == 0x58534433 && (head[1] & 0xFFFF) > 0x20 ? head[10] : 0;
+}
+
 // The new version: its size, its checksum, how much of its end is the same as the old one's, then the part before that.
 // It is written next to the old one, and takes its place only if all of it is right.
 static bool link_update(int s, u8* space, u32 room) {
@@ -160,6 +172,7 @@ static bool link_update(int s, u8* space, u32 room) {
     snprintf(newPath, sizeof(newPath), "%s.new", appPath);
     from = fopen(appPath, "rb"), to = fopen(newPath, "wb");
     printf("\nA new version is coming...\n");
+    if (to) ftruncate(fileno(to), head[0]); // its room at once, which the SD card does far faster than bit by bit
     for (left = head[0] - head[2]; isGood && left != 0; left -= n) {
         n = left > room ? room : left;
         isGood = link_get(s, space, n);
@@ -191,9 +204,19 @@ static bool link_update(int s, u8* space, u32 room) {
         snprintf(oldPath, sizeof(oldPath), "%s.old", appPath);
         remove(oldPath);
         closePack(); // the app's own file is open for the game's files
-        if (rename(appPath, oldPath) != 0) answer = 1;
-        else if (rename(newPath, appPath) != 0) answer = 1, rename(oldPath, appPath);
-        else remove(oldPath);
+        if (rename(appPath, oldPath) != 0) {
+            answer = 1;
+        } else if (rename(newPath, appPath) != 0) {
+            answer = 1, rename(oldPath, appPath);
+        } else if (filesIn(oldPath) != 0 && filesIn(appPath) == 0) { // only the program is new: the old app keeps the game's files for it
+            char filesPath[270];
+
+            snprintf(filesPath, sizeof(filesPath), "%s.files", appPath);
+            remove(filesPath);
+            rename(oldPath, filesPath);
+        } else {
+            remove(oldPath);
+        }
         if (answer) openPack();
     } else {
         remove(newPath);
@@ -208,7 +231,7 @@ static int link_poll(void) {
     socklen_t size = sizeof(who);
     char text[300];
     u8* space;
-    u32 room = 0x8000;
+    u32 room = 0x40000;
     int n, s, done = LINK_NOTHING;
 
     if (!linkMemory) { // the Wi-Fi may need a while
@@ -221,7 +244,7 @@ static int link_poll(void) {
     s = accept(linkDoor, (struct sockaddr*)&who, &size);
     if (s < 0) return LINK_NOTHING;
     fcntl(s, F_SETFL, fcntl(s, F_GETFL, 0) | O_NONBLOCK);
-    space = malloc(room);
+    while (!(space = malloc(room)) && room > 0x4000) room /= 2;
     // The PC has to know the word that the app was built with
     memset(text, 0, sizeof(text));
     if (space && link_get(s, text, 32) && strcmp(text, LINK_KEY) == 0) {

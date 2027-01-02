@@ -168,12 +168,28 @@ static void closePack(void) {
     pack = NULL;
     free(pieces);
     pieces = NULL;
-    romfsExit();
+    romfsUnmount("romfs");
+}
+// They are in the app's own file, or in the one of a version before, where only the program came over Wi-Fi
+static bool openFiles(void) {
+    char path[270];
+    u32 at = filesIn(appPath);
+    Handle file;
+
+    snprintf(path, sizeof(path), at ? "%s" : "%s.files", appPath + 5); // without sdmc:
+    if (!at) {
+        char whole[270];
+        snprintf(whole, sizeof(whole), "sdmc:%s", path);
+        at = filesIn(whole);
+    }
+    if (at == 0) return romfsInit() == 0; // an emulator, or a start from somewhere else
+    return R_SUCCEEDED(FSUSER_OpenFileDirectly(&file, ARCHIVE_SDMC, fsMakePath(PATH_EMPTY, ""), fsMakePath(PATH_ASCII, path), FS_OPEN_READ, 0))
+        && R_SUCCEEDED(romfsMountFromFile(file, at, "romfs"));
 }
 static void openPack(void) {
     u32 head[2];
 
-    if (romfsInit() || !(pack = fopen("romfs:/files.bin", "rb")) || fread(head, 4, 2, pack) != 2 || head[0] != 0x4B434150) {
+    if (!openFiles() || !(pack = fopen("romfs:/files.bin", "rb")) || fread(head, 4, 2, pack) != 2 || head[0] != 0x4B434150) {
         stop("the game's files can't be read");
     }
     pieceCount = head[1];

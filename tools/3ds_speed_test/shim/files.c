@@ -113,6 +113,9 @@ void* ARAMTransfer(void* record, s32 destination, s32 mode, s32 aramAddress) {
         memcpy(to, speedTest_getAram(aramAddress), size);
         break;
     }
+    if (mode != DISK_LOAD_TO_ARAM) { // the graphics may have made something of what was there before
+        DCStoreRange(to, mode == DISK_LOAD_DECOMPRESS || mode == DISK_LOAD_ARAM_DECOMPRESS ? file->originalDiskSize : size);
+    }
     g_DiskLoader.loadStatus.word = DISK_LOAD_IDLE_WORD;
     return to;
 }

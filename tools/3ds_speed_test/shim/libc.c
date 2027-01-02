@@ -7,11 +7,16 @@ typedef unsigned long long u64;
 int errno;
 int __float_nan[] = { 0x7FFFFFFF };
 
+// The game copies a batter that it has loaded ahead and doesn't tell the graphics (its European version does)
+#define WHOLE_MODEL 0x1000
+void DCStoreRange(void* start, u32 size);
+
 NO_LOOP_CALLS void* memcpy(void* to, const void* from, unsigned long size) {
     u8* d = to;
     const u8* s = from;
 
     if (to == from) return to; // libs/C3 copies a bone to itself
+    if (size >= WHOLE_MODEL) DCStoreRange(to, size);
     while (((u32)d & 3) && size) *d++ = *s++, size--;
     if (((u32)s & 3) == 0) {
         for (; size >= 32; size -= 32, d += 32, s += 32) {

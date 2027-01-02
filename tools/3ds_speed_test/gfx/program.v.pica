@@ -9,7 +9,7 @@
 .fvec ambient
 .fvec light[8]          ; place and color of each
 .constf unit(1.0, 0.0, 0.00392156862745098, 0.5)
-.bool isLit, hasColor, hasSecond, fromNormal, fromPosition, fromFirst, hasThird, thirdFromFirst
+.bool isLit, hasColor, hasSecond, fromNormal, fromPosition, fromFirst, hasThird, thirdFromFirst, thirdFromPosition
 .ivec lights
 
 .out outPosition position
@@ -93,6 +93,9 @@
             mov r8.xy, texture0
         .else
             mov r8.xy, texture1
+        .end
+        ifu thirdFromPosition
+            mov r8, place
         .end
         dp4 outThird.x, coordinate2[0], r8
         dp4 outThird.y, coordinate2[1], r8

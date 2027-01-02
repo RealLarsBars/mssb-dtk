@@ -35,6 +35,13 @@ enum { ARENA_MESHES, ARENA_PICTURE, ARENA_OTHER_PICTURE, ARENA_TEXTURES, ARENAS 
 extern Arena arenas[ARENAS];
 extern Arena* pictureArena; // for what only this picture needs; it stays until the one after the next starts
 void* takeMemory(Arena* arena, u32 size, u32 alignment); // NULL if there is no room
+// The same where something older may have to go for it (room.c). which: the number of the arena
+struct Texture;
+struct Mesh;
+void* takeTextureRoom(u32 which, struct Texture* tex, u32 size, u32 latest); // only for what wasn't drawn since that picture. 0: for good
+void* takeMeshRoom(struct Mesh* mesh, u32 size);
+void leaveRoom(u32 which, const void* place); // it isn't needed any more
+void forgetRoom(u32 which);
 extern BOOL isFull, isMeshFull;                           // there was none, so the next picture starts anew
 u32 checksum(const void* data, u32 size);
 static inline u32 physicalOf(const Arena* arena, const void* p) { return arena->physical + ((const u8*)p - arena->start); }
@@ -68,7 +75,11 @@ typedef struct Texture {
     u8 hasAlpha, levels, isFast;
     u32 version; // another one when what the chip has to be told about it changed
     u8 times, live; // how often it was made; 1 and on: it is in the list of those that change in parts
+    u8 arena; // where its memory is
 } Texture;
+#define SHADOW_SIDE 256
+void gfx_setShadows(u32 address);
+extern BOOL isForShadows; // what is drawn now
 u32 pictureRegisters(u32 map);
 Texture* getTexture(u32 map);
 void refreshTexture(Texture* tex); // in case the game changed it
@@ -93,7 +104,7 @@ u32 constantColor(u32 rgb, u32 alpha);
 
 // ---- Counters for the log
 typedef struct GfxCounts {
-    u32 draws, triangles, newMeshes, changedMeshes, newTextures, textureBytes, words, lost, unknown, vertices, shapes, states, kept;
+    u32 draws, triangles, newMeshes, changedMeshes, newTextures, textureBytes, words, lost, unknown, vertices, shapes, states, kept, gone, blanks;
 } GfxCounts;
 extern GfxCounts gfxCounts;
 extern u32 pictureNumber;

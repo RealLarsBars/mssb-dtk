@@ -93,13 +93,18 @@ About 7 ms a picture are left on average, and 2 ms in the busy moments, for draw
 `build.py WORK2 --graphics` (in a work folder of its own) makes `baseball-graphics-test.3dsx`, which draws the same match on the top screen and times that: Mario Stadium with A, Peach Garden with B. Its log is in `/baseball-graphics-test/` on the SD card. Parts 3, 6 and so on ("free") don't wait for the screen, so they show how fast it could go.
 
 - The game's own code and the SDK's GX functions run as on the GameCube. What they would write to its graphics chip goes to `gfx/registers.c` instead, which remembers it. When a shape comes, `gfx/draw.c` tells the 3DS's chip what is different since the last one. `gfx/combine.c` turns the GameCube's texture stages into the 3DS's.
-- `gfx/mesh.c` and `gfx/texture.c` keep shapes and pictures in the 3DS's formats and make them again when the game says that it wrote to them. The game must say so: `shim/skin.c` calls `DCStoreRange` for the bodies that it bends, or parts of a player stay where they were.
+- `gfx/mesh.c` and `gfx/texture.c` keep shapes and pictures in the 3DS's formats and make them again when the game says that it wrote to them. The game must say so: `shim/skin.c` calls `DCStoreRange` for the bodies that it bends, or parts of a player stay where they were. The same goes for files (`shim/files.c`) and for big copies (`shim/libc.c`): the game copies a batter that it loaded ahead over the one before and only its European version says so, which gave Daisy the hair of the batter before her. To look for more of these, compare a picture's checksum with a new one now and then, though nothing says that it changed.
+- `gfx/room.c` shares out the memory for shapes and pictures. When it is full, only what wasn't drawn for the longest time goes. Before version 6 everything went at once and some things were missing for a moment. New pictures that don't fit into a picture's own memory start in the slower memory and move to the fast one over the next pictures.
 - `gfx/object.c` keeps the finished words for the chip of each object and writes over only the places, lights and the like the next time. To check that, compare the words of both ways: only the addresses in memory may differ.
 - `order_graphics.txt` is the order of the functions for this program, found in the same way as `order.txt`.
 
 The rules for the 3DS's chip (how attributes, command lists and copies to its fast memory have to be set up) were learned from [CitroGX](https://github.com/EstebanPdN/CitroGX) (MIT license) and libctru.
 
-Not drawn: what the game first copies from the finished picture (the water of Peach Garden's fountain, soft shadows, blur) and fog. The names on the lineup cards are empty. There is no sound.
+Not drawn: what the game first copies from the finished picture (the water of Peach Garden's fountain, blur) and fog, and the shine on a few bodies that already have three pictures. The names on the lineup cards are empty. There is no sound.
+
+The players' shadows are a picture of their own, 256 by 256 dots, that the chip draws first as the sun sees them. The ground then reads it where the game would read its copy of the screen. `drawDisplayObjectFlat` in `gfx/object.c` draws them from the corners that the bodies have anyway, for about 1 ms of the processor.
+
+Bent bodies have short normals, down to a tenth of the full length. The GameCube makes them whole before it lights anything, so `gfx/program.v.pica` has to as well: without that, versions 1 to 4 had many players in the dark.
 
 A real chip stops at things that an emulator draws well. Version 1 froze on an original 3DS XL (2027-01-02) before the first pitch: the corners of the score display had rows of 24 bytes with only 12 in use, and a row has to be the sum of its parts. `shim/host_linux_check.c` now checks each picture in `speedtest` against the known rules and prints `WRONG:` with what it found. Look for that after each change to the drawing. If the chip still stops, the app notices it after 4 seconds and saves what it was doing in `stopped-001.bin` next to the log.
 
@@ -107,7 +112,7 @@ Version 2 crashed on the same console after step 100 of loading: the game's memo
 
 ### New versions and logs over Wi-Fi
 
-`helper/3ds_helper.py` runs on a PC in the same network, next to the app's file and `key.txt`, a word that the app was built with (`--key`). Before and after a match the app waits for it (`app/link.h`): the helper copies new logs and crash reports to `logs/`, and sends the app's file if that is another version. Only the part that differs goes over the network, and the 3DS puts the new file in place only if its checksum is right. Then it asks Luma's loader to start the app again. In Azahar all but that last step was tried.
+`helper/3ds_helper.py` runs on a PC in the same network, next to the app's file and `key.txt`, a word that the app was built with (`--key`). Before and after a match the app waits for it (`app/link.h`): the helper copies new logs and crash reports to `logs/`, and sends the app's file if that is another version. Only the part that differs goes over the network, and the 3DS puts the new file in place only if its checksum is right. Then it asks Luma's loader to start the app again. This works on an original 3DS XL, but version 4 and 5 took seven minutes to copy the rest of their own file. So from version 6 on, put `baseball-graphics-test-program.3dsx` on the PC, under the name of the app: it is the program without the game's files, and the app keeps its old file (`.3dsx.files`) to read those from. Only a 3DS without version 6 or later, or a change to the game's files, needs the whole file.
 
 Azahar's software renderer draws pictures wrongly and crashes; use its OpenGL renderer. Its times for the processor are far too short.
 

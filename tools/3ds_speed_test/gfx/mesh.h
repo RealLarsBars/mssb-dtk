@@ -24,7 +24,8 @@ typedef struct Mesh {
     u32 vertices, indices;
     u32 bytes;         // of the game's list that it stands for
     u32 place, colors, list; // for the chip. place: places and normals, colors: colors and where on the picture
-    u8* placeData;
+    u8* placeData;     // the start of all of its memory
+    BOOL isGone;       // something else has that memory now
     u16* sources;      // for each corner here the numbers of its place and its normal in the game's lists
     u32 placeBytes, colorBytes; // for each corner
     u32 placeEnd, normalEnd;    // how much of the game's lists it uses, in bytes
@@ -35,6 +36,8 @@ typedef struct Mesh {
 BOOL refreshMesh(Mesh* mesh); // in case the game moved its corners. FALSE: it isn't the same list any more
 // second: which of the lists of places on a picture counts as the second, AT_SECOND or a later one
 Mesh* getMesh(const u8* list, u32 size, u32 second); // the shapes from here to the next setting or the end. NULL: no room
+Mesh* findMesh(const u8* list, u32 size, u32 places); // places: as in the chip's registers. NULL: there is none yet
+void drawMesh(const Mesh* mesh);
 BOOL isKept(void);                       // the corners are in the game's own lists
 
 enum { AT_PLACE, AT_NORMAL, AT_COLOR, AT_FIRST = AT_COLOR + 2, AT_SECOND, ATTRIBUTES = AT_COLOR + 2 + 8 };
