@@ -175,6 +175,7 @@ static BOOL isHomeWanted;
 static BOOL isHome; // Ultimate Team without a game: only the first team, with the cards of homeProfile
 static BOOL isPlayWanted; // go on to the Play Ball page
 static s8 homeProfile = PROFILE_NONE;
+static s8 lastPicks[PAD_MAX_CONTROLLERS] = { PROFILE_NONE, PROFILE_NONE, PROFILE_NONE, PROFILE_NONE };
 static BOOL isReturning; // to the same cards, for the next game of a series
 static BOOL isNextGame;
 static u8 teamCount = TEAMS_PER_GAME; // who open packs here
@@ -505,6 +506,29 @@ static void openHome(void) {
     }
 }
 
+static void notePicks(void) {
+    int i;
+
+    for (i = 0; i < PAD_MAX_CONTROLLERS; i++) {
+        lastPicks[i] = profiles_getPicked(i);
+    }
+}
+
+// Somebody who chose another profile since the last time wants to see that one.
+static void followPicks(void) {
+    int i;
+
+    for (i = 0; i < PAD_MAX_CONTROLLERS; i++) {
+        int picked = profiles_getPicked(i);
+
+        if (picked != lastPicks[i] && picked != PROFILE_NONE && profiles_isMade(picked)) {
+            homeProfile = picked;
+            break;
+        }
+    }
+    notePicks();
+}
+
 static void changeHomeProfile(int direction) {
     int last = homeProfile;
 
@@ -516,6 +540,7 @@ static void changeHomeProfile(int direction) {
         return;
     }
     playModsMenuSound(MENU_SFX_CURSOR);
+    notePicks(); // this page's choice counts until somebody picks a profile again
     openHome();
 }
 
@@ -2364,6 +2389,7 @@ void cardPacksScreen(void) {
         wantedPackTeam = TOURNAMENT_NOBODY;
         cardClubMenu_setHome(isHome);
         if (isHome) {
+            followPicks();
             openHome();
         } else if (isSeason) {
             cardPictures_useSeason();
