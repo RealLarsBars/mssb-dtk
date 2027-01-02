@@ -15,6 +15,7 @@
 #include "main/team_management/character_tables.h"
 #include "main/file/dvd_cancel.h"
 #include "main/mods/menu_draw.h"
+#include "main/mods/rollback_log.h"
 #include "main/mods/sound_replay.h"
 #include "main/model/actor_object.h"
 #include "main/model/model.h"
@@ -28,13 +29,15 @@
 #include "string.h"
 
 #define WAIT_FRAMES 60
+#define FIRST_LOG 10 // rewinds
+#define REWINDS_PER_LOG 30
 #define FREE_MARGIN 0x10000                        // at both ends of the free memory, for loads that come and go
 
 #define TEXT_LAYER 6
 #define TEXT_X 30.0f
-#define TEXT_Y 150.0f
-#define TEXT_PITCH 17.0f
-#define TEXT_SIZE 10.0f
+#define TEXT_Y 205.0f
+#define TEXT_PITCH 24.0f
+#define TEXT_SIZE 16.0f
 
 // For Dolphin: a program outside can read the memory while the game waits at a mark.
 typedef struct Host {
@@ -78,7 +81,6 @@ static const Checked checked[] = {
     { "Stats (end)", (u8*)&g_Stats + STATS_SPIN_END, sizeof(g_Stats) - STATS_SPIN_END },
 };
 
-static const MenuTextStyle titleText = { 0xFFDC3CFF, 0xFFB414FF, FALSE, TRUE };
 static const MenuTextStyle rowText = { 0xFFFFFFFF, 0xE4EAF2FF, FALSE, TRUE };
 static Host host = { "ROLLBACKTESTHST" };
 static DrawingSceneStruct* readout;
@@ -103,6 +105,8 @@ extern PlaySnapshot g_ReplayCopies;
 extern u8 sndEmitter[]; // starts with the 3D sounds, which the sound library changes in interrupts
 #define SOUNDS_SIZE 0x1FD0
 
+#define CACHE_LINE 32
+#define BUFFER_SIZE(size) (((size) + CACHE_LINE - 1) & ~(CACHE_LINE - 1)) // each region starts a new line in a copy
 #define MERGE_GAP 64 // between two blocks of memory that are saved as one
 
 static void addRegion(void* start, u32 size) {
@@ -203,7 +207,7 @@ static void findRegions(void) {
         addRegion(rollback.blocks[i].start, rollback.blocks[i].size);
     }
     for (i = 0; i < rollback.regionCount; i++) {
-        rollback.savedSize += rollback.regions[i].size;
+        rollback.savedSize += BUFFER_SIZE(rollback.regions[i].size);
     }
 }
 
@@ -218,8 +222,54 @@ static void copyState(u8* buffer, BOOL isPutBack) {
         } else {
             memcpy(buffer, region->start, region->size);
         }
-        buffer += region->size;
+        buffer += BUFFER_SIZE(region->size);
     }
+}
+
+// The same as copyState. The cache doesn't read lines that are cleared before they are written.
+static void saveFast(u8* buffer) {
+    int i;
+
+    for (i = 0; i < rollback.regionCount; i++) {
+        const RollbackRegion* region = &rollback.regions[i];
+        u32 size = BUFFER_SIZE(region->size);
+        const f64* from = (const f64*)region->start;
+        f64* to = (f64*)buffer;
+        u32 j;
+
+        if ((u32)from % 4 != 0) {
+            memcpy(buffer, region->start, region->size);
+        } else {
+            for (j = 0; j < size; j += CACHE_LINE) {
+                __dcbz(to, 0);
+                to[0] = from[0];
+                to[1] = from[1];
+                to[2] = from[2];
+                to[3] = from[3];
+                to += 4;
+                from += 4;
+            }
+        }
+        buffer += size;
+    }
+}
+
+// How much of the memory changed during the recorded frames, in whole cache lines.
+static u32 countChanged(void) {
+    const u32* a = (const u32*)rollback.before;
+    const u32* b = (const u32*)rollback.after;
+    u32 changed = 0;
+    u32 i;
+
+    for (i = 0; i < rollback.savedSize; i += CACHE_LINE) {
+        if (((a[0] ^ b[0]) | (a[1] ^ b[1]) | (a[2] ^ b[2]) | (a[3] ^ b[3]) | (a[4] ^ b[4]) | (a[5] ^ b[5]) |
+             (a[6] ^ b[6]) | (a[7] ^ b[7])) != 0) {
+            changed += CACHE_LINE;
+        }
+        a += 8;
+        b += 8;
+    }
+    return changed;
 }
 
 // Two copies fit in the middle of the free memory. Nobody else takes it between two loads.
@@ -244,7 +294,7 @@ static const u8* findSaved(const u8* buffer, const void* address) {
         if (offset < rollback.regions[i].size) {
             return buffer + offset;
         }
-        buffer += rollback.regions[i].size;
+        buffer += BUFFER_SIZE(rollback.regions[i].size);
     }
     return NULL;
 }
@@ -259,9 +309,18 @@ static BOOL isSame(void) {
 
         for (j = 0; j < checked[i].size; j++) {
             if (now[j] != first[j]) {
-                rollback.differentName = checked[i].name;
-                rollback.differentOffset = j;
                 j &= ~3;
+                if (rollback.differenceCount < ROLLBACK_MAX_DIFFERENCES) {
+                    RollbackDifference* difference = &rollback.differences[rollback.differenceCount++];
+
+                    difference->name = checked[i].name;
+                    difference->offset = j;
+                    difference->now = *(u32*)(now + j);
+                    difference->before = *(u32*)(first + j);
+                    difference->rewind = rollback.rewinds;
+                    difference->stadium = g_d_GameSettings.StadiumID;
+                    difference->gameStatus = g_GameLogic.gameStatus;
+                }
                 OSReport("Rollback: %s %x differs, %08x was %08x, status %d, stadium %d\n", checked[i].name, j,
                          *(u32*)(now + j), *(u32*)(first + j), g_GameLogic.gameStatus, g_d_GameSettings.StadiumID);
                 return FALSE;
@@ -374,7 +433,7 @@ BOOL rollbackTest_skipsSound(void) {
     }
     startUnrecorded();
     if (rollback.isRecording) {
-        rollback_addTime(&rollback.firstRun, partTicks + OSGetTick() - partStart);
+        rollback_addTime(ROLLBACK_TIME_FIRST_RUN, partTicks + OSGetTick() - partStart);
     }
     return FALSE;
 }
@@ -387,20 +446,28 @@ static void startFrame(GameFrameFunc runFrame) {
 
 static void rewind(GameFrameFunc runFrame) {
     u32 wholeStart;
+    u32 changedSize;
+    BOOL isGood;
     u32 saveTicks;
     u32 start;
     int i;
 
-    wholeStart = OSGetTick();
+    start = OSGetTick();
+    saveFast(rollback.after);
+    rollback_addTime(ROLLBACK_TIME_FAST_SAVE, OSGetTick() - start);
+    start = OSGetTick();
+    changedSize = countChanged();
+    rollback_addTime(ROLLBACK_TIME_COMPARE, OSGetTick() - start);
 
+    wholeStart = OSGetTick();
     start = OSGetTick();
     copyState(rollback.after, FALSE);
     saveTicks = OSGetTick() - start;
-    rollback_addTime(&rollback.save, saveTicks);
+    rollback_addTime(ROLLBACK_TIME_SAVE, saveTicks);
     mark(2);
     start = OSGetTick();
     copyState(rollback.before, TRUE);
-    rollback_addTime(&rollback.putBack, OSGetTick() - start);
+    rollback_addTime(ROLLBACK_TIME_PUT_BACK, OSGetTick() - start);
 
     soundReplay_rewind();
     soundReplayMode = SOUND_REPLAY_REPEAT;
@@ -410,23 +477,30 @@ static void rewind(GameFrameFunc runFrame) {
         g_HudEventQueue.currentEvent = rollback.banners[i];
         start = OSGetTick();
         startFrame(runFrame);
-        rollback_addTime(&rollback.repeat, OSGetTick() - start);
+        rollback_addTime(ROLLBACK_TIME_REPEAT, OSGetTick() - start);
         noteFrame(1, i);
         if (i < ROLLBACK_FRAMES - 1) { // the last frame is compared before its animations, as the first time
             start = OSGetTick();
             rollback_advanceAnimations();
-            rollback_addTime(&rollback.animation, OSGetTick() - start);
+            rollback_addTime(ROLLBACK_TIME_ANIMATION, OSGetTick() - start);
         }
     }
     soundReplayMode = SOUND_REPLAY_OFF;
     // Each of these frames would be saved again too.
-    rollback_addTime(&rollback.whole, OSGetTick() - wholeStart + (ROLLBACK_FRAMES - 1) * saveTicks);
+    rollback_addTime(ROLLBACK_TIME_WHOLE, OSGetTick() - wholeStart + (ROLLBACK_FRAMES - 1) * saveTicks);
     mark(3);
 
     rollback.rewinds++;
-    if (isSame()) {
-        rollback.same++;
-    } else {
+    isGood = isSame();
+    rollback.same += isGood;
+    if (rollback.entry != NULL) {
+        rollback.entry->rewinds++;
+        rollback.entry->same += isGood;
+        rollback.entry->savedSize = rollback.savedSize;
+        rollback.entry->changedSize = changedSize;
+        rollback.entry->freeSize = rollback.memoryHi - rollback.memoryLo;
+    }
+    if (!isGood) {
         reportNotes();
     }
     if (rollback.rewinds % 50 == 0) {
@@ -459,49 +533,21 @@ static BOOL isMemoryQuiet(void) {
 
 // ---- The readout ----
 
-static f32 getMilliseconds(f32 ticks) {
-    return rollback.ticksPerRetrace == 0.0f ? 0.0f : ticks / rollback.ticksPerRetrace * (1001.0f / 60.0f);
-}
-
 static void drawRow(int row, const char* text) {
-    menuDraw_text(text, TEXT_X, TEXT_Y + row * TEXT_PITCH, TEXT_SIZE, row == 0 ? &titleText : &rowText, MENU_TEXT_LEFT,
-                  0.0f);
+    menuDraw_text(text, TEXT_X, TEXT_Y + row * TEXT_PITCH, TEXT_SIZE, &rowText, MENU_TEXT_LEFT, 0.0f);
 }
 
-static void drawTime(int row, const char* name, const RollbackTime* time) {
-    char text[80];
-    int average = time->count == 0 ? 0 : (int)(100.0f * getMilliseconds(time->total / (f32)time->count));
-    int worst = (int)(100.0f * getMilliseconds(time->worst));
-
-    sprintf(text, "%s %d.%02d ms, worst %d.%02d", name, average / 100, average % 100, worst / 100, worst % 100);
-    drawRow(row, text);
-}
-
+// Large and short, for an old TV. The rest is in the log.
 static void drawReadout(void) {
     char text[80];
 
     screenDraw_begin(TEXT_LAYER);
-    drawRow(0, "ROLLBACK TEST 1");
-    sprintf(text, "Rewinds %d, same %d, different %d", rollback.rewinds, rollback.same, rollback.rewinds - rollback.same);
+    sprintf(text, "Rewinds %d, wrong %d", rollback.rewinds, rollback.rewinds - rollback.same);
+    drawRow(0, text);
+    sprintf(text, "%.1f of %.1f ms", rollback_getAverage(&rollback.times[ROLLBACK_TIME_WHOLE]),
+            rollback_getAverage(&rollback.times[ROLLBACK_TIME_SPARE]));
     drawRow(1, text);
-    drawTime(2, "One frame", &rollback.repeat);
-    drawTime(3, "Save", &rollback.save);
-    drawTime(4, "Put back", &rollback.putBack);
-    drawTime(5, "7 frames in all", &rollback.whole);
-    drawTime(6, "Animations", &rollback.animation);
-    if (rollback.spare.count != 0) {
-        int average = (int)(100.0f * getMilliseconds(rollback.spare.total / (f32)rollback.spare.count));
-
-        sprintf(text, "Spare time %d.%02d ms", average / 100, average % 100);
-        drawRow(7, text);
-    }
-    if (rollback.differentName != NULL) {
-        sprintf(text, "Last difference: %s %x", rollback.differentName, rollback.differentOffset);
-        drawRow(8, text);
-    }
-    if (rollback.noRoom != 0) {
-        drawRow(9, "No room in memory");
-    }
+    drawRow(2, rollback.noRoom != 0 ? "No room in memory" : rollbackLog_getState());
 }
 
 void rollbackTest_runFrame(GameFrameFunc runFrame) {
@@ -509,6 +555,9 @@ void rollbackTest_runFrame(GameFrameFunc runFrame) {
         readout = insertSceneTask(drawReadout, SCREEN_DRAW_PRIORITY + 1);
     }
     rollback.isMatchFrame = isMatchRunning();
+    if (rollback.isMatchFrame) {
+        rollback_chooseEntry(g_d_GameSettings.StadiumID, g_GameLogic.gameStatus == GAME_STATUS_LIVE_BALL);
+    }
     if (rollback.frame > 0 && ((u32)g_MemoryStack.lo != rollback.memoryLo ||
                                (u32)g_MemoryStack.hi != rollback.memoryHi || getLoadStamp() != rollback.loadStamp)) {
         rollback.frame = 0;
@@ -516,6 +565,11 @@ void rollbackTest_runFrame(GameFrameFunc runFrame) {
     if (rollback.wait > 0 || !isMatchRunning() || !isMemoryQuiet()) {
         if (rollback.wait > 0) {
             rollback.wait--;
+        }
+        if (isMatchRunning() && g_GameLogic.gameStatus == GAME_STATUS_AT_BAT && isMemoryQuiet() &&
+            rollback.rewinds >= FIRST_LOG && rollback.rewinds >= rollback.nextLog && rollbackLog_write()) {
+            rollback.nextLog = rollback.rewinds + REWINDS_PER_LOG;
+            rollback.isTestFrame = TRUE;
         }
         rollback.frame = 0;
         startFrame(runFrame);

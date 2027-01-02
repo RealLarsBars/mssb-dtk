@@ -9,11 +9,49 @@
 
 RollbackState rollback;
 
-void rollback_addTime(RollbackTime* time, u32 ticks) {
+static void addTo(RollbackTime* time, u32 ticks) {
     time->count++;
     time->total += ticks;
     if (ticks > time->worst) {
         time->worst = ticks;
+    }
+}
+
+void rollback_addTime(ROLLBACK_TIME time, u32 ticks) {
+    addTo(&rollback.times[time], ticks);
+    if (rollback.entry != NULL) {
+        addTo(&rollback.entry->times[time], ticks);
+    }
+}
+
+static f32 getMilliseconds(f32 ticks) {
+    return rollback.ticksPerRetrace == 0.0f ? 0.0f : ticks / rollback.ticksPerRetrace * (1001.0f / 60.0f);
+}
+
+f32 rollback_getAverage(const RollbackTime* time) {
+    return time->count == 0 ? 0.0f : getMilliseconds(time->total / (f32)time->count);
+}
+
+f32 rollback_getWorst(const RollbackTime* time) {
+    return getMilliseconds(time->worst);
+}
+
+void rollback_chooseEntry(int stadium, BOOL isBallInPlay) {
+    RollbackEntry* entry;
+    int i;
+
+    for (i = 0; i < rollback.entryCount; i++) {
+        entry = &rollback.entries[i];
+        if (entry->stadium == stadium && entry->isBallInPlay == isBallInPlay) {
+            rollback.entry = entry;
+            return;
+        }
+    }
+    rollback.entry = NULL;
+    if (i < ROLLBACK_MAX_ENTRIES) {
+        rollback.entry = &rollback.entries[rollback.entryCount++];
+        rollback.entry->stadium = stadium;
+        rollback.entry->isBallInPlay = isBallInPlay;
     }
 }
 
@@ -50,7 +88,7 @@ void rollback_endWait(void) {
     u32 retraces = VIGetRetraceCount() - rollback.clockRetrace;
 
     if (rollback.isMatchFrame && !rollback.isTestFrame) {
-        rollback_addTime(&rollback.spare, now - rollback.waitStart);
+        rollback_addTime(ROLLBACK_TIME_SPARE, now - rollback.waitStart);
     }
     rollback.isMatchFrame = FALSE;
     rollback.isTestFrame = FALSE;

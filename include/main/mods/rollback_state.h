@@ -26,6 +26,46 @@ typedef struct RollbackRegion {
     u32 size;
 } RollbackRegion;
 
+// What is timed, as it goes in the log
+typedef enum ROLLBACK_TIME {
+    ROLLBACK_TIME_FIRST_RUN, // the same part of a frame when it runs for the first time
+    ROLLBACK_TIME_REPEAT,
+    ROLLBACK_TIME_ANIMATION, // the bones of the players, in a repeated frame
+    ROLLBACK_TIME_SAVE,
+    ROLLBACK_TIME_FAST_SAVE, // the same with cleared cache lines and doubles
+    ROLLBACK_TIME_COMPARE,   // to find what changed since the last save, for saving less
+    ROLLBACK_TIME_PUT_BACK,
+    ROLLBACK_TIME_WHOLE, // of a rewind, as online play would do it
+    ROLLBACK_TIME_SPARE, // what a normal frame has left
+    ROLLBACK_TIME_COUNT,
+} ROLLBACK_TIME;
+
+// The results in one stadium, apart for at bats and balls in play
+typedef struct RollbackEntry {
+    s16 stadium;
+    u8 isBallInPlay;
+    int rewinds;
+    int same;
+    u32 savedSize; // the last one
+    u32 changedSize;
+    u32 freeSize;
+    RollbackTime times[ROLLBACK_TIME_COUNT];
+} RollbackEntry;
+
+#define ROLLBACK_MAX_ENTRIES 12
+
+typedef struct RollbackDifference {
+    const char* name;
+    int offset;
+    u32 now;
+    u32 before;
+    int rewind;
+    s16 stadium;
+    u8 gameStatus;
+} RollbackDifference;
+
+#define ROLLBACK_MAX_DIFFERENCES 12
+
 #define ROLLBACK_MAX_REGIONS 1000
 #define ROLLBACK_MAX_BLOCKS 400
 
@@ -52,15 +92,13 @@ typedef struct RollbackState {
     int rewinds;
     int same;
     int noRoom;
-    const char* differentName; // the last thing that came out different, and where in it
-    int differentOffset;
-    RollbackTime firstRun; // the same part of a frame when it runs for the first time
-    RollbackTime repeat;
-    RollbackTime animation; // the bones of the players, in a repeated frame
-    RollbackTime save;
-    RollbackTime putBack;
-    RollbackTime whole; // of a rewind, as online play would do it
-    RollbackTime spare; // what a normal frame has left
+    int nextLog; // the number of rewinds at which the log is written again
+    RollbackDifference differences[ROLLBACK_MAX_DIFFERENCES]; // the first ones
+    int differenceCount;
+    RollbackTime times[ROLLBACK_TIME_COUNT];
+    RollbackEntry entries[ROLLBACK_MAX_ENTRIES];
+    int entryCount;
+    RollbackEntry* entry; // for this frame
     BOOL isTestFrame;
     BOOL isMatchFrame;
 
@@ -72,7 +110,10 @@ typedef struct RollbackState {
 
 extern RollbackState rollback;
 
-void rollback_addTime(RollbackTime* time, u32 ticks);
+void rollback_addTime(ROLLBACK_TIME time, u32 ticks);
+f32 rollback_getAverage(const RollbackTime* time); // in milliseconds
+f32 rollback_getWorst(const RollbackTime* time);
+void rollback_chooseEntry(int stadium, BOOL isBallInPlay);
 // What a frame does to the players' animations, without drawing them.
 void rollback_advanceAnimations(void);
 
