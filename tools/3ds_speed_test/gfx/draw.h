@@ -74,13 +74,15 @@ Texture* getTexture(u32 map);
 void refreshTexture(Texture* tex); // in case the game changed it
 
 // ---- Texture stages (combine.c)
+#define ONE_COLOR 64
 typedef struct Combiner {
     u32 key[34];
     u32 keyWords;
     struct Combiner* next;
     u32 stages;
     u32 source[6], operand[6], function[6], scale[6];
-    u8 rgb[6], alpha[6];  // where a stage's constant color comes from: 0 none, 1-4 constants, 5-8 registers, 16 and on shares
+    u8 rgb[6], alpha[6];  // where a stage's constant color comes from: 0 none, 1-4 constants, 5-8 registers, 16 and on shares, ONE_COLOR and on a picture's
+    BOOL hasOneColor;     // which changes without a word
     u32 update, colorStart; // the buffer
     u8 bufferRgb, bufferAlpha;
     u32 units;              // how many textures are read

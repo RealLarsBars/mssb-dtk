@@ -43,6 +43,9 @@
         dp3 r3.x, normals[0], normal
         dp3 r3.y, normals[1], normal
         dp3 r3.z, normals[2], normal
+        dp3 r6.x, r3, r3
+        rsq r6.x, r6.x
+        mul r3.xyz, r3, r6.xxxx
         mov r4, ambient
         for lights
             add r5, light[aL], -r1

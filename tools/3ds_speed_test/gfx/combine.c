@@ -209,6 +209,18 @@ static void alphaPart(Part* part, u32 code, u32 order, u32 alphaWord, u32 consta
     }
 }
 
+// The glow of a batter who charges is a picture of 4 by 4 dots that is read at one place: a fixed color for the shape
+#define ADDS_GLOW 0xF890
+static BOOL isOneColor(u32 order) { return (bpReg[(order & 4 ? 0xA8 : 0x88) + (order & 3)] & 0xFFFFFF) == (6 << 20 | 3 << 10 | 3); }
+// A stage that only adds a shine, where the 3DS has no unit left for its picture
+static BOOL isTooMuch(u32 color, u32 alpha, u32 order) {
+    u32 i;
+
+    if ((color & 0xFF0F) != 0xF800 || (alpha & 0xFFF0) != 0xFF80 || !(order & 64) || now->units < 3) return FALSE;
+    for (i = 0; i < 3 && (now->map[i] != (order & 7) || now->coordinate[i] != (order >> 3 & 7)); i++) {}
+    return i == 3;
+}
+
 static void build(u32 count) {
     u32 i, half, step;
 
@@ -220,11 +232,17 @@ static void build(u32 count) {
         Sum sums[2];
         u32 steps;
 
+        if (isTooMuch(color, alpha, order)) continue;
         if ((color >> 16 & 3) != 0 || (alpha >> 16 & 3) != 0) broken("a half more or less, or a comparison", color >> 16 & 3);
         memset(sums, 0, sizeof(sums));
-        colorPart(&sums[0].a, color >> 12 & 15, order, alpha, constant);
-        colorPart(&sums[0].b, color >> 8 & 15, order, alpha, constant);
-        colorPart(&sums[0].c, color >> 4 & 15, order, alpha, constant);
+        if ((color & 0xFFFF) == ADDS_GLOW && isOneColor(order)) {
+            sums[0].b.what = ONE, sums[0].c.what = FIXED, sums[0].c.which = ONE_COLOR + (order & 63);
+            now->hasOneColor = TRUE;
+        } else {
+            colorPart(&sums[0].a, color >> 12 & 15, order, alpha, constant);
+            colorPart(&sums[0].b, color >> 8 & 15, order, alpha, constant);
+            colorPart(&sums[0].c, color >> 4 & 15, order, alpha, constant);
+        }
         colorPart(&sums[0].d, color & 15, order, alpha, constant);
         alphaPart(&sums[1].a, alpha >> 13 & 7, order, alpha, constant);
         alphaPart(&sums[1].b, alpha >> 10 & 7, order, alpha, constant);
@@ -288,6 +306,7 @@ Combiner* getCombiner(void) {
     for (i = 0; i < count; i++) {
         key[words++] = bpReg[0xC0 + i * 2];
         key[words++] = bpReg[0xC1 + i * 2];
+        if ((bpReg[0xC0 + i * 2] & 0xFFFF) == ADDS_GLOW && isOneColor(bpReg[0x28 + i / 2] >> (i & 1 ? 12 : 0))) key[0] |= 256 << i;
         if (!(i & 1)) {
             key[words++] = i == count - 1 ? bpReg[0x28 + i / 2] & 0xFFF : bpReg[0x28 + i / 2];
             key[words++] = (i == count - 1 ? bpReg[0xF6 + i / 2] & 0x3FFF : bpReg[0xF6 + i / 2]) & ~15;
@@ -317,9 +336,18 @@ Combiner* getCombiner(void) {
 }
 
 static u32 clamped(u32 eleven) { return eleven & 0x400 ? 0 : eleven & 0x300 ? 255 : eleven & 255; }
+static u32 oneColor(u32 order, u32 channel) { // a dot of 4 by 4, times how solid it is
+    u32 map = order & 7, coordinate = order >> 3;
+    u32 index = coordinate < 4 ? xfReg[0x1018] >> (6 + 6 * coordinate) & 63 : xfReg[0x1019] >> (6 * (coordinate - 4)) & 63;
+    const u8* dot = gameAddress((bpReg[(map & 4 ? 0xB4 : 0x94) + (map & 3)] & 0xFFFFFF) << 5);
+
+    if (*(f32*)&xfReg[index * 4 + 7] > 0.5f) dot += 3 * 8; // the lowest of its rows
+    return (channel == 0 ? dot[1] : channel == 1 ? dot[0x20] : dot[0x21]) * dot[0] / 255;
+}
 static u32 part(u32 code, u32 channel) { // channel: 0-3 red, green, blue, alpha
     const u32* words;
 
+    if (code >= ONE_COLOR) return channel < 3 ? oneColor(code - ONE_COLOR, channel) : 0;
     if (code >= 48) return clamped(tevColor[code - 48][0] >> 12 & 0x7FF);
     if (code >= 32) { // one channel of a constant, in all
         channel = (code - 32) >> 2, words = tevConstant[(code - 32) & 3];

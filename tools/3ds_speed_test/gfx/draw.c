@@ -181,6 +181,7 @@ static void tellStages(Combiner* c) {
     told.combiner = c;
 }
 static u32 constantsOf(u32 code) { // as part() in combine.c reads them
+    if (code >= ONE_COLOR) return 0;
     if (code >= 48) return 1 << (4 + code - 48);
     if (code >= 32) return 1 << ((code - 32) & 3);
     if (code >= 16 || code == 0) return 0;
@@ -434,7 +435,7 @@ static void drawShape(const Shape* shape) {
             changes |= GFX_TEV_COLORS | GFX_TEXTURES | GFX_TEXTURE_MATRIX;
         }
     }
-    if (changes & GFX_TEV_COLORS) tellConstants(combiner);
+    if ((changes & GFX_TEV_COLORS) || combiner->hasOneColor) tellConstants(combiner);
     if ((changes & GFX_TEXTURES) && tellTextures(combiner)) changes |= GFX_TEXTURE_MATRIX;
     if ((changes & GFX_POSITION_MATRIX) || shape->placeScale != told.placeScale) tellPlaceMatrix(shape->placeScale);
     if (changes & GFX_LIGHTS) tellLights(control);

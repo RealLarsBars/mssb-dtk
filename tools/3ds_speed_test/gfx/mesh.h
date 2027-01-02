@@ -30,6 +30,7 @@ typedef struct Mesh {
     u32 placeEnd, normalEnd;    // how much of the game's lists it uses, in bytes
     f32 placeScale, normalScale, firstScale, secondScale;
     Attribute from[2];          // places and normals
+    u32 normalShift;            // how far the normals are moved up before only their high halves are kept
 } Mesh;
 BOOL refreshMesh(Mesh* mesh); // in case the game moved its corners. FALSE: it isn't the same list any more
 // second: which of the lists of places on a picture counts as the second, AT_SECOND or a later one

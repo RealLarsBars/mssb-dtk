@@ -68,6 +68,27 @@ static f32 number(const u8* from, u32 form) {
 }
 static inline u16 half(u32 v) { return (v & 255) << 8 | (v >> 8 & 255); }
 
+static inline u32 highHalf(const u8* from, u32 shift) { return *(const u16*)from << shift >> 8 & 255; }
+
+// Bent bodies have short normals, down to a tenth of the full length: only their directions count
+static u32 normalShiftOf(const Mesh* mesh) {
+    const Attribute* normal = &mesh->from[1];
+    u32 i, k, shift = 0;
+    int longest = 0;
+
+    if (!(mesh->flags & HAS_NORMAL) || normal->form != 3) return 0;
+    for (i = 0; i < mesh->vertices; i++) {
+        const s16* n = (const s16*)(normal->data + mesh->sources[i * 2 + 1] * normal->step);
+
+        for (k = 0; k < 3; k++) {
+            if (n[k] > longest) longest = n[k];
+            if (-n[k] > longest) longest = -n[k];
+        }
+    }
+    while (longest != 0 && longest << (shift + 1) < 0x5000) shift++; // with room for a body that stretches
+    return shift;
+}
+
 // The places and normals of all corners, as the game has them now
 static void gatherPlaces(Mesh* mesh) {
     const Attribute *place = &mesh->from[0], *normal = &mesh->from[1];
@@ -78,7 +99,7 @@ static void gatherPlaces(Mesh* mesh) {
     if (!(mesh->flags & WIDE_PLACE) && place->count == 3 && (!(mesh->flags & HAS_NORMAL) || normal->form == 3)) { // the usual one
         const u8 *places = place->data, *normals = normal->data;
         u32 step = place->step, normalStep = normal->step;
-        u32* out = (u32*)to;
+        u32 *out = (u32*)to, shift = mesh->normalShift;
 
         if (mesh->flags & HAS_NORMAL) {
             for (i = mesh->vertices; i != 0; i--, from += 2, out += 3) {
@@ -88,7 +109,7 @@ static void gatherPlaces(Mesh* mesh) {
 
                 out[0] = __builtin_bswap32(y << 16 | x);
                 out[1] = __builtin_bswap32(1 << 16 | z);
-                out[2] = n[0] << 24 | n[2] << 16 | n[4] << 8; // the high half of each is enough
+                out[2] = highHalf(n, shift) << 24 | highHalf(n + 2, shift) << 16 | highHalf(n + 4, shift) << 8;
             }
         } else {
             for (i = mesh->vertices; i != 0; i--, from += 2, out += 2) {
@@ -114,7 +135,7 @@ static void gatherPlaces(Mesh* mesh) {
             const u8* n = normal->data + from[1] * normal->step;
 
             for (k = 0; k < 3; k++) {
-                *to++ = normal->form == 1 ? n[k] : normal->form == 3 ? n[k * 2] : (u8)(s8)(((f32*)n)[k] * 64.0f);
+                *to++ = normal->form == 1 ? n[k] : normal->form == 3 ? highHalf(n + k * 2, mesh->normalShift) : (u8)(s8)(((f32*)n)[k] * 64.0f);
             }
             *to++ = 0;
         }
@@ -217,7 +238,6 @@ static BOOL build(Mesh* mesh, const u8* list, u32 size, Layout* layout, u32 seco
                 | (parts[AT_SECOND].how ? HAS_SECOND : 0) | (parts[AT_PLACE].form != 3 ? WIDE_PLACE : 0)
                 | (parts[AT_FIRST].how && parts[AT_FIRST].form != 3 ? WIDE_FIRST : 0) | (parts[AT_SECOND].how && parts[AT_SECOND].form != 3 ? WIDE_SECOND : 0);
     mesh->placeScale = parts[AT_PLACE].scale;
-    mesh->normalScale = 1.0f / 64.0f;
     mesh->firstScale = parts[AT_FIRST].scale;
     mesh->secondScale = parts[AT_SECOND].scale;
 
@@ -264,6 +284,8 @@ static BOOL build(Mesh* mesh, const u8* list, u32 size, Layout* layout, u32 seco
         }
     }
     mesh->from[0] = parts[AT_PLACE], mesh->from[1] = parts[AT_NORMAL];
+    mesh->normalShift = normalShiftOf(mesh);
+    mesh->normalScale = 1.0f / (64 << mesh->normalShift);
     gatherPlaces(mesh);
     return TRUE;
 }
