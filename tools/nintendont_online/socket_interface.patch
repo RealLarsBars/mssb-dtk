@@ -1,0 +1,63 @@
+--- a/kernel/Patch.c
++++ b/kernel/Patch.c
+@@ -1848,6 +1848,16 @@
+ 	else
+ 		bbaEmuWanted = 0;
+ 
++	// The modded Mario Superstar Baseball has its own code for the socket
++	// interface, so nothing is patched for it (3), and it doesn't need the
++	// BBA Emulation setting. The mark tells the game that the interface is there.
++	if(TITLE_ID == 0x475951)
++	{
++		bbaEmuWanted = 3;
++		write32(SO_HSP_LOC+0x1C, 0x47595131); // GYQ1
++		sync_after_write((void*)SO_HSP_LOC, 0x20);
++	}
++
+ 	if(bbaEmuWanted)
+ 		PatchCount &= ~FPATCH_OSSleepThread;
+ 	/* Set up patch pattern lists */
+--- a/kernel/sock.c
++++ b/kernel/sock.c
+@@ -31,6 +31,8 @@
+ extern int dbgprintf( const char *fmt, ...);
+ #endif
+ 
++extern vu32 bbaEmuWanted;
++
+ int soHeap = -1;
+ //total overall allocated
+ #define SO_TOTAL_FDS 64
+@@ -157,6 +159,12 @@
+ 			case so_startinterface:
+ 				sock_entry_arm[i].retval = res;
+ 				break;
++			case 0: //the game restarted while this was running
++				if(bbaEmuWanted == 3)
++				{
++					sock_entry_arm[i].retval = -1;
++					break;
++				}
+ 			default: //should never happen
+ 				Shutdown();
+ 				break;
+@@ -166,6 +174,8 @@
+ 		sock_entry_arm[i].busy = 0;
+ 		sync_after_write(&sock_entry_arm[i], 0x20);
+ 		soBusy[i] = 0;
++		if(bbaEmuWanted == 3) //the game looks for itself, without an interrupt
++			continue;
+ 		write32(HSP_INT, 0x2000 | ((ioctl&SO_THREAD_FD) ? ioctl : i)); // HSP IRQ
+ 		sync_after_write( (void*)HSP_INT, 0x20 );
+ 		//int rep = 0;
+--- a/multidol/Makefile
++++ b/multidol/Makefile
+@@ -11,7 +11,7 @@
+ STRIP = $(PREFIX)strip
+ 
+ MACHDEP = -mcpu=750 -meabi -mhard-float
+-CFLAGS = $(MACHDEP) -O1 -s -Werror -Wall -fdata-sections -ffunction-sections
++CFLAGS = -Wno-error=incompatible-pointer-types $(MACHDEP) -O1 -s -Werror -Wall -fdata-sections -ffunction-sections
+ LDFLAGS = $(MACHDEP) -n -nostartfiles -nostdlib -Wl,--gc-sections,-T,openstub.ld -L.
+ ASFLAGS = -D_LANGUAGE_ASSEMBLY -DHW_RVL
+ 

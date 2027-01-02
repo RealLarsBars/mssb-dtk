@@ -12,6 +12,7 @@
 #include "main/file/convert_path.h"
 #include "main/file/dvd_init.h"
 #include "main/mods/new_parks.h"
+#include "main/mods/online.h"
 #include "main/mods/rollback_state.h"
 #include "main/system/main.h"
 #include "Dolphin/os.h"
@@ -41,6 +42,27 @@ void diskStreamReadCallback(s32 result, DVDFileInfo* fileInfo);
 static s32 getEntryNum(void) {
     return newParks_isOwnFile(g_DiskLoader.instr) ? s32ProgId : g_DiskLoader.entryNum;
 }
+
+#if ONLINE_TEST
+// Ends a load that has finished, for the game to see.
+void dvdsys_finishLoad(void) {
+    if (g_DiskLoader.pendingBlock != NULL) {
+        freeAlignedMemoryBlock(g_DiskLoader.pendingBlock);
+        g_DiskLoader.pendingBlock = NULL;
+    }
+    g_DiskLoader.loadStatus.word = DISK_LOAD_IDLE_WORD;
+}
+
+// With another console, the game gets to see it in the same frame there.
+static BOOL isEndHeldBack(void) {
+    if (!online_isTogether()) {
+        return FALSE;
+    }
+    g_DiskLoader.loadStatus.flags[0] = DVD_READ_IDLE;
+    online_noteLoadEnd();
+    return TRUE;
+}
+#endif
 
 static inline void cancelPendingRead(void) {
     DVDCBCallback callback;
@@ -126,6 +148,11 @@ void manageFileReadingProcess(void) {
             if (g_DiskLoader.loadType == DISK_LOAD_DECOMPRESS || g_DiskLoader.loadType == DISK_LOAD_ARAM_DECOMPRESS) {
                 if (!gDataDecompressorValues.ShouldWriteDataFlag) {
                     DCFlushRangeNoSync(g_DiskLoader.bufEnd, gDataDecompressorValues.CachedBytesToRead);
+#if ONLINE_TEST
+                    if (isEndHeldBack()) {
+                        break;
+                    }
+#endif
                     if (g_DiskLoader.pendingBlock != NULL) {
                         freeAlignedMemoryBlock(g_DiskLoader.pendingBlock);
                         g_DiskLoader.pendingBlock = NULL;
@@ -150,6 +177,11 @@ void manageFileReadingProcess(void) {
             }
             break;
         case DVD_READ_DONE:
+#if ONLINE_TEST
+            if (isEndHeldBack()) {
+                break;
+            }
+#endif
             g_DiskLoader.loadStatus.word = DISK_LOAD_IDLE_WORD;
             if (g_DiskLoader.pendingBlock != NULL) {
                 freeAlignedMemoryBlock(g_DiskLoader.pendingBlock);
@@ -263,6 +295,9 @@ void* ARAMTransfer(void* file, s32 destination, s32 mode, s32 aram) {
 
 #if ROLLBACK_TEST
     rollback.loads++;
+#endif
+#if ONLINE_TEST
+    online_noteLoad();
 #endif
     file = newParks_getFile(file);
     cancelPendingRead();
@@ -379,6 +414,10 @@ void handleDVDCancelAndARQRemoval(void) {
     }
     DVDCancelAsync(&g_DiskLoader.fileInfo->cBlock, callback);
     ARQRemoveOwnerRequest(DVD_ARQ_OWNER);
+#if ONLINE_TEST
+    while (online_isTogether() && g_DiskLoader.loadStatus.bytes[1] != DISK_LOAD_NONE_RUNNING) {
+    }
+#endif
 }
 
 void cancelReadCallback1(s32 result, DVDCommandBlock* block) {
@@ -477,6 +516,9 @@ void* diskChunkThread(void* param) {
 
         if (g_DiskLoader.remaining == 0) {
             if (g_DiskLoader.loadType == DISK_LOAD_RAW || LOADS_ARAM_RAW()) {
+#if ONLINE_TEST
+                if (!isEndHeldBack())
+#endif
                 g_DiskLoader.loadStatus.word = DISK_LOAD_IDLE_WORD;
             }
             DVDClose(g_DiskLoader.fileInfo);

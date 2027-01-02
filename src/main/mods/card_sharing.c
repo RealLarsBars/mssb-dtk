@@ -1,4 +1,5 @@
 #include "main/mods/card_sharing.h"
+#include "main/mods/online.h"
 #include "Dolphin/os.h"
 #include "main/mcard/mcard.h"
 #include "main/mods/save_layout.h"
@@ -8,6 +9,12 @@
 
 SAVE_CHECK_ROOM(CardSharing, SAVE_SHARING_ROOM);
 
+#if ONLINE_TEST
+#define CARD_TICK() online_getTick()
+#else
+#define CARD_TICK() (u32)OSGetTime()
+#endif
+
 CardSharing cardSharing;
 
 static u16 getCrc(CardSharing* sharing) {
@@ -15,7 +22,7 @@ static u16 getCrc(CardSharing* sharing) {
 }
 
 u32 cardSharing_makeID(void) {
-    u32 id = (u32)OSGetTime() * 1103515245 + 12345;
+    u32 id = CARD_TICK() * 1103515245 + 12345;
 
     return id != 0 ? id : 1;
 }

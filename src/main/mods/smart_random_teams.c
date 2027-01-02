@@ -1,3 +1,4 @@
+#include "main/mods/online.h"
 #include "main/mods/smart_random_teams.h"
 #include "Dolphin/os.h"
 #include "main/frontend/mb_subfunc.h"
@@ -235,7 +236,7 @@ void mods_chooseFairTeam(u8 team, const u8* picked, BOOL hasOpponent, s8* player
     s32 slot;
     s32 i;
 
-    menuRandomSeed += OSGetTick(); // so that the first teams after a boot aren't always the same
+    menuRandomSeed += RANDOM_TICK(); // so that the first teams after a boot aren't always the same
     for (slot = 0; slot < PLAYERS_PER_TEAM; slot++) {
         players[slot] = cursorPositions.roster.rosterCharID[team][slot];
         if (!picked[slot]) {

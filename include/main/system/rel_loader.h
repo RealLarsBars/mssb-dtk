@@ -52,6 +52,10 @@ typedef struct RelLoaderNode {
     /* 0x1C */ u32 moduleSize;
 } RelLoaderNode;
 
+// RelLoaderNode.childResult of the menus
+#define REL_RESULT_MATCH 1
+#define REL_RESULT_RESTART 2 // the same REL again, from scratch
+
 void handleLoadingProcess(void);
 
 #endif // !__SYSTEM_REL_LOADER_H_

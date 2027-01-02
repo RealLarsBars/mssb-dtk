@@ -15,6 +15,7 @@
 #include "main/system/system_state.h"
 #include "main/file/character_files.h"
 #include "main/mcard/save.h"
+#include "main/mods/online.h"
 #include "main/mods/mod_save.h"
 #include "main/mods/stat_edits.h"
 #include "main/mods/variant_chemistry.h"
@@ -134,7 +135,7 @@ void menuRel_mainStep(void) {
 void menuRel_init(void) {
     DrawingSceneStruct *node = currentDrawingItem;
 
-    menuRandomSeed += OSGetTick();
+    menuRandomSeed += RANDOM_TICK();
     calcSaveFileSize();
     setStickDeadZone(0x10, 0x1E);
     menuControlVariables->rel = MENU_REL_STEP_INIT;
@@ -170,7 +171,7 @@ void menuRel_bootStep(void) {
 
     switch (step) {
     case BOOT_STEP_LOAD_SOUNDS:
-        menuRelBootStartTick = OSGetTick();
+        menuRelBootStartTick = RANDOM_TICK();
         startAudioFileLoaderTask(2, (void *)pushMenuSongsSoundGroup);
         BOOT_STEP(node) = BOOT_STEP_WAIT_SOUNDS;
         /* fall through */

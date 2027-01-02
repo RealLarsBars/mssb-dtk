@@ -4,6 +4,7 @@
 #include "main/mcard/mcard_scene.h"
 #include "main/mods/card_notice.h"
 #include "main/mods/mod_save.h"
+#include "main/mods/online.h"
 #include "main/system/scene_task_list.h"
 #include "menus/mods_menu/card_merge_menu.h"
 
@@ -178,6 +179,11 @@ static void confirm(void) {
 }
 
 BOOL cardProblem_startAgain(void) {
+#if ONLINE_TEST
+    if (online_isTogether()) {
+        return FALSE;
+    }
+#endif
     if (wasAsked || modSave_getProblem() == SAVE_PROBLEM_NONE) {
         return FALSE;
     }
@@ -189,6 +195,11 @@ BOOL cardProblem_watch(void) {
     s32 sectorSize;
     s32 probe;
 
+#if ONLINE_TEST
+    if (online_isTogether()) {
+        return FALSE;
+    }
+#endif
     if (modSave_getProblem() != SAVE_PROBLEM_NO_CARD || --watchFrames > 0) {
         return FALSE;
     }

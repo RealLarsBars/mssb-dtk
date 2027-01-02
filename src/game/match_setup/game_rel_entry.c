@@ -1,4 +1,5 @@
 #define SQRT2_LINKAGE extern // this file's data starts with dolsqrtf2's constants
+#include "game/mods/online_check.h"
 #include "game/match_setup/game_rel_entry.h"
 #include "game/match_setup/roster_init.h"
 #include "Dolphin/stl.h"
@@ -88,6 +89,9 @@ static u32 lbl_3_bss_0;
 
 
 void _prolog(void) {
+#if ONLINE_TEST
+    online_matchCheck = onlineCheck_add;
+#endif
     insertSceneTask(initMatchSettingsAndStartLoad, 1);
     sceneFx_queueClearPaused();
 #if VERSION < VERSION_JP // the demos only go back to the menus after a match that was quit; this clears the note of it
@@ -99,6 +103,9 @@ void _prolog(void) {
 }
 
 void _epilog(void) {
+#if ONLINE_TEST
+    online_matchCheck = NULL;
+#endif
     g_d_GameSettings.matchUnloaded = 0;
     setShadowCopyCallback(NULL);
     sceneFx_clearAnimEventHooks();

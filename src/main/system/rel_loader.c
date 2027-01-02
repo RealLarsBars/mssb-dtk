@@ -1,6 +1,7 @@
 #include "game/match_setup/match_loading.h"
 #include "main/ui/ui_records.h"
 #include "main/system/rel_loader.h"
+#include "main/mods/online.h"
 #include "menus/system/menu_screen.h"
 
 #include "Dolphin/OS/OSCache.h"
@@ -32,6 +33,12 @@
 #include "main/model/model.h"
 #include "main/ui/scene_transition.h"
 
+
+#if ONLINE_TEST
+#define STOPPED_MUSIC() online_areBothReady(jukeboxTryCmd(JUKEBOX_CMD_STOP))
+#else
+#define STOPPED_MUSIC() jukeboxTryCmd(JUKEBOX_CMD_STOP)
+#endif
 
 #define REL_FILE_MENU 0
 #define REL_FILE_GAME 1
@@ -310,6 +317,12 @@ void handleLoadingProcess(void) {
             case 1:
                 node->loaderState = REL_LOADER_LOAD_GAME;
                 break;
+#if ONLINE_TEST
+            case REL_RESULT_RESTART:
+                setMemoryStackHi((void*)g_System.heapHi);
+                node->loaderState = REL_LOADER_LOAD_MENU;
+                break;
+#endif
             }
         }
         break;
@@ -341,7 +354,7 @@ void handleLoadingProcess(void) {
         node->loaderState = REL_LOADER_RUN_GAME;
         /* fall through */
     case REL_LOADER_RUN_GAME:
-        if (g_System.matchExitCode != 0 && jukeboxTryCmd(JUKEBOX_CMD_STOP)) {
+        if (g_System.matchExitCode != 0 && STOPPED_MUSIC()) {
 #else
         if (g_System.matchExitCode != 0) {
             DrawShadows(0);

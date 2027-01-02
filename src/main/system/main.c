@@ -15,6 +15,7 @@
 #include "main/system/progressive_mode.h"
 #include "main/system/scene_task_run.h"
 #include "main/mods/resume_game.h"
+#include "main/mods/online.h"
 #include "main/system/controller_init.h"
 #include "main/sound/sound_setup.h"
 #include "main/sound/sound.h"
@@ -100,6 +101,12 @@ void setBlackScreenCallback(void (*callback)(void)) {
 
 // Records whether the drive reports an error, and which one.
 static inline void updateDiscErrorStatus(void) {
+#if ONLINE_TEST
+    if (online_isTogether()) { // the other console goes on
+        discErrorActive = 0;
+        return;
+    }
+#endif
     switch (*(s8*)&g_DiskLoader.driveStatus) {
     case DVD_STATE_END:
         discErrorActive = 0;
@@ -349,6 +356,9 @@ void main(void) {
     setVideoRateChosen(HAS_RESET_CODE(RESET_CODE_VIDEO_RATE_CHOSEN));
 #endif
     loadDefaultMinigameRecords();
+#if ONLINE_TEST
+    online_init();
+#endif
 
 #if VERSION >= VERSION_JP // the demos name the semaphore where they wait for it
     sem = &g_Graphic.doneSemaphore;
@@ -428,6 +438,9 @@ void main(void) {
             setDiscErrorScreen(discErrorStatus);
         } else {
             runSceneTasks();
+#if ONLINE_TEST
+            online_draw();
+#endif
             flushSpriteLayers();
         }
 #if VERSION < VERSION_JP // only the demos end after a time
@@ -473,6 +486,9 @@ void main(void) {
 #if VERSION >= VERSION_EU
     PADControlAllMotors(motorsOff);
     OSReport(motorsOffMessage);
+#endif
+#if ONLINE_TEST
+    online_shutDown();
 #endif
 #if VERSION >= VERSION_US
     DVDDumpWaitingQueue();

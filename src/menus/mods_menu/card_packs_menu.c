@@ -3,6 +3,7 @@
 #include "main/frontend/game_settings_screen.h"
 #include "main/frontend/mb_subfunc.h"
 #include "main/frontend/start_game.h"
+#include "main/mods/online.h"
 #include "main/mods/card_draw.h"
 #include "main/mods/card_pictures.h"
 #include "main/mods/card_ratings.h"
@@ -290,7 +291,7 @@ static void getInput(int team, u16* pressed, u16* repeated, u16* held) {
     }
     // Nobody can foresee when a button is pressed, so neither what the next pack holds.
     if (*pressed != 0) {
-        menuRandomSeed += OSGetTick();
+        menuRandomSeed += RANDOM_TICK();
     }
 }
 
@@ -2345,7 +2346,7 @@ void cardPacksScreen(void) {
         break;
     case CARD_PACKS_STEP_OPEN:
         isClosing = isStartingGame = FALSE;
-        menuRandomSeed += OSGetTick();
+        menuRandomSeed += RANDOM_TICK();
         memset(&menuWorkBuffer, 0, sizeof(menuWorkBuffer));
         cardPictures_open((void*)ALIGN_NEXT((u32)&menuWorkBuffer, 32));
         isSeason = isSeasonWanted;

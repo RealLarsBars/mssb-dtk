@@ -6,6 +6,16 @@
 #include "main/system/controller_init.h"
 #include "main/system/controller.h"
 #include "main/mods/doubles.h"
+#include "main/mods/online.h"
+
+#if ONLINE_TEST
+#define CONTROL_MOTOR(chan, command)               \
+    if (online_getMotor(chan) >= 0) {              \
+        PADControlMotor(online_getMotor(chan), command); \
+    }
+#else
+#define CONTROL_MOTOR(chan, command) PADControlMotor(chan, command);
+#endif
 
 /* PadInput.rumbleState. The enum is declared here, in controller.c. */
 typedef enum _RUMBLE_STATE {
@@ -43,26 +53,36 @@ void readControllers(void) {
 
     g_PadSettings.padBits = PADRead(status);
     PADClamp(status);
+#if ONLINE_TEST
+    for (chan = 0; chan < PAD_MAX_CONTROLLERS; chan++) {
+        if (status[chan].err == PAD_ERR_NO_CONTROLLER) {
+            PADReset(PAD_CHAN0_BIT >> chan);
+        }
+    }
+    online_exchangePads(status);
+#endif
     in = status;
     port = g_RealPads;
     cfg = &g_PadSettings;
     for (chan = 0; chan < PAD_MAX_CONTROLLERS; chan++, port++, in++) {
         port->err = in->err;
+#if !ONLINE_TEST
         if (port->err == PAD_ERR_NO_CONTROLLER) {
             PADReset(PAD_CHAN0_BIT >> chan);
         }
+#endif
         if (port->rumbleState == RUMBLE_STATE_START_REQUESTED) {
             port->rumbleState = RUMBLE_STATE_IDLE;
             if (port->rumbleStop == 0) {
-                PADControlMotor(chan, PAD_MOTOR_STOP_HARD);
+                CONTROL_MOTOR(chan, PAD_MOTOR_STOP_HARD)
             } else {
-                PADControlMotor(chan, PAD_MOTOR_RUMBLE);
+                CONTROL_MOTOR(chan, PAD_MOTOR_RUMBLE)
                 port->rumbleState = RUMBLE_STATE_RUNNING;
             }
         } else if (port->rumbleState == RUMBLE_STATE_RUNNING) {
             if (--port->rumbleTimer == 0) {
                 port->rumbleState = RUMBLE_STATE_IDLE;
-                PADControlMotor(chan, port->rumbleStop & ~PAD_MOTOR_RUMBLE);
+                CONTROL_MOTOR(chan, port->rumbleStop & ~PAD_MOTOR_RUMBLE)
             }
         }
         __memcpy(&port->triggerL, &in->triggerLeft, 4);

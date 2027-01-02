@@ -7,6 +7,7 @@
 #include "main/mods/card_sharing.h"
 #include "main/mods/mod_settings.h"
 #include "main/mods/old_save.h"
+#include "main/mods/online.h"
 #include "main/mods/profile_pack.h"
 #include "main/mods/profiles.h"
 #include "main/mods/recent_games.h"
@@ -517,11 +518,29 @@ static void loadTask(void) {
     }
 }
 
+#if ONLINE_TEST
+static void startWithoutCard(void) {
+    finishLoad(SAVE_PROBLEM_NO_CARD);
+    isNews = FALSE;
+}
+#endif
+
 void modSave_startLoad(void (*whenDone)(void)) {
     mods_init();
     g_System.rumbleOn = TRUE;
     setSoundOutputMode((u8)OSGetSoundMode());
     packAll(&onCard);
+#if ONLINE_TEST
+    if (online_isTogether()) { // without looking at the card: both consoles have to have the same
+        loadCallback = whenDone;
+        insertSceneTask(startWithoutCard, 0x8000);
+        return;
+    }
+    if (online_isStart()) {
+        online_openLobby();
+        return;
+    }
+#endif
     modSave_retryLoad(NULL, whenDone);
 }
 
