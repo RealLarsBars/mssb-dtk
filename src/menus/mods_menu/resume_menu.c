@@ -6,6 +6,7 @@
 #include "main/mods/profiles.h"
 #include "main/mods/resume_game.h"
 #include "main/mods/series.h"
+#include "main/mods/side_switch.h"
 #include "main/mods/stadium_names.h"
 #include "main/mods/start_point.h"
 #include "menus/mods_menu/season.h"
@@ -17,6 +18,7 @@
 #include "main/ui/spani_default.h"
 #include "main/mods/menu_frame.h"
 #include "menus/mods_menu/mods_menu.h"
+#include "string.h"
 
 #define GLYPHS UI_TAG_GLYPH_SHEETS
 
@@ -24,6 +26,7 @@
 enum {
     ICON_INNINGS = 31,
     PICTURE_FACES = 153, // + CHAR_ID
+    ICON_PLAYER_1 = 208, // P1, then P2 to P4
 };
 
 #define TITLES_Y 67.0f
@@ -37,12 +40,18 @@ enum {
 #define HITS_X 500.0f
 #define VALUE_END 532.0f
 #define BASE_PITCH 100.0f
+#define TAG_X 407.0f // the last controller of a team, left of its runs
+#define TAG_PITCH 24.0f
 
 typedef enum _ROW { ROW_AWAY, ROW_HOME, ROW_INNING, ROW_AT_BAT, ROW_ON_BASE, ROW_STADIUM, ROW_COUNT } ROW;
 
 static const MenuTextStyle titleText = { 0xECF0F8FF, 0x96A5BEFF, FALSE, TRUE };
 
 #define match unfinishedGame.match
+
+static BOOL isSwitching;              // the Switch Sides page is open
+static BOOL hasChosen;                // the match starts with the sides of that page
+static s8 ownPicks[PAD_MAX_CONTROLLERS]; // the profiles before it opened
 
 // The team of a side. Side 0 bats first.
 static int getTeam(int side) {
@@ -95,8 +104,92 @@ static int getMissingPort(void) {
     return -1;
 }
 
+static void getSavedSides(s8* teams) {
+    int team;
+
+    memcpy(teams, unfinishedGame.doublesTeams, PAD_MAX_CONTROLLERS);
+    for (team = 0; team < TEAMS_PER_GAME && !unfinishedGame.isDoubles; team++) {
+        if (isHumanTeam(team)) {
+            teams[unfinishedGame.teams[team].port % PAD_MAX_CONTROLLERS] = team;
+        }
+    }
+}
+
+static int getSavedPick(int port) {
+    int profile = unfinishedGame.pickedProfiles[port];
+
+    return profile != PROFILE_NONE && profiles_isMade(profile) ? profile : PROFILE_NONE;
+}
+
+// Those who were in the game get the profiles that they had. The others keep theirs, unless one of them has it.
+static void pickSavedProfiles(const s8* teams) {
+    int port;
+    int other;
+
+    for (port = 0; port < PAD_MAX_CONTROLLERS; port++) {
+        int pick = teams[port] != DOUBLES_NOBODY ? getSavedPick(port) : ownPicks[port];
+
+        for (other = 0; other < PAD_MAX_CONTROLLERS && teams[port] == DOUBLES_NOBODY; other++) {
+            if (teams[other] != DOUBLES_NOBODY && getSavedPick(other) == pick) {
+                pick = PROFILE_NONE;
+            }
+        }
+        profiles_pick(port, pick);
+    }
+}
+
+static void openSides(void) {
+    SideSwitchPage page;
+    s8 teams[PAD_MAX_CONTROLLERS];
+    int i;
+
+    page.leftTeam = getTeam(0);
+    page.battingTeam = getTeam(match.scores.halfInning);
+    page.done = "Resume";
+    for (i = 0; i < TEAMS_PER_GAME; i++) {
+        page.captains[i] = unfinishedGame.teams[i].captain;
+    }
+    for (i = 0; i < PAD_MAX_CONTROLLERS; i++) {
+        ownPicks[i] = profiles_getPicked(i);
+    }
+    getSavedSides(teams);
+    pickSavedProfiles(teams);
+    sideSwitch_open(&page, teams);
+    isSwitching = TRUE;
+}
+
+static RESUME_CHOICE updateSides(void) {
+    int i;
+
+    switch (sideSwitch_update()) {
+        case SIDE_SWITCH_DONE:
+            isSwitching = FALSE;
+            hasChosen = TRUE;
+            return RESUME_CHOICE_RESUME;
+        case SIDE_SWITCH_BACK:
+            isSwitching = FALSE;
+            for (i = 0; i < PAD_MAX_CONTROLLERS; i++) {
+                profiles_pick(i, ownPicks[i]);
+            }
+            break;
+    }
+    return RESUME_CHOICE_NONE;
+}
+
+BOOL resumeMenu_isSwitchingSides(void) {
+    return isSwitching;
+}
+
+void resumeMenu_open(void) {
+    isSwitching = hasChosen = FALSE;
+}
+
 RESUME_CHOICE resumeMenu_update(void) {
     int port;
+
+    if (isSwitching) {
+        return updateSides();
+    }
 
     for (port = 0; port < PAD_MAX_CONTROLLERS; port++) {
         u16 pressed = isPluggedIn(port) ? g_RealPads[port].trg : 0;
@@ -111,7 +204,12 @@ RESUME_CHOICE resumeMenu_update(void) {
             if (getMissingPort() < 0) {
                 return RESUME_CHOICE_RESUME;
             }
-            playModsMenuSound(MENU_SFX_DENIED);
+            openSides(); // for those who are there
+            return RESUME_CHOICE_NONE;
+        }
+        if (pressed & INPUT_BUTTON_X) {
+            openSides();
+            return RESUME_CHOICE_NONE;
         }
     }
     return RESUME_CHOICE_NONE;
@@ -131,9 +229,23 @@ static void drawFace(int character, f32 x, ROW row) {
     screenDraw_icon(GLYPHS, PICTURE_FACES + character, x, getRowY(row), 26.0f, 0, COLOR_WHITE);
 }
 
-static void drawPlayer(int character, ROW row) {
+static void drawPlayer(int character, ROW row, f32 width) {
     drawFace(character, FACE_X, row);
-    menuDraw_text(characterNames[character], NAME_X, getRowY(row), 11.0f, &menuValueText, MENU_TEXT_LEFT, NAME_WIDTH);
+    menuDraw_text(characterNames[character], NAME_X, getRowY(row), 11.0f, &menuValueText, MENU_TEXT_LEFT, width);
+}
+
+// The controllers that play for a team. Returns where the room left of them ends.
+static f32 drawControllers(const s8* teams, int team, ROW row) {
+    f32 x = TAG_X;
+    int port;
+
+    for (port = PAD_MAX_CONTROLLERS - 1; port >= 0; port--) {
+        if (teams[port] == team) {
+            screenDraw_icon(GLYPHS, ICON_PLAYER_1 + port, x, getRowY(row), 17.0f, 0, COLOR_WHITE);
+            x -= TAG_PITCH;
+        }
+    }
+    return x + 0.5f * TAG_PITCH - 4.0f;
 }
 
 static void drawNumber(int number, f32 x, ROW row) {
@@ -144,12 +256,17 @@ static void drawNumber(int number, f32 x, ROW row) {
 }
 
 static void drawScore(void) {
+    s8 teams[PAD_MAX_CONTROLLERS];
     int side;
+
+    getSavedSides(teams);
 
     menuDraw_text("RUNS", RUNS_X, TITLES_Y, 9.0f, &titleText, MENU_TEXT_CENTER, 0.0f);
     menuDraw_text("HITS", HITS_X, TITLES_Y, 9.0f, &titleText, MENU_TEXT_CENTER, 0.0f);
     for (side = 0; side < TEAMS_PER_GAME; side++) {
-        drawPlayer(unfinishedGame.teams[getTeam(side)].captain, (ROW)(ROW_AWAY + side));
+        f32 end = drawControllers(teams, getTeam(side), (ROW)(ROW_AWAY + side));
+
+        drawPlayer(unfinishedGame.teams[getTeam(side)].captain, (ROW)(ROW_AWAY + side), end - NAME_X);
         drawNumber(match.scores.scores[side].total, RUNS_X, (ROW)(ROW_AWAY + side));
         drawNumber(match.scores.hits[side].total, HITS_X, (ROW)(ROW_AWAY + side));
     }
@@ -176,7 +293,7 @@ static void drawAtBat(void) {
     char text[16];
     char* end = menuFrame_writeNumber(text, match.balls);
 
-    drawPlayer(getCharacter(side, match.lineups[side][match.batters[side]][0]), ROW_AT_BAT);
+    drawPlayer(getCharacter(side, match.lineups[side][match.batters[side]][0]), ROW_AT_BAT, NAME_WIDTH);
     // Short, because the longest names need the room.
     menuFrame_append(menuFrame_writeNumber(menuFrame_append(end, "-"), match.strikes), " count");
     menuDraw_text(text, VALUE_END, getRowY(ROW_AT_BAT), 10.0f, &menuValueText, MENU_TEXT_RIGHT, 0.0f);
@@ -203,16 +320,22 @@ static void drawOnBase(void) {
 }
 
 void resumeMenu_draw(void) {
-    static const FooterItem footer[] = { { FOOTER_A, "Resume" }, { FOOTER_Y, "New Game" }, { FOOTER_B, "Back" } };
+    static const FooterItem footer[] = {
+        { FOOTER_A, "Resume" }, { FOOTER_X, "Switch Sides" }, { FOOTER_Y, "New Game" }, { FOOTER_B, "Back" }
+    };
     static const char* const names[ROW_COUNT] = { "Away", "Home", "Inning", "At Bat", "On Base", "Stadium" };
     int missing = getMissingPort();
     char note[64];
     int i;
 
+    if (isSwitching) {
+        sideSwitch_draw();
+        return;
+    }
     note[0] = '\0';
     if (missing >= 0) {
-        menuFrame_append(menuFrame_writeNumber(menuFrame_append(note, "Plug in controller "), missing + 1),
-                         " to resume.");
+        menuFrame_append(menuFrame_writeNumber(menuFrame_append(note, "Controller "), missing + 1),
+                         " is missing. Plug it in, or press A to switch sides.");
     }
     menuFrame_drawHeader("Unfinished Game", ICON_INNINGS);
     menuFrame_drawPanel(getRowY(ROW_COUNT) - 0.5f * ROW_PITCH + 6.0f - MENU_PANEL_Y);
@@ -300,9 +423,9 @@ void resumeMenu_prepareMatch(void) {
     resumeGame_start();
     mods_updateVariantChemistry();
     for (i = 0; i < PAD_MAX_CONTROLLERS; i++) {
-        int profile = unfinishedGame.pickedProfiles[i];
-
-        profiles_pick(i, profile != PROFILE_NONE && profiles_isMade(profile) ? profile : PROFILE_NONE);
+        if (!hasChosen) { // that page already did it
+            profiles_pick(i, getSavedPick(i));
+        }
         Static_Stats_Tables.playerNumberByPort[i] = unfinishedGame.ports[i];
     }
     g_d_GameSettings.GameModeSelected = GAME_TYPE_EXHIBITION_GAME;
@@ -319,6 +442,12 @@ void resumeMenu_prepareMatch(void) {
     series_resume(unfinishedGame.seriesLength, unfinishedGame.seriesWins[0], unfinishedGame.seriesWins[1]);
     if (unfinishedGame.isDoubles) {
         doubles_start(unfinishedGame.doublesTeams);
+    }
+    if (hasChosen) {
+        s8 teams[PAD_MAX_CONTROLLERS];
+
+        sideSwitch_getChoice(teams);
+        sideSwitch_use(teams);
     }
     if (isTournamentGame()) {
         tournament_setSeason(unfinishedGame.isTournament == 2);

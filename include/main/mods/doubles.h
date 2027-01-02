@@ -10,7 +10,8 @@
 #define DOUBLES_NOBODY -1  // for a controller that isn't on a team
 #define DOUBLES_EVERYONE -1 // instead of a player: the whole team shares the controls
 
-// teams[port]: the team of each controller, 0, 1 or DOUBLES_NOBODY. If only one team has players it has to be team 0.
+// teams[port]: the team of each controller, 0, 1 or DOUBLES_NOBODY. The screens before a match
+// want team 0 to have a player.
 void doubles_start(const s8* teams);
 void doubles_stop(void);
 BOOL doubles_isOn(void);

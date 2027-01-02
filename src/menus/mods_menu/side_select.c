@@ -728,6 +728,7 @@ void sideSelectScreen(void) {
             insertSceneTask(drawTask, SCREEN_DRAW_PRIORITY);
             changeScene(SCENE_TRANSITION_FADE_IN, MENU_SCENE_DURATION);
             isResumeShown = !isBackFromRules && sideSelect_hasUnfinishedGame();
+            resumeMenu_open();
             isBackFromRules = FALSE;
             step = isResumeShown ? SIDE_SELECT_STEP_RESUME : SIDE_SELECT_STEP_INPUT;
             break;
@@ -778,7 +779,7 @@ BOOL sideSelect_hasUnfinishedGame(void) {
 }
 
 BOOL sideSelect_canChangeProfile(void) {
-    return step == SIDE_SELECT_STEP_INPUT;
+    return step == SIDE_SELECT_STEP_INPUT || (step == SIDE_SELECT_STEP_RESUME && resumeMenu_isSwitchingSides());
 }
 
 BOOL sideSelect_takeResult(void) {

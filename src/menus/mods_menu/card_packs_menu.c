@@ -8,6 +8,7 @@
 #include "main/mods/card_ratings.h"
 #include "main/mods/character_names.h"
 #include "main/mods/doubles.h"
+#include "main/mods/side_switch.h"
 #include "main/mods/menu_frame.h"
 #include "main/mods/new_parks.h"
 #include "main/mods/rematch.h"
@@ -1396,7 +1397,8 @@ static void prepareMatch(void) {
     static const u8 aiLevels[] = { 3, 2, 1 }; // InningSettings.aiDifficulty
     SavedTeam teams[TEAMS_PER_GAME];
     u32 kinds[TEAMS_PER_GAME];
-    BOOL isTwoPlayers = cardTeams[1].isHuman;
+    // The sides may have changed during the last game.
+    BOOL isTwoPlayers = isNextGame && doubles_isOn() ? doubles_getPlayerCount(1) != 0 : cardTeams[1].isHuman;
     int team;
 
     if (isSeason) {
@@ -2347,6 +2349,7 @@ static void startNextGame(void) {
 
 void cardPacksScreen_return(void) {
     isReturning = isNextGame = TRUE;
+    sideSwitch_fillFirstTeam();
     lastHome = g_d_GameSettings.home_AwaySetting;
 }
 
