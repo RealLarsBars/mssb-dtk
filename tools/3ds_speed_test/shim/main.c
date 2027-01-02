@@ -1,5 +1,5 @@
-// Runs a match that the computer plays against itself, as the game does when nobody touches the title screen, without the
-// menus before it. The app times each step.
+// Runs a match without the menus before it: one that the computer plays against itself, as the game does when nobody touches the
+// title screen, or one against the computer. The app times each step.
 #include "main/system/main.h"
 #include "main/system/system_state.h"
 #include "main/system/scene_task_list.h"
@@ -49,18 +49,31 @@ void mods_onChemistryLoaded(void);
 static u8 drawLists[2][0x40] __attribute__((aligned(4)));
 static int drawList;
 static BOOL isMatchRunning;
+static BOOL isMatchOver; // somebody played to the end, or left from the pause menu
 extern BOOL skipSkin;
 void buildAllLateMatrices(void);
-extern int stepNumber;
+extern int stepNumber, speedTest_isPlayed;
+extern unsigned speedTest_pad;
 int speedTest_stadium = -1; // -1: what the game picks
 
+static int matches;
+
 static void setUpMatch(void) {
+    if (matches != 0) { // the menus would be next
+        isMatchOver = TRUE;
+        return;
+    }
+    matches++;
     ARAMTransfer(&rosterFileDescriptorMenus, (s32)&Static_Stats_Tables, DISK_LOAD_RAW, 0);
     statEdits_onTableLoaded();
     mods_onChemistryLoaded();
     title_setupDemoMatch();
     g_d_GameSettings.GameModeSelected = GAME_TYPE_EXHIBITION_GAME; // a demo ends after half an inning
     g_d_GameSettings.exhibitionMatchInd = 1;
+    if (speedTest_isPlayed) {
+        g_d_GameSettings.p2_CPU_match_code = P2_CPU_CODE_1_PLAYER_GAME;
+        mods_set(MOD_INTROS, 1); // straight to the match
+    }
     if (speedTest_stadium >= 0) {
         g_d_GameSettings.StadiumID = speedTest_stadium;
     }
@@ -203,6 +216,7 @@ int game_getState(int which) {
     case 3: return g_BallsStrikesOuts.outs;
     case 4: return *(s16*)&g_Scores.scores[0];
     case 5: return *(s16*)&g_Scores.scores[1];
+    case 7: return isMatchOver;
     default: return g_GameLogic.gameStatus;
     }
 }
@@ -211,7 +225,11 @@ void game_setOption(int which, int value) {
         speedTest_stadium = value;
     } else if (which == 1) {
         skipSkin = value;
-    } else {
+    } else if (which == 2) {
         noPicture = value;
+    } else if (which == 3) {
+        speedTest_isPlayed = value;
+    } else {
+        speedTest_pad = value;
     }
 }

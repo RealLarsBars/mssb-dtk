@@ -47,7 +47,7 @@
     returns0 OSGetSoundMode, OSInitSemaphore, OSInitThreadQueue, OSIsThreadSuspended, OSLink
     returns0 OSResetSystem, OSRestoreInterrupts, OSResumeThread, OSSetProgressiveMode, OSSetSoundMode
     returns0 OSSignalSemaphore, OSSleepThread, OSSuspendThread, OSUnlink, OSWaitSemaphore
-    returns0 OSWakeupThread, PADClamp, PADControlMotor, PADInit, PADRecalibrate
+    returns0 OSWakeupThread, PADControlMotor, PADInit, PADRecalibrate
     returns0 PADReset, PPCSync, SISetSamplingRate, VIConfigure, VIFlush
     returns0 VIGetDTVStatus, VIGetNextField, VIGetTvFormat, VIInit, VISetBlack
     returns0 VISetNextFrameBuffer, VISetPostRetraceCallback, VISetPreRetraceCallback, VIWaitForRetrace, movie_close

@@ -144,11 +144,6 @@ static OSThread mainThread;
 OSThread* OSGetCurrentThread(void) { return &mainThread; }
 OSThread* GXGetCurrentGXThread(void) { return &mainThread; }
 
-u32 PADRead(PADStatus* status) { // four controllers that nobody touches
-    memset(status, 0, sizeof(*status) * 4);
-    return 0;
-}
-
 // ---- Messages
 static void format(char* out, char* end, const char* text, va_list args) {
     while (*text && out < end - 12) {

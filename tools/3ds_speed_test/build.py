@@ -19,7 +19,8 @@ INCLUDES = ["include", "build/GYQE01/include", "libs/PowerPC_EABI_Support/includ
             "libs/PowerPC_EABI_Support/include/stl", "libs/Musyx/include", "libs/C3/include", "libs/HVQM4/include"]
 # Big-endian, as on the GameCube, so that the game's files and bit fields need no conversion
 CPU = ["-mbig-endian", "-mbe8", "-march=armv6k", "-mtune=mpcore", "-mfloat-abi=hard", "-mfpu=vfpv2", "-marm"]
-FLAGS = ["-g", "-w", "-std=gnu11", "-fpermissive", "-fcommon", "-nostdinc", "-fno-builtin", "-fno-strict-aliasing", "-fsigned-char",
+# The processor reads and writes words at any address, and the vertices that the game writes aren't aligned
+FLAGS = ["-munaligned-access", "-g", "-w", "-std=gnu11", "-fpermissive", "-fcommon", "-nostdinc", "-fno-builtin", "-fno-strict-aliasing", "-fsigned-char",
          "-fno-short-enums", "-ffunction-sections", "-fdata-sections", "-ffp-contract=off", "-fwrapv",
          "-fno-delete-null-pointer-checks", "-fno-math-errno", "-DVERSION=3", "-DNDEBUG=1"]
 

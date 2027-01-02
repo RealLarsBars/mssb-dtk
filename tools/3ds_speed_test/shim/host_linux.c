@@ -12,7 +12,8 @@ unsigned long strlen(const char*);
 char* strcpy(char*, const char*);
 char* strcat(char*, const char*);
 void OSReport(const char*, ...);
-extern int speedTest_stadium;
+extern int speedTest_stadium, speedTest_isPlayed;
+extern unsigned speedTest_pad;
 static int files[3];
 
 void host_print(const char* text) { call(4, 1, (long)text, strlen(text), 0, 0, 0); }
@@ -113,22 +114,27 @@ __attribute__((used)) static void start(long* stack) {
     char path[512];
     int frames = stack[0] > 2 ? number((char*)stack[3]) : 600, i;
     int steps = stack[0] > 4 ? number((char*)stack[5]) : 1;
-    unsigned at = 0, update = 0, draw = 0;
+    unsigned random = 1, at = 0, update = 0, draw = 0;
     int first = -1; // the step of the first pitch; before it each step has a picture, as in the app
 
     if (stack[0] > 3) speedTest_stadium = number((char*)stack[4]);
+    if (speedTest_stadium >= 10) random = speedTest_stadium / 10, speedTest_stadium %= 10, speedTest_isPlayed = 1; // by somebody who presses anything
     for (i = 0; i < 3; i++) {
         strcat(strcpy(path, (char*)stack[2]), names[i]);
         files[i] = call(5, (long)path, 0, 0, 0, 0, 0);
     }
     game_boot();
-    for (i = 0; i < frames; i++) {
+    for (i = 0; i < frames && !game_getState(7); i++) {
         if (first < 0 && game_getState(0) && game_getState(6) == 1) {
             first = i;
             OSReport("first pitch after %d steps\n", i);
         }
         noPicture = first >= 0 && (i - first) % steps != steps - 1;
         at = now();
+        if (i % 12 == 0) {
+            random = random * 1103515245 + 12345;
+            speedTest_pad = (random >> 28 & 3 ? 0x100 : 0) << 16 | (random >> 27 & 7 ? 0 : 1u << (16 + 5 + (random >> 20 & 7))) | (random >> 12 & 0xFFFF);
+        }
         game_update();
         update += now() - at;
         at = now();

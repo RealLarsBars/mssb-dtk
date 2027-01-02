@@ -558,6 +558,7 @@ static f32 loosePart(const u8* from, u32 form, u32 i, f32 scale) {
 static const u8* looseShape(const u8* list) {
     static Layout layout;
     static u32 layoutKey[6];
+    static BOOL isPlain; // the usual kind: three numbers, a color, two numbers
     u32 kind = *list & 0xF8, format = *list & 7, count = list[1] << 8 | list[2], i, k;
     const u8* end;
 
@@ -566,6 +567,15 @@ static const u8* looseShape(const u8* list) {
         || (cpReg[0x50] >> 9 & 3) != 1) {
         readLayout(&layout, format);
         layoutKey[0] = cpReg[0x50], layoutKey[1] = cpReg[0x60], layoutKey[2] = cpReg[0x70 + format], layoutKey[3] = cpReg[0x80 + format], layoutKey[4] = cpReg[0x90 + format];
+        isPlain = layout.skip == 0 && layout.bytes == LOOSE_BYTES;
+        for (k = 0; k < AT_SECOND && isPlain; k++) {
+            const Attribute* part = &layout.parts[k];
+
+            if (k == AT_PLACE) isPlain = part->how == 1 && part->form == 4 && part->count == 3;
+            else if (k == AT_COLOR) isPlain = part->how == 1 && part->form == 5;
+            else if (k == AT_FIRST) isPlain = part->how == 1 && part->form == 4 && part->count == 2;
+            else isPlain = part->how == 0;
+        }
     }
     end = list + count * layout.bytes;
     if (!isDrawing || count < 3) return end;
@@ -581,7 +591,18 @@ static const u8* looseShape(const u8* list) {
         }
     }
     if (looseFrom == NULL) looseFrom = looseListNext;
-    for (i = 0; i < count; i++) {
+    if (isPlain) {
+        const LooseWord* from = (const LooseWord*)list;
+        u32* to = looseNext;
+
+#define FINITE(w) (((w) >> 23 & 255) >= 190 ? 0 : reversed(w))
+        for (i = count; i != 0; i--, from += 6, to += 6) {
+            u32 x = from[0].v, y = from[1].v, z = from[2].v, color = from[3].v, s = from[4].v, t = from[5].v;
+
+            to[0] = FINITE(x), to[1] = FINITE(y), to[2] = FINITE(z), to[3] = color, to[4] = FINITE(s), to[5] = FINITE(t);
+        }
+        looseNext = to;
+    } else for (i = 0; i < count; i++) {
         const u8* at = list + layout.skip;
         f32 values[2] = { 0.0f, 0.0f };
         u32 color = 0xFFFFFFFF;

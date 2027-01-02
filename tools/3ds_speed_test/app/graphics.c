@@ -1,6 +1,7 @@
-// Draws a match of Mario Superstar Baseball that the computer plays against itself on a 3DS, and times it.
+// Draws a match of Mario Superstar Baseball on a 3DS, for somebody to play or between two computer teams, and times it.
 #define PICTURES_PER_PART 300 // 10 seconds of play
 #define PARTS 18
+#define LONGEST_PART 3600 // when somebody plays: two minutes, or sooner when the game reads files, as the log takes time too
 #define NAME "Baseball graphics test"
 #define VERSION "7"
 #define LOG_FOLDER "sdmc:/baseball-graphics-test"
@@ -20,7 +21,7 @@ typedef struct Picture {
     u32 triangles, words;
     u8 loaded, lost, unknown, blanks, gone, newThings, inning, outs, status;
 } Picture;
-static Picture pictures[PICTURES_PER_PART];
+static Picture pictures[LONGEST_PART];
 static int pictureCount;
 typedef struct Sums {
     double rules, wait, draw, send, chip, whole, worst, worstChip, triangles, draws;
@@ -45,6 +46,33 @@ static void drawPicture(PictureTimes* times) {
     stop("the graphics chip stopped.\nHold the power button to turn off\nthe 3DS after this");
 }
 
+// ---- The buttons. The console notes them about every 4 ms and keeps the last 8 of them, so each of the two steps of a picture
+// gets what was held at its own time.
+static bool isPlayed;
+static u32 padOf(u32 keys, s32 x, s32 y) { // as shim/pad.c wants it
+    static const u32 pairs[][2] = { { KEY_A, 0x100 }, { KEY_B, 0x200 }, { KEY_X, 0x400 }, { KEY_Y, 0x800 }, { KEY_START, 0x1000 }, { KEY_L, 0x40 }, { KEY_R, 0x20 },
+                                    { KEY_SELECT, 0x10 }, { KEY_DLEFT, 1 }, { KEY_DRIGHT, 2 }, { KEY_DDOWN, 4 }, { KEY_DUP, 8 } };
+    u32 pad = 0, i;
+
+    for (i = 0; i < sizeof(pairs) / sizeof(pairs[0]); i++) {
+        if (keys & pairs[i][0]) pad |= pairs[i][1];
+    }
+    x = x * 105 / 155, y = y * 105 / 155; // as far as the GameCube's stick goes
+    x = x > 127 ? 127 : x < -127 ? -127 : x, y = y > 127 ? 127 : y < -127 ? -127 : y;
+    return pad << 16 | (x & 255) << 8 | (y & 255);
+}
+static void givePad(bool isSecond) {
+    static u32 before;
+    u32 last = hidSharedMem[4] & 7, at = (last - (isSecond ? 0 : 4)) & 7, keys = hidSharedMem[10 + at * 4], short_ = 0, i;
+    u32 stick = hidSharedMem[13 + at * 4];
+
+    if (!isPlayed) return;
+    for (i = 1; i < 4; i++) short_ |= hidSharedMem[10 + ((at - i) & 7) * 4]; // pressed and let go since the step before
+    if (GAME(GAME_GET_STATE, STATE_RUNNING, 0)) keys |= short_ & ~before;
+    before = keys;
+    GAME(GAME_SET_OPTION, OPTION_PAD, padOf(keys, (s16)stick, (s16)(stick >> 16)));
+}
+
 // Two steps of the rules and one picture. 30 pictures a second is the game's speed. If isFree, the next one starts as soon
 // as it can, which shows how much room there is.
 static void addPicture(Sums* sums, bool isFree) {
@@ -56,8 +84,10 @@ static void addPicture(Sums* sums, bool isFree) {
     isTiming = true;
     start = svcGetSystemTick();
     GAME(GAME_SET_OPTION, OPTION_NO_PICTURE, 1);
+    givePad(false);
     GAME(GAME_UPDATE, 0, 0);
     GAME(GAME_SET_OPTION, OPTION_NO_PICTURE, 0);
+    givePad(true);
     GAME(GAME_UPDATE, 0, 0);
     ruled = svcGetSystemTick();
     drawPicture(&times);
@@ -125,7 +155,7 @@ int main(int argc, char** argv) {
     consoleInit(GFX_BOTTOM, &bottom);
     osSetSpeedupEnable(false); // a New 3DS runs at the old one's speed
     APT_CheckNew3DS(&isNew);
-    printf(NAME " " VERSION "\n\nThe computer plays a match against\nitself. There is no sound.\n\n");
+    printf(NAME " " VERSION "\n\nThere is no sound yet.\n\n");
     openLog();
     describeConsole(isNew);
     saveLog();
@@ -142,7 +172,7 @@ int main(int argc, char** argv) {
     note("%s\n", text);
     saveLog();
 
-    printf("A: Mario Stadium\nB: Peach Garden\nSTART: leave\n\n");
+    printf("Play against the computer:\n  A: Mario Stadium\n  B: Peach Garden\n\nWatch two computer teams:\n  X: Mario Stadium\n  Y: Peach Garden\n\nSTART: leave\n\n");
     if (argc > 0 && strncmp(argv[0], "sdmc:/", 6) == 0) snprintf(appPath, sizeof(appPath), "%s", argv[0]);
     printf(link_open() ? "Looking for your PC...\n\n" : "No Wi-Fi yet.\n\n");
     if (linkError) note("No network: step %d, %08lx\n", linkError, linkReason);
@@ -161,8 +191,9 @@ int main(int argc, char** argv) {
             gfxExit();
             return 0;
         }
-        if (keys & (KEY_A | KEY_B)) {
-            stadium = keys & KEY_A ? 0 : 4;
+        if (keys & (KEY_A | KEY_B | KEY_X | KEY_Y)) {
+            stadium = keys & (KEY_A | KEY_X) ? 0 : 4;
+            isPlayed = keys & (KEY_A | KEY_B);
             break;
         }
         gspWaitForVBlank();
@@ -170,7 +201,8 @@ int main(int argc, char** argv) {
     link_close();
     aptSetSleepAllowed(false);
     printf("Loading...\n");
-    note("Loading %s\n", stadium ? "Peach Garden" : "Mario Stadium");
+    note("Loading %s, %s\n", stadium ? "Peach Garden" : "Mario Stadium", isPlayed ? "to play" : "to watch");
+    GAME(GAME_SET_OPTION, OPTION_PLAYED, isPlayed);
     saveLog();
     u64 began = osGetTime();
     GAME(GAME_SET_OPTION, OPTION_STADIUM, stadium);
@@ -185,7 +217,7 @@ int main(int argc, char** argv) {
             note("Step %d, %.1f s: %d shapes, %d words\n", i, (osGetTime() - began) / 1000.0, GAME(GAME_GET_COUNT, COUNT_DRAWS, 0), GAME(GAME_GET_COUNT, COUNT_WORDS, 0));
             saveLog();
             consoleSelect(&bottom);
-            printf("\r%d of about 355", i);
+            printf("\r%d of about %d", i, isPlayed ? 221 : 355);
             fflush(stdout);
         }
         if (i > 6000) stop("the match didn't start");
@@ -194,19 +226,24 @@ int main(int argc, char** argv) {
     note("First pitch after %d steps and %.1f s, %lld KB free for the app\n", i, (osGetTime() - began) / 1000.0, (long long)osGetMemRegionFree(MEMREGION_APPLICATION) / 1024);
     saveLog();
     say("%s 3DS, %s\n", isNew ? "New" : "Old", stadium ? "Peach Garden" : "Mario Stadium");
+    if (isPlayed) printf("The buttons are as on the GameCube,\nSELECT is Z.\nTo leave, hold START and SELECT.\n\n");
     say("Part  fps  rules  draw  chip  late\n"); // on a screen with 40 letters in a line
     shownAt = svcGetSystemTick(), shownFrame = C3D_FrameCounter(0);
-    for (part = 0; part < PARTS && !left; part++) {
+    for (part = 0; (isPlayed || part < PARTS) && !left; part++) {
         Sums sums = { 0 };
-        bool isFree = part % 3 == 2;
+        bool isFree = !isPlayed && part % 3 == 2;
 
         pictureCount = 0;
-        for (i = 0; i < PICTURES_PER_PART && !left; i++) {
+        for (i = 0; i < (isPlayed ? LONGEST_PART : PICTURES_PER_PART) && !left; i++) {
             addPicture(&sums, isFree);
-            if (i % 30 == 0) {
+            if (GAME(GAME_GET_STATE, STATE_OVER, 0)) {
+                note("The match is over\n");
+                left = true;
+            } else if (i % 30 == 0) {
                 hidScanInput();
-                left = !aptMainLoop() || (hidKeysHeld() & KEY_START); // aptMainLoop also answers the HOME button
+                left = !aptMainLoop() || (isPlayed ? (hidKeysHeld() & (KEY_START | KEY_SELECT)) == (KEY_START | KEY_SELECT) : (hidKeysHeld() & KEY_START) != 0); // aptMainLoop also answers the HOME button
             }
+            if (isPlayed && i >= 3 * PICTURES_PER_PART && pictures[i].loaded) break;
         }
         if (sums.pictures) {
             snprintf(text, sizeof(text), "%d%s", part + 1, isFree ? "free" : "");
@@ -214,7 +251,7 @@ int main(int argc, char** argv) {
             join(&all[isFree], &sums);
         }
         savePictures(part, isFree);
-        if (left) note("Left early in part %d\n", part + 1);
+        if (left && !GAME(GAME_GET_STATE, STATE_OVER, 0)) note("Left early in part %d\n", part + 1);
         saveLog();
         shownAt = svcGetSystemTick(), shownFrame = C3D_FrameCounter(0);
     }

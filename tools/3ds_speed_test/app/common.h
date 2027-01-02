@@ -14,8 +14,8 @@
 #define TICKS_PER_SECOND 268111856.0
 #define MS(ticks) ((ticks) * 1000.0 / TICKS_PER_SECOND)
 extern const u8 gameData[], gameDataEnd[];
-enum { STATE_RUNNING, STATE_FILES, STATE_INNING, STATE_OUTS, STATE_AWAY, STATE_HOME, STATE_STATUS }; // game_getState
-enum { OPTION_STADIUM, OPTION_SKIP_SKIN, OPTION_NO_PICTURE };                                       // game_setOption
+enum { STATE_RUNNING, STATE_FILES, STATE_INNING, STATE_OUTS, STATE_AWAY, STATE_HOME, STATE_STATUS, STATE_OVER }; // game_getState
+enum { OPTION_STADIUM, OPTION_SKIP_SKIN, OPTION_NO_PICTURE, OPTION_PLAYED, OPTION_PAD };            // game_setOption
 
 static PrintConsole top, bottom;
 static FILE* pack;
