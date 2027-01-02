@@ -62,7 +62,7 @@
 #define TAPE_COMPUTER_DODGES 40    // percent of the tapes that the computer's fielders jump over
 #define TAPE_COMPUTER_JUMPS 10.0f  // frames before the tape is there
 #define TAPE_YANK_SPEED 0.4f
-#define TAPE_YANK_FRAMES 40
+#define TAPE_YANK_FRAMES 18
 #define TAPE_WALL_CLEARANCE 1.7f   // it stops pulling here
 #define TAPE_GET_UP_FRAMES 50      // before they can run again
 
