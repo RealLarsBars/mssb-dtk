@@ -13,12 +13,10 @@ void mods_followThrow(void);
 // couldn't dash until it had run out.
 void mods_handOverDash(void);
 
-#define MODS_FIELDER_KEPT (-1)
-
-// Manual fielder select, always on: R picks who gets to the ball first and then the next one, Y the pitcher, X the
-// catcher, and Z lets the game pick again. Until one of them is pressed, the game picks as it always did. Whether the
-// player has picked a fielder, so that the game shouldn't.
-// `fielder` becomes the one to switch to now, or MODS_FIELDER_KEPT.
-BOOL mods_pickFielder(int* fielder);
+// Manual fielder select, always on, with the rules of the Gecko code by PeacockSlayer and LittleCoaks: R picks the fielder
+// who is closest to the ball at that moment, Y the pitcher and X the catcher. The pick holds until somebody has the ball.
+// L or Z lets the game choose again (the code's notes say Z, but it reads L). Returns the picked fielder, or
+// FIELDING_POSITION_NONE while the game chooses. Call it once per frame.
+int mods_getPickedFielder(void);
 
 #endif // !__GAME_MODS_FIELDING_MODS_H_

@@ -9183,13 +9183,25 @@ void fielder_resetVelocity(int fielderIndex) {
  * fielder choosers.
  * ============================================================================ */
 
-static void switchToPickedFielder(int fielder) {
-    s16 angle = fielderControlStick_continuousAngleHistory[0];
+// Called every frame while a fielder is picked, so that nothing else can take the selection away.
+static void holdPickedFielder(int fielder) {
+    if (g_FieldingLogic.selectedFielder != fielder) {
+        s16 angle = fielderControlStick_continuousAngleHistory[0];
+        int priorFielder = g_FieldingLogic.selectedFielder;
 
-    // Without a direction, as the game doesn't switch to the catcher while the stick points at the field.
-    fielderControlStick_continuousAngleHistory[0] = -1;
-    setNewSelectedFielder_determinePriorSelectedFielder_sAutoMovement(fielder, FALSE);
-    fielderControlStick_continuousAngleHistory[0] = angle;
+        // Without a direction, as the game doesn't switch to the catcher while the stick points at the field.
+        fielderControlStick_continuousAngleHistory[0] = -1;
+        setNewSelectedFielder_determinePriorSelectedFielder_sAutoMovement(fielder, FALSE);
+        fielderControlStick_continuousAngleHistory[0] = angle;
+        // The game also refuses to switch between the second baseman and the shortstop when they are close together.
+        if (g_FieldingLogic.selectedFielder != fielder) {
+            g_FieldingLogic.selectedFielder = fielder;
+            setFielderAutoMovementIfValid(priorFielder, AUTO_MOVEMENT_STOP_BETWEEN_INSTRUCTIONS);
+        }
+    }
+    if (g_Fielders[fielder].autoMovementFunctionIndex != AUTO_MOVEMENT_GO_TO_BALL_HUMAN) {
+        setFielderAutoMovementIfValid(fielder, AUTO_MOVEMENT_GO_TO_BALL_HUMAN);
+    }
     g_FieldingLogic.secondaryFielder = FIELDING_POSITION_NONE;
     g_FieldingLogic.tertiaryFielder = FIELDING_POSITION_NONE;
     g_FieldingLogic.secondaryFielderActiveInd = FALSE;
@@ -9209,14 +9221,13 @@ void updateFielderSelection(void) {
     if (g_Ball.deadBallReason != DEAD_BALL_REASON_NONE) {
         return;
     }
+    pickedFielder = mods_getPickedFielder();
     if (g_Ball.ballState == BALL_STATE_HELD) {
         return;
     }
 
-    if (mods_pickFielder(&pickedFielder)) {
-        if (pickedFielder != MODS_FIELDER_KEPT) {
-            switchToPickedFielder(pickedFielder);
-        }
+    if (pickedFielder != FIELDING_POSITION_NONE) {
+        holdPickedFielder(pickedFielder);
         return;
     }
 
