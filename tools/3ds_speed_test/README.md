@@ -61,6 +61,18 @@ About half of the time in version 3 went to waiting for memory. The times of eac
 - Before the match, the app tries where the game's data lies best, in case the system then uses bigger pages. The log has what a read cost at each place.
 - After the last part, it counts what the processor waits for with the processor's own counters. An emulator shows nothing useful there.
 
+Version 4 on the same original 3DS XL (2027-01-01) took 58% of the processor in Mario Stadium and 61% in Peach Garden:
+
+| Milliseconds | Mario Stadium | Peach Garden |
+|---|---|---|
+| Two steps and the work before drawing, average | 19.3 | 20.5 |
+| 95 of 100 pictures are faster than | 24.0 | 25.2 |
+| Slowest, files not counted | 34.8 | 35.6 |
+
+If drawing and sound took 8 ms of the processor, 2% and 5% of the pictures would be late; with 10 ms, 8% and 12%.
+
+The counters, over 60 pictures each: 1.1 to 1.3 million of about 5 million cycles waited for data, 0.3 to 0.8 million for code, and 0.2 to 0.3 million for stores. There were about 29,000 data read misses, but only 2,100 to 2,300 data page lookups and 300 slow ones. So where the pages are doesn't matter, and the 56 cycles above are really the price of data that isn't in the cache. The search for a better place for the data wasn't worth it: its result also changed between two tries.
+
 ### Before version 4
 
 The emulators' times leave out how long the processor waits for memory, and an original 3DS has only 16 KB of cache for code and 16 KB for data. `cache_model.c` counts what such caches would miss: about 9,000 lines of code, 27,000 reads and 9,000 writes for two steps and a picture. What a miss costs on the chip wasn't measured. With a guess of 40 to 80 cycles for each, and 1.2 to 1.8 cycles for an instruction, the match takes about 60% to 100% of the processor, where the first version would have taken 95% to 165%. Only the app on a real 3DS can say which.
