@@ -9,7 +9,7 @@
 
 u32 __stacksize__ = 0x40000;
 u32 __ctru_heap_size = 0x300000;
-u32 __ctru_linear_heap_size = 0xC00000;
+u32 __ctru_linear_heap_size = 0x1100000;
 
 // ---- Timing
 typedef struct Picture {

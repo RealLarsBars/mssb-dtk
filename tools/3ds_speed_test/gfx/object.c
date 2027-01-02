@@ -249,7 +249,7 @@ void gfx_keepObject(void) { // after its shapes
     if (!recording.isOn) return;
     gfx_endShapes();
     recording.isOn = FALSE;
-    if (gfxCounts.lost != lostBefore || gfxCounts.unknown != unknownBefore || isFull) return;
+    if (gfxCounts.lost != lostBefore || gfxCounts.unknown != unknownBefore || isFull || isMeshFull) return;
     draft.count = count = gfxWords - firstWord;
     for (i = 0; i < 0xFF; i++) {
         if (!isSetting(i)) continue;

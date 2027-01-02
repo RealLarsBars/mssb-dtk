@@ -203,12 +203,14 @@ u32 gfx_getMove(u32 which) {
     return which % 3 == 0 ? (u32)move->from : which % 3 == 1 ? (u32)move->to : move->size;
 }
 
+static u32 fullPicture; // the one in which no more could be moved
 static BOOL getPlace(Texture* tex, u32 bytes) { // FALSE: not in this picture
     Arena* arena;
     u8 *from, *to = NULL;
 
     if (tex->bytes < bytes) {
         for (arena = &arenas[ARENA_TEXTURES]; arena < &arenas[ARENAS]; arena++) {
+            if (arena != &arenas[ARENAS - 1] && bytes + 0x8000 > pictureArena->size) continue; // it could never be moved there
             if (arena != &arenas[ARENAS - 1] && arena->used + bytes <= arena->size && pictureArena->used + bytes + 0x8000 > pictureArena->size) {
                 break; // there is room, but no more can be moved for now
             }
@@ -221,6 +223,7 @@ static BOOL getPlace(Texture* tex, u32 bytes) { // FALSE: not in this picture
         }
         if (to == NULL) {
             tex->words[1] = 0;
+            fullPicture = pictureNumber;
             tex->changes = ~0, tex->sum = ~tex->sum; // again in the next one
             return FALSE;
         }
@@ -362,6 +365,10 @@ static void update(Texture* tex) {
         if ((pictureNumber + tex->live) & 1) return; // every second picture is enough
         tex->changes = changes;
         updateLive(tex, gameAddress(address), width, height);
+        return;
+    }
+    if (tex->bytes == 0 && fullPicture == pictureNumber) { // not worth a look in this picture
+        tex->words[1] = 0;
         return;
     }
     sum = checksum(gameAddress(address), bytes);

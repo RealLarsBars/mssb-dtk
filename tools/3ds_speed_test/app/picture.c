@@ -21,7 +21,7 @@ static void* vramAs(vramAllocPos bank, u32* size) { // as much as there is, in s
 }
 
 const char* picture_init(void) {
-    static const u32 sizes[3] = { 0x280000, 0xC0000, 0xC0000 }; // shapes, and what is new in each picture
+    static const u32 sizes[3] = { 0x600000, 0xC0000, 0xC0000 }; // shapes, and what is new in each picture
     u32 i;
 
     if (!C3D_Init(WORDS_BYTES)) return "the graphics chip didn't start";

@@ -8,7 +8,7 @@ u32* gfxWords;
 static u32 *wordsStart, *wordsEnd;
 GfxCounts gfxCounts;
 u32 pictureNumber;
-BOOL isFull;
+BOOL isFull, isMeshFull; // the pictures or the shapes take all the room
 void gfx_forgetTextures(void);
 void gfx_finishMoves(void);
 void gfx_forgetMeshes(void);
@@ -677,11 +677,11 @@ void gfx_writePatch(const Patch* patch) {
 }
 void gfx_startPicture(u32* words, u32 count) {
     pictureNumber++;
-    if (isFull) { // what the scenes before this one left takes the room
-        gfx_forgetTextures();
-        gfx_forgetMeshes();
+    if (isFull || isMeshFull) { // what the scenes before this one left takes the room
+        if (isFull) gfx_forgetTextures();
+        if (isMeshFull) gfx_forgetMeshes();
         gfx_forgetObjects();
-        isFull = FALSE;
+        isFull = isMeshFull = FALSE;
     }
     memset(&gfxCounts, 0, (u32)&gfxCounts.textureBytes - (u32)&gfxCounts);
     gfxCounts.words = gfxCounts.lost = gfxCounts.unknown = gfxCounts.vertices = gfxCounts.shapes = gfxCounts.kept = 0;

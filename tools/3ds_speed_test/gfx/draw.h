@@ -35,7 +35,7 @@ enum { ARENA_MESHES, ARENA_PICTURE, ARENA_OTHER_PICTURE, ARENA_TEXTURES, ARENAS 
 extern Arena arenas[ARENAS];
 extern Arena* pictureArena; // for what only this picture needs; it stays until the one after the next starts
 void* takeMemory(Arena* arena, u32 size, u32 alignment); // NULL if there is no room
-extern BOOL isFull;                                       // there was none, so the next picture starts anew
+extern BOOL isFull, isMeshFull;                           // there was none, so the next picture starts anew
 u32 checksum(const void* data, u32 size);
 static inline u32 physicalOf(const Arena* arena, const void* p) { return arena->physical + ((const u8*)p - arena->start); }
 

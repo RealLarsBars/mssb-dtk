@@ -230,7 +230,7 @@ static BOOL build(Mesh* mesh, const u8* list, u32 size, Layout* layout, u32 seco
     mesh->sources = takeMemory(arena, mesh->vertices * 4, 4);
     if (mesh->placeData == NULL || colors == NULL || triangleList == NULL || mesh->sources == NULL) {
         gfx_unknown("no room for a shape of", mesh->vertices);
-        isFull = TRUE;
+        isMeshFull = TRUE;
         return FALSE;
     }
     mesh->place = physicalOf(arena, mesh->placeData), mesh->colors = physicalOf(arena, colors), mesh->list = physicalOf(arena, triangleList);
@@ -301,7 +301,7 @@ Mesh* getMesh(const u8* list, u32 size, u32 second) {
             if (meshes == NULL) meshes = takeMemory(&arenas[ARENA_MESHES], MESHES * sizeof(Mesh), 16);
             if (meshCount == MESHES || meshes == NULL) {
                 gfx_unknown("too many shapes", meshCount);
-                isFull = TRUE;
+                isMeshFull = TRUE;
                 return NULL;
             }
             mesh = &meshes[meshCount++];
