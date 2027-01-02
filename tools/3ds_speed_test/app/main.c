@@ -13,7 +13,7 @@
 #define TICKS_PER_SECOND 268111856.0
 #define PICTURES_PER_PART 300 // 10 seconds of play
 #define PARTS 18
-#define VERSION "3"
+#define VERSION "4"
 #define LOG_FOLDER "sdmc:/baseball-speed-test"
 
 u32 __stacksize__ = 0x40000;
@@ -163,21 +163,87 @@ static void openPack(void) {
     if (fread(pieces, sizeof(Piece), pieceCount, pack) != pieceCount) stop("the game's files can't be read");
 }
 
-static void loadGame(void) {
-    u32 size = gameDataEnd - gameData, address, i;
-    u32 total = (size + 0xFFF) & ~0xFFF;
-    Result error;
-    void (*table[3])() = { (void (*)())hostPrint, (void (*)())hostStop, (void (*)())hostRead };
+// The processor looks up where each page of memory is, and remembers only some of them. Pages are 4 KB, but the system
+// may use ones of 64 KB or 1 MB where the real place is a multiple of that too, and then it remembers all of the game.
+// So this tries where the game's data lies best. The system gives no address, so the time for reading tells.
+#define PAGE 0x1000u
+#define PROBE_PAGES 256
+#define PAGES_PER_MB 256
+#define PADDING 0x09000000u
 
-    // size of data and bss together, which the build writes after the data
-    memcpy(&i, gameDataEnd - 4, 4);
-    total = i;
-    error = svcControlMemory(&address, GAME_DATA, 0, total, MEMOP_ALLOC, MEMPERM_READWRITE);
+static double probe(u32 address) { // cycles to read a word from each of many pages; the words themselves are in the cache
+    u64 began = 0;
+    u32 sum = 0;
+    int round, i;
+
+    for (round = 0; round < 9; round++) {
+        if (round == 1) began = svcGetSystemTick(); // the first round only fills the cache
+        for (i = 0; i < PROBE_PAGES; i++) sum += *(vu32*)(address + i * (PAGE + 32));
+    }
+    (void)sum;
+    return (double)(svcGetSystemTick() - began) / (8 * PROBE_PAGES);
+}
+static Result allocate(u32 address, u32 size) {
+    u32 got;
+    return size == 0 ? 0 : svcControlMemory(&got, address, 0, size, MEMOP_ALLOC, MEMPERM_READWRITE);
+}
+static void release(u32 address, u32 size) {
+    u32 got;
+    if (size != 0) svcControlMemory(&got, address, 0, size, MEMOP_FREE, 0);
+}
+static double tryPadding(u32 pages, u32 total) { // what a read costs with that many pages before the game's data
+    double cycles = -1;
+
+    if (R_FAILED(allocate(PADDING, pages * PAGE))) return -1;
+    if (R_SUCCEEDED(allocate(GAME_DATA, total))) {
+        cycles = probe(GAME_DATA);
+        release(GAME_DATA, total);
+    }
+    release(PADDING, pages * PAGE);
+    return cycles;
+}
+static void placeGame(u32 total) {
+    u32 pages, best = 0, linear;
+    double none, cycles, least;
+    Result error;
+
+    none = least = tryPadding(0, total);
+    note("Cycles to read from a page by what lies before the game's data: %.1f with nothing;", none);
+    for (pages = 1; pages < 16; pages++) { // for pages of 64 KB
+        cycles = tryPadding(pages, total);
+        note(" %.1f", cycles);
+        if (cycles >= 0 && cycles < least * 0.9) least = cycles, best = pages;
+    }
+    note("; for 1 MB");
+    for (pages = best + 16; pages < PAGES_PER_MB; pages += 16) {
+        cycles = tryPadding(pages, total);
+        note(" %.1f", cycles);
+        if (cycles >= 0 && cycles < least * 0.9) least = cycles, best = pages;
+    }
+    note("\n");
+    if (R_SUCCEEDED(svcControlMemory(&linear, 0, 0, 0x200000, MEMOP_ALLOC_LINEAR, MEMPERM_READWRITE))) {
+        u32 start = (linear + 0xFFFFF) & ~0xFFFFF;
+        note("In linear memory at %08lx: %.1f\n", linear, probe(start + (PAGE + 32) * PROBE_PAGES <= linear + 0x200000 ? start : linear));
+        svcControlMemory(&linear, linear, 0, 0x200000, MEMOP_FREE, 0);
+    }
+    allocate(PADDING, best * PAGE);
+    error = allocate(GAME_DATA, total);
     if (R_FAILED(error)) {
         char text[64];
         snprintf(text, sizeof(text), "no memory for the game (%08lx)", error);
         stop(text);
     }
+    note("The game's %lu KB lie behind %lu pages: %.1f\n", total / 1024, best, probe(GAME_DATA));
+}
+
+static void loadGame(void) {
+    u32 size = gameDataEnd - gameData, i;
+    u32 total;
+    void (*table[3])() = { (void (*)())hostPrint, (void (*)())hostStop, (void (*)())hostRead };
+
+    // size of data and bss together, which the build writes after the data
+    memcpy(&total, gameDataEnd - 4, 4);
+    placeGame((total + 0xFFFFF) & ~0xFFFFF);
     memset((void*)GAME_DATA, 0, total);
     memcpy((void*)GAME_DATA, gameData, size - 4);
     for (i = 0; i < 3; i++) ((u32*)GAME_DATA)[i] = (u32)table[i];
@@ -294,6 +360,53 @@ static void showSummary(const char* name, const Times* t) {
     say("%s%.0f%% of the processor\n", name, (t->update + t->draw) / t->pictures / (1000.0 / 30) * 100);
 }
 
+// ---- What the processor waits for, by its own counters. They count two things at a time. Some systems may refuse them or
+// even end the app, so this comes last, when all else is saved.
+typedef struct Event {
+    PerfCounterEvent event;
+    const char* name;
+} Event;
+static const Event events[][2] = {
+    { { PERFCOUNTEREVT_CORE_INST_EXECUTED, "instructions" }, { PERFCOUNTEREVT_CORE_INST_CACHE_MISS, "code cache misses" } },
+    { { PERFCOUNTEREVT_CORE_STALL_BY_LACK_OF_INST, "cycles waiting for code" }, { PERFCOUNTEREVT_CORE_STALL_BY_DATA_HAZARD, "cycles waiting for data" } },
+    { { PERFCOUNTEREVT_CORE_DATA_CACHE_READ_MISS, "data cache read misses" }, { PERFCOUNTEREVT_CORE_DATA_CACHE_WRITE_MISS, "data cache write misses" } },
+    { { PERFCOUNTEREVT_CORE_DATA_MICRO_TLB_MISS, "data page lookups" }, { PERFCOUNTEREVT_CORE_INST_MICRO_TLB_MISS, "code page lookups" } },
+    { { PERFCOUNTEREVT_CORE_MAIN_TLB_MISS, "slow page lookups" }, { PERFCOUNTEREVT_CORE_STALL_BY_LSU_FULL, "cycles waiting for stores" } },
+    { { PERFCOUNTEREVT_CORE_BRANCH_MISS_PREDICTED, "wrong branch guesses" }, { PERFCOUNTEREVT_CORE_DATA_CACHE_LINE_EVICTION, "data cache lines written back" } },
+};
+#define PICTURES_PER_COUNT 60
+
+static void countEvents(void) {
+    u64 out, counts[3];
+    Result error;
+    int i, j;
+
+    note("The processor's counters, averages a picture (if the log ends here, the system doesn't allow them):\n");
+    saveLog();
+    error = svcControlPerformanceCounter(&out, PERFCOUNTEROP_ENABLE, 0, 0);
+    if (R_FAILED(error)) {
+        note("  not available (%08lx)\n", error);
+        return;
+    }
+    svcControlPerformanceCounter(&out, PERFCOUNTEROP_SET_VIRTUAL_COUNTER_ENABLED, 1, 0);
+    for (i = 0; i < (int)(sizeof(events) / sizeof(events[0])) && aptMainLoop(); i++) {
+        Times t = { 0 };
+
+        for (j = 0; j < 2; j++) svcControlPerformanceCounter(&out, PERFCOUNTEROP_SET_EVENT, PERFCOUNTERREG_CORE_COUNT_REG_0 + j, events[i][j].event);
+        for (j = 0; j < 3; j++) svcControlPerformanceCounter(&out, PERFCOUNTEROP_SET_VALUE, PERFCOUNTERREG_CORE_BASE + j, 0);
+        pictureCount = 0;
+        for (j = 0; j < PICTURES_PER_COUNT; j++) addPicture(&t);
+        for (j = 0; j < 3; j++) {
+            counts[j] = 0;
+            svcControlPerformanceCounter(&counts[j], PERFCOUNTEROP_GET_VALUE, PERFCOUNTERREG_CORE_BASE + j, 0);
+        }
+        note("  %s %.0f, %s %.0f, all cycles %.0f, %.1f ms, %d files loaded\n", events[i][0].name, (double)counts[0] / PICTURES_PER_COUNT, events[i][1].name,
+             (double)counts[1] / PICTURES_PER_COUNT, (double)counts[2] / PICTURES_PER_COUNT, t.pictures ? (t.update + t.draw) / t.pictures : 0, t.loads);
+        saveLog();
+    }
+    svcControlPerformanceCounter(&out, PERFCOUNTEROP_DISABLE, 0, 0);
+}
+
 int main(void) {
     static Times all[2];
     bool isNew = false;
@@ -393,8 +506,13 @@ int main(void) {
     if (all[1].pictures) showSummary("light:    ", &all[1]);
     noteSpread("Normal", spread[0]);
     noteSpread("Light", spread[1]);
-    note("Done\n");
     consoleSelect(&bottom);
+    if (part == PARTS && result) { // not if the player left
+        printf("\n\nOne last count, about 10 seconds...\n");
+        GAME(GAME_SET_OPTION, OPTION_SKIP_SKIN, 0);
+        countEvents();
+    }
+    note("Done\n");
     if (result) {
         saveLog();
         fclose(result);

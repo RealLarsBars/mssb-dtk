@@ -22,10 +22,6 @@ FLAGS = ["-g", "-w", "-std=gnu11", "-fpermissive", "-fcommon", "-nostdinc", "-fn
          "-fno-short-enums", "-ffunction-sections", "-fdata-sections", "-ffp-contract=off", "-fwrapv",
          "-fno-delete-null-pointer-checks", "-fno-math-errno", "-DVERSION=3", "-DNDEBUG=1"]
 
-# With a profile GCC also makes copies of busy loops and functions, which the small cache has no room for
-SMALL = ["-fno-unroll-loops", "-fno-peel-loops", "-fno-tracer", "-fno-ipa-cp-clone", "-fno-inline-functions", "-fno-unswitch-loops",
-         "-fno-split-loops", "-fno-tree-loop-distribution", "-fno-tree-vectorize", "-fno-loop-interchange", "-fno-version-loops-for-strides"]
-
 
 def run(*args, **kwargs):
     done = subprocess.run([str(a) for a in args], capture_output=True, text=True, **kwargs)
@@ -36,7 +32,12 @@ def run(*args, **kwargs):
 
 
 def link(tools, work, objects, script, output):
-    """Some files have a copy of the same helper, so the first one counts: the shim's objects go first."""
+    """Some files have a copy of the same helper, so the first one counts: the shim's objects go first.
+    order.txt puts functions that run together side by side, which the small cache for code needs."""
+    names = (HERE / "order.txt").read_text().split()
+    order = work / "order.ld"
+    order.write_text(".text : {\n" + "".join(f"  *(.text.{name})\n" for name in names) + "}\n")
+    script = [*script, f"-Wl,--section-ordering-file,{order}"]
     run(tools / "arm-none-eabi-gcc", "-mbig-endian", "-mbe8", "-nostdlib", "-static", "-Wl,-z,muldefs,--gc-sections,--no-warn-mismatch", *script, *objects, "-o",
         output, cwd=work)
 
@@ -49,7 +50,7 @@ def build_app(tools, work, objects, pack):
     run(tools / "arm-none-eabi-gcc", *CPU, "-c", HERE / "app/game_entries.S", "-o", entries)
     game = app / "game.elf"
     link(tools, work, [entries, *(o for o in objects if "host_linux" not in o.name)], ["-Wl,-T," + str(HERE / "app/game.ld")], game)
-    run(tools / "arm-none-eabi-objcopy", "-O", "binary", "-j", ".text", game, app / "code.bin")
+    run(tools / "arm-none-eabi-objcopy", "-O", "binary", "-j", ".entries", "-j", ".text", game, app / "code.bin")
     run(tools / "arm-none-eabi-objcopy", "-O", "binary", "-j", ".data", game, app / "data.bin")
     symbols = {line.split()[2]: int(line.split()[0], 16) for line in run(tools / "arm-none-eabi-nm", "-n", game).splitlines() if len(line.split()) == 3}
     data = (app / "data.bin").read_bytes()
@@ -79,8 +80,6 @@ def main():
     parser.add_argument("work", type=Path)
     parser.add_argument("--devkitarm", required=True)
     parser.add_argument("--opt", default="-O2")
-    parser.add_argument("--count", action="store_true", help="makes WORK/counted, which counts how often each place runs, for profile.py")
-    parser.add_argument("--profile", type=Path, help="what profile.py wrote")
     parser.add_argument("--pack", type=Path, help="the game's files from pack.py: makes the app too")
     args = parser.parse_args()
     work = args.work.resolve()
@@ -88,7 +87,7 @@ def main():
     inc = work / "inc"
     if not (inc / "dolphin").exists():
         (inc / "dolphin").symlink_to("Dolphin")
-    obj = work / ("obj_counted" if args.count else "obj_profiled" if args.profile else "obj")
+    obj = work / "obj"
     obj.mkdir(exist_ok=True)
     gcc = f"{args.devkitarm}/bin/arm-none-eabi-gcc"
     includes = [f"-I{HERE / 'inc'}", f"-I{inc}"] + [f"-I{ROOT / i}" for i in INCLUDES]
@@ -101,13 +100,7 @@ def main():
         if out.exists() and out.stat().st_mtime > max(path.stat().st_mtime, newest):
             return None
         pre = [] if path.suffix == ".S" else ["-include", str(HERE / "compat.h")]
-        profile = []
-        if args.count:
-            profile = ["-fprofile-arcs"]
-        elif args.profile:
-            counts = args.profile.resolve() / (out.name[:-2] + ".gcda")
-            profile = [f"-fprofile-use={counts}", "-Wno-error=coverage-mismatch", *SMALL] if counts.exists() else []
-        run = subprocess.run([gcc, *CPU, args.opt, *FLAGS, *profile, *pre, *includes, "-c", str(path), "-o", str(out)],
+        run = subprocess.run([gcc, *CPU, args.opt, *FLAGS, *pre, *includes, "-c", str(path), "-o", str(out)],
                              capture_output=True, text=True, cwd=ROOT)
         if run.returncode:
             out.unlink(missing_ok=True)
@@ -122,7 +115,7 @@ def main():
         return True
     objects = sorted(obj.glob("*.o"), key=lambda o: (not o.name.startswith("shim_"), o.name))
     tools = Path(args.devkitarm) / "bin"
-    link(tools, work, objects, ["-Wl,-e,_start,-Ttext-segment=0x00100000"], work / ("counted" if args.count else "speedtest"))
+    link(tools, work, objects, ["-Wl,-e,_start,-Ttext-segment=0x00100000"], work / "speedtest")
     if args.pack:
         build_app(tools, work, objects, args.pack)
     return False
