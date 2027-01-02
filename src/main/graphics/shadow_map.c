@@ -64,8 +64,23 @@ void drawActorTableShadows(ActorObjectTable* table) {
     }
 }
 
+/* Empties the frame buffer before the shadows are drawn. The game counts on the copy to the screen to have done that,
+ * but an emulator that rewinds (rollback netplay) can lose that clear. The last picture, score display included, then
+ * ended up in the shadow texture and flashed on the ground. A copy clears without touching any drawing state, and
+ * copyShadowTexture overwrites what it leaves in the texture. */
+static void clearForShadows(void) {
+    GXColor noShadow = { 0x00, 0x00, 0x00, 0x00 };
+
+    GXSetCopyClear(noShadow, 0xFFFFFF);
+    GXSetTexCopySrc(0, 0, GAME_SCREEN_WIDTH, 448);
+    GXSetTexCopyDst(640, SHADOW_MAP_HEIGHT, GX_CTF_R4, GX_FALSE);
+    GXCopyTex(drawShadows.texBuffers[0], GX_TRUE);
+    GXPixModeSync();
+}
+
 void setShadowViewport(ActorObjectTable* table, ShadowCamera* cam) {
     if (drawShadows.enabled) {
+        clearForShadows();
         GXSetScissor(2, 2, 636, SHADOW_MAP_HEIGHT - 4);
         GXSetViewport(0.0f, 0.0f, 640.0f, (f32)SHADOW_MAP_HEIGHT, 0.0f, 1.0f);
         if (drawShadows.beginCallback) {
