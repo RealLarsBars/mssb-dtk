@@ -15,6 +15,8 @@ void gfx_forgetMeshes(void);
 static BOOL isDrawing; // between the start and the end of a picture, with memory for it
 static u32 chipBase;   // all memory for shapes is counted from here
 Arena* pictureArena;
+Arena keptArena;
+BOOL canJump;
 
 void OSReport(const char*, ...);
 void gfx_unknown(const char* what, u32 value) {
@@ -675,9 +677,36 @@ void gfx_copy(u32 value) { if (!isForShadows) gfx_unknown("the picture as a text
 
 u32 gfx_getMove(u32 which);
 
+// ---- Jumps. Each stretch of words has to end right after its jump, and its length, a multiple of 16 bytes, is told by the jump
+// before it: so that is written when the stretch ends. The app does it for the first and the last one.
+static struct {
+    u32 *firstEnd, *size, *start; // where the first stretch ends, and for the last one where its length goes and where it starts
+} jumps;
+static u32 wordsToPhysical; // to add to the address of a word
+
+static void putJump(u32 channel, u32 bytes, u32 physical) { // ends at a multiple of 16 bytes
+    if (((u32)gfxWords & 15) == 0) putRegister(0x238 + channel, bytes >> 3);
+    jumps.size = gfxWords;
+    putRegister(0x238 + channel, bytes >> 3);
+    putRegister(0x23A + channel, physical >> 3);
+    putRegister(0x23C + channel, 1);
+}
+void gfx_goThrough(u32* words, u32 count) {
+    u32* end = words + count;
+    u32 *size = jumps.size, *next;
+
+    putJump(0, ((u32)(end + 6) + 15 & ~15) - (u32)words, physicalOf(&keptArena, words));
+    if (jumps.firstEnd == NULL) jumps.firstEnd = gfxWords;
+    else *size = reversed((u32)(gfxWords - jumps.start) >> 1);
+    jumps.start = next = gfxWords;
+    gfxWords = end;
+    putJump(1, 0, (u32)next + wordsToPhysical);
+    gfxWords = next;
+}
+
 // ---- From the app. Its numbers for the memory are those of the arenas, with three values each: where it is, where it is for
 // the chip, and its size.
-enum { GFX_BASE = 100, GFX_SHADOWS, GFX_ROOM, GFX_GO_ON };
+enum { GFX_BASE = 100, GFX_SHADOWS, GFX_ROOM, GFX_GO_ON, GFX_WORDS_PHYSICAL, GFX_KEPT, GFX_KEPT_PHYSICAL, GFX_KEPT_SIZE, GFX_CAN_JUMP };
 static u32 room;
 static void goOn(u32* words, u32 count);
 void gfx_setMemory(u32 which, u32 value) {
@@ -687,6 +716,11 @@ void gfx_setMemory(u32 which, u32 value) {
     else if (which == GFX_SHADOWS) gfx_setShadows(value);
     else if (which == GFX_ROOM) room = value;
     else if (which == GFX_GO_ON) goOn((u32*)value, room);
+    else if (which == GFX_WORDS_PHYSICAL) wordsToPhysical = value;
+    else if (which == GFX_KEPT) keptArena.start = (u8*)value, keptArena.used = 0;
+    else if (which == GFX_KEPT_PHYSICAL) keptArena.physical = value;
+    else if (which == GFX_KEPT_SIZE) keptArena.size = value;
+    else if (which == GFX_CAN_JUMP) canJump = value;
     else if (which >= ARENAS * 3) return;
     else if (which % 3 == 0) arena->start = (u8*)value, arena->used = 0;
     else if (which % 3 == 1) arena->physical = value;
@@ -724,6 +758,7 @@ void gfx_startPicture(u32* words, u32 count) { // what comes first are the shado
         gfx_forgetObjects();
         isFull = isMeshFull = FALSE;
     }
+    if (gfx_hasNoRoom()) gfx_forgetObjects();
     memset(&gfxCounts, 0, (u32)&gfxCounts.textureBytes - (u32)&gfxCounts);
     gfxCounts.words = gfxCounts.lost = gfxCounts.unknown = gfxCounts.vertices = gfxCounts.shapes = gfxCounts.kept = gfxCounts.gone = gfxCounts.blanks = 0;
     gfxWords = wordsStart = words, wordsEnd = words + count;
@@ -745,6 +780,7 @@ void gfx_startPicture(u32* words, u32 count) { // what comes first are the shado
 }
 // The shadows are done: now the picture itself, with words of its own
 static void goOn(u32* words, u32 count) {
+    jumps.firstEnd = NULL;
     gfxWords = wordsStart = words, wordsEnd = words + count;
     gfx_startOver();
     gfx_changes = GFX_ALL;
@@ -767,7 +803,9 @@ u32 gfx_endPicture(void) { // how many words there are
     gfxCounts.words += gfxWords - wordsStart;
     return gfxWords - wordsStart;
 }
-u32 gfx_getCount(u32 which) { // from 32: bytes used of each part of the memory; from 64: what to move, before the next picture
+u32 gfx_getCount(u32 which) { // from 32: bytes used of each part of the memory; from 60: as in jumps; from 64: what to move, before the next picture
+    if (which >= 60 && which < 63) return (u32)(&jumps.firstEnd)[which - 60];
+    if (which == 63) return keptArena.used;
     if (which >= 64) return gfx_getMove(which - 64);
     return which >= 32 ? arenas[which - 32].used : ((u32*)&gfxCounts)[which];
 }

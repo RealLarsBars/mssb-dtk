@@ -2,6 +2,7 @@
 // shows. prepare.py leaves the same out of the game's own files.
 #include "C3/charPipeline.h"
 #include "C3/actor/act.h"
+#include "C3/control/frustum.h"
 #include "stl/math.h"
 #include "host.h"
 
@@ -61,6 +62,63 @@ static inline void clearBits(u32* bits) {
     for (i = 0; i < MOST_BONES / 32; i++) {
         bits[i] = 0;
     }
+}
+
+// ---- Someone small, far from the camera, keeps the last picture's pose for every second one. Where they are is drawn apart
+// from the pose, so they still move in each picture. The play asks for its own bones, so nothing changes there.
+#ifndef SMALL
+#define SMALL 30.0f // how tall, in the 3DS's points
+#endif
+typedef struct Far {
+    Actor* actor;
+    sBone** bones;
+    int posed;  // the step of its last picture with a new pose
+    int step;   // in which it was last asked about
+    int turn;   // they take turns, so that each picture has about as much to do
+    BOOL isResting;
+} Far;
+static Far fars[32];
+static int farCount;
+extern Frustum cullFrustums[];
+
+static Far* farOf(const Actor* actor) { // NULL: it was never small
+    int i;
+
+    for (i = 0; i < farCount; i++) {
+        if (fars[i].actor == actor) return fars[i].bones == actor->boneArray ? &fars[i] : NULL;
+    }
+    return NULL;
+}
+
+static void decideRest(s32 view, Actor* actor, Mtx camera) {
+    f32 distance = -camera[2][3];
+    BOOL isSmall = actor->skinObject != NULL && distance > 1.0f
+                   && (actor->skinObject->maxY - actor->skinObject->minY) * cullFrustums[view].proj[1][1] * 120.0f < SMALL * distance;
+    Far* far = farOf(actor);
+
+    if (far == NULL) {
+        static int turns;
+        int i;
+
+        if (!isSmall) return;
+        for (i = 0; i < farCount && fars[i].actor != actor && stepNumber - fars[i].step < 60; i++) {}
+        if (i == ARRAY_COUNT(fars)) return;
+        if (i == farCount) farCount++;
+        far = &fars[i];
+        far->actor = actor, far->bones = actor->boneArray, far->posed = -100, far->turn = turns++, far->step = 0, far->isResting = FALSE;
+    }
+    if (far->step == stepNumber) { // seen from a second camera: a close one decides
+        if (!isSmall && far->isResting) far->isResting = FALSE, far->posed = stepNumber;
+        return;
+    }
+    far->step = stepNumber;
+    far->isResting = isSmall && ((stepNumber >> 1) + far->turn & 1) && stepNumber - far->posed <= 2;
+    if (!far->isResting) far->posed = stepNumber;
+}
+int isResting(void* actor) {
+    const Far* far = farOf(actor);
+
+    return far != NULL && far->isResting && far->step == stepNumber;
 }
 
 static Late* add(Actor* actor) { // NULL if there is no room
@@ -266,6 +324,8 @@ void buildAllLateMatrices(void) { // before drawing
     for (i = lateCount - 1; i >= 0; i--) {
         if ((late[i].step != stepNumber && late[i].files != filesRead) || late[i].actor->boneArray != late[i].bones) {
             late[i] = late[--lateCount]; // it may be gone
+        } else if (isResting(late[i].actor)) {
+            continue;
         } else if (late[i].isShown && late[i].shown != stepNumber) { // not animated since the last picture
             posesOnlyShow = FALSE;
             finish(&late[i]);
@@ -335,6 +395,7 @@ int ACTGetVisibility(s32 view, Actor* actor, Mtx camera) {
     if (noPicture) {
         return actor->drawFlags >> (view * 3) & ACT_DRAW_VISIBILITY_MASK;
     }
+    decideRest(view, actor, camera);
     it = lateCount != 0 ? find(actor) : NULL;
     if (it != NULL && !it->isShown) {
         int seen;
@@ -342,7 +403,7 @@ int ACTGetVisibility(s32 view, Actor* actor, Mtx camera) {
         posesOnlyShow = TRUE;
         buildBounds(it);
         seen = ACTGetVisibilityNow(view, actor, camera);
-        if (seen != 0) {
+        if (seen != 0 && !isResting(actor)) {
             buildLateMatrices(actor);
         }
         posesOnlyShow = FALSE;

@@ -10,7 +10,6 @@
 void SetState(DisplayStateList* state, struct DODisplayObj* object, MtxPtr camera);
 
 #define RECORDS 384
-#define WORDS 0x50000
 #define PARTS 0x10000
 enum { LOOKS = 9, MAX_PATCHES = 512, MAX_MESHES = 1024, MAX_TEXTURES = 256 };
 typedef struct Record {
@@ -33,8 +32,9 @@ typedef struct Record {
 
 static Record records[RECORDS];
 static Record* table[256];
-static u32 recordCount, wordsUsed, partsUsed;
-static u32 wordSpace[WORDS], partSpace[PARTS];
+static u32 recordCount, partsUsed;
+static u32 partSpace[PARTS];
+static BOOL isNoRoom; // all start anew with the next picture, as the chip still needs the words of this one
 
 // ---- The one that is being made
 Recording recording;
@@ -47,9 +47,11 @@ static u32* firstWord;
 static u32 lostBefore, drawsBefore, trianglesBefore, unknownBefore;
 static const DisplayStateList* states;
 
+BOOL gfx_hasNoRoom(void) { return isNoRoom; }
 void gfx_forgetObjects(void) {
     memset(table, 0, sizeof(table));
-    recordCount = wordsUsed = partsUsed = 0;
+    recordCount = partsUsed = keptArena.used = 0;
+    isNoRoom = FALSE;
     recording.isOn = FALSE;
 }
 
@@ -159,9 +161,11 @@ static BOOL refresh(Record* record) {
 }
 
 static void replay(const Record* record, struct DODisplayObj* object, MtxPtr camera) {
-    u32 *start = gfxWords, i, last = ~0;
+    u32 *start = gfxWords, *next = gfxWords, i, last = ~0;
+    BOOL isCopy = !canJump || isForShadows || record->used == pictureNumber; // twice in a picture: the first one's are in use
 
-    memcpy(start, record->words, record->count * 4);
+    if (isCopy) memcpy(start, record->words, record->count * 4);
+    else start = record->words;
     for (i = 0; i < record->patchCount; i++) {
         const Patch* patch = &record->patches[i];
 
@@ -172,7 +176,8 @@ static void replay(const Record* record, struct DODisplayObj* object, MtxPtr cam
         gfxWords = start + patch->at;
         gfx_writePatch(patch);
     }
-    gfxWords = start + record->count;
+    gfxWords = isCopy ? start + record->count : next;
+    if (!isCopy) gfx_goThrough(start, record->count);
     gfxCounts.draws += record->draws, gfxCounts.triangles += record->triangles;
     gfxCounts.kept++;
     leaveSettings(record);
@@ -199,13 +204,14 @@ BOOL gfx_drawKept(struct DODisplayObj* object, MtxPtr camera) {
     }
     gfx_startObject();
     if (record != NULL && gfx_hasRoom(record->count + 400) && refresh(record)) {
-        record->used = pictureNumber;
         replay(record, object, camera);
+        record->used = pictureNumber;
         return TRUE;
     }
     // From nothing, so that the words are right after anything
     gfx_startOver();
     if (record == NULL && chain >= 4) record = oldest;
+    if (isNoRoom || (record != NULL && record->used == pictureNumber)) return FALSE; // its words are in use
     memset(&draft, 0, sizeof(draft));
     draft.object = object;
     memcpy(draft.looks, looks, sizeof(looks));
@@ -267,18 +273,18 @@ void gfx_keepObject(void) { // after its shapes
     if (record != NULL) {
         draft.words = record->words, draft.room = record->room, draft.parts = record->parts, draft.partRoom = record->partRoom;
     }
-    if (count > draft.room) {
-        draft.room = count + 64;
-        if (wordsUsed + draft.room > WORDS) {
-            gfx_forgetObjects();
+    if (count + KEPT_END > draft.room) {
+        draft.room = (count + KEPT_END + 64) & ~3;
+        draft.words = takeMemory(&keptArena, draft.room * 4, 16);
+        if (draft.words == NULL) {
+            isNoRoom = TRUE;
             return;
         }
-        draft.words = &wordSpace[wordsUsed], wordsUsed += draft.room;
     }
     if (parts > draft.partRoom) {
         draft.partRoom = parts + 16;
         if (partsUsed + draft.partRoom > PARTS) {
-            gfx_forgetObjects();
+            isNoRoom = TRUE;
             return;
         }
         draft.parts = &partSpace[partsUsed], partsUsed += draft.partRoom;
@@ -287,7 +293,7 @@ void gfx_keepObject(void) { // after its shapes
         u32 hash = (u32)draft.object >> 5 ^ (u32)draft.object >> 13;
 
         if (recordCount == RECORDS) {
-            gfx_forgetObjects();
+            isNoRoom = TRUE;
             return;
         }
         record = &records[recordCount++];

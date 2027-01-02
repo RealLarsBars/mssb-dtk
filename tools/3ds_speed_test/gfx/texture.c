@@ -322,12 +322,14 @@ static void convert(Texture* tex, const u8* data, u32 format, u32 width, u32 hei
 // in place, in memory that the processor may write to.
 #define LIVE 4
 #define SQUARES 64
-static struct { Texture* tex; u32 sums[SQUARES]; } live[LIVE];
+static struct { Texture* tex; u32 turn, sums[SQUARES]; } live[LIVE];
 static u32 liveCount;
 
 static void updateLive(Texture* tex, const u8* data, u32 width, u32 height) {
     static const u8 winding[8] = { 0, 1, 4, 5, 16, 17, 20, 21 };
+    static u32 wide[256]; // the colors, as words: quicker to get
     u32* sums = live[tex->live - 1].sums;
+    BOOL isSecond = (live[tex->live - 1].turn ^= 1);
     const u16* colors = gameAddress(tex->key[2] & ~31);
     u32 x, y, i, k, square = 0, sum, rowBytes = width * 4; // of blocks with 8 by 4 dots
     BOOL hasPalette = FALSE;
@@ -336,6 +338,7 @@ static void updateLive(Texture* tex, const u8* data, u32 width, u32 height) {
         for (x = 0; x < width; x += 32, square++) {
             const u8* from = data + y / 4 * rowBytes + x * 4;
 
+            if (((x ^ y) >> 5 & 1) == isSecond && sums[square] != 0xFFFFFFFF) continue; // the other half comes the next time
             for (i = 0, sum = 0; i < 8; i++) sum = sum * 31 + checksum(from + i * rowBytes, 128);
             if (sum == sums[square]) continue;
             sums[square] = sum;
@@ -343,18 +346,22 @@ static void updateLive(Texture* tex, const u8* data, u32 width, u32 height) {
                 kind = tex->words[2];
                 for (i = 0; i < 256; i++) {
                     u32 c = inForm(paletteColor(colors, tex->key[2] & 3, i));
-                    palette[i] = c << 8 | c >> 8;
+                    wide[i] = (c << 8 | c >> 8) & 0xFFFF;
                 }
                 hasPalette = TRUE;
             }
             for (i = 0; i < 16; i++) { // tiles of 8 by 8
                 u32 tileX = i & 3, tileY = i >> 2;
-                const u8* dots = from + tileY * 2 * rowBytes + tileX * 32;
-                u16* to = (u16*)tex->to + (y / 8 + tileY) * width * 8 + (x / 8 + tileX) * 64;
+                const u32* dots = (const u32*)(from + tileY * 2 * rowBytes + tileX * 32);
+                u32* to = (u32*)((u16*)tex->to + (y / 8 + tileY) * width * 8 + (x / 8 + tileX) * 64);
 
-                for (k = 0; k < 64; k++) {
-                    if (k == 32) dots += rowBytes - 32;
-                    to[winding[k & 7] + winding[k >> 3] * 2] = palette[dots[k]];
+                for (k = 0; k < 8; k++, dots += 2) { // rows. Two dots side by side are next to each other in the chip's order too
+                    u32* row = to + winding[k];
+                    u32 left = dots[0], right = dots[1];
+
+                    row[0] = wide[left >> 24] << 16 | wide[left >> 16 & 255], row[2] = wide[left >> 8 & 255] << 16 | wide[left & 255];
+                    row[8] = wide[right >> 24] << 16 | wide[right >> 16 & 255], row[10] = wide[right >> 8 & 255] << 16 | wide[right & 255];
+                    if (k == 3) dots += rowBytes / 4 - 8;
                 }
             }
         }
@@ -399,7 +406,7 @@ static void update(Texture* tex) {
     }
     if (tex->live) {
         if ((pictureNumber + tex->live) & 1) return; // every second picture is enough
-        tex->changes = changes;
+        if (live[tex->live - 1].turn) tex->changes = changes; // both halves are done after this one
         updateLive(tex, gameAddress(address), width, height);
         return;
     }

@@ -23,6 +23,11 @@ static inline u32 floatWord(f32 f) { union { f32 f; u32 w; } u; u.f = f; return 
 static inline void put(u32 v) { *gfxWords++ = __builtin_bswap32(v); }
 static inline void putRegister(u32 at, u32 value) { put(value), put(at | 0xF0000); }
 static inline void putPart(u32 at, u32 bytes, u32 value) { put(value), put(at | bytes << 16); }
+// The chip goes on with words that are kept elsewhere and comes back. After the count words there has to be room for KEPT_END more,
+// and they start at a multiple of 16 bytes
+#define KEPT_END 8
+extern BOOL canJump;
+void gfx_goThrough(u32* words, u32 count);
 static inline u32 inARow(u32 at, u32 count) { return at | 0xF0000 | (count - 1) << 20 | 0x80000000; } // the second word of several
 
 // ---- Memory that the chip can read
@@ -33,6 +38,7 @@ typedef struct Arena {
 } Arena;
 enum { ARENA_MESHES, ARENA_PICTURE, ARENA_OTHER_PICTURE, ARENA_TEXTURES, ARENAS = ARENA_TEXTURES + 3 }; // the fastest place for textures first
 extern Arena arenas[ARENAS];
+extern Arena keptArena;     // for the words that stay (object.c)
 extern Arena* pictureArena; // for what only this picture needs; it stays until the one after the next starts
 void* takeMemory(Arena* arena, u32 size, u32 alignment); // NULL if there is no room
 // The same where something older may have to go for it (room.c). which: the number of the arena
@@ -50,6 +56,14 @@ static inline u32 physicalOf(const Arena* arena, const void* p) { return arena->
 #define PAGE_SHIFT 12
 extern u16 pageChanges[];
 u32 changesOf(const void* start, u32 size);
+static inline u32 pageOf(const void* at) { return ((u32)at & 0x03FFFFFF) >> PAGE_SHIFT; }
+static inline u32 changesOfPages(u32 page, u32 last) {
+    const u16* from = &pageChanges[page];
+    u32 sum = *from;
+
+    while (page++ < last) sum += *++from;
+    return sum;
+}
 // The chip's addresses leave out the top bits. What lies below the game's memory on the 3DS is its code and constants,
 // where those bits are 0 (see app/game.ld). The Linux program has no game_start, and everything in its first 64 MB.
 extern u8 game_start[] __attribute__((weak));
@@ -139,4 +153,5 @@ void gfx_startOver(void);   // everything else is told again
 BOOL gfx_hasRoom(u32 words);
 BOOL gfx_isDrawing(void);
 void gfx_forgetObjects(void);
+BOOL gfx_hasNoRoom(void); // for the words of objects, so they start anew
 #endif

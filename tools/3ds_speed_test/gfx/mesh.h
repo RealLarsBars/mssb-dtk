@@ -15,24 +15,27 @@ typedef struct Attribute {
     u32 step;
 } Attribute;
 typedef struct Mesh {
-    u32 key[14];
+    // The first 32 bytes are all that is read of a shape that didn't change: the cache has only 16 KB
     struct Mesh* next;
     u32 checked;       // the picture in which its changes were last looked up
     u32 moves, rest;   // changes so far of the places and normals, and of the list
-    u32 sum;           // of the list
+    u32 indices;
+    struct { u16 first, last; } listPages, placePages, normalPages; // where the game's own are. listPages.first NO_PAGE: something else has the memory now
     u32 flags;
-    u32 vertices, indices;
+    u32 key[14];
+    u32 sum;           // of the list
+    u32 vertices;
     u32 bytes;         // of the game's list that it stands for
     u32 place, colors, list; // for the chip. place: places and normals, colors: colors and where on the picture
     u8* placeData;     // the start of all of its memory
-    BOOL isGone;       // something else has that memory now
     u16* sources;      // for each corner here the numbers of its place and its normal in the game's lists
     u32 placeBytes, colorBytes; // for each corner
     u32 placeEnd, normalEnd;    // how much of the game's lists it uses, in bytes
     f32 placeScale, normalScale, firstScale, secondScale;
     Attribute from[2];          // places and normals
     u32 normalShift;            // how far the normals are moved up before only their high halves are kept
-} Mesh;
+} __attribute__((aligned(32))) Mesh;
+#define NO_PAGE 0xFFFF
 BOOL refreshMesh(Mesh* mesh); // in case the game moved its corners. FALSE: it isn't the same list any more
 // second: which of the lists of places on a picture counts as the second, AT_SECOND or a later one
 Mesh* getMesh(const u8* list, u32 size, u32 second); // the shapes from here to the next setting or the end. NULL: no room

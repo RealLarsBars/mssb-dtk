@@ -68,9 +68,13 @@ static f32 number(const u8* from, u32 form) {
 }
 static inline u16 half(u32 v) { return (v & 255) << 8 | (v >> 8 & 255); }
 
+// Two numbers at once: the processor reads words from any address
+static inline u32 pairAt(const u8* base, u32 offset) { u32 out; __asm__("ldr %0, [%1, %2]" : "=r"(out) : "r"(base), "r"(offset) : "memory"); return out; }
+static inline u32 turned(u32 pair) { u32 out; __asm__("rev16 %0, %1" : "=r"(out) : "r"(pair)); return out; }
 static inline u32 highHalf(const u8* from, u32 shift) { return *(const u16*)from << shift >> 8 & 255; }
 
-// Bent bodies have short normals, down to a tenth of the full length: only their directions count
+// Bent bodies have short normals, down to a tenth of the full length: only their directions count. At most 8: gatherPlaces moves
+// two of them up in one word
 static u32 normalShiftOf(const Mesh* mesh) {
     const Attribute* normal = &mesh->from[1];
     u32 i, k, shift = 0;
@@ -85,7 +89,7 @@ static u32 normalShiftOf(const Mesh* mesh) {
             if (-n[k] > longest) longest = -n[k];
         }
     }
-    while (longest != 0 && longest << (shift + 1) < 0x5000) shift++; // with room for a body that stretches
+    while (longest != 0 && shift < 8 && longest << (shift + 1) < 0x5000) shift++; // with room for a body that stretches
     return shift;
 }
 
@@ -103,13 +107,13 @@ static void gatherPlaces(Mesh* mesh) {
 
         if (mesh->flags & HAS_NORMAL) {
             for (i = mesh->vertices; i != 0; i--, from += 2, out += 3) {
-                const u16* p = (const u16*)(places + from[0] * step);
-                const u8* n = normals + from[1] * normalStep;
-                u32 x = p[0], y = p[1], z = p[2];
+                u32 both = *(const u32*)from, p = (both >> 16) * step, n = (both & 0xFFFF) * normalStep;
+                u32 xy = pairAt(places, p), z = *(const u16*)(places + p + 4), normalXY = pairAt(normals, n) << shift;
+                u32 normalZ = (u32)*(const u16*)(normals + n + 4) << shift;
 
-                out[0] = __builtin_bswap32(y << 16 | x);
-                out[1] = __builtin_bswap32(1 << 16 | z);
-                out[2] = highHalf(n, shift) << 24 | highHalf(n + 2, shift) << 16 | highHalf(n + 4, shift) << 8;
+                out[0] = turned(xy);
+                out[1] = turned(z << 16 | 1);
+                out[2] = (normalXY & 0xFF000000) | (normalXY & 0xFF00) << 8 | (normalZ & 0xFF00);
             }
         } else {
             for (i = mesh->vertices; i != 0; i--, from += 2, out += 2) {
@@ -143,9 +147,9 @@ static void gatherPlaces(Mesh* mesh) {
 }
 
 static u32 placeChanges(const Mesh* mesh) {
-    u32 sum = changesOf(mesh->from[0].data, mesh->placeEnd);
+    u32 sum = changesOfPages(mesh->placePages.first, mesh->placePages.last);
 
-    return mesh->flags & HAS_NORMAL ? sum + changesOf(mesh->from[1].data, mesh->normalEnd) : sum;
+    return mesh->flags & HAS_NORMAL ? sum + changesOfPages(mesh->normalPages.first, mesh->normalPages.last) : sum;
 }
 
 #define SPOTS 16384
@@ -227,8 +231,9 @@ static BOOL build(Mesh* mesh, const u8* list, u32 size, Layout* layout, u32 seco
     u8 *colors, *to;
     u16* triangleList;
 
-    if (mesh->placeData != NULL && !mesh->isGone) leaveRoom(ARENA_MESHES, mesh->placeData);
-    mesh->placeData = NULL, mesh->isGone = FALSE;
+    if (mesh->placeData != NULL && mesh->listPages.first != NO_PAGE) leaveRoom(ARENA_MESHES, mesh->placeData);
+    mesh->placeData = NULL;
+    mesh->listPages.first = pageOf(list), mesh->listPages.last = pageOf(list + size - 1);
     mesh->vertices = mesh->indices = 0;
     mesh->bytes = size;
     if (layout->bytes - layout->skip == 0 || !readList(mesh, list, size, layout) || mesh->indices == 0) {
@@ -287,6 +292,8 @@ static BOOL build(Mesh* mesh, const u8* list, u32 size, Layout* layout, u32 seco
         }
     }
     mesh->from[0] = parts[AT_PLACE], mesh->from[1] = parts[AT_NORMAL];
+    mesh->placePages.first = pageOf(mesh->from[0].data), mesh->placePages.last = pageOf(mesh->from[0].data + mesh->placeEnd - 1);
+    mesh->normalPages.first = pageOf(mesh->from[1].data), mesh->normalPages.last = pageOf(mesh->from[1].data + mesh->normalEnd - 1);
     mesh->normalShift = normalShiftOf(mesh);
     mesh->normalScale = 1.0f / (64 << mesh->normalShift);
     gatherPlaces(mesh);
@@ -332,35 +339,35 @@ Mesh* getMesh(const u8* list, u32 size, u32 second) {
     if (mesh == NULL || !refreshMesh(mesh)) {
         readLayout(&layout, format);
         if (mesh == NULL) {
-            if (meshes == NULL) meshes = takeMemory(&arenas[ARENA_MESHES], MESHES * sizeof(Mesh), 16);
+            if (meshes == NULL) meshes = takeMemory(&arenas[ARENA_MESHES], MESHES * sizeof(Mesh), 32);
             if (meshCount == MESHES || meshes == NULL) {
                 gfx_unknown("too many shapes", meshCount);
                 isMeshFull = TRUE;
                 return NULL;
             }
             mesh = &meshes[meshCount++];
-            mesh->placeData = NULL, mesh->isGone = FALSE;
+            mesh->placeData = NULL;
             memcpy(mesh->key, key, sizeof(key));
             mesh->next = *slot, *slot = mesh;
         }
         gfxCounts.newMeshes++;
         mesh->checked = pictureNumber;
         isBuilt = build(mesh, list, size, &layout, second);
-        mesh->rest = changesOf(list, mesh->bytes), mesh->sum = checksum(list, mesh->bytes);
+        mesh->listPages.last = pageOf(list + mesh->bytes - 1); // it ends where the next setting comes
+        mesh->rest = changesOfPages(mesh->listPages.first, mesh->listPages.last), mesh->sum = checksum(list, mesh->bytes);
         if (isBuilt) mesh->moves = placeChanges(mesh);
         else mesh->indices = 0;
     }
     return mesh;
 }
 BOOL refreshMesh(Mesh* mesh) {
-    const u8* list = (const u8*)mesh->key[0];
     u32 changes, moves;
 
-    if (mesh->isGone) return FALSE;
+    if (mesh->listPages.first == NO_PAGE) return FALSE;
     if (mesh->checked == pictureNumber) return TRUE;
-    changes = changesOf(list, mesh->bytes); // colors and the rest don't change in the game without a new list
+    changes = changesOfPages(mesh->listPages.first, mesh->listPages.last); // colors and the rest don't change in the game without a new list
     if (mesh->rest != changes) {
-        if (checksum(list, mesh->bytes) != mesh->sum) return FALSE;
+        if (checksum((const u8*)mesh->key[0], mesh->bytes) != mesh->sum) return FALSE;
         mesh->rest = changes; // it was something else on the same page
     }
     mesh->checked = pictureNumber;

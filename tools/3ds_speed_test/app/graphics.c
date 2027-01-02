@@ -2,8 +2,9 @@
 #define PICTURES_PER_PART 300 // 10 seconds of play
 #define PARTS 18
 #define NAME "Baseball graphics test"
-#define VERSION "6"
+#define VERSION "7"
 #define LOG_FOLDER "sdmc:/baseball-graphics-test"
+#define COPY_FILE LOG_FOLDER "/copy-words-" VERSION ".txt" // there if the chip stopped once: then it does without jumps (gfx/draw.c)
 #define APP_FILE "baseball-graphics-test"
 #include <citro3d.h>
 #include "common.h"
@@ -39,6 +40,8 @@ static void drawPicture(PictureTimes* times) {
     note("The graphics chip stopped at picture %lu: %d shapes, %d words, %d unknown, %d lost\n", picturesDrawn, GAME(GAME_GET_COUNT, COUNT_DRAWS, 0),
          GAME(GAME_GET_COUNT, COUNT_WORDS, 0), GAME(GAME_GET_COUNT, COUNT_UNKNOWN, 0), GAME(GAME_GET_COUNT, COUNT_LOST, 0));
     picture_saveStop(path);
+    FILE* file = fopen(COPY_FILE, "w");
+    if (file) fclose(file);
     stop("the graphics chip stopped.\nHold the power button to turn off\nthe 3DS after this");
 }
 
@@ -131,6 +134,10 @@ int main(int argc, char** argv) {
     loadGame();
     error = picture_init();
     if (error) stop(error);
+    FILE* copy = fopen(COPY_FILE, "r");
+    if (copy) fclose(copy);
+    GAME(GAME_SET_MEMORY, 108, copy == NULL);
+    note("The chip jumps to words that stay: %s\n", copy ? "no, it stopped once" : "yes");
     picture_describe(text, sizeof(text));
     note("%s\n", text);
     saveLog();

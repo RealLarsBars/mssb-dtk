@@ -27,7 +27,7 @@ static u32 lastUse(const Block* block) { // ~0: it has to stay
 
 static void letGo(Block* block) {
     if (block->kind == FOR_MESH) {
-        ((Mesh*)block->owner)->isGone = TRUE;
+        ((Mesh*)block->owner)->listPages.first = NO_PAGE;
         gfxCounts.gone++;
     } else if (block->kind == FOR_TEXTURE) {
         Texture* tex = block->owner;

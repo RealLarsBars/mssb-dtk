@@ -59,7 +59,7 @@ CHANGES = {
     "libs/C3/src/control/control.c": lambda t: re.sub(r"\bcosf\b", "cosfOwn", re.sub(r"\bsinf\b", "sinfOwn", t)),
     # A step without a picture skips what only shows; shim/picture.c has the other half of this
     "libs/C3/src/actor/act.c": replaced((r"^void ACTBuildMatrices\(", "void ACTBuildMatricesNow("), (r"^int ACTGetVisibility\(", "int ACTGetVisibilityNow("),
-                                             (r"(^void ACTApplySkinning\(Actor\* actor\) \{\n)", r"\1    if (!(actor->drawFlags & ACT_DRAW_ANY_VIEW(ACT_DRAW_VISIBILITY_MASK))) return;\n"),
+                                             (r"(^void ACTApplySkinning\(Actor\* actor\) \{\n)", r"\1    if (!(actor->drawFlags & ACT_DRAW_ANY_VIEW(ACT_DRAW_VISIBILITY_MASK)) || isResting(actor)) return;\n"),
                                              # for the GameCube's graphics chip to light bodies; here bending them turns their normals too
                                              (r"actor->skinObject->lightingData != NULL\) \{(\s*PSMTXInverse\(bone->skinMtx)", r"0) {\1"),
                                              (r"(    if \(actor->rootMotionStartBone != actor->rootMotionEndBone\) \{\n)", r"\1        poseLateChain(actor, actor->rootMotionStartBone);\n        poseLateChain(actor, actor->rootMotionEndBone);\n")),

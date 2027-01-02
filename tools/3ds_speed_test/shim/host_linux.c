@@ -37,12 +37,45 @@ void gfx_startPicture(unsigned* words, unsigned count);
 unsigned gfx_endPicture(void);
 unsigned gfx_getCount(unsigned which);
 extern unsigned gfx_wrongs;
+static int keepNothing; // the words are copied
 void checkWords(const unsigned* words, unsigned count, unsigned start, unsigned end, unsigned width, unsigned height); // host_linux_check.c
+// The words in the order in which the chip reads them, with the jumps followed as it does
+static unsigned flat[0x100000];
+static int jumpCount;
+static unsigned followJumps(unsigned* words, unsigned count) {
+    unsigned *at = words, *end, *fill = (unsigned*)gfx_getCount(61), to = 0, size[2] = { 0 }, address[2] = { 0 }, steps = 0;
+
+    if ((end = (unsigned*)gfx_getCount(60)) == 0) end = words + count;
+    else { // as the SDK ends them
+        do words[count++] = 0x78563412, words[count++] = 0x10000F00; while (count & 3);
+        *fill = __builtin_bswap32((unsigned)(words + count - (unsigned*)gfx_getCount(62)) / 2);
+    }
+    while (at < end) {
+        unsigned value = at[0], head = at[1], name = __builtin_bswap32(head) & 0xFFFF, more = __builtin_bswap32(head) >> 20 & 255;
+
+        if (name == 0x238 || name == 0x239) size[name & 1] = __builtin_bswap32(value) << 3;
+        if (name == 0x23A || name == 0x23B) address[name & 1] = __builtin_bswap32(value) << 3;
+        if (name == 0x23C || name == 0x23D) {
+            if (at + 2 != end) host_stop("a jump that isn't the last");
+            at = (unsigned*)address[name & 1], end = at + size[name & 1] / 4;
+            if (((unsigned)at | size[name & 1]) & 15 || size[name & 1] == 0 || ++steps > 2000) host_stop("a jump to an odd place");
+            jumpCount++;
+            continue;
+        }
+        for (more += 2 + (more & 1); more != 0; more--) {
+            if (name >= 0x238 && name < 0x23C) at++;
+            else flat[to++] = *at++;
+        }
+    }
+    if (at != end) host_stop("a stretch that doesn't end with a command");
+    if (fill != 0 && gfx_getCount(60) != 0 && end != words + count) host_stop("the words don't end where they should");
+    return to;
+}
 static void drawPicture(void) {
     static unsigned char memory[0x1500000] __attribute__((aligned(128)));
-    static const unsigned sizes[6] = { 0x600000, 0xC0000, 0xC0000, 2560 << 10, 2688 << 10, 0x600000 }; // about as on the 3DS
+    static const unsigned sizes[6] = { 0x600000, 0xC0000, 0xC0000, 2560 << 10, 2688 << 10, 0x5A0000 }; // about as on the 3DS
     static unsigned places[7];
-    static unsigned words[0x80000];
+    static unsigned words[0x80000] __attribute__((aligned(16))), kept[0x50000] __attribute__((aligned(16)));
     static int count;
     unsigned i;
 
@@ -52,6 +85,9 @@ static void drawPicture(void) {
         for (i = 0; i < 18; i++) gfx_setMemory(i, i % 3 == 2 ? sizes[i / 3] : places[i / 3]);
         gfx_setMemory(100, places[0]);
         gfx_setMemory(101, places[6]);
+        gfx_setMemory(104, 0);
+        gfx_setMemory(105, (unsigned)kept), gfx_setMemory(106, (unsigned)kept), gfx_setMemory(107, sizeof(kept));
+        gfx_setMemory(108, !keepNothing);
     }
     gfx_startPicture(words, sizeof(words) / 4);
     game_draw(1);
@@ -59,9 +95,10 @@ static void drawPicture(void) {
     gfx_setMemory(102, sizeof(words) / 4);
     gfx_setMemory(103, (unsigned)words);
     game_draw(0);
-    checkWords(words, gfx_endPicture(), (unsigned)memory, (unsigned)memory + sizeof(memory), 240, 400);
+    checkWords(flat, followJumps(words, gfx_endPicture()), (unsigned)memory, (unsigned)memory + sizeof(memory), 240, 400);
     if (count % 60 == 0) {
         static const char* names[] = { "draws", "triangles", "new meshes", "changed meshes", "new textures", "texture bytes", "words", "lost", "unknown", "changed corners", "loose shapes", "states", "kept objects", "thrown out", "pictures not there yet" };
+        OSReport("jumps %d, kept words %d, ", jumpCount, gfx_getCount(63) / 4);
         for (i = 0; i < 15; i++) OSReport("%s %d, ", names[i], gfx_getCount(i));
         OSReport("meshes %d bytes, picture %d, wrong so far %d\n", gfx_getCount(32), gfx_getCount(33), gfx_wrongs);
     }

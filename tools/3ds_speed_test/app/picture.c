@@ -11,6 +11,8 @@ static shaderProgram_s program;
 static C3D_BufInfo buffer;
 static struct { void* at; u32 size; } places[6]; // as the arenas in gfx/draw.h
 static void* dot;
+static void* kept; // the words for the chip that stay
+#define KEPT_BYTES 0x140000
 static u32 *sentWords, sentCount, sentMoves[16][3], sentMoveCount;
 #define PATIENCE_MS 4000
 #define WORDS_BYTES 0x100000
@@ -42,6 +44,11 @@ const char* picture_init(void) {
     if (!dot) return "no memory for shapes";
     memset(dot, 0, 64);
     for (i = 0; i < 3; i++) places[i].at = linearMemAlign(places[i].size = sizes[i], 0x80);
+    kept = linearMemAlign(KEPT_BYTES, 0x80);
+    if (!kept) return "no memory for what stays";
+    GAME(GAME_SET_MEMORY, 105, kept);
+    GAME(GAME_SET_MEMORY, 106, osConvertVirtToPhys(kept));
+    GAME(GAME_SET_MEMORY, 107, KEPT_BYTES);
     places[3].at = vramAs(VRAM_ALLOC_A, &places[3].size);
     places[4].at = vramAs(VRAM_ALLOC_B, &places[4].size);
     places[5].size = linearSpaceFree() - 0x10000;
@@ -73,7 +80,7 @@ static void drawNothing(void) {
     C3D_DrawArrays(GPU_TRIANGLES, 0, 3);
 }
 
-// For a look at it later: how many words and moves, the chip's registers, the moves and the words of its last picture
+// For a look at it later: how many words and moves, the chip's registers, the moves, the words of its last picture and those that stay
 void picture_saveStop(const char* path) {
     FILE* file = fopen(path, "wb");
     u32 registers[0x300] = { 0 }, i, head[2] = { sentCount, sentMoveCount };
@@ -84,7 +91,25 @@ void picture_saveStop(const char* path) {
     fwrite(registers, 4, 0x300, file);
     fwrite(sentMoves, 12, 16, file);
     if (sentWords) fwrite(sentWords, 4, sentCount, file);
+    fwrite(kept, 1, KEPT_BYTES, file); // where the jumps lead
     fclose(file);
+}
+
+// The SDK ends the words here and adds its own. With jumps in them (gfx/draw.c), the chip is told the length of the first stretch,
+// and that of the last one goes into the jump to it.
+static bool hasWords;
+void __real_GPUCMD_Split(u32** at, u32* size);
+void __wrap_GPUCMD_Split(u32** at, u32* size) {
+    u32 *words, count, *firstEnd;
+
+    __real_GPUCMD_Split(&words, &count);
+    if (hasWords && (firstEnd = (u32*)GAME(GAME_GET_COUNT, COUNT_JUMPS, 0)) != NULL) {
+        *(u32*)GAME(GAME_GET_COUNT, COUNT_JUMPS + 1, 0) = (words + count - (u32*)GAME(GAME_GET_COUNT, COUNT_JUMPS + 2, 0)) / 2;
+        count = firstEnd - words;
+    }
+    hasWords = false;
+    if (at) *at = words;
+    if (size) *size = count;
 }
 
 bool picture_draw(PictureTimes* times) {
@@ -113,6 +138,7 @@ bool picture_draw(PictureTimes* times) {
         if (i == 0) {
             GAME(GAME_START_PICTURE, words + at, size - at - 0x100);
         } else {
+            GAME(GAME_SET_MEMORY, 104, osConvertVirtToPhys(words) - (u32)words);
             GAME(GAME_SET_MEMORY, 102, size - at - 0x100);
             GAME(GAME_SET_MEMORY, 103, words + at);
         }
@@ -120,7 +146,7 @@ bool picture_draw(PictureTimes* times) {
         at += GAME(GAME_END_PICTURE, 0, 0);
         GPUCMD_SetBufferOffset(at);
     }
-    sentWords = words, sentCount = at;
+    sentWords = words, sentCount = at, hasWords = true;
     times->made = svcGetSystemTick();
     C3D_FrameEnd(0);
     times->sent = svcGetSystemTick();

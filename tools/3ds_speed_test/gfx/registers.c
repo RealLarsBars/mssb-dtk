@@ -24,7 +24,11 @@ static u8 vertexSpace[GX_BEGIN_BYTES] __attribute__((aligned(32)));
 void gfx_bp(u32 value) {
     u32 at = value >> 24;
 
-    gfx_flushVertices();
+    if (fifoVertices != NULL) gfx_flushVertices();
+    if (bpReg[at] == value && bpMask == 0xFFFFFF && at != 0x52 && at != 0x65 && at < 0xE0) { // what most are
+        recording.written[at >> 5] |= 1u << (at & 31);
+        return;
+    }
     if (bpMask != 0xFFFFFF) {
         value = (bpReg[at] & ~bpMask) | (value & (bpMask | 0xFF000000));
         bpMask = 0xFFFFFF;
@@ -122,6 +126,10 @@ void gfx_flushVertices(void) {
         gfx_drawVertices(from, fifo - from);
     }
 }
+
+// Nothing here draws fog or bends textures
+void GXSetFog(GXFogType type, f32 start, f32 end, f32 nearZ, f32 farZ, GXColor color) {}
+void GXSetTevDirect(GXTevStageID stage) {}
 
 // Which of the chip's memory a texture goes to doesn't matter here
 static GXTexRegion anyRegion;

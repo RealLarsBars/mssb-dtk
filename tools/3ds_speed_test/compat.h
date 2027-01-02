@@ -14,6 +14,7 @@ void buildLateMatrices(void* actor);
 extern int posesAreLate;
 void poseLateBones(void* actor);
 void poseLateChain(void* actor, int bone);
+int isResting(void* actor);
 extern int posesOnlyShow;
 void scrollNoise(signed char* texture);
 void morphBytes(unsigned char* to, const void* a, const void* b, int count, const int* shares, int bias);
