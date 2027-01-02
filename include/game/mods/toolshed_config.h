@@ -44,18 +44,27 @@
 #define HOT_POTATO_HOLD_FRAMES 7       // in the hands before it hops out again
 #define HOT_POTATO_LIMIT 600           // if anything goes wrong, the ball is an ordinary one after this
 
-// Center field, the Hammer Bros' toolshed: tape measures that pull fielders to the wall.
-#define TAPE_TRIGGER_RADIUS 5.5f
-#define TAPE_TELEGRAPH_FRAMES 26 // it rattles, and the hook shows where it will snap
-#define TAPE_SNAP_FRAMES 6
-#define TAPE_DODGE_HEIGHT 0.35f  // feet higher than this when it snaps: it goes under them
-#define TAPE_PULL_FORCE 0.055f   // speed toward the wall
-#define TAPE_BREAK_THRESHOLD 40  // this many frames of running away from the wall tear the hook off
-#define TAPE_BREAK_LENGTH 7.5f   // so does getting this far away
-#define TAPE_MAX_PULL_DURATION 130
-#define TAPE_COOLDOWN 300        // of the tape
-#define TAPE_FIELDER_COOLDOWN 180 // no tape goes for the same fielder again so soon
-#define TAPE_WALL_CLEARANCE 1.7f // it stops pulling here
+// Center field, the Hammer Bros' toolshed: on a hit in front of the outfielder, a tape measure shoots out of the wall, hooks them
+// and yanks them back. Once a play at most.
+#define TAPE_SOONEST 12            // frames after the hit
+#define TAPE_INFIELD 30.0f         // the ball has to get farther than this from home plate
+#define TAPE_IN_FRONT 4.0f         // and come down this far in front of the fielder
+#define TAPE_LONGEST_SHOT 27.0f    // from the tape to the fielder when it starts
+#define TAPE_LONGEST 31.0f         // it gives up here
+#define TAPE_FLY_REACH 3.0f        // no tape for a fly ball that somebody gets to with a dive of this
+#define TAPE_FLY_RUN 0.14f         // and this speed
+#define TAPE_TELEGRAPH_FRAMES 16   // it rattles and looks out
+#define TAPE_SPEED 0.7f            // on its way to the fielder
+#define TAPE_TIME_TO_JUMP 26       // frames that a player has at least, from when the fielder can move until the tape is there
+#define TAPE_BEFORE_LANDING 14     // this many frames before a ball in the air comes down, the tape is there
+#define TAPE_DODGE_HEIGHT 0.35f    // feet higher than this when it gets there: it goes under them
+#define TAPE_DIVE 6.0f             // with the ball closer than this, A dives for it
+#define TAPE_COMPUTER_DODGES 40    // percent of the tapes that the computer's fielders jump over
+#define TAPE_COMPUTER_JUMPS 10.0f  // frames before the tape is there
+#define TAPE_YANK_SPEED 0.4f
+#define TAPE_YANK_FRAMES 40
+#define TAPE_WALL_CLEARANCE 1.7f   // it stops pulling here
+#define TAPE_GET_UP_FRAMES 50      // before they can run again
 
 // Right field, the Boomerang Bros' woodshop: how much of its speed a ball keeps. The game's own walls keep 0.3.
 #define PANEL_PLYWOOD_THIN 0.30f

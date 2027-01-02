@@ -6,6 +6,7 @@
 #include "game/fielding/fielder_types.h"
 #include "game/match_setup/game_logic_types.h"
 #include "game/match_setup/gameplay_tables.h"
+#include "game/match_setup/scene_skip.h"
 #include "game/math/game_math.h"
 #include "game/math/vec_math.h"
 #include "game/mods/hazards_off.h"
@@ -112,12 +113,17 @@ static f32 rollIn;        // and to the back wall, from the hit
 
 // The tapes, as TAPES in workshops.py.
 #define TAPE_COUNT 10
-#define TAPE_MODELS 2 // as many can be out at once
 #define TAPE_HEIGHT 0.62f // of the slot
 #define TAPE_HOOK_HEIGHT 0.95f
 #define TAPE_PEEK 0.8f
-#define TAPE_BACK_FRAMES 14
+#define TAPE_BACK_FRAMES 20
 #define TAPE_FEET_AWAY 0.35f // the hook sits in front of the fielder's middle
+#define TAPE_BEHIND_SLOT 0.3f // so much of it is still in the wall
+#define TAPE_SCALE 2.0f // of the model. Its points are made smaller by this, as they can't be far enough apart for a long tape.
+#define TAPE_LEAST_LENGTH 1.2f // longer than the hook, so that the far points can be told from the others
+#define TAPE_FAR_POINTS 0.3f // and are behind this in the model
+#define TAPE_FILE_HIGHEST 0.2f // in the file, the hook is higher than this
+#define TAPE_MARKS 1.6f // meters of tape in its picture
 
 static const WallPlace tapePlaces[TAPE_COUNT] = {
     { WALL_SIDE_TOOLSHED_ALLEY, 3.9755f },   { WALL_SIDE_TOOLSHED_ALLEY, 11.9266f },
@@ -129,26 +135,27 @@ static const WallPlace tapePlaces[TAPE_COUNT] = {
 
 typedef enum _TAPE_STATE {
     TAPE_STATE_IN,
-    TAPE_STATE_RATTLE, // about to snap
-    TAPE_STATE_SNAP,
-    TAPE_STATE_PULL,
+    TAPE_STATE_RATTLE, // about to shoot out
+    TAPE_STATE_OUT,    // on its way to the fielder
+    TAPE_STATE_YANK,
     TAPE_STATE_BACK
 } TAPE_STATE;
 
-typedef struct _Tape {
+// There is one a play.
+static struct {
     Control* model;
+    DODisplayLayout* layout;
     u8 state;
     s8 place;
     s8 fielder;
-    s16 frames;  // in this state
-    s16 tension; // frames that the fielder has run away from the wall
+    BOOL wasOut;    // in this play
+    BOOL isDodged;  // the computer's fielder is going to jump over it
+    BOOL isGettingUp; // the fielder, after the yank
+    s16 frames;     // in this state
+    f32 reach;      // how far out the hook is, or was when it went back
     Vec tip;
-    f32 reach; // how far out it was when it went back
-} Tape;
+} tape;
 
-static Tape tapes[TAPE_MODELS];
-static s16 tapeRest[TAPE_COUNT];
-static s16 fielderRest[PLAYERS_PER_TEAM];
 
 // The panels of the woodshop, as PANELS in workshops.py. A stud stands at both ends of each.
 #define PANEL_TOP 3.6f
@@ -915,47 +922,29 @@ void workshops_updateBall(void) {
     updatePlanks();
 }
 
-static void getSlot(const Tape* tape, Vec* out) {
-    getPlace(tapePlaces[tape->place].side, tapePlaces[tape->place].along, 0.0f, TAPE_HEIGHT, out);
+static void getSlot(Vec* out) {
+    getPlace(tapePlaces[tape.place].side, tapePlaces[tape.place].along, 0.0f, TAPE_HEIGHT, out);
 }
 
-static void setTapeState(Tape* tape, int state) {
-    tape->state = state;
-    tape->frames = 0;
+static void setTapeState(int state) {
+    tape.state = state;
+    tape.frames = 0;
 }
 
-static void pullBack(Tape* tape) {
-    Vec slot;
-    f32 x, z;
-
-    getSlot(tape, &slot);
-    x = tape->tip.x - slot.x;
-    z = tape->tip.z - slot.z;
-    tape->reach = dolsqrtf2(x * x + z * z);
-    if (tape->fielder >= 0) {
-        fielderRest[tape->fielder] = TAPE_FIELDER_COOLDOWN;
-    }
-    tapeRest[tape->place] = TAPE_COOLDOWN;
-    setTapeState(tape, TAPE_STATE_BACK);
-}
-
-// From the slot toward the fielder. share: how far on the way.
-static void aimTape(Tape* tape, f32 share) {
-    const InMemFielder* fielder = &g_Fielders[tape->fielder];
+// Puts the hook so far out, on the way to the fielder.
+static void aimTape(f32 reach) {
+    const InMemFielder* fielder = &g_Fielders[tape.fielder];
     Vec slot;
     f32 x, z, distance;
 
-    getSlot(tape, &slot);
+    getSlot(&slot);
     x = fielder->pos.x - slot.x;
     z = fielder->pos.z - slot.z;
     distance = dolsqrtf2(x * x + z * z) + 0.001f;
-    share *= (distance - TAPE_FEET_AWAY) / distance;
-    if (share < 0.0f) {
-        share = 0.0f;
-    }
-    tape->tip.x = slot.x + share * x;
-    tape->tip.y = TAPE_HEIGHT + share * (TAPE_HOOK_HEIGHT - TAPE_HEIGHT);
-    tape->tip.z = slot.z + share * z;
+    tape.reach = reach;
+    tape.tip.x = slot.x + reach * x / distance;
+    tape.tip.y = TAPE_HEIGHT + (reach < distance ? reach / distance : 1.0f) * (TAPE_HOOK_HEIGHT - TAPE_HEIGHT);
+    tape.tip.z = slot.z + reach * z / distance;
 }
 
 static BOOL canBeHooked(int i) {
@@ -965,17 +954,6 @@ static BOOL canBeHooked(int i) {
            fielder->wallJumpStatus == WALL_JUMP_STATUS_NONE;
 }
 
-static BOOL isTaken(int place, int fielder) {
-    int i;
-
-    for (i = 0; i < TAPE_MODELS; i++) {
-        if (tapes[i].state != TAPE_STATE_IN && (tapes[i].place == place || tapes[i].fielder == fielder)) {
-            return TRUE;
-        }
-    }
-    return FALSE;
-}
-
 static f32 getTapeDistance(int place, int fielder) {
     Vec slot;
 
@@ -983,132 +961,301 @@ static f32 getTapeDistance(int place, int fielder) {
     return getDistance(fielder, &slot);
 }
 
-static void lookForFielder(Tape* tape) {
-    int place, i;
+// Somebody can be where a fly ball comes down in time. The tapes stay out of those, so that they never turn an out into a hit.
+static BOOL isFlyOut(const Vec* landing) {
+    int i;
 
-    for (i = FIELDING_POSITION_PITCHER; i < PLAYERS_PER_TEAM; i++) {
-        if (fielderRest[i] != 0 || !canBeHooked(i)) {
-            continue;
-        }
-        for (place = 0; place < TAPE_COUNT; place++) {
-            f32 distance;
+    for (i = 0; i < PLAYERS_PER_TEAM; i++) {
+        int still = g_Fielders[i].lockoutDuration - g_Ball.framesSinceHit; // they only begin to run after this
+        int time = g_Ball.framesUntilBallHitsGround - (still > 0 ? still : 0);
 
-            if (tapeRest[place] != 0 || isTaken(place, i)) {
-                continue;
-            }
-            distance = getTapeDistance(place, i);
-            if (distance < TAPE_TRIGGER_RADIUS && distance > TAPE_WALL_CLEARANCE) {
-                tape->place = place;
-                tape->fielder = i;
-                setTapeState(tape, TAPE_STATE_RATTLE);
-                aimTape(tape, 0.0f);
-                sound(SFX_CHARGE_RELEASE_NORMAL, &tape->tip);
-                return;
-            }
+        if (getDistance(i, landing) < TAPE_FLY_REACH + TAPE_FLY_RUN * (f32)(time > 0 ? time : 0)) {
+            return TRUE;
         }
+    }
+    return FALSE;
+}
+
+// The tape is often out of sight until it is close, so whoever has the fielder also feels it coming.
+static void warnPlayer(void) {
+    if (!g_GameLogic.teamIsCPU[g_GameLogic.teamFielding]) {
+        rumblePlayer(g_GameLogic.teamFielding, 2);
     }
 }
 
-// Pulls the fielder, whatever they do, but not into the wall. Returns FALSE when they are free.
-static BOOL pullFielder(Tape* tape) {
-    InMemFielder* fielder = &g_Fielders[tape->fielder];
-    const WallSide* wall = &sides[tapePlaces[tape->place].side];
-    Vec slot;
-    f32 x, z, distance, along;
+// The outfielder who goes for the ball: the selected one, or while that is an infielder, the one who can have it first.
+static int findChaser(void) {
+    int best = g_FieldingLogic.selectedFielder;
+    int least, i;
 
-    getSlot(tape, &slot);
-    x = fielder->pos.x - slot.x;
-    z = fielder->pos.z - slot.z;
-    distance = dolsqrtf2(x * x + z * z) + 0.001f;
-    if (fielder->velocityX * x + fielder->velocityZ * z > 0.03f * distance) {
-        tape->tension++;
-    } else if (tape->tension > 0) {
-        tape->tension--;
+    if (best >= FIELDING_POSITION_LEFT_FIELD) {
+        return best;
     }
-    if (!canBeHooked(tape->fielder) || tape->frames >= TAPE_MAX_PULL_DURATION || tape->tension >= TAPE_BREAK_THRESHOLD ||
-        distance > TAPE_BREAK_LENGTH) {
+    best = FIELDING_POSITION_LEFT_FIELD;
+    least = getMeetingTime(&g_Fielders[best]);
+    for (i = FIELDING_POSITION_LEFT_FIELD + 1; i < PLAYERS_PER_TEAM; i++) {
+        int time = getMeetingTime(&g_Fielders[i]);
+
+        if (time < least) {
+            least = time;
+            best = i;
+        }
+    }
+    return best;
+}
+
+// A hit that comes down in front of the outfielder who runs for it, or goes there through the infield.
+static void lookForFielder(void) {
+    int fielder;
+    f32 least = TAPE_LONGEST_SHOT;
+    int best = -1;
+    Vec ball;
+    f32 along;
+    int side, place, time;
+
+    if (!isFreshHit() || g_Ball.framesSinceHit < TAPE_SOONEST) {
+        return;
+    }
+    fielder = findChaser();
+    if (!canBeHooked(fielder)) {
+        return;
+    }
+    if (g_Ball.AtBat_ContactResult == BALL_RESULT_TYPE_IN_AIR) {
+        ball.x = g_Ball.physicsSubstruct.ballLandingSpotOrHeldSpot.x;
+        ball.z = g_Ball.physicsSubstruct.ballLandingSpotOrHeldSpot.z;
+        if (g_Ball.howFoulTheBallWillBe != HOW_FOUL_BALL_NOT_FOUL || isFlyOut(&ball)) {
+            return;
+        }
+    } else {
+        ball.x = g_Ball.ballPosition.x;
+        ball.z = g_Ball.ballPosition.z;
+    }
+    if (ball.x * ball.x + ball.z * ball.z < TAPE_INFIELD * TAPE_INFIELD) {
+        return;
+    }
+    for (place = 0; place < TAPE_COUNT; place++) {
+        f32 distance = getTapeDistance(place, fielder);
+
+        if (distance < least) {
+            least = distance;
+            best = place;
+        }
+    }
+    if (best < 0) {
+        return;
+    }
+    // Never before they can move and jump, and for a ball in the air shortly before it comes down. The picture shows them by then.
+    time = TAPE_TELEGRAPH_FRAMES + least / TAPE_SPEED;
+    if (g_Ball.framesSinceHit + time < g_Fielders[fielder].lockoutDuration + TAPE_TIME_TO_JUMP ||
+        (g_Ball.AtBat_ContactResult == BALL_RESULT_TYPE_IN_AIR && g_Ball.framesUntilBallHitsGround > time + TAPE_BEFORE_LANDING)) {
+        return;
+    }
+    side = tapePlaces[best].side;
+    if (findOnSide(side, g_Fielders[fielder].pos.x, g_Fielders[fielder].pos.z, &along) - findOnSide(side, ball.x, ball.z, &along) <
+        TAPE_IN_FRONT) {
+        return;
+    }
+    tape.place = best;
+    tape.fielder = fielder;
+    tape.wasOut = TRUE;
+    tape.isDodged = RandomInt_Game(100) < TAPE_COMPUTER_DODGES;
+    setTapeState(TAPE_STATE_RATTLE);
+    aimTape(0.0f);
+    sndFXStartEx(SFX_CHARGE_RELEASE_NORMAL, 127, SOUND_PAN_CENTER, 0);
+    warnPlayer();
+}
+
+// Off their feet, and along the ground to the wall. Returns FALSE at the end of the way.
+static BOOL yankFielder(void) {
+    InMemFielder* fielder = &g_Fielders[tape.fielder];
+    Vec slot;
+    f32 along;
+
+    getSlot(&slot);
+    if (fielder->knockoutStatus != KNOCKOUT_STATUS_SLIDING) {
         return FALSE;
     }
-    if (-findOnSide(tapePlaces[tape->place].side, fielder->pos.x, fielder->pos.z, &along) - TAPE_PULL_FORCE > TAPE_WALL_CLEARANCE &&
-        distance > TAPE_WALL_CLEARANCE) {
-        fielder->pos.x -= TAPE_PULL_FORCE * x / distance;
-        fielder->pos.z -= TAPE_PULL_FORCE * z / distance;
+    if (tape.frames >= TAPE_YANK_FRAMES ||
+        -findOnSide(tapePlaces[tape.place].side, fielder->pos.x, fielder->pos.z, &along) < TAPE_WALL_CLEARANCE) {
+        fielder->knockOutVelo = 0.0f;
+        fielder->knockOutCountDown = 1; // the next frame, they begin to get up
+        tape.isGettingUp = TRUE;
+        return FALSE;
     }
-    return wall->length > 0.0f;
+    fielder->knockOutAngle = calculateAngleFromCoordinates(slot.x - fielder->pos.x, slot.z - fielder->pos.z);
+    fielder->knockOutVelo = TAPE_YANK_SPEED;
+    fielder->knockOutCountDown = 10;
+    return TRUE;
 }
 
-static void updateTape(Tape* tape) {
-    tape->frames++;
-    switch (tape->state) {
+static void jump(void) {
+    InMemFielder* fielder = &g_Fielders[tape.fielder];
+
+    if (fielder->isJump == 0 && fielder->catchAnimKind == CATCH_ANIM_KIND_NONE && g_Ball.framesSinceHit > fielder->lockoutDuration) {
+        startFielderJump(tape.fielder);
+    }
+}
+
+// The game runs to the ball by itself until the player moves the stick, and A only dives before that. With the ball still far
+// away, it is for the tape.
+static void checkPlayersJump(void) {
+    const InMemFielder* fielder = &g_Fielders[tape.fielder];
+
+    if (!g_GameLogic.fieldingAIInd[g_GameLogic.fieldingTeamIsHome] && tape.fielder == g_FieldingLogic.selectedFielder &&
+        (g_FieldingLogic.fielderInputsLatestFrame & INPUT_BUTTON_A) && fielder->knockoutStatus == KNOCKOUT_STATUS_NONE &&
+        fielder->fielderTrackingBallState == FIELDER_TRACKING_BALL_TRACKING && fielder->distanceFromBall > TAPE_DIVE) {
+        jump();
+        g_FieldingLogic.jumpDiveStruct->aPressed_decidingWhatActionToTake = FIELDER_ACTION_NONE;
+    }
+}
+
+static void updateTape(void) {
+    f32 distance;
+
+    tape.frames++;
+    if (tape.isGettingUp && g_Fielders[tape.fielder].knockoutStatus != KNOCKOUT_STATUS_SLIDING) {
+        // Sooner than after the game's own knockouts.
+        if (g_Fielders[tape.fielder].knockOutCountDown > TAPE_GET_UP_FRAMES) {
+            g_Fielders[tape.fielder].knockOutCountDown = TAPE_GET_UP_FRAMES;
+        }
+        tape.isGettingUp = FALSE;
+    }
+    if (tape.state == TAPE_STATE_RATTLE || tape.state == TAPE_STATE_OUT) {
+        checkPlayersJump();
+    }
+    switch (tape.state) {
     case TAPE_STATE_IN:
-        lookForFielder(tape);
+        if (!tape.wasOut) {
+            lookForFielder();
+        }
         break;
     case TAPE_STATE_RATTLE:
         // The hook looks out and shakes.
-        aimTape(tape, (TAPE_PEEK + 0.12f * parkShow_sway(tape->frames, 5)) * (f32)tape->frames / (f32)TAPE_TELEGRAPH_FRAMES /
-                          (getTapeDistance(tape->place, tape->fielder) + 0.001f));
-        if (!canBeHooked(tape->fielder)) {
-            pullBack(tape);
-        } else if (tape->frames >= TAPE_TELEGRAPH_FRAMES) {
-            setTapeState(tape, TAPE_STATE_SNAP);
-            sound(SFX_THROW_FAST, &tape->tip);
+        aimTape((TAPE_PEEK + 0.12f * parkShow_sway(tape.frames, 5)) * (f32)tape.frames / (f32)TAPE_TELEGRAPH_FRAMES);
+        if (!isFreshHit() || !canBeHooked(tape.fielder)) {
+            setTapeState(TAPE_STATE_BACK);
+        } else if (tape.frames >= TAPE_TELEGRAPH_FRAMES) {
+            setTapeState(TAPE_STATE_OUT);
+            sndFXStartEx(SFX_THROW_FAST, 127, SOUND_PAN_CENTER, 0);
+            warnPlayer();
         }
         break;
-    case TAPE_STATE_SNAP:
-        aimTape(tape, (f32)tape->frames / (f32)TAPE_SNAP_FRAMES);
-        if (tape->frames >= TAPE_SNAP_FRAMES) {
-            // A jump at the right time gets over it, and so does having run on.
-            if (!canBeHooked(tape->fielder) || g_Fielders[tape->fielder].jumpY > TAPE_DODGE_HEIGHT ||
-                getTapeDistance(tape->place, tape->fielder) > TAPE_BREAK_LENGTH - 0.5f) {
-                pullBack(tape);
-            } else {
-                setTapeState(tape, TAPE_STATE_PULL);
-                tape->tension = 0;
-                sound(SFX_BALL_HIT_STONE, &tape->tip);
+    case TAPE_STATE_OUT:
+        distance = getTapeDistance(tape.place, tape.fielder) - TAPE_FEET_AWAY;
+        if (!isFreshHit() || !canBeHooked(tape.fielder) || tape.reach > TAPE_LONGEST) {
+            setTapeState(TAPE_STATE_BACK);
+            break;
+        }
+        if (tape.isDodged && distance - tape.reach < TAPE_COMPUTER_JUMPS * TAPE_SPEED) {
+            tape.isDodged = FALSE;
+            // A player has to do it for the one they have.
+            if (g_GameLogic.fieldingAIInd[g_GameLogic.fieldingTeamIsHome] || tape.fielder != g_FieldingLogic.selectedFielder) {
+                jump();
             }
         }
+        if (tape.reach + TAPE_SPEED < distance) {
+            aimTape(tape.reach + TAPE_SPEED);
+            break;
+        }
+        aimTape(distance);
+        // A jump at the right time gets over it.
+        if (g_Fielders[tape.fielder].jumpY > TAPE_DODGE_HEIGHT ||
+            !processFielderKnockout(tape.fielder, g_Fielders[tape.fielder].knockOutAngle)) {
+            setTapeState(TAPE_STATE_BACK);
+            break;
+        }
+        setTapeState(TAPE_STATE_YANK);
+        yankFielder();
+        sound(SFX_BALL_HIT_STONE, &tape.tip);
         break;
-    case TAPE_STATE_PULL:
-        if (!pullFielder(tape)) {
-            pullBack(tape);
-            sound(SFX_SWING_SLAP, &tape->tip);
+    case TAPE_STATE_YANK:
+        if (yankFielder()) {
+            aimTape(getTapeDistance(tape.place, tape.fielder) - TAPE_FEET_AWAY);
         } else {
-            aimTape(tape, 1.0f);
+            setTapeState(TAPE_STATE_BACK);
+            sound(SFX_SWING_SLAP, &tape.tip);
         }
         break;
     case TAPE_STATE_BACK:
-        if (tape->frames >= TAPE_BACK_FRAMES) {
-            setTapeState(tape, TAPE_STATE_IN);
+        if (tape.frames >= TAPE_BACK_FRAMES) {
+            setTapeState(TAPE_STATE_IN);
         } else {
             Vec slot;
-            f32 x, z, distance, left;
+            f32 kept = (f32)(TAPE_BACK_FRAMES - tape.frames) / (f32)(TAPE_BACK_FRAMES - tape.frames + 1);
 
-            getSlot(tape, &slot);
-            x = tape->tip.x - slot.x;
-            z = tape->tip.z - slot.z;
-            distance = dolsqrtf2(x * x + z * z) + 0.001f;
-            left = tape->reach * (1.0f - (f32)tape->frames / (f32)TAPE_BACK_FRAMES) / distance;
-            tape->tip.x = slot.x + left * x;
-            tape->tip.y = TAPE_HEIGHT + left * (tape->tip.y - TAPE_HEIGHT);
-            tape->tip.z = slot.z + left * z;
+            getSlot(&slot);
+            tape.reach *= kept;
+            tape.tip.x = slot.x + kept * (tape.tip.x - slot.x);
+            tape.tip.y = slot.y + kept * (tape.tip.y - slot.y);
+            tape.tip.z = slot.z + kept * (tape.tip.z - slot.z);
         }
         break;
     }
 }
 
-static void resetTapes(void) {
+static void resetTape(void) {
+    tape.state = TAPE_STATE_IN;
+    tape.fielder = 0;
+    tape.wasOut = FALSE;
+    tape.isGettingUp = FALSE;
+}
+
+// The file has a short tape, whose points can't go as far away as this one reaches.
+static void loadTape(void) {
+    ActorBone* bone = parkShow_findBone("tape", 0);
+    PositionData* points;
+    s16* point;
+    f32 unit;
+    s16 highest = 0;
     int i;
 
-    for (i = 0; i < TAPE_MODELS; i++) {
-        tapes[i].state = TAPE_STATE_IN;
-        tapes[i].fielder = -1;
+    tape.model = NULL;
+    if (bone == NULL) {
+        return;
     }
-    for (i = 0; i < TAPE_COUNT; i++) {
-        tapeRest[i] = 0;
+    tape.model = bone->orientationCtrl;
+    tape.layout = parkShow_getLayout(bone);
+    points = tape.layout->positionData;
+    point = (s16*)points->positionArray;
+    unit = (f32)(1 << (points->quantizeInfo & 0xF));
+    for (i = 0; i < points->numPositions; i++) {
+        if (-point[3 * i + 1] > highest) { // y is down
+            highest = -point[3 * i + 1];
+        }
     }
-    for (i = 0; i < PLAYERS_PER_TEAM; i++) {
-        fielderRest[i] = 0;
+    if ((f32)highest > TAPE_FILE_HIGHEST * unit) {
+        for (i = 0; i < 3 * points->numPositions; i++) {
+            point[i] /= 2; // TAPE_SCALE
+        }
+        DCStoreRange(point, points->numPositions * 3 * sizeof(s16));
+        GXInvalidateVtxCache();
     }
+    // It is drawn when this box is in sight.
+    ((struct DODisplayObj*)tape.layout)->minX = -TAPE_LONGEST / TAPE_SCALE;
+}
+
+// The far end of the tape stays in the wall, however far away the hook is.
+static void stretchTape(f32 length) {
+    PositionData* points = tape.layout->positionData;
+    TextureData* marks = tape.layout->textureData;
+    s16* point = (s16*)points->positionArray;
+    f32* mark = (f32*)marks->textureCoordArray;
+    f32 unit = (f32)(1 << (points->quantizeInfo & 0xF));
+    int i;
+
+    for (i = 0; i < points->numPositions; i++) {
+        if ((f32)point[3 * i] < -TAPE_FAR_POINTS * unit) {
+            point[3 * i] = -length * unit / TAPE_SCALE;
+        }
+    }
+    for (i = 0; i < marks->numTextureCoords; i++) {
+        if (mark[2 * i] > 1.0f) {
+            mark[2 * i] = length / TAPE_MARKS;
+        }
+    }
+    DCStoreRange(point, points->numPositions * 3 * sizeof(s16));
+    DCStoreRange(mark, marks->numTextureCoords * 2 * sizeof(f32));
+    GXInvalidateVtxCache();
 }
 
 // Climbing along the wall must not lead into a workshop.
@@ -1136,46 +1283,37 @@ void toolshed_moveFielders(void) {
         if (hotState != HOT_BALL_STATE_NONE) {
             stopHotBall();
         }
-        resetTapes();
+        resetTape();
         return;
     }
     for (i = 0; i < PLAYERS_PER_TEAM; i++) {
-        if (fielderRest[i] > 0) {
-            fielderRest[i]--;
-        }
         keepOutside(&g_Fielders[i]);
     }
     if (!toolshed_hasHazards()) {
         return;
     }
-    for (i = 0; i < TAPE_COUNT; i++) {
-        if (tapeRest[i] > 0) {
-            tapeRest[i]--;
-        }
-    }
-    for (i = 0; i < TAPE_MODELS; i++) {
-        updateTape(&tapes[i]);
-    }
+    updateTape();
 }
 
 void workshops_moveModels(int time) {
-    int i;
+    // The fielders stop being moved with the play, so the next play's tape is made ready here.
+    if (g_GameLogic.gameStatus != GAME_STATUS_LIVE_BALL) {
+        resetTape();
+    }
+    if (tape.model != NULL) {
+        if (tape.state == TAPE_STATE_IN) {
+            CTRLSetTranslation(tape.model, 0.0f, HIDDEN_Y, 0.0f);
+        } else {
+            f32 length = tape.reach + TAPE_BEHIND_SLOT;
+            Vec slot;
 
-    for (i = 0; i < TAPE_MODELS; i++) {
-        Tape* tape = &tapes[i];
-        Vec slot;
-
-        if (tape->model == NULL) {
-            continue;
+            // The hook is at the model's place and looks toward x. The rest of the tape reaches back into the slot.
+            getSlot(&slot);
+            CTRLSetTranslation(tape.model, tape.tip.x, -tape.tip.y, tape.tip.z);
+            CTRLSetRotation(tape.model, 0.0f, game_atan2(tape.tip.x - slot.x, slot.z - tape.tip.z) * TO_DEGREES, 0.0f);
+            CTRLSetScale(tape.model, TAPE_SCALE, TAPE_SCALE, TAPE_SCALE);
+            stretchTape(length > TAPE_LEAST_LENGTH ? length : TAPE_LEAST_LENGTH);
         }
-        if (tape->state == TAPE_STATE_IN) {
-            CTRLSetTranslation(tape->model, 0.0f, HIDDEN_Y, 0.0f);
-            continue;
-        }
-        // The hook is at the model's place and looks toward x. The rest of the tape reaches back through the slot.
-        getSlot(tape, &slot);
-        CTRLSetTranslation(tape->model, tape->tip.x, -tape->tip.y, tape->tip.z);
-        CTRLSetRotation(tape->model, 0.0f, game_atan2(tape->tip.x - slot.x, slot.z - tape->tip.z) * TO_DEGREES, 0.0f);
     }
     if (hotBall != NULL) {
         if (hotState <= HOT_BALL_STATE_ROLL || hotState == HOT_BALL_STATE_CHIMNEY) {
@@ -1230,10 +1368,8 @@ void workshops_load(void) {
     hotState = HOT_BALL_STATE_NONE;
     plankSpeed = 0.0f;
     insideFrames = 0;
-    resetTapes();
-    for (i = 0; i < TAPE_MODELS; i++) {
-        tapes[i].model = parkShow_findModel("tape", i);
-    }
+    resetTape();
+    loadTape();
     hotBall = parkShow_findModel("hot_ball", 0);
     swirl = parkShow_findModel("swirl", 0);
 }

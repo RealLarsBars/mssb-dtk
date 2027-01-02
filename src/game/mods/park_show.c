@@ -152,6 +152,14 @@ Control* parkShow_findModel(const char* name, int copy) {
     return bone != NULL ? bone->orientationCtrl : NULL;
 }
 
+DODisplayLayout* parkShow_getLayout(const ActorBone* bone) {
+    u8* file = (u8*)hugeAnimStruct.stadiumFileHeader;
+    ActorLayoutFile* layout = (ActorLayoutFile*)(file + *(u32*)file);
+    DODisplayDataPtr models = (DODisplayDataPtr)layout->header.geoPaletteName;
+
+    return models->descriptorArray[bone->geoFileID].layout;
+}
+
 // From -1 to 1 and back, once in so many frames.
 f32 parkShow_sway(int time, int period) {
     f32 x, y;

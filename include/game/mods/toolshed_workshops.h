@@ -8,7 +8,7 @@
 // tuned is in game/mods/toolshed_config.h.
 //
 // Left field: a hit into one of the Fire Bros' furnaces shoots out of the chimney, down to the nearest outfielder, who
-// bobbles the hot ball once or twice. Center field: tape measures snap at fielders who come close, and pull them to the wall.
+// bobbles the hot ball once or twice. Center field: on a hit in front of an outfielder, a tape measure yanks them back to the wall.
 // Right field: every panel of the Boomerang Bros' wall sends the ball its own way. Over the edge of the roofs is a home run.
 
 // Whether the workshops do anything but look good. The whole park asks here.
@@ -17,7 +17,7 @@ BOOL toolshed_hasHazards(void);
 // Part of what the load function of the park does.
 void workshops_load(void);
 
-// Every frame, to move the tapes and the fire around a hot ball.
+// Every frame, to move the tape and the fire around a hot ball.
 void workshops_moveModels(int time);
 
 // Fire or sparks that fly apart from a place (y up). least and most: how large they are.

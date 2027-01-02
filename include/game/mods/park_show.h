@@ -20,6 +20,9 @@
 ActorBone* parkShow_findBone(const char* name, int copy);
 Control* parkShow_findModel(const char* name, int copy);
 
+// The points and colors of a model, which all its copies share.
+DODisplayLayout* parkShow_getLayout(const ActorBone* bone);
+
 // From -1 to 1 and back, once in so many frames.
 f32 parkShow_sway(int time, int period);
 
