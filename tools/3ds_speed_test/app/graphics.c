@@ -2,7 +2,7 @@
 #define PICTURES_PER_PART 300 // 10 seconds of play
 #define PARTS 18
 #define NAME "Baseball graphics test"
-#define VERSION "1"
+#define VERSION "2"
 #define LOG_FOLDER "sdmc:/baseball-graphics-test"
 #include <citro3d.h>
 #include "common.h"
@@ -27,6 +27,20 @@ typedef struct Sums {
 static u64 shownAt;
 static u32 shownFrame;
 
+static u32 picturesDrawn;
+static void drawPicture(PictureTimes* times) {
+    if (picture_draw(times)) {
+        picturesDrawn++;
+        return;
+    }
+    char path[64];
+    snprintf(path, sizeof(path), LOG_FOLDER "/stopped-%03d.bin", logNumber);
+    note("The graphics chip stopped at picture %lu: %d shapes, %d words, %d unknown, %d lost\n", picturesDrawn, GAME(GAME_GET_COUNT, COUNT_DRAWS, 0),
+         GAME(GAME_GET_COUNT, COUNT_WORDS, 0), GAME(GAME_GET_COUNT, COUNT_UNKNOWN, 0), GAME(GAME_GET_COUNT, COUNT_LOST, 0));
+    picture_saveStop(path);
+    stop("the graphics chip stopped.\nHold the power button to turn off\nthe 3DS after this");
+}
+
 // Two steps of the rules and one picture. 30 pictures a second is the game's speed. If isFree, the next one starts as soon
 // as it can, which shows how much room there is.
 static void addPicture(Sums* sums, bool isFree) {
@@ -42,7 +56,7 @@ static void addPicture(Sums* sums, bool isFree) {
     GAME(GAME_SET_OPTION, OPTION_NO_PICTURE, 0);
     GAME(GAME_UPDATE, 0, 0);
     ruled = svcGetSystemTick();
-    picture_draw(&times);
+    drawPicture(&times);
     if (!isFree) {
         while (C3D_FrameCounter(0) - shownFrame < 2) gspWaitForVBlank();
         shownFrame = C3D_FrameCounter(0);
@@ -148,9 +162,17 @@ int main(void) {
     for (i = 0; GAME(GAME_GET_STATE, STATE_STATUS, 0) != 1 || !GAME(GAME_GET_STATE, STATE_RUNNING, 0); i++) { // until the first pitch
         GAME(GAME_UPDATE, 0, 0);
         hidScanInput();
-        if (!(hidKeysHeld() & KEY_Y) || i % 32 == 0) picture_draw(&times); // Y: sooner at the first pitch
+        if (!(hidKeysHeld() & KEY_Y) || i % 32 == 0) drawPicture(&times); // Y: sooner at the first pitch
+        if (i % 20 == 0) {
+            note("Step %d, %.1f s: %d shapes, %d words\n", i, (osGetTime() - began) / 1000.0, GAME(GAME_GET_COUNT, COUNT_DRAWS, 0), GAME(GAME_GET_COUNT, COUNT_WORDS, 0));
+            saveLog();
+            consoleSelect(&bottom);
+            printf("\r%d of about 355", i);
+            fflush(stdout);
+        }
         if (i > 6000) stop("the match didn't start");
     }
+    printf("\r                    \r");
     note("First pitch after %d steps and %.1f s, %lld KB free for the app\n", i, (osGetTime() - began) / 1000.0, (long long)osGetMemRegionFree(MEMREGION_APPLICATION) / 1024);
     saveLog();
     say("%s 3DS, %s\n", isNew ? "New" : "Old", stadium ? "Peach Garden" : "Mario Stadium");

@@ -17,7 +17,8 @@ typedef struct PictureTimes {
     float chip;             // ms that the chip took for the one before
 } PictureTimes;
 const char* picture_init(void); // what went wrong, or NULL
-void picture_draw(PictureTimes* times);
+bool picture_draw(PictureTimes* times); // false: the chip stopped
+void picture_saveStop(const char* path); // what the chip was doing
 void picture_describe(char* text, u32 size);
 
 #endif

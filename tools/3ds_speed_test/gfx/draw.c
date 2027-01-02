@@ -48,15 +48,20 @@ enum { B_LIT = 1, B_COLOR = 2, B_SECOND = 4, B_FROM_NORMAL = 8, B_FROM_PLACE = 1
 static void startUniforms(u32 first, u32 rows) {
     put(first | 0x80000000), put(0x2C0 | 0xF0000);
 }
+static inline u32 finiteWord(f32 f) { // the chip stops at a number that isn't finite, and its own go to 2^63
+    u32 i = floatWord(f);
+
+    return (i >> 23 & 255) >= 190 ? 0 : i;
+}
 static void putRows(u32 first, const f32 (*rows)[4], u32 count) {
     u32 i;
 
     putRegister(0x2C0, first | 0x80000000);
-    put(floatWord(rows[0][3]));
+    put(finiteWord(rows[0][3]));
     put(0x2C1 | 0xF0000 | (count * 4 - 1) << 20);
-    put(floatWord(rows[0][2])), put(floatWord(rows[0][1])), put(floatWord(rows[0][0]));
+    put(finiteWord(rows[0][2])), put(finiteWord(rows[0][1])), put(finiteWord(rows[0][0]));
     for (i = 1; i < count; i++) {
-        put(floatWord(rows[i][3])), put(floatWord(rows[i][2])), put(floatWord(rows[i][1])), put(floatWord(rows[i][0]));
+        put(finiteWord(rows[i][3])), put(finiteWord(rows[i][2])), put(finiteWord(rows[i][1])), put(finiteWord(rows[i][0]));
     }
     put(0); // an even number of words
 }
@@ -64,7 +69,7 @@ static u32 float24(f32 f) {
     u32 i = floatWord(f);
     s32 exponent = (s32)(i >> 23 & 255) - 127 + 63;
 
-    if (exponent < 0) return i >> 31 << 23;
+    if (exponent < 0 || exponent > 126) return i >> 31 << 23;
     return i >> 31 << 23 | (u32)exponent << 16 | (i & 0x7FFFFF) >> 7;
 }
 
@@ -117,6 +122,8 @@ static void tellView(void) {
     x1 = ((s32)(bottom >> 12 & 0x7FF) - 341) / 2 + 40, y1 = ((s32)(bottom & 0x7FF) - 341) * 240 / 448;
     if (x0 < 40) x0 = 40;
     if (y0 < 0) y0 = 0;
+    if (x0 > 359) x0 = 359;
+    if (y0 > 239) y0 = 239;
     if (x1 > 360) x1 = 360;
     if (y1 > 240) y1 = 240;
     if (x1 <= x0) x1 = x0 + 1;
@@ -199,12 +206,11 @@ static void tellConstants(const Combiner* c) {
     if (c->bufferRgb | c->bufferAlpha) putRegister(0x0FD, constantColor(c->bufferRgb, c->bufferAlpha));
 }
 
-static BOOL hasOldPictures; // the chip holds parts of those from before this picture
-
+static Texture blank; // clear, for this picture
 static BOOL tellTextures(const Combiner* c) { // TRUE: another part of a picture counts as all of it
     static const u16 borders[3] = { 0x81, 0x91, 0x99 }, kinds[3] = { 0x8E, 0x96, 0x9E };
     static const u8 wraps[4] = { 0, 2, 3, 2 };
-    BOOL isNewScale = FALSE;
+    BOOL isNewScale = FALSE, isNew = FALSE;
     u32 i, units = 0;
 
     for (i = 0; i < c->units; i++) {
@@ -217,7 +223,11 @@ static BOOL tellTextures(const Combiner* c) { // TRUE: another part of a picture
                 recording.oldPictures |= 1 << c->map[i], recording.pictures[c->map[i]] = pictureRegisters(c->map[i]);
             }
         }
-        if (tex == NULL || tex->words[1] == 0) continue;
+        if (tex == NULL || tex->words[1] == 0) { // not there yet. The chip mustn't read from a unit that is off
+            recording.isOn = FALSE;
+            if (blank.words[1] == 0) continue;
+            tex = &blank;
+        }
         units |= 1 << i;
         mode &= 0xFF;
         if (tex == told.texture[i] && mode == told.textureMode[i]) continue;
@@ -229,11 +239,11 @@ static BOOL tellTextures(const Combiner* c) { // TRUE: another part of a picture
         put(tex->words[0]), put(inARow(borders[i] + 1, 4)), put(words), put(tex->lod), put(tex->words[1]), put(0);
         putRegister(kinds[i], tex->words[2]);
         told.texture[i] = tex, told.textureMode[i] = mode;
+        isNew = TRUE;
     }
-    if (units != told.units) {
-        // at first it forgets the pictures that it holds, as they may be new
-        putRegister(0x080, units | 0x1000 | (hasOldPictures ? 0x10000 : 0));
-        hasOldPictures = FALSE;
+    if (units != told.units || isNew) {
+        // it has to forget what it holds of the pictures before
+        putRegister(0x080, units | 0x1000 | (isNew ? 0x10000 : 0));
         told.units = units;
     }
     return isNewScale;
@@ -365,17 +375,25 @@ static void tellLights(u32 control) {
 
 static void tellCorners(const Shape* shape) {
     enum { BYTES = 0, COLORS = 1, SHORTS = 2, FLOATS = 3 };
-    u32 flags = shape->flags & 127, format, missing = 0, order0 = 0, order1 = 0, parts0 = 1, parts1 = 0;
+    u32 flags = shape->flags & 255, format, missing = 0, order0 = 0, order1 = 0, parts0 = 1, parts1 = 0;
     u32 place = shape->place - chipBase, colors = shape->colors - chipBase, i;
     static const f32 otherwise[5] = { 0.0f, 0.0f, 255.0f, 0.0f, 0.0f };
 
     if (flags == told.format) {
         if (place != told.place) putRegister(0x203, place);
-        if (shape->colorBytes != 0 && colors != told.colors) putRegister(0x206, colors);
+        if (!(flags & IN_ONE) && shape->colorBytes != 0 && colors != told.colors) putRegister(0x206, colors);
         told.place = place, told.colors = colors;
         return;
     }
     told.format = flags, told.place = place, told.colors = colors;
+    if (flags & IN_ONE) { // place, color and where on the picture, in one row: each row's length has to be the sum of its parts
+        put(FLOATS | 2 << 2 | (COLORS | 3 << 2) << 8 | (FLOATS | 1 << 2) << 12), put(inARow(0x201, 8));
+        put(18 << 16 | 4u << 28);
+        put(place), put(0x320), put(shape->placeBytes << 16 | 3u << 28);
+        put(0), put(0), put(0);
+        put(0);
+        missing = 18;
+    } else {
     format = flags & WIDE_PLACE ? FLOATS | 2 << 2 : SHORTS | 3 << 2;
     if (flags & HAS_NORMAL) format |= (BYTES | 3 << 2) << 4, order0 |= 1 << 4 * parts0++; else missing |= 2;
     if (flags & HAS_COLOR) format |= (COLORS | 3 << 2) << 8, order1 |= 2 << 4 * parts1++; else missing |= 4;
@@ -386,6 +404,7 @@ static void tellCorners(const Shape* shape) {
     put(place), put(order0), put(shape->placeBytes << 16 | parts0 << 28);
     put(parts1 ? colors : 0), put(order1), put(parts1 ? shape->colorBytes << 16 | parts1 << 28 : 0);
     put(0);
+    }
     for (i = 1; i < 5; i++) {
         if (missing >> i & 1) {
             u32 x = float24(otherwise[i]), w = float24(i == 2 ? 255.0f : 1.0f);
@@ -493,7 +512,7 @@ void gfx_endShapes(void) {
         Shape shape;
         u32 start = physicalOf(pictureArena, looseCorners);
 
-        shape.flags = HAS_COLOR | HAS_FIRST | WIDE_PLACE | WIDE_FIRST | looseFlags;
+        shape.flags = HAS_COLOR | HAS_FIRST | WIDE_PLACE | WIDE_FIRST | IN_ONE | looseFlags;
         shape.place = start, shape.colors = start + 12;
         shape.placeBytes = shape.colorBytes = LOOSE_BYTES;
         shape.list = physicalOf(pictureArena, looseFrom), shape.indices = looseListNext - looseFrom;
@@ -559,9 +578,9 @@ static const u8* looseShape(const u8* list) {
             at += part->bytes;
             if (part->how != 1) from = part->data + (part->how == 2 ? *from : from[0] << 8 | from[1]) * part->step;
             if (k == AT_PLACE) {
-                looseNext[0] = reversed(floatWord(loosePart(from, part->form, 0, part->scale)));
-                looseNext[1] = reversed(floatWord(loosePart(from, part->form, 1, part->scale)));
-                looseNext[2] = part->count == 3 ? reversed(floatWord(loosePart(from, part->form, 2, part->scale))) : 0;
+                looseNext[0] = reversed(finiteWord(loosePart(from, part->form, 0, part->scale)));
+                looseNext[1] = reversed(finiteWord(loosePart(from, part->form, 1, part->scale)));
+                looseNext[2] = part->count == 3 ? reversed(finiteWord(loosePart(from, part->form, 2, part->scale))) : 0;
             } else if (k == AT_COLOR) {
                 color = readColor(from, part->form);
             } else if (k == AT_FIRST) {
@@ -570,7 +589,7 @@ static const u8* looseShape(const u8* list) {
             }
         }
         looseNext[3] = color;
-        looseNext[4] = reversed(floatWord(values[0])), looseNext[5] = reversed(floatWord(values[1]));
+        looseNext[4] = reversed(finiteWord(values[0])), looseNext[5] = reversed(finiteWord(values[1]));
         looseNext += LOOSE_BYTES / 4;
     }
 #define SWAPPED(n) ((u16)__builtin_bswap16(looseCount + (n)))
@@ -688,10 +707,15 @@ void gfx_startPicture(u32* words, u32 count) {
     gfxWords = wordsStart = words, wordsEnd = words + count;
     gfx_startOver();
     gfx_changes = GFX_ALL;
-    hasOldPictures = TRUE;
     pictureArena = &arenas[pictureNumber & 1 ? ARENA_PICTURE : ARENA_OTHER_PICTURE];
     pictureArena->used = 0;
     gfx_finishMoves();
+    blank.words[1] = 0;
+    if (words != NULL && (blank.place = takeMemory(pictureArena, 128, 128)) != NULL) {
+        memset(blank.place, 0, 128);
+        blank.words[0] = 8 | 8 << 16, blank.words[1] = physicalOf(pictureArena, blank.place) >> 3, blank.words[2] = 9; // of the kind LA4
+        blank.levels = 1, blank.scaleS = blank.scaleT = 1.0f;
+    }
     looseCorners = NULL, looseFrom = NULL;
     isDrawing = words != NULL;
     if (!isDrawing) return;
@@ -705,6 +729,7 @@ void gfx_startPicture(u32* words, u32 count) {
 u32 gfx_endPicture(void) { // how many words there are
     gfx_flushVertices();
     gfx_endShapes();
+    if (isDrawing) putRegister(0x2B0, 0x7FFF0000); // for the dot that the next picture starts with
     isDrawing = FALSE;
     gfxCounts.words = gfxWords - wordsStart;
     return gfxCounts.words;

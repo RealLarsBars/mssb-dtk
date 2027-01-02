@@ -101,6 +101,8 @@ The rules for the 3DS's chip (how attributes, command lists and copies to its fa
 
 Not drawn: what the game first copies from the finished picture (the water of Peach Garden's fountain, soft shadows, blur) and fog. The names on the lineup cards are empty. There is no sound.
 
+A real chip stops at things that an emulator draws well. Version 1 froze on an original 3DS XL (2027-01-02) before the first pitch: the corners of the score display had rows of 24 bytes with only 12 in use, and a row has to be the sum of its parts. `shim/host_linux_check.c` now checks each picture in `speedtest` against the known rules and prints `WRONG:` with what it found. Look for that after each change to the drawing. If the chip still stops, the app notices it after 4 seconds and saves what it was doing in `stopped-001.bin` next to the log.
+
 Azahar's software renderer draws pictures wrongly and crashes; use its OpenGL renderer. Its times for the processor are far too short.
 
 ## Limits

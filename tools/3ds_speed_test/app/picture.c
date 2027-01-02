@@ -10,6 +10,9 @@ static C3D_RenderTarget* target;
 static shaderProgram_s program;
 static C3D_BufInfo buffer;
 static struct { void* at; u32 size; } places[6]; // as the arenas in gfx/draw.h
+static void* dot;
+static u32 *sentWords, sentCount, sentMoves[16][3], sentMoveCount;
+#define PATIENCE_MS 4000
 #define WORDS_BYTES 0x100000
 #define CLEAR_COLOR 0x000000FF
 
@@ -32,6 +35,9 @@ const char* picture_init(void) {
     shaderProgramInit(&program);
     shaderProgramSetVsh(&program, &parsed->DVLE[0]);
 
+    dot = linearMemAlign(64, 0x80);
+    if (!dot) return "no memory for shapes";
+    memset(dot, 0, 64);
     for (i = 0; i < 3; i++) places[i].at = linearMemAlign(places[i].size = sizes[i], 0x80);
     places[3].at = vramAs(VRAM_ALLOC_A, &places[3].size);
     places[4].at = vramAs(VRAM_ALLOC_B, &places[4].size);
@@ -45,9 +51,8 @@ const char* picture_init(void) {
         GAME(GAME_SET_MEMORY, i * 3 + 2, places[i].size);
     }
     GAME(GAME_SET_MEMORY, 100, osConvertVirtToPhys(places[0].at) & ~0xFFFFF); // it has to be a multiple of 16 before all shapes
-    memset(places[0].at, 0, 64);
     BufInfo_Init(&buffer);
-    BufInfo_Add(&buffer, places[1].at, 16, 1, 0x0);
+    BufInfo_Add(&buffer, dot, 16, 1, 0x0);
     return NULL;
 }
 void picture_describe(char* text, u32 size) {
@@ -65,16 +70,36 @@ static void drawNothing(void) {
     C3D_DrawArrays(GPU_TRIANGLES, 0, 3);
 }
 
-void picture_draw(PictureTimes* times) {
-    u32 *words, size, at, i;
+// For a look at it later: how many words and moves, the chip's registers, the moves and the words of its last picture
+void picture_saveStop(const char* path) {
+    FILE* file = fopen(path, "wb");
+    u32 registers[0x300] = { 0 }, i, head[2] = { sentCount, sentMoveCount };
 
-    C3D_FrameBegin(0); // waits until the chip is done with the picture before
+    if (!file) return;
+    for (i = 0; i < 0x300; i += 0x20) GSPGPU_ReadHWRegs(0x401000 + i * 4, &registers[i], 0x80);
+    fwrite(head, 4, 2, file);
+    fwrite(registers, 4, 0x300, file);
+    fwrite(sentMoves, 12, 16, file);
+    if (sentWords) fwrite(sentWords, 4, sentCount, file);
+    fclose(file);
+}
+
+bool picture_draw(PictureTimes* times) {
+    u32 *words, size, at, i;
+    u64 since = osGetTime();
+
+    while (!C3D_FrameBegin(C3D_FRAME_NONBLOCK)) { // until the chip is done with the picture before
+        if (osGetTime() - since > PATIENCE_MS) return false;
+        svcSleepThread(50000);
+    }
     times->waited = svcGetSystemTick();
     times->chip = C3D_GetDrawingTime();
     for (i = 0; GAME(GAME_GET_COUNT, COUNT_MOVES + i * 3 + 2, 0) != 0; i++) { // new pictures, into the chip's own memory
+        if (i < 16) sentMoves[i][0] = GAME(GAME_GET_COUNT, COUNT_MOVES + i * 3, 0), sentMoves[i][1] = GAME(GAME_GET_COUNT, COUNT_MOVES + i * 3 + 1, 0), sentMoves[i][2] = GAME(GAME_GET_COUNT, COUNT_MOVES + i * 3 + 2, 0);
         C3D_SyncTextureCopy((u32*)GAME(GAME_GET_COUNT, COUNT_MOVES + i * 3, 0), 0, (u32*)GAME(GAME_GET_COUNT, COUNT_MOVES + i * 3 + 1, 0), 0,
                             GAME(GAME_GET_COUNT, COUNT_MOVES + i * 3 + 2, 0), 8);
     }
+    sentMoveCount = i;
     C3D_RenderTargetClear(target, C3D_CLEAR_ALL, CLEAR_COLOR, 0xFFFFFF);
     C3D_FrameDrawOn(target);
     drawNothing();
@@ -84,7 +109,9 @@ void picture_draw(PictureTimes* times) {
     GAME(GAME_DRAW, 0, 0);
     at += GAME(GAME_END_PICTURE, 0, 0);
     GPUCMD_SetBufferOffset(at);
+    sentWords = words, sentCount = at;
     times->made = svcGetSystemTick();
     C3D_FrameEnd(0);
     times->sent = svcGetSystemTick();
+    return true;
 }

@@ -3,7 +3,7 @@
 #define SPEED_TEST_MESH_H
 #include "draw.h"
 
-enum { HAS_NORMAL = 1, HAS_COLOR = 2, HAS_FIRST = 4, HAS_SECOND = 8, WIDE_PLACE = 16, WIDE_FIRST = 32, WIDE_SECOND = 64 }; // wide: as floats
+enum { HAS_NORMAL = 1, HAS_COLOR = 2, HAS_FIRST = 4, HAS_SECOND = 8, WIDE_PLACE = 16, WIDE_FIRST = 32, WIDE_SECOND = 64, IN_ONE = 128 }; // wide: as floats; in one: one row for a corner
 // Where each part of a corner is, by the chip's registers
 typedef struct Attribute {
     u8 how;    // 0 not there, 1 in the list itself, 2 and 3 a number of one or two bytes
