@@ -1,4 +1,4 @@
-// The program around the game for a test on a PC: qemu-armeb WORK/speedtest FOLDER_WITH_THE_GAME'S_FILES [FRAMES] [STADIUM] [STEPS_A_PICTURE]
+// The program around the game for a test on a PC: qemu-armeb WORK/speedtest FOLDER_WITH_THE_GAME'S_FILES [FRAMES] [STADIUM] [STEPS_A_PICTURE] [MEMORY_FILE]
 #ifndef SPEED_TEST_3DS
 #include "host.h"
 
@@ -31,6 +31,17 @@ int host_read(int file, unsigned offset, unsigned size, void* to) {
 static int number(const char* s) { int n = 0, minus = *s == '-'; for (s += minus; *s; s++) n = n * 10 + *s - '0'; return minus ? -n : n; }
 static unsigned now(void) { int t[2]; call(263, 1, (long)t, 0, 0, 0, 0); return t[0] * 1000000u + t[1] / 1000; }
 
+// For profile.py: the counters of a build with --count
+extern char __data_start[] __attribute__((weak)), _end[];
+void __gcov_init(void* file) {}
+void __gcov_exit(void) {}
+void __gcov_merge_add(void) {}
+static void saveMemory(const char* path) {
+    int file = call(5, (long)path, 01101, 0644, 0, 0, 0);
+
+    call(4, file, (long)__data_start, _end - __data_start, 0, 0, 0);
+}
+
 void speedTest_report(int frame);
 void speedTest_addToHash(void);
 
@@ -40,6 +51,7 @@ __attribute__((used)) static void start(long* stack) {
     int frames = stack[0] > 2 ? number((char*)stack[3]) : 600, i;
     int steps = stack[0] > 4 ? number((char*)stack[5]) : 1;
     unsigned at = 0, update = 0, draw = 0;
+    int first = -1; // the step of the first pitch; before it each step has a picture, as in the app
 
     if (stack[0] > 3) speedTest_stadium = number((char*)stack[4]);
     for (i = 0; i < 3; i++) {
@@ -48,7 +60,11 @@ __attribute__((used)) static void start(long* stack) {
     }
     game_boot();
     for (i = 0; i < frames; i++) {
-        noPicture = i % steps != steps - 1;
+        if (first < 0 && game_getState(0) && game_getState(6) == 1) {
+            first = i;
+            OSReport("first pitch after %d steps\n", i);
+        }
+        noPicture = first >= 0 && (i - first) % steps != steps - 1;
         at = now();
         game_update();
         update += now() - at;
@@ -62,6 +78,7 @@ __attribute__((used)) static void start(long* stack) {
             update = draw = 0;
         }
     }
+    if (stack[0] > 5) saveMemory((char*)stack[6]);
     call(1, 0, 0, 0, 0, 0, 0);
 }
 __asm__(".global _start\n.type _start, %function\n_start:\n mov r0, sp\n bic sp, sp, #15\n b start\n");

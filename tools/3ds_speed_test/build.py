@@ -22,7 +22,9 @@ FLAGS = ["-g", "-w", "-std=gnu11", "-fpermissive", "-fcommon", "-nostdinc", "-fn
          "-fno-short-enums", "-ffunction-sections", "-fdata-sections", "-ffp-contract=off", "-fwrapv",
          "-fno-delete-null-pointer-checks", "-fno-math-errno", "-DVERSION=3", "-DNDEBUG=1"]
 
-
+# With a profile GCC also makes copies of busy loops and functions, which the small cache has no room for
+SMALL = ["-fno-unroll-loops", "-fno-peel-loops", "-fno-tracer", "-fno-ipa-cp-clone", "-fno-inline-functions", "-fno-unswitch-loops",
+         "-fno-split-loops", "-fno-tree-loop-distribution", "-fno-tree-vectorize", "-fno-loop-interchange", "-fno-version-loops-for-strides"]
 
 
 def run(*args, **kwargs):
@@ -77,6 +79,8 @@ def main():
     parser.add_argument("work", type=Path)
     parser.add_argument("--devkitarm", required=True)
     parser.add_argument("--opt", default="-O2")
+    parser.add_argument("--count", action="store_true", help="makes WORK/counted, which counts how often each place runs, for profile.py")
+    parser.add_argument("--profile", type=Path, help="what profile.py wrote")
     parser.add_argument("--pack", type=Path, help="the game's files from pack.py: makes the app too")
     args = parser.parse_args()
     work = args.work.resolve()
@@ -84,12 +88,12 @@ def main():
     inc = work / "inc"
     if not (inc / "dolphin").exists():
         (inc / "dolphin").symlink_to("Dolphin")
-    obj = work / "obj"
+    obj = work / ("obj_counted" if args.count else "obj_profiled" if args.profile else "obj")
     obj.mkdir(exist_ok=True)
     gcc = f"{args.devkitarm}/bin/arm-none-eabi-gcc"
     includes = [f"-I{HERE / 'inc'}", f"-I{inc}"] + [f"-I{ROOT / i}" for i in INCLUDES]
     sources = sorted((work / "src").rglob("*.c")) + sorted((HERE / "shim").glob("*.[cS]"))
-    newest = max(p.stat().st_mtime for p in (HERE / "compat.h", *(HERE / "inc").rglob("*.*")))
+    newest = max(p.stat().st_mtime for p in (HERE / "build.py", HERE / "compat.h", *(HERE / "inc").rglob("*.*")))
 
     def compile_one(path):
         base = work / "src" if path.is_relative_to(work) else HERE
@@ -97,7 +101,13 @@ def main():
         if out.exists() and out.stat().st_mtime > max(path.stat().st_mtime, newest):
             return None
         pre = [] if path.suffix == ".S" else ["-include", str(HERE / "compat.h")]
-        run = subprocess.run([gcc, *CPU, args.opt, *FLAGS, *pre, *includes, "-c", str(path), "-o", str(out)],
+        profile = []
+        if args.count:
+            profile = ["-fprofile-arcs"]
+        elif args.profile:
+            counts = args.profile.resolve() / (out.name[:-2] + ".gcda")
+            profile = [f"-fprofile-use={counts}", "-Wno-error=coverage-mismatch", *SMALL] if counts.exists() else []
+        run = subprocess.run([gcc, *CPU, args.opt, *FLAGS, *profile, *pre, *includes, "-c", str(path), "-o", str(out)],
                              capture_output=True, text=True, cwd=ROOT)
         if run.returncode:
             out.unlink(missing_ok=True)
@@ -112,7 +122,7 @@ def main():
         return True
     objects = sorted(obj.glob("*.o"), key=lambda o: (not o.name.startswith("shim_"), o.name))
     tools = Path(args.devkitarm) / "bin"
-    link(tools, work, objects, ["-Wl,-e,_start,-Ttext-segment=0x00100000"], work / "speedtest")
+    link(tools, work, objects, ["-Wl,-e,_start,-Ttext-segment=0x00100000"], work / ("counted" if args.count else "speedtest"))
     if args.pack:
         build_app(tools, work, objects, args.pack)
     return False

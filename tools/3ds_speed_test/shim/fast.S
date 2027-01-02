@@ -52,6 +52,7 @@ function PSMTXConcat
     vstmia r2, {s16-s27}
     vpop {s16-s27}
     bx lr
+    .size PSMTXConcat, . - PSMTXConcat
 
 // void PSMTXMultVec(const Mtx m, const Vec* in, Vec* out)
 function PSMTXMultVec
@@ -71,12 +72,14 @@ function PSMTXMultVec
     vadd.f32 s2, s8, s11
     vstmia r2, {s0-s2}
     bx lr
+    .size PSMTXMultVec, . - PSMTXMultVec
 
 // void PSMTXCopy(const Mtx from, Mtx to)
 function PSMTXCopy
     vldmia r0, {s0-s11}
     vstmia r1, {s0-s11}
     bx lr
+    .size PSMTXCopy, . - PSMTXCopy
 
 // void PSMTXIdentity(Mtx m)
 function PSMTXIdentity
@@ -91,6 +94,7 @@ function PSMTXIdentity
     stmia r0!, {r1, r2, r3, r4, r12}
     stmia r0, {r1, r2}
     pop {r4, pc}
+    .size PSMTXIdentity, . - PSMTXIdentity
 
 // int memcmp(const void* a, const void* b, unsigned long size)
 function memcmp
@@ -117,6 +121,7 @@ function memcmp
 4:  movhi r0, #1                // words are big-endian, so the first byte that differs decides
     mvnlo r0, #0
     bx lr
+    .size memcmp, . - memcmp
 
 // void movePoints(const Point* from, Point* to, const Point* end, const Bone* bone): bone->turn has 14 bits behind the
 // point, bone->move has those of a place
@@ -153,6 +158,7 @@ function movePoints
     bne 1b
     add sp, sp, #12
     pop {r4-r11, pc}
+    .size movePoints, . - movePoints
 
     .macro blend a, b
     pkhtb r10, \a, \b, asr #16
@@ -179,6 +185,7 @@ function blendPoints
     stmia r1!, {r4-r6}
     bne 1b
     pop {r4-r11, pc}
+    .size blendPoints, . - blendPoints
 
 // void addPoints(const Point* from, Point* to, const u16* index, const u8* shares, int count)
 function addPoints
@@ -203,3 +210,23 @@ function addPoints
     stmia r12, {r4-r6}
     bne 1b
     pop {r4-r11, pc}
+    .size addPoints, . - addPoints
+
+// void morphPairs(s16* to, const s16* a, const s16* b, int pairs, u32 shares): out of 16384, a's in the top half. The
+// addresses may be odd multiples of two.
+function morphPairs
+    push {r4-r7, lr}
+    ldr r12, [sp, #20]
+1:  ldr r4, [r1], #4            // a0:a1
+    ldr r5, [r2], #4            // b0:b1
+    subs r3, r3, #1
+    pkhtb r6, r4, r5, asr #16   // a0:b0
+    pkhbt r7, r5, r4, lsl #16   // a1:b1
+    smuad r6, r6, r12
+    smuad r7, r7, r12
+    lsl r6, r6, #2
+    pkhtb r6, r6, r7, asr #14
+    str r6, [r0], #4
+    bne 1b
+    pop {r4-r7, pc}
+    .size morphPairs, . - morphPairs

@@ -61,9 +61,10 @@ CHANGES = {
                                              (r"(^void ACTApplySkinning\(Actor\* actor\) \{\n)", r"\1    if (!(actor->drawFlags & ACT_DRAW_ANY_VIEW(ACT_DRAW_VISIBILITY_MASK))) return;\n"),
                                              # for the GameCube's graphics chip to light bodies; here bending them turns their normals too
                                              (r"actor->skinObject->lightingData != NULL\) \{(\s*PSMTXInverse\(bone->skinMtx)", r"0) {\1"),
-                                             (r"(    if \(actor->rootMotionStartBone != actor->rootMotionEndBone\) \{\n)", r"\1        poseLateBones(actor);\n")),
+                                             (r"(    if \(actor->rootMotionStartBone != actor->rootMotionEndBone\) \{\n)", r"\1        poseLateChain(actor, actor->rootMotionStartBone);\n        poseLateChain(actor, actor->rootMotionEndBone);\n")),
     "libs/C3/src/actor/actorAnim.c": replaced((r"^void AnimateActorBones\(", "void AnimateActorBonesNow("), (r"(    struct ANIMAnimTrack\* track = NULL;\n)(\n    for)", r"\1    buildLateMatrices(actor);\n\2")),
-    "libs/C3/src/anim/animPipe.c": replaced((r"(    ANIMGetKeyFrameFromTrack\(animPipe->currentTrack, animPipe->time, &currentFrame)", r"    if (posesAreLate && !(animPipe->currentTrack->animType & ANIM_TYPE_MTX)) goto advance;\n\1"),
+    "libs/C3/src/anim/animPipe.c": replaced((r"        if \(1\.0f - value > 0\.000001f\) \{\n", r"        if (posesOnlyShow && value >= 0.0f) {\n            quickTurnShares(value, time, &first, &second);\n        } else if (1.0f - value > 0.000001f) {\n"),
+                                            (r"(    ANIMGetKeyFrameFromTrack\(animPipe->currentTrack, animPipe->time, &currentFrame)", r"    if (posesAreLate && !(animPipe->currentTrack->animType & ANIM_TYPE_MTX)) goto advance;\n\1"),
                                             (r"^    (animPipe->unk04 = animPipe->time;)", r"advance:\n    \1")),
     "src/main/model/morph_tracks.c": replaced(
         (r"^void applyMorphTrack\(", "void applyMorphTrackNow("),
@@ -92,7 +93,10 @@ CHANGES = {
         (r"(            fromColor = \(\(UIKeyframe\*\)fromRow\))", r"            if (i != 0 && colorStep == 0) { out->colors[i] = out->colors[0]; continue; }\n\1"),
         (r"PSMTXTrans\(trans, -pivotX, -pivotY, 0\.0f\);(\s*PSMTXScale\([^;]*;\s*)PSMTXConcat\(scale, trans, scale\);", r"\1scale[0][3] = scale[0][0] * -pivotX, scale[1][3] = scale[1][1] * -pivotY;"),
         (r"PSMTXTrans\(trans, pivotX, pivotY, 0\.0f\);(\s*if \(from->onPath\).*?)PSMTXConcat\(trans, scale, dest\);", r"trans[0][3] = pivotX, trans[1][3] = pivotY, trans[2][3] = 0.0f;\1PSMTXCopy(scale, dest);\n    for (i = 0; i < 3; i++) dest[i][3] += trans[i][3];")),
+    # This walk only tells an element's children where its parts are, and few elements have children
     "src/main/ui/ui_draw.c": replaced(
+        (r"(^int runUIElementAttachCallbacks\([^{]*\{.*?\n    do \{\n        part = \*partPtr--;\n)", r"\1        if (!isPartWanted(path)) { path[1] += 1; continue; }\n"),
+        (r"if \(frames\[0\]\.mode == UI_KEYFRAME_ELEMENT\) (\{\s*childFrame)", r"if (0) \1"), # a child's part is in its parent's own element
         (r"(    for \(i = 0; i < 4; i\+\+\) \{\n)(        r\[i\])", r"""    u32 first = block->colors[0].rgba;
 
 \1        if (i != 0 && block->colors[i].rgba == first) { block->colors[i] = block->colors[0]; continue; }
@@ -100,10 +104,32 @@ CHANGES = {
         (r"(    partPtr = &elem->parts\[elementIndex\];\n    uiSprite\._7F = 0;\n)(    corners =|\n)", r"\1    if (noPicture && uiSprite.drawCallback == NULL) return result;\n\2"),
         (r"for \(i = 0; i < 2; i\+\+\)( \{\s*switch)", r"frames[1].mode = UI_KEYFRAME_NONE;\n                for (i = 0; i < (noPicture ? 1 : 2); i++)\1"),
         (r"flagBits \|= blendUIKeyframes\([^;]*;\s*PSMTXConcat\(mtx, m1, m1\);\s*modulateColors\(&block, tint\);", r"if (!noPicture) { \g<0> }")),
+    # Most of the 864 records are never used
+    "src/main/ui/spani_default.c": replaced(
+        (r"(            rec = &menuGraphicsStructures\[i\];\n)", r"            if (i >= usedRecords) usedRecords = i + 1;\n\1"),
+        (r"^(UIRecord\* currentUIRecord;)", r"""\1
+static int usedRecords; // those from here on were never used
+int isPartWanted(const s16* path) {
+    UIRecord* child;
+
+    for (child = currentUIRecord->firstChild; child != NULL; child = child->next) {
+        if (child->anchorSub == path[1] && child->parent->elementIndex == path[0]) return TRUE;
+    }
+    return FALSE;
+}"""),
+        (r"for \(; i < \(s32\)uiDrawLoopEnd; rec\+\+", "for (; i < (s32)uiDrawLoopEnd && i < usedRecords; rec++"),
+        (r"(            child->drawColor\.channels\[0\] = .*?)(            child->attachedThisFrame)", r"            if (!noPicture) {\n\1            }\n\2")),
     "src/main/file/disk_read.c": unpacker,
     "src/main/mcard/mcard.c": own_statics("mcardWorkArea", "mcardStat", "mcardComment", "mcardFileName", "mcardSerialNo"),
     "src/main/graphics/shadow_blob.c": own_statics("g_ShadowBlobTable"),
-    "src/game/ball/collision_primitives.c": lambda t: re.sub(r"\bO_TRI (\+?)= ([^;]+);", lambda m: f"_triangleGroup = (void*)({'O_TRI + ' if m[1] else ''}{m[2]});", t.replace("O_TRI++;", "O_TRI += 1;")),
+    "src/game/ball/collision_primitives.c": lambda t: re.sub(r"\bVECSubtract\(", "subtract(", re.sub(r"^BOOL checkTriangleCollisions\(.*?^\}\n", """static inline void subtract(const Vec* a, const Vec* b, Vec* out) {
+    out->x = a->x - b->x, out->y = a->y - b->y, out->z = a->z - b->z;
+}
+""", t, flags=re.S | re.M)),  # shim/collision.c has checkTriangleCollisions
+    # most of what is tested is in the picture with its first corner
+    "libs/C3/src/control/frustum.c": replaced(
+        (r"    PSMTXMultVecArray\(mtx, box, worldBox, 8\);\n    PSMTX44MultVecArray\([^;]*;\n", ""),
+        (r"(    do \{\n)(        f = \(clipBox\[i\]\.x < -1\.0f\))", r"\1        PSMTXMultVec(mtx, &box[i], &worldBox[i]);\n        PSMTX44MultVec(cullFrustums[slot].proj, &worldBox[i], &clipBox[i]);\n\2")),
 }
 
 
