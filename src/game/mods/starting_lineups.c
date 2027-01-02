@@ -90,6 +90,23 @@ static int getProfile(int side) {
     return g_GameLogic.teamIsCPU[team] ? PROFILE_NONE : profiles_getShownForTeam(g_GameLogic.teamPort[team]);
 }
 
+// The one in the title: in Doubles, a team plays with the Ultimate Team that it chose, which isn't always the first player's.
+static int getTitleProfile(int side) {
+    int team = side ^ g_GameLogic.team0IsHome;
+    int port = g_GameLogic.teamPort[team];
+    s8 mates[PAD_MAX_CONTROLLERS];
+    int i;
+
+    if (cardBox_isUltimate() && !g_GameLogic.teamIsCPU[team] && port >= 0 && port < TEAMS_PER_GAME) {
+        for (i = profiles_getForTeam(port, mates) - 1; i >= 0; i--) {
+            if (mates[i] == cardTeams[port].profile) {
+                return mates[i];
+            }
+        }
+    }
+    return getProfile(side);
+}
+
 // The profile's stats of a character, or NULL
 static const CareerStats* getCareer(int side, int character) {
     int profile = getProfile(side);
@@ -179,7 +196,7 @@ void startingLineups_drawLogo(int side, f32 centerX, f32 centerY, f32 scale) {
 
 void startingLineups_drawSide(int side, f32 x, f32 y, int chosen) {
     f32 titleY = y + 15.0f;
-    int profile = getProfile(side);
+    int profile = getTitleProfile(side);
     char title[32];
     int slot;
 
