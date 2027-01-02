@@ -5,6 +5,7 @@
 #include "Dolphin/os.h"
 #include "main/mcard/mcard.h"
 #include "main/mods/card_sector.h"
+#include "main/graphics/graphic_state.h"
 #include "main/mods/new_parks.h"
 #include "main/mods/stadium_names.h"
 #include "main/system/memory_stack.h"
@@ -107,9 +108,10 @@ static void writeText(void) {
     strcpy((char*)log, TITLE);
     strcpy((char*)log + CARD_COMMENT_SIZE / 2, TITLE_LINE);
     length = CARD_COMMENT_SIZE;
-    add("\nONLINE TEST 1, write %d, failed %d, state %d, rel %d, park %s\n", writes + 1, failures, online.state,
+    add("\nONLINE TEST 2, write %d, failed %d, state %d, rel %d, park %s\n", writes + 1, failures, online.state,
         g_d_GameSettings.activeRel, stadiumNames_get(newParks_getStadium()));
-    add("bus %u, console %08x, free memory %d\n", OS_BUS_CLOCK, OSGetConsoleType(), g_MemoryStack.freeSize);
+    add("bus %u, console %08x, free memory %d, heap %08x to %08x\n", OS_BUS_CLOCK, OSGetConsoleType(),
+        g_MemoryStack.freeSize, (u32)g_Graphic.stackStart, (u32)g_Graphic.stackEnd);
     writeStats();
     for (i = eventCount > EVENTS ? eventCount - EVENTS : 0; i < eventCount; i++) {
         const Event* event = &events[i % EVENTS];

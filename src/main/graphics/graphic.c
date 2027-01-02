@@ -1,3 +1,4 @@
+#include "main/mods/net_sockets.h"
 #include "main/mods/rollback_state.h"
 #include "main/graphics/graphic.h"
 #include "main/graphics/graphic_state.h"
@@ -182,6 +183,9 @@ void initRenderMode(GXRenderModeObj* rmode, u32 fifoSize, s32 overscan) {
     }
     arenaLo = OSGetArenaLo();
     arenaHi = OSGetArenaHi();
+#if ONLINE_TEST
+    arenaHi = (void*)((u32)arenaHi & ~0xFFFF); // the same heap on a Wii and in Dolphin, whatever lies above it
+#endif
     xfbSize = ((u16)(g_Graphic.renderMode->fbWidth + 15) & ~15) * g_Graphic.renderMode->xfbHeight * 2;
     g_Graphic.xfb = (void*)(((u32)arenaLo + 0x1F) & ~0x1F);
     heapLo = (u8*)(((u32)g_Graphic.xfb + xfbSize + 0x1F) & ~0x1F);

@@ -250,7 +250,9 @@ class Kernel:
                     is_changed = True
             elif not self.answered[slot]:
                 self.answered[slot] = command
-                is_changed = True
+                # Before the command: once that is finished, the game soon asks for the next one in the same slot, and
+                # has to see this answer go first
+                game.write(ANSWERED, bytes(self.answered))
                 self.start(slot, command)
         if is_changed:
             game.write(ANSWERED, bytes(self.answered))
@@ -273,6 +275,8 @@ class Kernel:
                 return
             if command == SEND:
                 data = self.game.process.read(self.game.translate(words[1], words[2]), words[2])
+                if not network.sockets:  # this program was started again in the middle of it
+                    network.open(words[4] & 0xFFFF)
                 network.send(socket.inet_ntoa(struct.pack(">I", words[5])), words[4] & 0xFFFF, data)
                 result = len(data)
             elif command == GET_OPTION:

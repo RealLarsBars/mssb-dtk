@@ -21,7 +21,7 @@
 
 #define PORT 29317
 #define MAGIC 'MSBO'
-#define VERSION_NUMBER 1 // of the packets and of everything that both sides have to do the same way
+#define VERSION_NUMBER 2 // of the packets and of everything that both sides have to do the same way
 
 #define RECORDS 64      // kept of each side, a power of two
 #define MOST_DELAY 12
@@ -109,6 +109,8 @@ static u16 otherNumber;
 static u32 measures;
 static u32 measuredWorst;
 static u32 comparedTick;
+static u8* memoryLow; // at the start: the two consoles can have other addresses
+static u8* memoryHigh;
 static int comboFrames;
 static int restartFrames;
 static BOOL isWaiting;
@@ -385,7 +387,7 @@ static void addSums(void) {
     memset(sums->sums, 0, sizeof(sums->sums));
     sums->sums[0] = rand_getSeed();
     sums->sums[1] = online_getSum(g_RealPads, sizeof(g_RealPads));
-    sums->sums[2] = (u32)g_MemoryStack.lo * 31 + (u32)g_MemoryStack.hi;
+    sums->sums[2] = (g_MemoryStack.lo - memoryLow) * 31 + (g_MemoryStack.hi - memoryHigh);
     sums->sums[3] = loadsStarted | ((RelLoaderNode*)&relLoaderNode)->loaderState << 8 | DrawingStructArray_Count1 << 16;
     if (online_matchCheck != NULL) {
         online_matchCheck(sums->sums, online.tick);
@@ -496,6 +498,8 @@ static void begin(void) {
     online.state = ONLINE_STATE_TOGETHER;
     OSRestoreInterrupts(enabled);
 
+    memoryLow = g_MemoryStack.lo;
+    memoryHigh = g_MemoryStack.hi;
     srand(online.seed);
     menuRandomSeed = online.seed;
     memset(g_RealPads, 0, sizeof(g_RealPads));
@@ -720,7 +724,7 @@ static void lobbyTask(void) {
         quietFrames++;
     }
     screenDraw_begin(MENU_DRAW_LAYER);
-    menuDraw_text("Online Test 1", 320.0f, 110.0f, 30.0f, &titleText, MENU_TEXT_CENTER, 0.0f);
+    menuDraw_text("Online Test 2", 320.0f, 110.0f, 30.0f, &titleText, MENU_TEXT_CENTER, 0.0f);
     getStateText(text);
     drawRow(text, 200.0f);
     if (address != 0) {
