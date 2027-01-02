@@ -149,7 +149,8 @@ static void tellView(void) {
 
 static void tellBlending(void) {
     static const u8 compares[8] = { 0, 4, 2, 5, 6, 3, 7, 1 };
-    static const u8 from[8] = { 0, 1, 4, 5, 6, 7, 8, 9 }, onto[8] = { 0, 1, 2, 3, 6, 7, 8, 9 };
+    // The last two go by how solid the screen is. The GameCube's doesn't keep that, so it counts as all: 1 and 0
+    static const u8 from[8] = { 0, 1, 4, 5, 6, 7, 1, 0 }, onto[8] = { 0, 1, 2, 3, 6, 7, 1, 0 };
     u32 mode = bpReg[0x41], depth = bpReg[0x40], alpha = bpReg[0xF3], first = alpha >> 16 & 7, second = alpha >> 19 & 7, cull = bpReg[0] >> 14 & 3;
     u32 source = 1, target = 0, equation = 0, mask;
 
@@ -576,7 +577,7 @@ static const u8* looseShape(const u8* list) {
 
     list += 3;
     if (layoutKey[0] != cpReg[0x50] || layoutKey[1] != cpReg[0x60] || layoutKey[2] != cpReg[0x70 + format] || layoutKey[3] != cpReg[0x80 + format] || layoutKey[4] != cpReg[0x90 + format]
-        || (cpReg[0x50] >> 9 & 3) != 1) {
+        || (cpReg[0x50] & 0x15400) || (cpReg[0x60] & 0xAAAA)) { // it can be another list by now
         readLayout(&layout, format);
         layoutKey[0] = cpReg[0x50], layoutKey[1] = cpReg[0x60], layoutKey[2] = cpReg[0x70 + format], layoutKey[3] = cpReg[0x80 + format], layoutKey[4] = cpReg[0x90 + format];
         isPlain = layout.skip == 0 && layout.bytes == LOOSE_BYTES;
@@ -697,8 +698,14 @@ void gfx_drawList(const u8* list, u32 size) {
             gfx_endShapes();
             mesh = getMesh(list, end - list, secondList());
             if (mesh == NULL) return;
-            drawMesh(mesh);
-            list += mesh->bytes;
+            if (mesh->isLoose) {
+                const u8* last = list + mesh->bytes;
+
+                while (list < last) list = *list ? looseShape(list) : list + 1;
+            } else {
+                drawMesh(mesh);
+                list += mesh->bytes;
+            }
         } else if (kind >= 0x80) {
             list = looseShape(list);
         } else {

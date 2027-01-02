@@ -146,6 +146,12 @@ static void gatherPlaces(Mesh* mesh) {
     }
 }
 
+static u32 lookChanges(const Mesh* mesh) {
+    u32 sum = mesh->colorPages.first != NO_PAGE ? changesOfPages(mesh->colorPages.first, mesh->colorPages.last) : 0;
+
+    return mesh->firstPages.first != NO_PAGE ? sum + changesOfPages(mesh->firstPages.first, mesh->firstPages.last) : sum;
+}
+
 static u32 placeChanges(const Mesh* mesh) {
     u32 sum = changesOfPages(mesh->placePages.first, mesh->placePages.last);
 
@@ -230,6 +236,7 @@ static BOOL build(Mesh* mesh, const u8* list, u32 size, Layout* layout, u32 seco
     u32 i, k, offsets[ATTRIBUTES], at = 0, colorStart, listStart, sourceStart;
     u8 *colors, *to;
     u16* triangleList;
+    const u8 *lastColor = NULL, *lastFirst = NULL;
 
     if (mesh->placeData != NULL && mesh->listPages.first != NO_PAGE) leaveRoom(ARENA_MESHES, mesh->placeData);
     mesh->placeData = NULL;
@@ -276,7 +283,11 @@ static BOOL build(Mesh* mesh, const u8* list, u32 size, Layout* layout, u32 seco
 
             if (k == AT_COLOR + 1 || part->how == 0) continue;
             from = corners[i] + offsets[k];
-            if (part->how > 1) from = part->data + indexAt(from, part) * part->step;
+            if (part->how > 1) {
+                from = part->data + indexAt(from, part) * part->step;
+                if (k == AT_COLOR && from > lastColor) lastColor = from;
+                if (k == AT_FIRST && from > lastFirst) lastFirst = from;
+            }
             if (k == AT_COLOR) {
                 *(u32*)to = readColor(from, part->form), to += 4;
             } else if (part->form == 3) {
@@ -294,6 +305,9 @@ static BOOL build(Mesh* mesh, const u8* list, u32 size, Layout* layout, u32 seco
     mesh->from[0] = parts[AT_PLACE], mesh->from[1] = parts[AT_NORMAL];
     mesh->placePages.first = pageOf(mesh->from[0].data), mesh->placePages.last = pageOf(mesh->from[0].data + mesh->placeEnd - 1);
     mesh->normalPages.first = pageOf(mesh->from[1].data), mesh->normalPages.last = pageOf(mesh->from[1].data + mesh->normalEnd - 1);
+    mesh->colorPages.first = mesh->firstPages.first = NO_PAGE;
+    if (lastColor != NULL) mesh->colorPages.first = pageOf(parts[AT_COLOR].data), mesh->colorPages.last = pageOf(lastColor);
+    if (lastFirst != NULL) mesh->firstPages.first = pageOf(parts[AT_FIRST].data), mesh->firstPages.last = pageOf(lastFirst);
     mesh->normalShift = normalShiftOf(mesh);
     mesh->normalScale = 1.0f / (64 << mesh->normalShift);
     gatherPlaces(mesh);
@@ -309,12 +323,13 @@ Mesh* findMesh(const u8* list, u32 size, u32 places) {
     return mesh != NULL && (mesh->checked == pictureNumber || refreshMesh(mesh)) ? mesh : NULL;
 }
 
+#define LOOSE_MOST 250
 Mesh* getMesh(const u8* list, u32 size, u32 second) {
     u32 key[14], i, hash, format, low = cpReg[0x50], high = cpReg[0x60];
     Layout layout;
     Mesh* mesh;
     Mesh** slot;
-    BOOL isBuilt;
+    BOOL isBuilt, isOld = FALSE;
 
     format = *list & 7;
     key[0] = (u32)list, key[1] = low, key[2] = high;
@@ -336,7 +351,15 @@ Mesh* getMesh(const u8* list, u32 size, u32 second) {
     if (mesh != NULL && mesh->checked == pictureNumber) {
         return mesh;
     }
-    if (mesh == NULL || !refreshMesh(mesh)) {
+    if (mesh != NULL && mesh->isLoose) return mesh;
+    if (mesh != NULL && !recording.isOn && mesh->indices != 0 && mesh->looks != lookChanges(mesh)) {
+        if (!(mesh->flags & (HAS_NORMAL | HAS_SECOND)) && mesh->vertices <= LOOSE_MOST) {
+            mesh->isLoose = TRUE;
+            return mesh;
+        }
+        isOld = TRUE;
+    }
+    if (mesh == NULL || isOld || !refreshMesh(mesh)) {
         readLayout(&layout, format);
         if (mesh == NULL) {
             if (meshes == NULL) meshes = takeMemory(&arenas[ARENA_MESHES], MESHES * sizeof(Mesh), 32);
@@ -347,6 +370,7 @@ Mesh* getMesh(const u8* list, u32 size, u32 second) {
             }
             mesh = &meshes[meshCount++];
             mesh->placeData = NULL;
+            mesh->isLoose = FALSE;
             memcpy(mesh->key, key, sizeof(key));
             mesh->next = *slot, *slot = mesh;
         }
@@ -355,7 +379,7 @@ Mesh* getMesh(const u8* list, u32 size, u32 second) {
         isBuilt = build(mesh, list, size, &layout, second);
         mesh->listPages.last = pageOf(list + mesh->bytes - 1); // it ends where the next setting comes
         mesh->rest = changesOfPages(mesh->listPages.first, mesh->listPages.last), mesh->sum = checksum(list, mesh->bytes);
-        if (isBuilt) mesh->moves = placeChanges(mesh);
+        if (isBuilt) mesh->moves = placeChanges(mesh), mesh->looks = lookChanges(mesh);
         else mesh->indices = 0;
     }
     return mesh;
@@ -365,7 +389,7 @@ BOOL refreshMesh(Mesh* mesh) {
 
     if (mesh->listPages.first == NO_PAGE) return FALSE;
     if (mesh->checked == pictureNumber) return TRUE;
-    changes = changesOfPages(mesh->listPages.first, mesh->listPages.last); // colors and the rest don't change in the game without a new list
+    changes = changesOfPages(mesh->listPages.first, mesh->listPages.last);
     if (mesh->rest != changes) {
         if (checksum((const u8*)mesh->key[0], mesh->bytes) != mesh->sum) return FALSE;
         mesh->rest = changes; // it was something else on the same page

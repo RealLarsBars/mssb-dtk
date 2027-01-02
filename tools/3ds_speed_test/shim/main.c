@@ -156,6 +156,8 @@ void game_draw(int isForShadows) {
     if (isForShadows) {
         buildAllLateMatrices();
         applyCharacterActorControls();
+        // The last thing of the picture before may have been one that shines: shadows drawn like that add up to black
+        GXSetBlendMode(GX_BM_BLEND, GX_BL_SRCALPHA, GX_BL_INVSRCALPHA, GX_LO_CLEAR);
         drawShadowMap();
         return;
     }

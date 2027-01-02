@@ -317,6 +317,17 @@ void buildLateMatrices(void* actor) {
     }
 }
 
+// An effect is posed while it is drawn, after all others are done. Without this it would show as it ended the last time.
+void showLateMatrices(void* actor) {
+    Late* it = lateCount != 0 ? find(actor) : NULL;
+
+    if (it != NULL && !isResting(actor)) {
+        posesOnlyShow = TRUE;
+        finish(it);
+        posesOnlyShow = FALSE;
+    }
+}
+
 void buildAllLateMatrices(void) { // before drawing
     int i;
 

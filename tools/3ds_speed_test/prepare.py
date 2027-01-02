@@ -59,6 +59,7 @@ CHANGES = {
     "libs/C3/src/control/control.c": lambda t: re.sub(r"\bcosf\b", "cosfOwn", re.sub(r"\bsinf\b", "sinfOwn", t)),
     # A step without a picture skips what only shows; shim/picture.c has the other half of this
     "libs/C3/src/actor/act.c": replaced((r"^void ACTBuildMatrices\(", "void ACTBuildMatricesNow("), (r"^int ACTGetVisibility\(", "int ACTGetVisibilityNow("),
+                                             (r"(^void ACTRender\([^{]*\{.*?    sBone\* bone;\n)", r"\1\n    showLateMatrices(actor);\n"),
                                              (r"(^void ACTApplySkinning\(Actor\* actor\) \{\n)", r"\1    if (!(actor->drawFlags & ACT_DRAW_ANY_VIEW(ACT_DRAW_VISIBILITY_MASK)) || isResting(actor)) return;\n"),
                                              # for the GameCube's graphics chip to light bodies; here bending them turns their normals too
                                              (r"actor->skinObject->lightingData != NULL\) \{(\s*PSMTXInverse\(bone->skinMtx)", r"0) {\1"),
@@ -82,14 +83,34 @@ CHANGES = {
         (r"(    actor = hugeAnimStruct\.actorTables\[0\]->entries\[obj->actorSlot\]\.actor;\n)", r"\1    buildLateMatrices(actor);\n"),
         (r"(void trackedBodyUpdate\([^{;]*\{)", r"\1 buildLateMatrices(actor);")),
     "src/game/mods/replay_contact.c": replaced((r"(    actor = getAnimObjectActor\(\(CharacterModel\*\)batter\)->actor;\n)", r"\1    buildLateMatrices(actor);\n")),
+    # A picture is drawn in the step that made it, so nothing waits in the other of the two lists
+    "src/main/model/model.c": replaced((r"stadiumDrawHooks\[drawBufferIndex == 0\]", "stadiumDrawHooks[drawBufferIndex]")),
+    "src/game/stadium/stadium_draw.c": replaced((r"!drawBufferIndex", "drawBufferIndex")),
     "src/game/stadium/stadium_framework.c": replaced(
         (r"(PSMTXConcat\(view, obj->worldMtx, world\);\n)", r"""\1            if (noPicture) {
                 if (obj->effect != NULL && HAZARDS_ANIMATE && obj->nodeDrawFlags != 0) advanceMorphTrack(&obj->effect->ctl);
                 continue;
             }
 """),
-        (r"(    if \(g_d_GameSettings\.StadiumID == STADIUM_ID_WARIO_PALACE &&\n[^{]*\{\n        palace_sortObjectsByDepth)", r"    if (noPicture) return;\n\1")),
-    "src/game/stadium/sta_c4.c": replaced((r"        for \(x = 0; x < 128; x\+\+\) \{\n            for \(y = 0; y < 128; y\+\+\) \{\n                if \(y == 0\) \{\n                    prev = noiseTex.*?\n        \}\n", "        scrollNoise(noiseTex);\n")),
+        (r"(    if \(g_d_GameSettings\.StadiumID == STADIUM_ID_WARIO_PALACE &&\n[^{]*\{\n        palace_sortObjectsByDepth)", r"    if (noPicture) return;\n\1"),
+        # Those that are out of sight need no light, and the lights stay where they are for the rest
+        (r"(                PSMTXConcat\(view, obj->worldMtx, world\);\n)(            if \(noPicture\) \{.*?                if \(obj->fadeByDepth\))", r"""                if (!(obj->nodeDrawFlags & ACT_DRAW_VISIBILITY_MASK) && obj->preDraw == NULL && obj->postDraw == NULL) continue;
+\1\2"""),
+        (r"(                for \(j = 0; j < STADIUM_LIGHT_COUNT; j\+\+\) )(\{\n                    LITXForm)", r"\1if (!areLightsPlaced) \2"),
+        (r"(                CTRLBuildMatrix\(\(Control\*\)obj, local\);\n                PSMTXInverse)", r"                areLightsPlaced = TRUE;\n\1"),
+        (r"(    StadiumObject\* obj;\n    StadiumLightInput\* light;\n)", r"\1    BOOL areLightsPlaced = FALSE;\n")),
+    "src/game/stadium/sta_c4.c": replaced((r"        for \(x = 0; x < 128; x\+\+\) \{\n            for \(y = 0; y < 128; y\+\+\) \{\n                if \(y == 0\) \{\n                    prev = noiseTex.*?\n        \}\n", "        scrollNoise(noiseTex);\n"),
+        # The water wobbles what was drawn there, for which the screen would have to be copied: here the bottom just shows. The
+        # numbers are drawn as before, as the match gets its own from the same row
+        (r"(^void peachGarden_drawFountainPool\(void\* view\) \{\n).*?(^\}\n)", r"\1    int i;\n\n    for (i = 0; i < 800; i++) rand();\n\2")),
+    # The same for the haze over the whole screen
+    "src/main/graphics/screen_capture.c": replaced((r"(^void drawBlurOverlay\(void\) \{\n).*?(^\}\n)", r"""\1    int i;
+
+    if (screenBlurState.flags & UI_BLUR_JITTER) {
+        for (i = 0; i < 2 * 81; i++) rand();
+    }
+    screenBlurState.repeat = 0;
+\2""")),
     "src/main/ui/ui_keyframe.c": replaced(
         (r"(            fromColor = \(\(UIKeyframe\*\)fromRow\))", r"            if (i != 0 && colorStep == 0) { out->colors[i] = out->colors[0]; continue; }\n\1"),
         (r"PSMTXTrans\(trans, -pivotX, -pivotY, 0\.0f\);(\s*PSMTXScale\([^;]*;\s*)PSMTXConcat\(scale, trans, scale\);", r"\1scale[0][3] = scale[0][0] * -pivotX, scale[1][3] = scale[1][1] * -pivotY;"),

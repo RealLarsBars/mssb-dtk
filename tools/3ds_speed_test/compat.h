@@ -11,6 +11,7 @@ typedef unsigned long Loose_u32 __attribute__((aligned(1)));
 // A step without a picture, when the game runs at 60 steps and 30 pictures a second (shim/picture.c)
 extern int noPicture;
 void buildLateMatrices(void* actor);
+void showLateMatrices(void* actor);
 extern int posesAreLate;
 void poseLateBones(void* actor);
 void poseLateChain(void* actor, int bone);

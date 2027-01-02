@@ -34,6 +34,9 @@ typedef struct Mesh {
     f32 placeScale, normalScale, firstScale, secondScale;
     Attribute from[2];          // places and normals
     u32 normalShift;            // how far the normals are moved up before only their high halves are kept
+    struct { u16 first, last; } colorPages, firstPages; // as above, of the colors and the places on a picture, if they are in lists of their own
+    u32 looks;                  // changes so far of those
+    BOOL isLoose;               // they change as it is drawn, as those of a trail do: its corners are read anew each time
 } __attribute__((aligned(32))) Mesh;
 #define NO_PAGE 0xFFFF
 BOOL refreshMesh(Mesh* mesh); // in case the game moved its corners. FALSE: it isn't the same list any more

@@ -3,7 +3,7 @@
 #define PARTS 18
 #define LONGEST_PART 3600 // when somebody plays: two minutes, or sooner when the game reads files, as the log takes time too
 #define NAME "Baseball graphics test"
-#define VERSION "7"
+#define VERSION "8"
 #define LOG_FOLDER "sdmc:/baseball-graphics-test"
 #define COPY_FILE LOG_FOLDER "/copy-words-" VERSION ".txt" // there if the chip stopped once: then it does without jumps (gfx/draw.c)
 #define APP_FILE "baseball-graphics-test"
