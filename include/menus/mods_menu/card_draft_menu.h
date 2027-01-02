@@ -7,6 +7,7 @@
 
 void cardDraftMenu_open(void); // takes the cards of cardTeams
 int cardDraftMenu_getTeam(void); // whose turn it is
+int cardDraftMenu_getMateTurn(void); // which of its turns, for card_turns.h
 BOOL cardDraftMenu_update(u16 pressed, u16 repeated); // TRUE when all cards are taken
 BOOL cardDraftMenu_takesBack(void); // B only goes back a step on this page
 void cardDraftMenu_draw(int frame, const char* note);

@@ -39,6 +39,7 @@
 #include "menus/mods_menu/card_fanfare.h"
 #include "menus/mods_menu/card_inventory_menu.h"
 #include "menus/mods_menu/card_team_menu.h"
+#include "menus/mods_menu/card_turns.h"
 #include "menus/mods_menu/menu_keyboard.h"
 #include "menus/mods_menu/side_select.h"
 #include "menus/mods_menu/mods_menu.h"
@@ -157,6 +158,7 @@ static int leaveTimer; // frames left to press B again
 static int firstTeam; // opens the first pack
 static int packNumber;
 static int current; // the team that opens a pack or picks its nine
+static u8 clubPacks[TEAMS_PER_GAME]; // how many packs each club has opened here
 static int stadium = STADIUM_RANDOM;
 static u8 cpuLevel = 1;
 static BOOL isDraft; // all cards are for both teams, who take turns picking them
@@ -279,15 +281,59 @@ static void initTeam(int team) {
     }
 }
 
-// What a team's controllers press. For the CPU, and for one that was unplugged, everybody else can.
+// Which turn of the team's players it is, for card_turns.h. They only take turns with the packs and in the draft.
+static int getMateTurn(void) {
+    switch (step) {
+    case CARD_PACKS_STEP_PICK:
+    case CARD_PACKS_STEP_TEAR:
+    case CARD_PACKS_STEP_CARDS:
+    case CARD_PACKS_STEP_RESULT:
+    case CARD_PACKS_STEP_HAUL:
+        if (isHome || isSeason || tournamentPlayers != 0) {
+            return CARD_TURNS_SHARED;
+        }
+        return hasClubs ? clubPacks[current] : packNumber / teamCount;
+    case CARD_PACKS_STEP_DRAFT:
+        return cardDraftMenu_getMateTurn();
+    default:
+        return CARD_TURNS_SHARED;
+    }
+}
+
+static BOOL isMateTurn(void) {
+    return cardTurns_hasMates(current) && getMateTurn() != CARD_TURNS_SHARED;
+}
+
+// The team, or the one of its players whose turn it is
+static const char* getTurnName(void) {
+    return isMateTurn() ? cardTurns_getName(current, getMateTurn()) : cardTeams[current].name;
+}
+
+// The player whose cards they are opens the first pack.
+static void startClubTurns(int team) {
+    int i;
+
+    clubPacks[team] = 0;
+    cardTurns_start(team, 0);
+    for (i = 0; cardTurns_hasMates(team) && i < doubles_getPlayerCount(team); i++) {
+        if (profiles_getPicked(doubles_getPort(team, i)) == cardTeams[team].profile) {
+            cardTurns_start(team, i);
+            break;
+        }
+    }
+}
+
+// What a team's controllers press, or only the one whose turn it is. For the CPU, and for one that was unplugged, everybody else can.
 static void getInput(int team, u16* pressed, u16* repeated, u16* held) {
     BOOL isAnyone = isHome || isOnlyPacks || isOnlyPage || !cardTeams[team].isHuman || g_PadInput[team].err == PAD_ERR_NO_CONTROLLER;
+    int turnPort = isAnyone ? -1 : cardTurns_getPort(team);
     int port;
 
     *pressed = *repeated = *held = 0;
     for (port = 0; port < PAD_MAX_CONTROLLERS; port++) {
-        if (isAnyone || port == team) {
-            const PadInput* pad = isAnyone ? &g_RealPads[port] : &g_PadInput[port]; // the latter are only the teams'
+        if (isAnyone || port == (turnPort >= 0 ? turnPort : team)) {
+            // g_PadInput has only the teams'
+            const PadInput* pad = isAnyone || turnPort >= 0 ? &g_RealPads[port] : &g_PadInput[port];
 
             *pressed |= pad->trg;
             *repeated |= pad->rep;
@@ -320,6 +366,7 @@ static void setTop(TOP_CARD next) {
 
 static void leave(BOOL isStarting) {
     isStartingGame = isStarting;
+    cardTurns_stop();
     setStep(CARD_PACKS_STEP_LEAVE);
     playModsMenuSound(isStarting || isPlayWanted ? MENU_SFX_CONFIRM : MENU_SFX_CANCEL);
     changeScene(isStarting ? SCENE_TRANSITION_TO_MATCH : SCENE_TRANSITION_FADE_OUT, MENU_SCENE_DURATION);
@@ -559,6 +606,7 @@ static void changeMate(int direction) {
     }
     cardTeams[current].profile = mates[(i + count + direction) % count];
     strcpy(cardTeams[current].name, profiles_getName(cardTeams[current].profile));
+    startClubTurns(current);
     playModsMenuSound(MENU_SFX_CURSOR);
     openClub();
 }
@@ -682,6 +730,7 @@ static void startReward(int team) {
     for (; team < TEAMS_PER_GAME; team++) {
         if (cardClub_exists(team) && cardClub_getPacks(team) > 0) {
             current = team;
+            startClubTurns(team);
             startPack();
             return;
         }
@@ -753,6 +802,7 @@ static void updateHaul(u16 pressed, u16 repeated) {
     }
     if (cardGrid_update(pressed, repeated) != CARD_GRID_ACTION_NONE) {
         playModsMenuSound(MENU_SFX_CONFIRM);
+        clubPacks[current]++;
         closePack();
     }
 }
@@ -1087,6 +1137,7 @@ static void startTeam(int team) {
 static void updateResult(u16 pressed, u16 repeated) {
     if (hasClubs && (pressed & (INPUT_BUTTON_A | INPUT_BUTTON_B | INPUT_BUTTON_START))) {
         playModsMenuSound(MENU_SFX_CONFIRM);
+        clubPacks[current]++;
         if (!(pressed & INPUT_BUTTON_B) && cardClub_getPacks(current) > 0) {
             startPack();
         } else {
@@ -1245,6 +1296,7 @@ static void update(void) {
     if (step == CARD_PACKS_STEP_DRAFT) {
         current = cardDraftMenu_getTeam();
     }
+    cardTurns_set(current, getMateTurn());
     getInput(current, &pressed, &repeated, &held);
     switch (step) {
     case CARD_PACKS_STEP_PICK:
@@ -1471,7 +1523,8 @@ static void drawTitle(const char* title) {
     char text[32];
 
     menuFrame_drawHeader(title, ICON_TEAMS);
-    menuDraw_text(cardTeams[current].name, 30.0f, 43.0f, 11.0f, &menuSelectedText, MENU_TEXT_LEFT, 180.0f);
+    menuFrame_append(menuFrame_append(text, getTurnName()), isMateTurn() ? "'s turn" : "");
+    menuDraw_text(text, 30.0f, 43.0f, 11.0f, &menuSelectedText, MENU_TEXT_LEFT, 180.0f);
     if (!hasClubs) {
         menuFrame_append(menuFrame_writeNumber(menuFrame_append(text, "Pack "), packNumber / teamCount + 1), " of 3");
     } else if (isUltimate && step == CARD_PACKS_STEP_RESULT) {
@@ -1598,6 +1651,25 @@ static void drawOpenPack(int wrapper, CardPose* pose) {
     drawFlash(0.7f * (1.0f - way / 0.16f));
 }
 
+static void writePickHelp(char* text) {
+    if (isTopPack) {
+        strcpy(text, "One card in this pack is rated 88 or higher.");
+    } else if (!cardTeams[current].isHuman) {
+        strcpy(text, "The CPU team picks a pack.");
+    } else if (!isMateTurn()) {
+        strcpy(text, "Pick a pack. All packs have the same odds.");
+    } else {
+        text = menuFrame_append(menuFrame_append(text, getTurnName()), " picks a pack");
+        if (!hasClubs) {
+            menuFrame_append(text, isDraft ? " for the draft." : " for the team.");
+        } else if (strcmp(getTurnName(), cardTeams[current].name) != 0) {
+            menuFrame_append(menuFrame_append(menuFrame_append(text, " for "), cardTeams[current].name), ".");
+        } else {
+            menuFrame_append(text, ".");
+        }
+    }
+}
+
 static void drawPick(void) {
     static const FooterItem footer[] = { { FOOTER_ARROWS, "Choose" }, { FOOTER_A, "Open" }, { FOOTER_B, "Back" } };
     static const FooterItem allFooter[] = { { FOOTER_ARROWS, "Choose" }, { FOOTER_A, "Open" }, { FOOTER_X, "Open All" }, { FOOTER_B, "Back" } };
@@ -1649,10 +1721,10 @@ static void drawPick(void) {
         return;
     }
     if (timer >= PICK_IN_FRAMES) {
-        menuFrame_drawHelpLines(isTopPack                    ? "One card in this pack is rated 88 or higher."
-                                : cardTeams[current].isHuman ? "Pick a pack. All packs have the same odds."
-                                                             : "The CPU team picks a pack.",
-                                getLeaveNote());
+        char text[64];
+
+        writePickHelp(text);
+        menuFrame_drawHelpLines(text, getLeaveNote());
     }
     if (canOpenAll()) {
         menuFrame_drawFooter(allFooter, ARRAY_COUNT(allFooter));
@@ -2131,7 +2203,9 @@ static void drawResult(void) {
     } else if (packNumber + 1 == teamCount * PACKS_PER_TEAM) {
         strcpy(text, "All packs are open.");
     } else {
-        strcpy(text, cardTeams[current ^ 1].name);
+        int next = (current + 1) % teamCount;
+
+        strcpy(text, tournamentPlayers != 0 ? cardTeams[next].name : cardTurns_getName(next, (packNumber + 1) / teamCount));
         strcat(text, " opens the next pack.");
     }
     menuDraw_text(text, 514.0f, 144.0f, 9.5f, &quietText, MENU_TEXT_CENTER, 200.0f);
@@ -2325,6 +2399,7 @@ static void startUltimate(void) {
     teamCount = TEAMS_PER_GAME;
     for (team = 0; team < TEAMS_PER_GAME; team++) {
         initTeam(team);
+        startClubTurns(team);
         if (cardTeams[team].profile == PROFILE_NONE) {
             lendCards(team);
         }
@@ -2452,6 +2527,7 @@ void cardPacksScreen(void) {
             cardBox_fill();
             for (team = 0; team < TEAMS_PER_GAME; team++) {
                 initTeam(team);
+                cardTurns_startRandom(team);
             }
             teamCount = tournamentPlayers != 0 ? tournamentPlayers : TEAMS_PER_GAME;
             isDraft = tournamentPlayers == 0 && sideSelect_isCardDraft();

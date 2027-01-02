@@ -11,6 +11,7 @@
 #include "main/mods/card_look.h"
 #include "main/mods/card_pictures.h"
 #include "menus/mods_menu/card_team_menu.h"
+#include "menus/mods_menu/card_turns.h"
 #include "menus/mods_menu/mods_menu.h"
 #include "string.h"
 
@@ -80,6 +81,11 @@ void cardDraftMenu_open(void) {
 // The team that picks second gets two in a row to make up for it, and so on.
 int cardDraftMenu_getTeam(void) {
     return (turn + turn / 2 + firstTeam) % TEAMS_PER_GAME;
+}
+
+// Teammates go on from the packs that they opened, so that all of them get to do about as much.
+int cardDraftMenu_getMateTurn(void) {
+    return PACKS_PER_TEAM + cardTeams[cardDraftMenu_getTeam()].count;
 }
 
 BOOL cardDraftMenu_takesBack(void) {
@@ -186,11 +192,17 @@ BOOL cardDraftMenu_update(u16 pressed, u16 repeated) {
 
 static void drawName(int number, f32 x, MENU_TEXT_ALIGN align) {
     const CardTeam* team = &cardTeams[number];
-    char text[32];
+    BOOL isPicking = turn < CARD_PLACES && number == cardDraftMenu_getTeam();
+    char text[48];
+    char* end;
 
-    menuFrame_append(menuFrame_writeNumber(menuFrame_append(menuFrame_append(text, team->name), " - "), team->count), " of 15");
-    menuDraw_text(text, x, NAMES_Y, 11.0f, turn < CARD_PLACES && number == cardDraftMenu_getTeam() ? &menuSelectedText : &menuValueText,
-                  align, 240.0f);
+    if (isPicking && cardTurns_hasMates(number)) {
+        end = menuFrame_append(menuFrame_append(text, cardTurns_getName(number, cardDraftMenu_getMateTurn())), "'s pick");
+    } else {
+        end = menuFrame_append(text, team->name);
+    }
+    menuFrame_append(menuFrame_writeNumber(menuFrame_append(end, " - "), team->count), " of 15");
+    menuDraw_text(text, x, NAMES_Y, 11.0f, isPicking ? &menuSelectedText : &menuValueText, align, 240.0f);
 }
 
 static void drawTableCard(int index, int frame) {
