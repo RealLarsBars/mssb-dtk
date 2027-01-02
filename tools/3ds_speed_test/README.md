@@ -51,7 +51,7 @@ python tools/3ds_speed_test/pack.py DATA WORK/files.bin run0.txt run4.txt
 python tools/3ds_speed_test/build.py WORK --devkitarm /opt/devkitpro/devkitARM --pack WORK/files.bin
 ```
 
-The first build also makes `speedtest`, a Linux program for `qemu-armeb` that plays the same match. Its arguments are the folder, the number of steps, the stadium and how many steps there are to a picture. It prints the files that the match reads, and `pack.py` puts only those in the app. `baseball-speed-test.3dsx` then holds game files, so never commit or share it.
+The first build also makes `speedtest`, a Linux program for `qemu-armeb` that plays the same match. Its arguments are the folder, the number of steps, the stadium and how many steps there are to a picture. It prints the files that the match reads, and `pack.py` puts those in the app, and with them all others that a match in these stadiums with these players can ask for. `baseball-speed-test.3dsx` then holds game files, so never commit or share it.
 
 ## The 3DS's slow memory
 
@@ -96,6 +96,9 @@ About 7 ms a picture are left on average, and 2 ms in the busy moments, for draw
 - `gfx/mesh.c` and `gfx/texture.c` keep shapes and pictures in the 3DS's formats and make them again when the game says that it wrote to them. The game must say so: `shim/skin.c` calls `DCStoreRange` for the bodies that it bends, or parts of a player stay where they were. The same goes for files (`shim/files.c`) and for big copies (`shim/libc.c`): the game copies a batter that it loaded ahead over the one before and only its European version says so, which gave Daisy the hair of the batter before her. To look for more of these, compare a picture's checksum with a new one now and then, though nothing says that it changed.
 - `gfx/room.c` shares out the memory for shapes and pictures. When it is full, only what wasn't drawn for the longest time goes. Before version 6 everything went at once and some things were missing for a moment. New pictures that don't fit into a picture's own memory start in the slower memory and move to the fast one over the next pictures.
 - `gfx/object.c` keeps the finished words for the chip of each object and writes over only the places, lights and the like the next time. To check that, compare the words of both ways: only the addresses in memory may differ.
+  From version 7 on those words stay where they are and the chip jumps to them (`gfx_goThrough` in `gfx/draw.c`), so they aren't copied for each picture. If the chip ever stops, the app writes `copy-words-7.txt` next to its logs, and copies from then on.
+- `shim/picture.c` also lets players who are less than 30 dots tall keep their pose every second picture. They move as before; only how they are bent is older.
+- `shim/pad.c` gives the game the 3DS's buttons. A and B on the menu start a match against the computer, X and Y one between two computer teams, which is what is timed. Each of the two steps of a picture gets the buttons of its own moment. In `speedtest`, a stadium of 10 or more plays with random buttons: 34 is seed 3 in stadium 4.
 - `order_graphics.txt` is the order of the functions for this program, found in the same way as `order.txt`.
 
 The rules for the 3DS's chip (how attributes, command lists and copies to its fast memory have to be set up) were learned from [CitroGX](https://github.com/EstebanPdN/CitroGX) (MIT license) and libctru.
@@ -115,6 +118,12 @@ Version 2 crashed on the same console after step 100 of loading: the game's memo
 `helper/3ds_helper.py` runs on a PC in the same network, next to the app's file and `key.txt`, a word that the app was built with (`--key`). Before and after a match the app waits for it (`app/link.h`): the helper copies new logs and crash reports to `logs/`, and sends the app's file if that is another version. Only the part that differs goes over the network, and the 3DS puts the new file in place only if its checksum is right. Then it asks Luma's loader to start the app again. This works on an original 3DS XL, but version 4 and 5 took seven minutes to copy the rest of their own file. So from version 6 on, put `baseball-graphics-test-program.3dsx` on the PC, under the name of the app: it is the program without the game's files, and the app keeps its old file (`.3dsx.files`) to read those from. Only a 3DS without version 6 or later, or a change to the game's files, needs the whole file.
 
 Azahar's software renderer draws pictures wrongly and crashes; use its OpenGL renderer. Its times for the processor are far too short.
+
+### Where the time goes
+
+On the real console about a third of version 3's pictures in Mario Stadium and half in Peach Garden took longer than 33 ms, and that wasn't from loading: only 18 of 575 late ones came with a new file. It was the steady work, so each millisecond off all pictures counts. By the costs above, version 6 took 37.4 ms and version 7 takes 32.6 ms, and 33.2 ms with the ball in play. The real times were lower than such numbers (about 32 ms for version 3), so only compare them with each other.
+
+The game's text counts its coordinates in dots of a 1024 by 1024 picture, though the letters' picture is 1024 by 108. That is a setting of the GameCube's chip (registers 0x30 and 0x31), which `looseShape` has to follow.
 
 ## Limits
 

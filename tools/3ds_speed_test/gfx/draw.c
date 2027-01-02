@@ -554,11 +554,23 @@ static f32 loosePart(const u8* from, u32 form, u32 i, f32 scale) {
     }
 }
 
+// The game's flat pictures say by how many dots their coordinates count, and for the letters that isn't the size of the picture
+static BOOL hasSizes;
+static BOOL otherSizes(f32* s, f32* t) {
+    u32 map = bpReg[0x28] & 7, size = bpReg[0x88 + (map & 3) + (map > 3 ? 0x20 : 0)], width = (size & 1023) + 1, height = (size >> 10 & 1023) + 1;
+    u32 forWidth = (bpReg[0x30] & 0xFFFF) + 1, forHeight = (bpReg[0x31] & 0xFFFF) + 1;
+
+    if (!hasSizes || (width == forWidth && height == forHeight)) return FALSE;
+    *s = (f32)forWidth / width, *t = (f32)forHeight / height;
+    return TRUE;
+}
+
 // One shape whose corners are read one by one. Returns where it ends.
 static const u8* looseShape(const u8* list) {
     static Layout layout;
     static u32 layoutKey[6];
     static BOOL isPlain; // the usual kind: three numbers, a color, two numbers
+    f32 timesS = 1.0f, timesT = 1.0f;
     u32 kind = *list & 0xF8, format = *list & 7, count = list[1] << 8 | list[2], i, k;
     const u8* end;
 
@@ -591,7 +603,7 @@ static const u8* looseShape(const u8* list) {
         }
     }
     if (looseFrom == NULL) looseFrom = looseListNext;
-    if (isPlain) {
+    if (!otherSizes(&timesS, &timesT) && isPlain) {
         const LooseWord* from = (const LooseWord*)list;
         u32* to = looseNext;
 
@@ -627,7 +639,7 @@ static const u8* looseShape(const u8* list) {
             }
         }
         looseNext[3] = color;
-        looseNext[4] = reversed(finiteWord(values[0])), looseNext[5] = reversed(finiteWord(values[1]));
+        looseNext[4] = reversed(finiteWord(values[0] * timesS)), looseNext[5] = reversed(finiteWord(values[1] * timesT));
         looseNext += LOOSE_BYTES / 4;
     }
 #define SWAPPED(n) ((u16)__builtin_bswap16(looseCount + (n)))
@@ -661,12 +673,14 @@ void gfx_drawList(const u8* list, u32 size) {
     const u8* end = list + size;
 
     if (!isDrawing) return;
+    hasSizes = FALSE;
     while (list < end) { // the game's flat pictures, with their settings in the same list
         u32 kind = *list;
 
         if (kind == 0) {
             list++;
         } else if (kind == 0x61) {
+            if (list[1] == 0x30 || list[1] == 0x31) hasSizes = TRUE;
             gfx_bp(((LooseWord*)(list + 1))->v);
             list += 5;
         } else if (kind == 8) {
@@ -692,6 +706,7 @@ void gfx_drawList(const u8* list, u32 size) {
             return;
         }
     }
+    hasSizes = FALSE;
 }
 
 void gfx_copy(u32 value) { if (!isForShadows) gfx_unknown("the picture as a texture or for the screen", bpReg[0x4B]); }
