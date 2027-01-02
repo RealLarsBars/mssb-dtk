@@ -10,6 +10,7 @@ BOOL matchCards_isUsed(void);
 
 // Every frame. TRUE while the page is open, so that the buttons are for it. canOpen: Y opens it.
 BOOL matchCards_update(u16 pressed, u16 repeated, BOOL canOpen);
+BOOL matchCards_isOpen(void);
 BOOL matchCards_isCovering(void); // nothing behind it shows
 void matchCards_draw(void);       // from a scene task
 

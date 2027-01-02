@@ -4,6 +4,7 @@
 #include "game/replay/replay_inputs.h"
 #include "game/match_setup/pause_menu.h"
 #include "game/mods/match_mods.h"
+#include "game/mods/match_sides.h"
 #include "game/mods/starting_lineups.h"
 #include "main/mods/card_draw.h"
 #include "main/mods/card_look.h"
@@ -22,6 +23,7 @@
 #define PAGE_LAYER 2     // that of the pause menu, which gets drawn before
 #define ICON_FIELDING 31 // of UI_TAG_GLYPH_SHEETS
 #define PANEL_Y 44.0f
+#define HINT_X 210.0f // the other half is for match_sides.c
 #define HINT_Y 424.0f
 #define SPARE_MEMORY 0x10000 // what has to stay free next to the pictures
 
@@ -44,6 +46,10 @@ static BOOL isDrawingPause;
 
 BOOL matchCards_isUsed(void) {
     return mods_isMatch() && cardBox_isPlaying();
+}
+
+BOOL matchCards_isOpen(void) {
+    return state != CARDS_CLOSED;
 }
 
 static int getTeam(void) {
@@ -165,7 +171,7 @@ void matchCards_draw(void) {
 
 static BOOL isChoosing(void) {
     return (pauseControl.screen == PAUSE_SCREEN_FIELDING_MENU || pauseControl.screen == PAUSE_SCREEN_BATTING_MENU) &&
-           pauseControl.state == PAUSE_MENU_STATE_CHOOSE && !pauseControl.cpuInControl;
+           pauseControl.state == PAUSE_MENU_STATE_CHOOSE && !pauseControl.cpuInControl && !matchSides_isOpen();
 }
 
 static void drawPause(void) {
@@ -176,7 +182,7 @@ static void drawPause(void) {
     }
     if (isChoosing() && state == CARDS_CLOSED) {
         screenDraw_begin(PAGE_LAYER);
-        menuDraw_text("Y  Look at Cards", 320.0f, HINT_Y, 11.0f, &menuValueText, MENU_TEXT_CENTER, 0.0f);
+        menuDraw_text("Y  Look at Cards", HINT_X, HINT_Y, 11.0f, &menuValueText, MENU_TEXT_CENTER, 0.0f);
     }
     matchCards_draw();
 }
