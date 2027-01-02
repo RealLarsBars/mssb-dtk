@@ -60,6 +60,10 @@ static void movePointsSlowly(const Point* from, Point* to, const Point* end, Mtx
     }
 }
 
+void DCStoreRange(void* start, u32 size); // tells the graphics that the points are new (gfx/changes.c)
+
+static inline void wrote(Point* to, int count) { DCStoreRange(to, count * sizeof(Point)); }
+
 static void move(const Point* from, Point* to, int count, Mtx m, f32 scale) {
     Bone bone;
     int i, j;
@@ -94,12 +98,14 @@ void SKNItS16(sBone** bones, sHdr* hdr, void* points) {
 
         move((Point*)((u32)list->vertSrc + list->vertSrcOffset), (Point*)((u32)list->vertDst + (u32)points + list->vertSrcOffset), list->count,
              bones[list->boneIndex]->skinMtx, scale);
+        wrote((Point*)((u32)list->vertDst + (u32)points + list->vertSrcOffset), list->count);
     }
     for (i = 0; i < hdr->numSk2List; i++) {
         SK2List* list = &hdr->sk2ListArray[i];
         Point* from = (Point*)((u32)list->vertSrc + list->vertSrcOffset);
         Point* to = (Point*)((u32)list->vertDst + (u32)points + list->vertSrcOffset);
 
+        wrote(to, list->count);
         for (j = 0; j < list->count; j += PIECE) {
             int count = list->count - j < PIECE ? list->count - j : PIECE;
 
@@ -110,6 +116,7 @@ void SKNItS16(sBone** bones, sHdr* hdr, void* points) {
     }
     if (hdr->numSkAccList != 0 && hdr->skBzeroSize != 0) {
         memset((void*)((u32)hdr->skBzeroBase + (u32)points), 0, hdr->skBzeroSize);
+        DCStoreRange((void*)((u32)hdr->skBzeroBase + (u32)points), hdr->skBzeroSize);
     }
     for (i = 0; i < hdr->numSkAccList; i++) {
         SKAccList* list = &hdr->skAccListArray[i];

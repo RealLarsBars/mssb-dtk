@@ -4,6 +4,16 @@
 #include "draw.h"
 
 enum { HAS_NORMAL = 1, HAS_COLOR = 2, HAS_FIRST = 4, HAS_SECOND = 8, WIDE_PLACE = 16, WIDE_FIRST = 32, WIDE_SECOND = 64 }; // wide: as floats
+// Where each part of a corner is, by the chip's registers
+typedef struct Attribute {
+    u8 how;    // 0 not there, 1 in the list itself, 2 and 3 a number of one or two bytes
+    u8 count;  // parts
+    u8 form;   // 0 u8, 1 s8, 2 u16, 3 s16, 4 f32; for colors the GameCube's numbers
+    u8 bytes;  // in the list
+    f32 scale;
+    const u8* data;
+    u32 step;
+} Attribute;
 typedef struct Mesh {
     u32 key[14];
     struct Mesh* next;
@@ -19,20 +29,13 @@ typedef struct Mesh {
     u32 placeBytes, colorBytes; // for each corner
     u32 placeEnd, normalEnd;    // how much of the game's lists it uses, in bytes
     f32 placeScale, normalScale, firstScale, secondScale;
+    Attribute from[2];          // places and normals
 } Mesh;
-Mesh* getMesh(const u8* list, u32 size); // the shapes from here to the next setting or the end. NULL: no room
+BOOL refreshMesh(Mesh* mesh); // in case the game moved its corners. FALSE: it isn't the same list any more
+// second: which of the lists of places on a picture counts as the second, AT_SECOND or a later one
+Mesh* getMesh(const u8* list, u32 size, u32 second); // the shapes from here to the next setting or the end. NULL: no room
 BOOL isKept(void);                       // the corners are in the game's own lists
 
-// Where each part of a corner is, by the chip's registers
-typedef struct Attribute {
-    u8 how;    // 0 not there, 1 in the list itself, 2 and 3 a number of one or two bytes
-    u8 count;  // parts
-    u8 form;   // 0 u8, 1 s8, 2 u16, 3 s16, 4 f32; for colors the GameCube's numbers
-    u8 bytes;  // in the list
-    f32 scale;
-    const u8* data;
-    u32 step;
-} Attribute;
 enum { AT_PLACE, AT_NORMAL, AT_COLOR, AT_FIRST = AT_COLOR + 2, AT_SECOND, ATTRIBUTES = AT_COLOR + 2 + 8 };
 typedef struct Layout {
     u32 skip;  // bytes of matrix numbers before the rest

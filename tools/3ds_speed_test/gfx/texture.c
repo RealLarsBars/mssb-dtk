@@ -191,7 +191,7 @@ static BOOL addMove(u8* from, u8* to, u32 size) {
 void gfx_finishMoves(void) { // at the start of a picture, when the app has those of the one before
     u32 i;
 
-    for (i = 0; i < movedCount; i++) moved[i]->words[1] = moved[i]->address;
+    for (i = 0; i < movedCount; i++) moved[i]->words[1] = moved[i]->address, moved[i]->version++;
     movedCount = 0;
     moving ^= 1;
     moveCount[moving] = 0;
@@ -346,10 +346,46 @@ static BOOL makeLive(Texture* tex, u32 format, u32 width, u32 height, u32 levels
     return TRUE;
 }
 
+static void update(Texture* tex) {
+    u32 size = tex->key[0], address = tex->key[1], colors = tex->key[2];
+    u32 format = size >> 20 & 15, width = (size & 1023) + 1, height = (size >> 10 & 1023) + 1, levels = size >> 24, bytes, i, w, h, changes, sum;
+
+    for (i = 0, bytes = 0, w = width, h = height; i < levels; i++) {
+        bytes += levelBytes(format, w, h);
+        w = w > 1 ? w / 2 : 1, h = h > 1 ? h / 2 : 1;
+    }
+    changes = changesOf(gameAddress(address), bytes);
+    if (colors != 0) changes += changesOf(gameAddress(colors & ~31), format == C4 ? 32 : 512);
+    tex->checked = pictureNumber;
+    if (tex->bytes != 0 && tex->changes == changes) return;
+    if (tex->live) {
+        if ((pictureNumber + tex->live) & 1) return; // every second picture is enough
+        tex->changes = changes;
+        updateLive(tex, gameAddress(address), width, height);
+        return;
+    }
+    sum = checksum(gameAddress(address), bytes);
+    if (colors != 0) sum += checksum(gameAddress(colors & ~31), format == C4 ? 32 : 512);
+    tex->changes = changes;
+    if (tex->bytes != 0 && tex->sum == sum) return; // something else on the same page changed
+    tex->sum = sum;
+    tex->version++;
+    gfxCounts.newTextures++;
+    if (tex->times < 4) tex->times++;
+    if (tex->times == 4 && tex->words[1] != 0 && tex->levels != 0 && tex->words[2] != PICA_RGBA8 && makeLive(tex, format, width, height, levels)) {
+        updateLive(tex, gameAddress(address), width, height);
+        return;
+    }
+    convert(tex, gameAddress(address), format, width, height, levels);
+}
+void refreshTexture(Texture* tex) {
+    if (tex->checked != pictureNumber) update(tex);
+}
+
 Texture* getTexture(u32 map) {
     u32 at = 0x80 + (map & 3) + (map > 3 ? 0x20 : 0);
     u32 size = bpReg[at + 8] & 0xFFFFFF, address = (bpReg[at + 0x14] & 0x1FFFFF) << 5, mode = bpReg[at];
-    u32 format = size >> 20 & 15, width = (size & 1023) + 1, height = (size >> 10 & 1023) + 1, colors = 0, levels = 1, bytes, i, w, h, changes, sum;
+    u32 format = size >> 20 & 15, width = (size & 1023) + 1, height = (size >> 10 & 1023) + 1, colors = 0, levels = 1;
     Texture* tex;
     Texture** slot;
 
@@ -364,30 +400,6 @@ Texture* getTexture(u32 map) {
     for (tex = *slot; tex != NULL; tex = tex->next) {
         if (tex->key[0] == (size | levels << 24) && tex->key[1] == address && tex->key[2] == colors) break;
     }
-    if (tex != NULL && tex->checked == pictureNumber) {
-        return tex;
-    }
-    for (i = 0, bytes = 0, w = width, h = height; i < levels; i++) {
-        bytes += levelBytes(format, w, h);
-        w = w > 1 ? w / 2 : 1, h = h > 1 ? h / 2 : 1;
-    }
-    changes = changesOf(gameAddress(address), bytes);
-    if (colors != 0) changes += changesOf(gameAddress(colors & ~31), format == C4 ? 32 : 512);
-    if (tex != NULL && tex->changes == changes) {
-        tex->checked = pictureNumber;
-        return tex;
-    }
-    if (tex != NULL && tex->live) {
-        tex->checked = pictureNumber, tex->changes = changes;
-        updateLive(tex, gameAddress(address), width, height);
-        return tex;
-    }
-    sum = checksum(gameAddress(address), bytes);
-    if (colors != 0) sum += checksum(gameAddress(colors & ~31), format == C4 ? 32 : 512);
-    if (tex != NULL && tex->sum == sum) { // something else on the same page changed
-        tex->checked = pictureNumber, tex->changes = changes;
-        return tex;
-    }
     if (tex == NULL) {
         if (textureCount == TEXTURES) {
             gfx_unknown("too many pictures", textureCount);
@@ -395,20 +407,12 @@ Texture* getTexture(u32 map) {
             return NULL;
         }
         tex = &textures[textureCount++];
+        memset(tex, 0, sizeof(*tex));
         tex->key[0] = size | levels << 24, tex->key[1] = address, tex->key[2] = colors;
         tex->next = *slot, *slot = tex;
-        tex->bytes = 0;
-        tex->times = 0, tex->live = 0;
+        update(tex);
     }
-    tex->checked = pictureNumber;
-    tex->changes = changes, tex->sum = sum;
-    gfxCounts.newTextures++;
-    if (tex->times < 4) tex->times++;
-    if (tex->times == 4 && tex->words[1] != 0 && tex->levels != 0 && tex->words[2] != PICA_RGBA8 && makeLive(tex, format, width, height, levels)) {
-        updateLive(tex, gameAddress(address), width, height);
-        return tex;
-    }
-    convert(tex, gameAddress(address), format, width, height, levels);
+    refreshTexture(tex);
     return tex;
 }
 

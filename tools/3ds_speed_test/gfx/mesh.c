@@ -69,8 +69,8 @@ static f32 number(const u8* from, u32 form) {
 static inline u16 half(u32 v) { return (v & 255) << 8 | (v >> 8 & 255); }
 
 // The places and normals of all corners, as the game has them now
-static void gatherPlaces(Mesh* mesh, const Layout* layout) {
-    const Attribute *place = &layout->parts[AT_PLACE], *normal = &layout->parts[AT_NORMAL];
+static void gatherPlaces(Mesh* mesh) {
+    const Attribute *place = &mesh->from[0], *normal = &mesh->from[1];
     const u16* from = mesh->sources;
     u8* to = mesh->placeData;
     u32 i, k;
@@ -121,10 +121,10 @@ static void gatherPlaces(Mesh* mesh, const Layout* layout) {
     }
 }
 
-static u32 placeChanges(const Mesh* mesh, const Layout* layout) {
-    u32 sum = changesOf(layout->parts[AT_PLACE].data, mesh->placeEnd);
+static u32 placeChanges(const Mesh* mesh) {
+    u32 sum = changesOf(mesh->from[0].data, mesh->placeEnd);
 
-    return mesh->flags & HAS_NORMAL ? sum + changesOf(layout->parts[AT_NORMAL].data, mesh->normalEnd) : sum;
+    return mesh->flags & HAS_NORMAL ? sum + changesOf(mesh->from[1].data, mesh->normalEnd) : sum;
 }
 
 #define SPOTS 16384
@@ -199,8 +199,8 @@ static BOOL readList(Mesh* mesh, const u8* list, u32 size, const Layout* layout)
 
 static u32 indexAt(const u8* corner, const Attribute* part) { return part->how == 2 ? *corner : corner[0] << 8 | corner[1]; }
 
-static BOOL build(Mesh* mesh, const u8* list, u32 size, const Layout* layout) {
-    const Attribute* parts = layout->parts;
+static BOOL build(Mesh* mesh, const u8* list, u32 size, Layout* layout, u32 second) {
+    Attribute* parts = layout->parts;
     Arena* arena = &arenas[ARENA_MESHES];
     u32 i, k, offsets[ATTRIBUTES], at = 0;
     u8 *colors, *to;
@@ -211,6 +211,8 @@ static BOOL build(Mesh* mesh, const u8* list, u32 size, const Layout* layout) {
     if (layout->bytes - layout->skip == 0 || !readList(mesh, list, size, layout) || mesh->indices == 0) {
         return FALSE;
     }
+    for (i = 0; i < ATTRIBUTES; i++) offsets[i] = at, at += parts[i].bytes;
+    parts[AT_SECOND] = parts[second], offsets[AT_SECOND] = offsets[second]; // the one that the stages use
     mesh->flags = (parts[AT_NORMAL].how ? HAS_NORMAL : 0) | (parts[AT_COLOR].how ? HAS_COLOR : 0) | (parts[AT_FIRST].how ? HAS_FIRST : 0)
                 | (parts[AT_SECOND].how ? HAS_SECOND : 0) | (parts[AT_PLACE].form != 3 ? WIDE_PLACE : 0)
                 | (parts[AT_FIRST].how && parts[AT_FIRST].form != 3 ? WIDE_FIRST : 0) | (parts[AT_SECOND].how && parts[AT_SECOND].form != 3 ? WIDE_SECOND : 0);
@@ -218,7 +220,6 @@ static BOOL build(Mesh* mesh, const u8* list, u32 size, const Layout* layout) {
     mesh->normalScale = 1.0f / 64.0f;
     mesh->firstScale = parts[AT_FIRST].scale;
     mesh->secondScale = parts[AT_SECOND].scale;
-    for (i = 0; i < ATTRIBUTES; i++) offsets[i] = at, at += parts[i].bytes;
 
     mesh->placeBytes = (mesh->flags & WIDE_PLACE ? 12 : 8) + (mesh->flags & HAS_NORMAL ? 4 : 0);
     mesh->colorBytes = (mesh->flags & HAS_COLOR ? 4 : 0) + (mesh->flags & HAS_FIRST ? (mesh->flags & WIDE_FIRST ? 8 : 4) : 0)
@@ -262,12 +263,13 @@ static BOOL build(Mesh* mesh, const u8* list, u32 size, const Layout* layout) {
             }
         }
     }
-    gatherPlaces(mesh, layout);
+    mesh->from[0] = parts[AT_PLACE], mesh->from[1] = parts[AT_NORMAL];
+    gatherPlaces(mesh);
     return TRUE;
 }
 
-Mesh* getMesh(const u8* list, u32 size) {
-    u32 key[14], i, hash, changes, moves, format, low = cpReg[0x50], high = cpReg[0x60];
+Mesh* getMesh(const u8* list, u32 size, u32 second) {
+    u32 key[14], i, hash, format, low = cpReg[0x50], high = cpReg[0x60];
     Layout layout;
     Mesh* mesh;
     Mesh** slot;
@@ -280,9 +282,9 @@ Mesh* getMesh(const u8* list, u32 size) {
     key[7] = low & 3 << 11 ? cpReg[0xA1] : 0;
     key[8] = low & 2 << 13 ? cpReg[0xA2] : 0;
     key[9] = high & 2 ? cpReg[0xA4] : 0;
-    key[10] = high & 8 ? cpReg[0xA5] : 0;
+    key[10] = high & 8 ? cpReg[0xA0 + second] : 0;
     key[11] = cpReg[0xB0] | cpReg[0xB1] << 8 | cpReg[0xB2] << 16;
-    key[12] = cpReg[0xB4] | cpReg[0xB5] << 8;
+    key[12] = cpReg[0xB4] | cpReg[0xB0 + second] << 8 | second << 16;
     key[13] = size;
     hash = key[0] >> 5 ^ key[6] >> 4 ^ key[6] >> 14;
     slot = &table[hash & 2047];
@@ -293,12 +295,8 @@ Mesh* getMesh(const u8* list, u32 size) {
     if (mesh != NULL && mesh->checked == pictureNumber) {
         return mesh;
     }
-    readLayout(&layout, format);
-    changes = changesOf(list, mesh != NULL ? mesh->bytes : size); // colors and the rest don't change in the game without a new list
-    if (mesh != NULL && mesh->rest != changes && checksum(list, mesh->bytes) == mesh->sum) {
-        mesh->rest = changes; // it was something else on the same page
-    }
-    if (mesh == NULL || mesh->rest != changes) {
+    if (mesh == NULL || !refreshMesh(mesh)) {
+        readLayout(&layout, format);
         if (mesh == NULL) {
             if (meshes == NULL) meshes = takeMemory(&arenas[ARENA_MESHES], MESHES * sizeof(Mesh), 16);
             if (meshCount == MESHES || meshes == NULL) {
@@ -312,25 +310,33 @@ Mesh* getMesh(const u8* list, u32 size) {
         }
         gfxCounts.newMeshes++;
         mesh->checked = pictureNumber;
-        isBuilt = build(mesh, list, size, &layout);
+        isBuilt = build(mesh, list, size, &layout, second);
         mesh->rest = changesOf(list, mesh->bytes), mesh->sum = checksum(list, mesh->bytes);
-        if (!isBuilt) {
-            mesh->indices = 0;
-            return mesh;
-        }
-        mesh->moves = placeChanges(mesh, &layout);
-        return mesh;
+        if (isBuilt) mesh->moves = placeChanges(mesh);
+        else mesh->indices = 0;
+    }
+    return mesh;
+}
+BOOL refreshMesh(Mesh* mesh) {
+    const u8* list = (const u8*)mesh->key[0];
+    u32 changes, moves;
+
+    if (mesh->checked == pictureNumber) return TRUE;
+    changes = changesOf(list, mesh->bytes); // colors and the rest don't change in the game without a new list
+    if (mesh->rest != changes) {
+        if (checksum(list, mesh->bytes) != mesh->sum) return FALSE;
+        mesh->rest = changes; // it was something else on the same page
     }
     mesh->checked = pictureNumber;
-    if (mesh->indices == 0) return mesh;
-    moves = placeChanges(mesh, &layout);
+    if (mesh->indices == 0) return TRUE;
+    moves = placeChanges(mesh);
     if (moves != mesh->moves) {
         mesh->moves = moves;
-        gatherPlaces(mesh, &layout);
+        gatherPlaces(mesh);
         gfxCounts.changedMeshes++;
         gfxCounts.vertices += mesh->vertices;
     }
-    return mesh;
+    return TRUE;
 }
 
 void gfx_forgetMeshes(void) {

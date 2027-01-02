@@ -50,8 +50,8 @@ static void drawPicture(void) {
     game_draw();
     gfx_endPicture();
     if (count % 60 == 0) {
-        static const char* names[] = { "draws", "triangles", "new meshes", "changed meshes", "new textures", "texture bytes", "words", "lost", "unknown", "changed corners", "loose shapes" };
-        for (i = 0; i < 11; i++) OSReport("%s %d, ", names[i], gfx_getCount(i));
+        static const char* names[] = { "draws", "triangles", "new meshes", "changed meshes", "new textures", "texture bytes", "words", "lost", "unknown", "changed corners", "loose shapes", "states", "kept objects" };
+        for (i = 0; i < 13; i++) OSReport("%s %d, ", names[i], gfx_getCount(i));
         OSReport("meshes %d bytes, picture %d\n", gfx_getCount(32), gfx_getCount(33));
     }
 }

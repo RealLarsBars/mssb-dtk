@@ -173,15 +173,33 @@ static void tellStages(Combiner* c) {
     putPart(0x0E0, 2, c->update);
     told.combiner = c;
 }
+static u32 constantsOf(u32 code) { // as part() in combine.c reads them
+    if (code >= 48) return 1 << (4 + code - 48);
+    if (code >= 32) return 1 << ((code - 32) & 3);
+    if (code >= 16 || code == 0) return 0;
+    return code >= 8 ? 1 << (4 + code - 8) : 1 << (code - 1);
+}
 static void tellConstants(const Combiner* c) {
     static const u16 places[6] = { 0xC3, 0xCB, 0xD3, 0xDB, 0xF3, 0xFB };
     u32 i;
 
+    if (recording.isOn) {
+        u32 used = constantsOf(c->bufferRgb) | constantsOf(c->bufferAlpha);
+
+        for (i = 0; i < c->stages; i++) used |= constantsOf(c->rgb[i]) | constantsOf(c->alpha[i]);
+        used &= ~recording.constantsSet & ~recording.inherited;
+        for (i = 0; i < 8; i++) {
+            if (used >> i & 1) memcpy(recording.constants[i], i < 4 ? tevConstant[i] : tevColor[i - 4], 8);
+        }
+        recording.inherited |= used;
+    }
     for (i = 0; i < c->stages; i++) {
         if (c->rgb[i] | c->alpha[i]) putRegister(places[i], constantColor(c->rgb[i], c->alpha[i]));
     }
     if (c->bufferRgb | c->bufferAlpha) putRegister(0x0FD, constantColor(c->bufferRgb, c->bufferAlpha));
 }
+
+static BOOL hasOldPictures; // the chip holds parts of those from before this picture
 
 static BOOL tellTextures(const Combiner* c) { // TRUE: another part of a picture counts as all of it
     static const u16 borders[3] = { 0x81, 0x91, 0x99 }, kinds[3] = { 0x8E, 0x96, 0x9E };
@@ -193,6 +211,7 @@ static BOOL tellTextures(const Combiner* c) { // TRUE: another part of a picture
         Texture* tex = getTexture(c->map[i]);
         u32 at = 0x80 + (c->map[i] & 3) + (c->map[i] > 3 ? 0x20 : 0), mode = bpReg[at], words;
 
+        if (tex != NULL && recording.isOn) gfx_noteTexture(tex);
         if (tex == NULL || tex->words[1] == 0) continue;
         units |= 1 << i;
         mode &= 0xFF;
@@ -208,34 +227,35 @@ static BOOL tellTextures(const Combiner* c) { // TRUE: another part of a picture
     }
     if (units != told.units) {
         // at first it forgets the pictures that it holds, as they may be new
-        putRegister(0x080, units | 0x1000 | (told.units == ~0 ? 0x10000 : 0));
+        putRegister(0x080, units | 0x1000 | (hasOldPictures ? 0x10000 : 0));
+        hasOldPictures = FALSE;
         told.units = units;
     }
     return isNewScale;
 }
 
-static void tellCoordinate(u32 which, u32 coordinate, const Shape* shape, u32* bools) {
-    u32 setup = xfReg[0x1040 + coordinate], post = xfReg[0x1050 + coordinate], source = setup >> 7 & 31, row, i, k;
-    u32 index = coordinate < 4 ? xfReg[0x1018] >> (6 + 6 * coordinate) & 63 : xfReg[0x1019] >> (6 * (coordinate - 4)) & 63;
-    const f32(*m)[4] = (const f32(*)[4]) & xfReg[index * 4];
-    f32 first[3][4], out[2][4], scale;
-    const f32* size = told.pictureScale[which];
+static u32 secondList(void) { // where the second picture's places come from
+    const Combiner* c = gfx_changes & GFX_TEV || told.combiner == NULL ? getCombiner() : told.combiner;
+    u32 i, source;
 
-    if ((setup >> 4 & 7) != 0) gfx_unknown("colors as places on a picture", setup);
+    for (i = 1; i < c->units; i++) {
+        source = xfReg[0x1040 + c->coordinate[i]] >> 7 & 31;
+        if (source > 6) return AT_FIRST + source - 5;
+    }
+    return AT_SECOND;
+}
+
+static void writeCoordinate(u32 which, u32 setup, u32 post, u32 index, f32 scale, const f32* size) {
+    u32 source = setup >> 7 & 31, row, i, k;
+    const f32(*m)[4] = (const f32(*)[4]) & xfReg[index * 4];
+    f32 first[3][4], out[2][4];
+
     for (i = 0; i < 3; i++) {
         for (k = 0; k < 4; k++) first[i][k] = i < 2 || setup & 2 ? m[i][k] : 0.0f;
     }
     if (!(setup & 2)) first[2][3] = 1.0f;
     if (source >= 5) { // it is s, t, 1, 1
         for (i = 0; i < 3; i++) first[i][3] += first[i][2], first[i][2] = 0.0f;
-        scale = source == 5 ? shape->firstScale : shape->secondScale;
-        if (source > 6 || (source == 6 && which == 0)) gfx_unknown("places on a picture from another list", source << 8 | which);
-        if (source == 5 && which != 0) *bools |= which == 1 ? B_FROM_FIRST : B_THIRD_FROM_FIRST;
-    } else {
-        *bools |= source == 1 ? B_FROM_NORMAL : B_FROM_PLACE;
-        scale = source == 1 ? shape->normalScale : shape->placeScale;
-        if (which != 1) gfx_unknown("another picture than the second placed by", source);
-        if (source > 1) gfx_unknown("places on a picture from", source);
     }
     if (xfReg[0x1012] & 1) {
         const f32(*p)[4];
@@ -266,19 +286,42 @@ static void tellCoordinate(u32 which, u32 coordinate, const Shape* shape, u32* b
     out[1][3] += 1.0f;
     putRows(U_FIRST + 2 * which, (const f32(*)[4])out, 2);
 }
+static void tellCoordinate(u32 which, u32 coordinate, const Shape* shape, u32* bools) {
+    u32 setup = xfReg[0x1040 + coordinate], source = setup >> 7 & 31;
+    u32 index = coordinate < 4 ? xfReg[0x1018] >> (6 + 6 * coordinate) & 63 : xfReg[0x1019] >> (6 * (coordinate - 4)) & 63;
+    f32 scale;
 
-static void tellPlaceMatrix(const Shape* shape) {
+    if ((setup >> 4 & 7) != 0) gfx_unknown("colors as places on a picture", setup);
+    if (source >= 5) {
+        scale = source == 5 ? shape->firstScale : shape->secondScale;
+        if (which == 0 ? source != 5 : source > 6 && source - 5 + AT_FIRST != secondList()) gfx_unknown("places on a picture from another list", source << 8 | which);
+        if (source == 5 && which != 0) *bools |= which == 1 ? B_FROM_FIRST : B_THIRD_FROM_FIRST;
+    } else {
+        *bools |= source == 1 ? B_FROM_NORMAL : B_FROM_PLACE;
+        scale = source == 1 ? shape->normalScale : shape->placeScale;
+        if (which != 1) gfx_unknown("another picture than the second placed by", source);
+        if (source > 1) gfx_unknown("places on a picture from", source);
+        if (recording.isOn) gfx_notePatch(PATCH_COORDINATE, scale, which, coordinate, told.pictureScale[which]);
+    }
+    writeCoordinate(which, setup, xfReg[0x1050 + coordinate], index, scale, told.pictureScale[which]);
+}
+
+static void tellPlaceMatrix(f32 scale) {
     const f32* m = (const f32*)&xfReg[(xfReg[0x1018] & 63) * 4];
-    f32 rows[3][4], scale = shape->placeScale;
+    f32 rows[3][4];
     u32 i;
+
+    if (recording.isOn) gfx_notePatch(PATCH_PLACE, scale, 0, 0, NULL);
 
     for (i = 0; i < 3; i++, m += 4) rows[i][0] = m[0] * scale, rows[i][1] = m[1] * scale, rows[i][2] = m[2] * scale, rows[i][3] = m[3];
     putRows(U_VIEW, (const f32(*)[4])rows, 3);
 }
-static void tellNormalMatrix(const Shape* shape) {
+static void tellNormalMatrix(f32 scale) {
     const f32* m = (const f32*)&xfReg[0x400 + (xfReg[0x1018] & 63) * 3];
-    f32 rows[3][4], scale = shape->normalScale;
+    f32 rows[3][4];
     u32 i;
+
+    if (recording.isOn) gfx_notePatch(PATCH_NORMAL, scale, 0, 0, NULL);
 
     for (i = 0; i < 3; i++, m += 3) rows[i][0] = m[0] * scale, rows[i][1] = m[1] * scale, rows[i][2] = m[2] * scale, rows[i][3] = 0.0f;
     putRows(U_NORMALS, (const f32(*)[4])rows, 3);
@@ -290,6 +333,7 @@ static void tellLights(u32 control) {
     f32 rows[10][4];
     u32 mask = (control >> 2 & 15) | (control >> 11 & 15) << 4, i, count = 0;
 
+    if (recording.isOn) gfx_notePatch(PATCH_LIGHTS, 0.0f, 0, 0, NULL);
     colorRow(rows[0], xfReg[0x100C]);
     colorRow(rows[1], xfReg[0x100A]);
     rows[1][3] = 1.0f;
@@ -368,13 +412,13 @@ static void drawShape(const Shape* shape) {
     }
     if (changes & GFX_TEV_COLORS) tellConstants(combiner);
     if ((changes & GFX_TEXTURES) && tellTextures(combiner)) changes |= GFX_TEXTURE_MATRIX;
-    if ((changes & GFX_POSITION_MATRIX) || shape->placeScale != told.placeScale) tellPlaceMatrix(shape);
+    if ((changes & GFX_POSITION_MATRIX) || shape->placeScale != told.placeScale) tellPlaceMatrix(shape->placeScale);
     if (changes & GFX_LIGHTS) tellLights(control);
     if (changes & GFX_NORMAL_MATRIX) told.normalMatrix = TRUE;
     if ((control & 2) && (shape->flags & HAS_NORMAL)) {
         bools |= B_LIT;
         if (told.normalMatrix || shape->normalScale != told.normalScale) {
-            tellNormalMatrix(shape);
+            tellNormalMatrix(shape->normalScale);
             told.normalMatrix = FALSE;
             told.normalScale = shape->normalScale;
         }
@@ -540,6 +584,7 @@ static const u8* looseShape(const u8* list) {
 static void drawMesh(const Mesh* mesh) {
     Shape shape;
 
+    if (recording.isOn) gfx_noteMesh((Mesh*)mesh);
     if (mesh->indices == 0) return;
     shape.flags = mesh->flags;
     shape.place = mesh->place, shape.colors = mesh->colors, shape.list = mesh->list, shape.indices = mesh->indices;
@@ -574,7 +619,7 @@ void gfx_drawList(const u8* list, u32 size) {
             Mesh* mesh;
 
             gfx_endShapes();
-            mesh = getMesh(list, end - list);
+            mesh = getMesh(list, end - list, secondList());
             if (mesh == NULL) return;
             drawMesh(mesh);
             list += mesh->bytes;
@@ -603,20 +648,42 @@ void gfx_setMemory(u32 which, u32 value) {
     else if (which % 3 == 1) arena->physical = value;
     else arena->size = value;
 }
+void gfx_startOver(void) {
+    memset(&told, 0, sizeof(told));
+    told.format = told.bools = told.units = ~0;
+    told.placeScale = told.normalScale = told.firstScale = told.secondScale = -1.0f;
+    gfx_changes |= GFX_ALL & ~GFX_VIEW;
+}
+void gfx_startObject(void) {
+    if (gfx_changes & GFX_VIEW) tellView();
+    gfx_changes &= ~GFX_VIEW;
+}
+BOOL gfx_hasRoom(u32 words) { return wordsEnd - gfxWords > (s32)words; }
+BOOL gfx_isDrawing(void) { return isDrawing; }
+void gfx_writePatch(const Patch* patch) {
+    switch (patch->kind) {
+    case PATCH_PLACE: tellPlaceMatrix(patch->scale); break;
+    case PATCH_NORMAL: tellNormalMatrix(patch->scale); break;
+    case PATCH_LIGHTS: tellLights(xfReg[0x100E]); break;
+    case PATCH_COORDINATE:
+        writeCoordinate(patch->which, patch->setup, patch->post, patch->matrix, patch->scale, patch->part);
+        break;
+    }
+}
 void gfx_startPicture(u32* words, u32 count) {
     pictureNumber++;
     if (isFull) { // what the scenes before this one left takes the room
         gfx_forgetTextures();
         gfx_forgetMeshes();
+        gfx_forgetObjects();
         isFull = FALSE;
     }
     memset(&gfxCounts, 0, (u32)&gfxCounts.textureBytes - (u32)&gfxCounts);
-    gfxCounts.words = gfxCounts.lost = gfxCounts.unknown = gfxCounts.vertices = gfxCounts.shapes = 0;
+    gfxCounts.words = gfxCounts.lost = gfxCounts.unknown = gfxCounts.vertices = gfxCounts.shapes = gfxCounts.kept = 0;
     gfxWords = wordsStart = words, wordsEnd = words + count;
-    memset(&told, 0, sizeof(told));
-    told.format = told.bools = told.units = ~0;
-    told.placeScale = told.normalScale = told.firstScale = told.secondScale = -1.0f;
+    gfx_startOver();
     gfx_changes = GFX_ALL;
+    hasOldPictures = TRUE;
     pictureArena = &arenas[pictureNumber & 1 ? ARENA_PICTURE : ARENA_OTHER_PICTURE];
     pictureArena->used = 0;
     gfx_finishMoves();

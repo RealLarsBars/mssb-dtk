@@ -60,9 +60,11 @@ typedef struct Texture {
     u32 address; // where it is from the next picture on
     f32 scaleS, scaleT; // the part of it that is used
     u8 hasAlpha, levels, isFast;
+    u32 version; // another one when what the chip has to be told about it changed
     u8 times, live; // how often it was made; 1 and on: it is in the list of those that change in parts
 } Texture;
 Texture* getTexture(u32 map);
+void refreshTexture(Texture* tex); // in case the game changed it
 
 // ---- Texture stages (combine.c)
 typedef struct Combiner {
@@ -82,9 +84,37 @@ u32 constantColor(u32 rgb, u32 alpha);
 
 // ---- Counters for the log
 typedef struct GfxCounts {
-    u32 draws, triangles, newMeshes, changedMeshes, newTextures, textureBytes, words, lost, unknown, vertices, shapes, states;
+    u32 draws, triangles, newMeshes, changedMeshes, newTextures, textureBytes, words, lost, unknown, vertices, shapes, states, kept;
 } GfxCounts;
 extern GfxCounts gfxCounts;
 extern u32 pictureNumber;
 void gfx_unknown(const char* what, u32 value); // something that isn't translated: said once each
+
+// ---- Objects whose words are kept (object.c)
+struct Mesh;
+enum { PATCH_PLACE, PATCH_NORMAL, PATCH_LIGHTS, PATCH_COORDINATE };
+typedef struct Patch { // words that are written anew each time
+    u32 at;
+    f32 scale;
+    u32 setup, post; // for a coordinate, what the chip's registers say
+    f32 part[2];     // and how much of the picture is used
+    u16 state;       // and which of the object's states worked out its matrices
+    u8 kind, which, matrix;
+} Patch;
+typedef struct Recording {
+    BOOL isOn;
+    struct Record* old;
+    u32 state;
+    u32 constantsSet, inherited, constants[8][2]; // the stages' fixed colors: 4 constants, then 4 registers
+} Recording;
+extern Recording recording;
+void gfx_notePatch(u32 kind, f32 scale, u32 which, u32 coordinate, const f32* part);
+void gfx_noteMesh(struct Mesh* mesh);
+void gfx_noteTexture(Texture* tex);
+void gfx_writePatch(const Patch* patch);
+void gfx_startObject(void); // tells what is the same for all objects
+void gfx_startOver(void);   // everything else is told again
+BOOL gfx_hasRoom(u32 words);
+BOOL gfx_isDrawing(void);
+void gfx_forgetObjects(void);
 #endif

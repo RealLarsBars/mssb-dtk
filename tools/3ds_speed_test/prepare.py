@@ -195,6 +195,9 @@ def main():
                 text = CHANGES[name](text)
             if GRAPHICS:
                 text = to_registers(text)
+                if name.endswith("geoPalette/DisplayObject.c"):  # the same objects again are drawn from what gfx/object.c kept
+                    text, count = re.subn(r"(static void DODrawStates\(.*?)(    state = .*?\{\n)(.*?\n    \}\n)", r"\1    if (gfx_drawKept(dispObj, camera)) return;\n\2        gfx_noteState(dispObj, i);\n\3    gfx_keepObject();\n", text, count=1, flags=re.S)
+                    assert count == 1
                 if name.endswith("gx/GXTexture.c"):  # a picture has to start at a multiple of 32 bytes, for which GCC needs to be told
                     text = re.sub(r"(^void GXInitTexObj\([^{]*\{.*?)(\n\tmemset|\n\n)", r"\1" + "\n\tif ((u32)imagePtr & 31) gfx_unknown(\"a picture at an odd place\", (u32)imagePtr);" + r"\2", text, count=1, flags=re.S | re.M)
             if name.startswith("libs/Dolphin/src/mtx/"):

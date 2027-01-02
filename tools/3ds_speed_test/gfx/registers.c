@@ -34,6 +34,7 @@ void gfx_bp(u32 value) {
     } else if (at >= 0xE0 && at < 0xE8) {
         u32* to = (value & 0x800000 ? tevConstant : tevColor)[(at - 0xE0) / 2] + (at & 1);
 
+        recording.constantsSet |= 1 << ((at - 0xE0) / 2 + (value & 0x800000 ? 0 : 4));
         if (*to != value) {
             NEWS(GFX_TEV_COLORS);
             *to = value;
