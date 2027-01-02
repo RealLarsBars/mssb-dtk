@@ -63,6 +63,7 @@ typedef struct Texture {
     u32 version; // another one when what the chip has to be told about it changed
     u8 times, live; // how often it was made; 1 and on: it is in the list of those that change in parts
 } Texture;
+u32 pictureRegisters(u32 map);
 Texture* getTexture(u32 map);
 void refreshTexture(Texture* tex); // in case the game changed it
 
@@ -106,6 +107,8 @@ typedef struct Recording {
     struct Record* old;
     u32 state;
     u32 constantsSet, inherited, constants[8][2]; // the stages' fixed colors: 4 constants, then 4 registers
+    u32 written[8];                              // a bit for each of the graphics chip's registers that the object sets
+    u32 oldPictures, pictures[8];                // those that were set up before the object, and what they were
 } Recording;
 extern Recording recording;
 void gfx_notePatch(u32 kind, f32 scale, u32 which, u32 coordinate, const f32* part);

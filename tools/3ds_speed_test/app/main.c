@@ -1,14 +1,14 @@
 // Times a match of Mario Superstar Baseball without graphics or sound on a 3DS, to see what is left for those.
 #define PICTURES_PER_PART 300 // 10 seconds of play
 #define PARTS 18
-u32 __stacksize__ = 0x40000;
 #define NAME "Baseball speed test"
 #define VERSION "4"
 #define LOG_FOLDER "sdmc:/baseball-speed-test"
-u32 __ctru_heap_size = 0x800000;
-u32 __ctru_linear_heap_size = 0x400000;
 #include "common.h"
 
+u32 __stacksize__ = 0x40000;
+u32 __ctru_heap_size = 0x800000;
+u32 __ctru_linear_heap_size = 0x400000;
 
 // ---- Timing
 typedef struct Times {

@@ -29,6 +29,7 @@ void gfx_bp(u32 value) {
         value = (bpReg[at] & ~bpMask) | (value & (bpMask | 0xFF000000));
         bpMask = 0xFFFFFF;
     }
+    recording.written[at >> 5] |= 1u << (at & 31);
     if (at == 0xFE) {
         bpMask = value & 0xFFFFFF;
     } else if (at >= 0xE0 && at < 0xE8) {

@@ -31,10 +31,10 @@ def run(*args, **kwargs):
     return done.stdout
 
 
-def link(tools, work, objects, script, output):
+def link(tools, work, objects, script, output, graphics):
     """Some files have a copy of the same helper, so the first one counts: the shim's objects go first.
-    order.txt puts functions that run together side by side, which the small cache for code needs."""
-    names = (HERE / "order.txt").read_text().split()
+    order.txt (order_graphics.txt with graphics) puts functions that run together side by side, which the small cache for code needs."""
+    names = (HERE / ("order_graphics.txt" if graphics else "order.txt")).read_text().split()
     order = work / "order.ld"
     order.write_text(".text : {\n" + "".join(f"  *(.text.{name})\n" for name in names) + "}\n")
     script = [*script, f"-Wl,--section-ordering-file,{order}"]
@@ -50,7 +50,7 @@ def build_app(tools, work, objects, pack, graphics):
     define = ["-DGRAPHICS"] if graphics else []
     run(tools / "arm-none-eabi-gcc", *CPU, *define, "-c", HERE / "app/game_entries.S", "-o", entries)
     game = app / "game.elf"
-    link(tools, work, [entries, *(o for o in objects if "host_linux" not in o.name)], ["-Wl,-T," + str(HERE / "app/game.ld")], game)
+    link(tools, work, [entries, *(o for o in objects if "host_linux" not in o.name)], ["-Wl,-T," + str(HERE / "app/game.ld")], game, graphics)
     run(tools / "arm-none-eabi-objcopy", "-O", "binary", "-j", ".entries", "-j", ".text", game, app / "code.bin")
     run(tools / "arm-none-eabi-objcopy", "-O", "binary", "-j", ".data", game, app / "data.bin")
     symbols = {line.split()[2]: int(line.split()[0], 16) for line in run(tools / "arm-none-eabi-nm", "-n", game).splitlines() if len(line.split()) == 3}
@@ -125,7 +125,7 @@ def main():
         return True
     objects = sorted(obj.glob("*.o"), key=lambda o: (not o.name.startswith("shim_"), o.name))
     tools = Path(args.devkitarm) / "bin"
-    link(tools, work, objects, ["-Wl,-e,_start,-Ttext-segment=0x00100000"], work / "speedtest")
+    link(tools, work, objects, ["-Wl,-e,_start,-Ttext-segment=0x00100000"], work / "speedtest", args.graphics)
     if args.pack:
         build_app(tools, work, objects, args.pack, args.graphics)
     return False

@@ -382,6 +382,12 @@ void refreshTexture(Texture* tex) {
     if (tex->checked != pictureNumber) update(tex);
 }
 
+u32 pictureRegisters(u32 map) { // one number for what getTexture goes by
+    u32 at = 0x80 + (map & 3) + (map > 3 ? 0x20 : 0), lut = bpReg[at + 0x18];
+
+    return bpReg[at] + bpReg[at + 4] * 3 + bpReg[at + 8] * 5 + bpReg[at + 0x14] * 7 + (lut + tlutAddress[lut & 1023]) * 9;
+}
+
 Texture* getTexture(u32 map) {
     u32 at = 0x80 + (map & 3) + (map > 3 ? 0x20 : 0);
     u32 size = bpReg[at + 8] & 0xFFFFFF, address = (bpReg[at + 0x14] & 0x1FFFFF) << 5, mode = bpReg[at];

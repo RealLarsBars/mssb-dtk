@@ -211,7 +211,12 @@ static BOOL tellTextures(const Combiner* c) { // TRUE: another part of a picture
         Texture* tex = getTexture(c->map[i]);
         u32 at = 0x80 + (c->map[i] & 3) + (c->map[i] > 3 ? 0x20 : 0), mode = bpReg[at], words;
 
-        if (tex != NULL && recording.isOn) gfx_noteTexture(tex);
+        if (tex != NULL && recording.isOn) {
+            gfx_noteTexture(tex);
+            if (!(recording.written[(at + 0x14) >> 5] >> ((at + 0x14) & 31) & 1) && !(recording.oldPictures >> c->map[i] & 1)) {
+                recording.oldPictures |= 1 << c->map[i], recording.pictures[c->map[i]] = pictureRegisters(c->map[i]);
+            }
+        }
         if (tex == NULL || tex->words[1] == 0) continue;
         units |= 1 << i;
         mode &= 0xFF;

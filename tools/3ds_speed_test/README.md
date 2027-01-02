@@ -88,6 +88,21 @@ It was 76% in Mario Stadium and 81% in Peach Garden on a real original 3DS XL (v
 
 About 7 ms a picture are left on average, and 2 ms in the busy moments, for drawing and sound, which the test leaves out. If they took 5 ms, 13% and 37% of the pictures would be late. Not bending the bodies ("light") saved 1 ms or less. 16 MB of memory were free during the match.
 
+## The graphics test
+
+`build.py WORK2 --graphics` (in a work folder of its own) makes `baseball-graphics-test.3dsx`, which draws the same match on the top screen and times that: Mario Stadium with A, Peach Garden with B. Its log is in `/baseball-graphics-test/` on the SD card. Parts 3, 6 and so on ("free") don't wait for the screen, so they show how fast it could go.
+
+- The game's own code and the SDK's GX functions run as on the GameCube. What they would write to its graphics chip goes to `gfx/registers.c` instead, which remembers it. When a shape comes, `gfx/draw.c` tells the 3DS's chip what is different since the last one. `gfx/combine.c` turns the GameCube's texture stages into the 3DS's.
+- `gfx/mesh.c` and `gfx/texture.c` keep shapes and pictures in the 3DS's formats and make them again when the game says that it wrote to them. The game must say so: `shim/skin.c` calls `DCStoreRange` for the bodies that it bends, or parts of a player stay where they were.
+- `gfx/object.c` keeps the finished words for the chip of each object and writes over only the places, lights and the like the next time. To check that, compare the words of both ways: only the addresses in memory may differ.
+- `order_graphics.txt` is the order of the functions for this program, found in the same way as `order.txt`.
+
+The rules for the 3DS's chip (how attributes, command lists and copies to its fast memory have to be set up) were learned from [CitroGX](https://github.com/EstebanPdN/CitroGX) (MIT license) and libctru.
+
+Not drawn: what the game first copies from the finished picture (the water of Peach Garden's fountain, soft shadows, blur) and fog. The names on the lineup cards are empty. There is no sound.
+
+Azahar's software renderer draws pictures wrongly and crashes; use its OpenGL renderer. Its times for the processor are far too short.
+
 ## Limits
 
 - Only a real 3DS gives real times. An emulator counts one cycle for each instruction, so its times are too short.
