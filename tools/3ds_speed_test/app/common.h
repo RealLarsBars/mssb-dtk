@@ -73,12 +73,33 @@ static void openLog(void) {
     if (!result) printf("\x1b[31mNo log: the SD card can't be written.\x1b[0m\n\n");
 }
 
+static void openPack(void);
+#include "link.h"
+
+static void startAgain(void) {
+    printf("Starting again...\n");
+    if (result) fclose(result);
+    link_close();
+    link_startAgain();
+    gfxExit();
+    exit(0);
+}
+// Until START. A PC with the helper can fetch the logs then, and bring a new version, which starts at once.
 static void waitForStart(void) {
+    bool isSaid = false;
+
+    link_open();
+    printf("Or leave it here: your PC can fetch\nthe logs and bring a new version.\n");
     while (aptMainLoop()) {
+        int done = link_poll();
+
         hidScanInput();
         if (hidKeysDown() & KEY_START) break;
+        if (done == LINK_DONE && !isSaid) printf("The logs are on your PC.\n"), isSaid = true;
+        if (done == LINK_UPDATED) startAgain();
         gspWaitForVBlank();
     }
+    link_close();
 }
 static void stop(const char* text) {
     consoleSelect(&bottom);
@@ -142,6 +163,13 @@ static int hostRead(u32 file, u32 offset, u32 size, void* to) {
     return 0;
 }
 
+static void closePack(void) {
+    if (pack) fclose(pack);
+    pack = NULL;
+    free(pieces);
+    pieces = NULL;
+    romfsExit();
+}
 static void openPack(void) {
     u32 head[2];
 

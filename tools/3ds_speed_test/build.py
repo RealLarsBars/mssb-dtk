@@ -9,6 +9,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -42,7 +43,7 @@ def link(tools, work, objects, script, output, graphics):
         output, cwd=work)
 
 
-def build_app(tools, work, objects, pack, graphics):
+def build_app(tools, work, objects, pack, graphics, key):
     """The app: the game's side as plain bytes inside a program for the 3DS."""
     app = work / "app"
     app.mkdir(exist_ok=True)
@@ -70,7 +71,7 @@ def build_app(tools, work, objects, pack, graphics):
         run(sdk / "tools/bin/picasso", "-o", app / "program.shbin", HERE / "gfx/program.v.pica")
         sources, libraries, name = [HERE / "app/graphics.c", HERE / "app/picture.c", "-Wa,--defsym,GRAPHICS=1"], ["-lcitro3d"], "baseball-graphics-test"
         title, about = "Baseball graphics test", "Draws and times a match"
-    run(tools / "arm-none-eabi-gcc", "-march=armv6k", "-mtune=mpcore", "-mfloat-abi=hard", "-mtp=soft", "-O2", "-Wall", "-Wno-unused-function", "-D__3DS__", *define, f"-I{sdk}/libctru/include",
+    run(tools / "arm-none-eabi-gcc", "-march=armv6k", "-mtune=mpcore", "-mfloat-abi=hard", "-mtp=soft", "-O2", "-Wall", "-Wno-unused-function", "-D__3DS__", *define, f'-DLINK_KEY="{key}"', f'-DBUILD_ID="{int(time.time()):x}"', f"-I{sdk}/libctru/include",
         *sources, HERE / "app/call.s", f"-Wa,-I{app}", f"-specs={app / 'app.specs'}", f"-L{sdk}/libctru/lib", *libraries, "-lctru", "-lm", "-o", app / "app.elf")
     romfs = app / "romfs"
     romfs.mkdir(exist_ok=True)
@@ -87,6 +88,7 @@ def main():
     parser.add_argument("--devkitarm", required=True)
     parser.add_argument("--opt", default="-O2")
     parser.add_argument("--pack", type=Path, help="the game's files from pack.py: makes the app too")
+    parser.add_argument("--key", default="", help="the word that helper/3ds_helper.py has to know, at most 31 letters")
     parser.add_argument("--graphics", action="store_true", help="the test that draws the match; needs a work folder of its own")
     args = parser.parse_args()
     work = args.work.resolve()
@@ -127,7 +129,7 @@ def main():
     tools = Path(args.devkitarm) / "bin"
     link(tools, work, objects, ["-Wl,-e,_start,-Ttext-segment=0x00100000"], work / "speedtest", args.graphics)
     if args.pack:
-        build_app(tools, work, objects, args.pack, args.graphics)
+        build_app(tools, work, objects, args.pack, args.graphics, args.key)
     return False
 
 

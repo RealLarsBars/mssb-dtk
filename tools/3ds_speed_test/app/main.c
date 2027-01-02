@@ -4,6 +4,7 @@
 #define NAME "Baseball speed test"
 #define VERSION "4"
 #define LOG_FOLDER "sdmc:/baseball-speed-test"
+#define APP_FILE "baseball-speed-test"
 #include "common.h"
 
 u32 __stacksize__ = 0x40000;

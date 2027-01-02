@@ -105,6 +105,10 @@ A real chip stops at things that an emulator draws well. Version 1 froze on an o
 
 Version 2 crashed on the same console after step 100 of loading: the game's memory went past 0x0C000000, and a picture's address without its top bits was turned into one 64 MB too low. Azahar reads zeros there and only logs it. So after each change, `azahar_log.txt` must have no line with `unmapped`. For a crash on the console, Luma's dump (`/luma/dumps/arm11/`) has the program counter: `arm-none-eabi-addr2line -f -i -e app/game.elf` names the place.
 
+### New versions and logs over Wi-Fi
+
+`helper/3ds_helper.py` runs on a PC in the same network, next to the app's file and `key.txt`, a word that the app was built with (`--key`). Before and after a match the app waits for it (`app/link.h`): the helper copies new logs and crash reports to `logs/`, and sends the app's file if that is another version. Only the part that differs goes over the network, and the 3DS puts the new file in place only if its checksum is right. Then it asks Luma's loader to start the app again. In Azahar all but that last step was tried.
+
 Azahar's software renderer draws pictures wrongly and crashes; use its OpenGL renderer. Its times for the processor are far too short.
 
 ## Limits

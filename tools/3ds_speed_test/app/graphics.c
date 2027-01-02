@@ -2,8 +2,9 @@
 #define PICTURES_PER_PART 300 // 10 seconds of play
 #define PARTS 18
 #define NAME "Baseball graphics test"
-#define VERSION "3"
+#define VERSION "4"
 #define LOG_FOLDER "sdmc:/baseball-graphics-test"
+#define APP_FILE "baseball-graphics-test"
 #include <citro3d.h>
 #include "common.h"
 
@@ -109,10 +110,10 @@ static void savePictures(int part, bool isFree) {
     fclose(file);
 }
 
-int main(void) {
+int main(int argc, char** argv) {
     static Sums all[2];
     PictureTimes times;
-    bool isNew = false, left = false;
+    bool isNew = false, left = false, isSaid = false;
     int part, i, stadium = 0;
     const char* error;
     char text[160];
@@ -135,11 +136,20 @@ int main(void) {
     saveLog();
 
     printf("A: Mario Stadium\nB: Peach Garden\nSTART: leave\n\n");
+    if (argc > 0 && strncmp(argv[0], "sdmc:/", 6) == 0) snprintf(appPath, sizeof(appPath), "%s", argv[0]);
+    printf(link_open() ? "Looking for your PC...\n\n" : "No Wi-Fi yet.\n\n");
+    if (linkError) note("No network: step %d, %08lx\n", linkError, linkReason);
+    saveLog();
     while (aptMainLoop()) {
+        int done = link_poll();
+
+        if (done == LINK_DONE && !isSaid) printf("Your PC has the logs.\n"), isSaid = true;
+        if (done == LINK_UPDATED) startAgain();
         hidScanInput();
         u32 keys = hidKeysDown();
         if (keys & KEY_START) {
             note("Left before the test\n");
+            link_close();
             if (result) fclose(result);
             gfxExit();
             return 0;
@@ -150,6 +160,7 @@ int main(void) {
         }
         gspWaitForVBlank();
     }
+    link_close();
     aptSetSleepAllowed(false);
     printf("Loading...\n");
     note("Loading %s\n", stadium ? "Peach Garden" : "Mario Stadium");
